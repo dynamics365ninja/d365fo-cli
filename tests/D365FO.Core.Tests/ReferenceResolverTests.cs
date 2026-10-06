@@ -161,6 +161,99 @@ public class ReferenceResolverTests : IDisposable
         Assert.DoesNotContain(r.Violations, v => v.Kind == "unknown-intrinsic-target");
     }
 
+    // ── Kernel / system intrinsics (no AOT index rows) ───────────────────────
+
+    private const string KernelRepro = """
+        class KernelIntrinsicReferenceRepro
+        {
+            public void run()
+            {
+                str a = methodStr(FormStringControl, lookup);
+                str b = methodStr(FormButtonControl, clicked);
+                str c = methodStr(FormDateControl, modified);
+                int t = tableNum(UserInfo);
+                int f1 = fieldNum(UserInfo, id);
+                int f2 = fieldNum(UserInfo, name);
+                int f3 = fieldNum(UserInfo, Enable);
+                int e = extendedTypeNum(UserId);
+            }
+        }
+        """;
+
+    [Fact]
+    public void Kernel_intrinsic_repro_has_no_errors_and_all_members_verified()
+    {
+        var r = Resolve(KernelRepro);
+        Assert.DoesNotContain(r.Violations, v => v.Severity == "error");
+        Assert.DoesNotContain(r.Violations, v => v.Kind == "unknown-intrinsic-target");
+        Assert.True(r.VerifiedCount >= 8, $"expected all 8 intrinsics verified, got {r.VerifiedCount}");
+    }
+
+    [Theory]
+    [InlineData("info(methodStr(FormStringControl, lookup));")]
+    [InlineData("info(methodStr(FormButtonControl, clicked));")]
+    [InlineData("info(methodStr(FormDateControl, modified));")]
+    [InlineData("info(tableNum(UserInfo));")]
+    [InlineData("info(fieldNum(UserInfo, id));")]
+    [InlineData("info(fieldNum(UserInfo, name));")]
+    [InlineData("info(fieldNum(UserInfo, Enable));")]
+    [InlineData("info(extendedTypeNum(UserId));")]
+    public void Each_kernel_intrinsic_is_accepted(string code)
+    {
+        var r = Resolve(code);
+        Assert.Empty(r.Violations);
+        Assert.Equal(1, r.VerifiedCount);
+    }
+
+    [Fact]
+    public void Kernel_declared_types_and_intrinsics_are_treated_consistently()
+    {
+        var r = Resolve("""
+            UserInfo ui;
+            UserId id;
+            int t = tableNum(UserInfo);
+            int e = extendedTypeNum(UserId);
+            """);
+        Assert.Empty(r.Violations);
+    }
+
+    [Theory]
+    [InlineData("info(tableNum(NoSuchTable));")]
+    [InlineData("info(classStr(NoSuchClass));")]
+    [InlineData("info(extendedTypeNum(NoSuchEdt));")]
+    [InlineData("info(tableNum(UserInfoo));")]
+    [InlineData("info(extendedTypeNum(UserIdd));")]
+    public void Unknown_or_misspelled_targets_remain_blocking(string code)
+    {
+        var r = Resolve(code);
+        Assert.Contains(r.Violations, v => v.Kind == "unknown-intrinsic-target" && v.Severity == "error");
+    }
+
+    [Theory]
+    [InlineData("info(extendedTypeNum(UserInfo));")]
+    [InlineData("info(tableNum(UserId));")]
+    [InlineData("info(tableNum(FormStringControl));")]
+    public void Kernel_name_used_with_the_wrong_intrinsic_kind_is_blocking(string code)
+    {
+        var r = Resolve(code);
+        Assert.Contains(r.Violations, v => v.Kind == "unknown-intrinsic-target" && v.Severity == "error");
+    }
+
+    [Fact]
+    public void Misspelled_kernel_table_field_is_error_not_verified()
+    {
+        var r = Resolve("info(fieldNum(UserInfo, idd));");
+        Assert.Contains(r.Violations, v => v.Kind == "unknown-field" && v.Severity == "error" && v.Identifier == "UserInfo.idd");
+        Assert.Equal(0, r.VerifiedCount);
+    }
+
+    [Fact]
+    public void Index_hit_wins_over_kernel_catalog_for_application_objects()
+    {
+        var r = Resolve("str s = fieldStr(CustTable, CustomerName);");
+        Assert.Contains(r.Violations, v => v.Kind == "unknown-field" && v.Severity == "error");
+    }
+
     // ── Static access ────────────────────────────────────────────────────────
 
     [Fact]

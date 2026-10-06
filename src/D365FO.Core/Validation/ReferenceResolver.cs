@@ -210,7 +210,8 @@ public static partial class ReferenceResolver
     /// hallucination. Names listed in <see cref="ExtraKernelTypesKey"/> count as well.
     /// </summary>
     public static bool IsKernelType(string name)
-        => KernelTypes.Contains(name) || Knowledge.KernelEdts.Contains(name) || ExtraKernelTypes().Contains(name);
+        => KernelTypes.Contains(name) || Knowledge.KernelEdts.Contains(name) || ExtraKernelTypes().Contains(name)
+           || KernelTableCatalog.IsKernelTable(name);
 
     /// <summary>Methods available on every table buffer via the kernel xRecord/Common base.</summary>
     private static readonly HashSet<string> TableBuiltinMethods = new(StringComparer.OrdinalIgnoreCase)
@@ -504,6 +505,7 @@ public static partial class ReferenceResolver
         bool IsKnownType(string name)
             => XppBuiltinTypes.Contains(name)
                || IsKernel(name)
+               || KernelTableCatalog.IsKernelTable(name)
                || locals.DeclaredNames.Contains(name)
                || LookupKinds(name).Count > 0;
 
@@ -582,6 +584,25 @@ public static partial class ReferenceResolver
                 ? (kinds.Count > 0 || SafeMenuItemExists(index, target))
                 : kinds.Any(t => expected.Contains(t, StringComparer.OrdinalIgnoreCase))
                   || (expected.Contains("edt") && Knowledge.KernelEdts.Contains(target));
+
+            // A kernel table has no index row. The index still wins for application tables;
+            // the catalog is consulted only on a miss and only where a table is expected.
+            if (!targetOk && expected is not null
+                && expected.Contains("table", StringComparer.OrdinalIgnoreCase)
+                && KernelTableCatalog.IsKernelTable(target))
+            {
+                var fnLower = fn.ToLowerInvariant();
+                if (member is not null && fnLower is "fieldstr" or "fieldnum"
+                    && !TableSystemFields.Contains(member) && !KernelTableCatalog.HasField(target, member))
+                {
+                    violations.Add(new ReferenceViolation("unknown-field", "error", line, $"{target}.{member}",
+                        $"Field \"{member}\" is not a field of kernel table {target} (checked its complete field list and the system fields)."));
+                    continue;
+                }
+                verifiedCount++;
+                continue;
+            }
+
             if (!targetOk)
             {
                 violations.Add(new ReferenceViolation("unknown-intrinsic-target", "error", line,

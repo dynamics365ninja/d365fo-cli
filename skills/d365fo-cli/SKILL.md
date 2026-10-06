@@ -289,7 +289,7 @@ terminal. Its `body` field holds the same text, and it works from any folder.
 | [`security-modeling`](references/security-modeling.md) | Privilege/duty/role chain, XDS policies, configuration keys |
 | [`ssrs-report-authoring`](references/ssrs-report-authoring.md) | TmpTable to Contract to DP to Controller to AxReport, Print management |
 | [`sysoperation-batch-patterns`](references/sysoperation-batch-patterns.md) | SysOperation batch jobs, RunBase, migration scripts, retryable/async batch |
-| [`system-objects`](references/system-objects.md) | kernel types, xRecord/Common members, system fields, why the index cannot carry them |
+| [`system-objects`](references/system-objects.md) | kernel types, xRecord/Common members, system fields, kernel names in intrinsics (tableNum/fieldNum on UserInfo), why the index cannot carry them |
 | [`table-scaffolding`](references/table-scaffolding.md) | Table creation, EDTs, relations, indexes, `TableGroup` vs `TableType`, inheritance, validation and defaulting methods |
 | [`testing-and-quality`](references/testing-and-quality.md) | SysTestCase, ATL, and the offline validate/lint gates |
 | [`transactions-and-concurrency`](references/transactions-and-concurrency.md) | tts scoping, OCC retry, `UnitOfWork`, error handling |

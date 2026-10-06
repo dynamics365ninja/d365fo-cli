@@ -264,7 +264,7 @@ yourself for tasks where no such file is (bug investigation, questions, reviews)
 | [`security-modeling`](security-modeling.instructions.md) | Privilege/duty/role chain, XDS policies, configuration keys |
 | [`ssrs-report-authoring`](ssrs-report-authoring.instructions.md) | TmpTable to Contract to DP to Controller to AxReport, Print management |
 | [`sysoperation-batch-patterns`](sysoperation-batch-patterns.instructions.md) | SysOperation batch jobs, RunBase, migration scripts, retryable/async batch |
-| [`system-objects`](system-objects.instructions.md) | kernel types, xRecord/Common members, system fields, why the index cannot carry them |
+| [`system-objects`](system-objects.instructions.md) | kernel types, xRecord/Common members, system fields, kernel names in intrinsics (tableNum/fieldNum on UserInfo), why the index cannot carry them |
 | [`table-scaffolding`](table-scaffolding.instructions.md) | Table creation, EDTs, relations, indexes, `TableGroup` vs `TableType`, inheritance, validation and defaulting methods |
 | [`testing-and-quality`](testing-and-quality.instructions.md) | SysTestCase, ATL, and the offline validate/lint gates |
 | [`transactions-and-concurrency`](transactions-and-concurrency.instructions.md) | tts scoping, OCC retry, `UnitOfWork`, error handling |
