@@ -1175,7 +1175,7 @@ The same 43 topics are also emitted as `skills/copilot/*.instructions.md` (legac
 
 **One-line rule:** if the file ends in `.xml` and is an AOT object → always `d365fo`. Everything else (config, scripts, docs) → standard editor tools.
 
-> ⛔ **When `d365fo` returns `ok: false`** — report the error to the user and stop. Metadata read from open XML files does **not** substitute for the CLI. Never fall back to PowerShell / Python scripts to write AOT XML: spawned processes hang forever in VS 2022 (no interactive terminal).
+> ⛔ **When `d365fo` returns `ok: false`** — a failed read-only lookup (`METHOD_NOT_FOUND`, `*_NOT_FOUND`, `BAD_INPUT`) is a probe: read the method list / `schema` / `--help`, correct the call and continue. A configuration, validation, bridge or write failure blocks the affected operation: report `error.message` and `error.hint` to the user. Metadata read from open XML files does **not** substitute for the CLI. Never fall back to PowerShell / Python scripts to write AOT XML (spawned processes hang forever in VS 2022 — no interactive terminal), and never bypass a validation or write gate.
 
 ---
 

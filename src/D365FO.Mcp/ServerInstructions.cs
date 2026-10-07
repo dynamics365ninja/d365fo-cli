@@ -16,6 +16,7 @@ public static class ServerInstructions
     private static readonly (string Id, string Heading)[] Sections =
     [
         ("never-auto", "Never-auto rules"),
+        ("failure-handling", "Discovery and failure handling"),
         ("core", "Non-negotiable X++ rules"),
         ("queries", "X++ database query rules"),
         ("coc", "Chain of Command rules"),
@@ -74,8 +75,9 @@ public static class ServerInstructions
            `action=search` then `action=get` with a `section` over fetching whole topics.
 
         A result carrying `warnings: ["served-from-index"]` means the live metadata bridge
-        was offline and the answer came from the mirror. An `ok:false` with a `*_NOT_FOUND`
-        code means **stop and ask** — do not invent a name.
+        was offline and the answer came from the mirror. An `ok:false` from a read-only
+        lookup is a probe, not a stop: follow the discovery and failure-handling rules below
+        and never invent a name.
 
         The rules below are the same canon the `d365fo` CLI and the shipped skill files
         carry; each one is explained in full by a `get_knowledge` topic.

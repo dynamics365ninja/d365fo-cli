@@ -41,7 +41,7 @@ d365fo models list --output json      # confirm target model — NEVER guess it
 |---|---|
 | `ok: false / NO_INDEX` | Run `d365fo index extract` first |
 | `warnings: ["stale-index"]` | Run `d365fo index refresh` (incremental) |
-| `⛔ CONFIGURATION PROBLEM` | Stop. Relay message to user. Wait. |
+| `⛔ CONFIGURATION PROBLEM` | Stop the affected operation. Relay message to user. Wait. |
 | Healthy + model confirmed | Note model name. Proceed. |
 
 Models are ISV / customer policy boundaries — never infer from search results; always ask or read from `.rnrproj`.
@@ -153,7 +153,7 @@ These are the rules about *how to use the tooling*. The X++ rule canon itself is
 generated below from `skills/_source`, so it cannot drift from the topic files or
 from the `d365fo agent-prompt` / MCP server instructions.
 
-1. **Never create/edit AOT XML by hand or via scripts** (`Set-Content`, `Out-File`, `New-Item`, PS/Python scripts). If `d365fo` fails, stop and report — do not fall back to scripts.
+1. **Never create/edit AOT XML by hand or via scripts** (`Set-Content`, `Out-File`, `New-Item`, PS/Python scripts), and never fall back to them when a `d365fo` call fails. A failed read-only lookup (`METHOD_NOT_FOUND`, `*_NOT_FOUND`, `BAD_INPUT`) is a probe — recover with another supported read as described in *Discovery and failure handling* below. A configuration, validation, bridge or write failure blocks only the affected operation: relay `error.message` / `error.hint` to the user.
 2. **Never use code search / `@workspace` / `file_search` / `grep_search` on AOT XML.** Always `d365fo search`.
 3. **Write X++ in standalone source files, not inside AOT XML.** Validate the source before passing it to supported CLI writers. Refresh the owning model's index after writes when needed; refreshing never authorizes direct XML edits.
 4. **Form writes are pattern-gated.** `d365fo generate form` validates the generated XML against the pattern catalog (FP001–FP010) and **rejects structural violations** while `D365FO_FORM_PATTERN_ENFORCE=true` (default). Consult `d365fo form-pattern spec <Pattern>` for the required tree, and run `d365fo form-pattern validate <file>` on CLI-generated or CLI-modified form XML.
@@ -174,6 +174,26 @@ from the `d365fo agent-prompt` / MCP server instructions.
   Say *"Changes scaffolded. Run `d365fo build` when you're ready."*
 - NEVER hand-edit AOT XML, including method CDATA. Write standalone X++ source, validate it, and use supported CLI/MCP writers. Refresh the index after writes when needed; refreshing does not authorize direct XML edits.
 - NEVER infer the target model from search results — ask.
+
+### Discovery and failure handling
+
+- Discover before use: inspect commands and options with `d365fo schema` or `--help`;
+  inspect an object's methods, fields and signatures with `d365fo get class|table|form`;
+  read declarations and method source with `d365fo read`. Never invent a method name or signature.
+- A failed read-only discovery or usage call is a probe, not a stop: report it in one line, then
+  continue with a grounded alternative. Never repeat an unchanged call, and never ask the user's
+  permission just to correct a read-only discovery command.
+- `METHOD_NOT_FOUND` — read the method list and the base classes (`get class`: `methods`,
+  `inheritedMethods`, `class.extends`). An object-not-found code — verify kind and spelling
+  (`search any`), index freshness (`index status` / `index refresh`) and whether it is a kernel
+  type before concluding it is missing. `BAD_INPUT` — read `schema` or `--help`, correct the call.
+  An unknown error code needs investigation (`error.message`, `error.hint`), not a guess.
+- Configuration, validation, bridge and write failures block the affected operation: relay
+  `error.message` and `error.hint` to the user. Independent supported read-only investigation
+  may continue. Never bypass a validation or write gate, never treat an error as success.
+- Never read, search or edit AOT XML directly, and never use generated `XppSource` as a
+  metadata-discovery workaround — only CLI-returned metadata and X++ source. Never fall back to
+  scripts.
 
 ### Non-negotiable X++ rules
 
@@ -267,6 +287,7 @@ terminal. Its `body` field holds the same text, and it works from any folder.
 | [`coc-extension-authoring`](references/coc-extension-authoring.md) | CoC wrapper rules, `next` placement, signature matching, `[Hookable]`/`[Wrappable]` |
 | [`custom-service-authoring`](references/custom-service-authoring.md) | JSON/SOAP custom service scaffolding |
 | [`data-entity-scaffolding`](references/data-entity-scaffolding.md) | Data entity (`AxDataEntityView`) patterns, OData exposure |
+| [`discovery-and-failure-recovery`](references/discovery-and-failure-recovery.md) | discover before use, recovering from METHOD_NOT_FOUND / *_NOT_FOUND / BAD_INPUT, which failures genuinely block |
 | [`document-attachments`](references/document-attachments.md) | DocuRef, DocuValue, DocuType, DocumentManagement::attachFile, attachment retrieval |
 | [`event-handler-authoring`](references/event-handler-authoring.md) | `[DataEventHandler]`, `[SubscribesTo]`, pre/post handlers |
 | [`form-pattern-scaffolding`](references/form-pattern-scaffolding.md) | FormRun lifecycle, 9 form patterns, Display/Action/Output menu items |

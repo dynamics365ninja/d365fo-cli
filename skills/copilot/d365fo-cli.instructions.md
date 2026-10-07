@@ -155,6 +155,26 @@ from the `d365fo agent-prompt` / MCP server instructions.
 - NEVER hand-edit AOT XML, including method CDATA. Write standalone X++ source, validate it, and use supported CLI/MCP writers. Refresh the index after writes when needed; refreshing does not authorize direct XML edits.
 - NEVER infer the target model from search results — ask.
 
+### Discovery and failure handling
+
+- Discover before use: inspect commands and options with `d365fo schema` or `--help`;
+  inspect an object's methods, fields and signatures with `d365fo get class|table|form`;
+  read declarations and method source with `d365fo read`. Never invent a method name or signature.
+- A failed read-only discovery or usage call is a probe, not a stop: report it in one line, then
+  continue with a grounded alternative. Never repeat an unchanged call, and never ask the user's
+  permission just to correct a read-only discovery command.
+- `METHOD_NOT_FOUND` — read the method list and the base classes (`get class`: `methods`,
+  `inheritedMethods`, `class.extends`). An object-not-found code — verify kind and spelling
+  (`search any`), index freshness (`index status` / `index refresh`) and whether it is a kernel
+  type before concluding it is missing. `BAD_INPUT` — read `schema` or `--help`, correct the call.
+  An unknown error code needs investigation (`error.message`, `error.hint`), not a guess.
+- Configuration, validation, bridge and write failures block the affected operation: relay
+  `error.message` and `error.hint` to the user. Independent supported read-only investigation
+  may continue. Never bypass a validation or write gate, never treat an error as success.
+- Never read, search or edit AOT XML directly, and never use generated `XppSource` as a
+  metadata-discovery workaround — only CLI-returned metadata and X++ source. Never fall back to
+  scripts.
+
 ### Non-negotiable X++ rules
 
 1. NEVER guess method signatures — `d365fo get class <Name>` first.
@@ -242,6 +262,7 @@ yourself for tasks where no such file is (bug investigation, questions, reviews)
 | [`coc-extension-authoring`](coc-extension-authoring.instructions.md) | CoC wrapper rules, `next` placement, signature matching, `[Hookable]`/`[Wrappable]` |
 | [`custom-service-authoring`](custom-service-authoring.instructions.md) | JSON/SOAP custom service scaffolding |
 | [`data-entity-scaffolding`](data-entity-scaffolding.instructions.md) | Data entity (`AxDataEntityView`) patterns, OData exposure |
+| [`discovery-and-failure-recovery`](discovery-and-failure-recovery.instructions.md) | discover before use, recovering from METHOD_NOT_FOUND / *_NOT_FOUND / BAD_INPUT, which failures genuinely block |
 | [`document-attachments`](document-attachments.instructions.md) | DocuRef, DocuValue, DocuType, DocumentManagement::attachFile, attachment retrieval |
 | [`event-handler-authoring`](event-handler-authoring.instructions.md) | `[DataEventHandler]`, `[SubscribesTo]`, pre/post handlers |
 | [`form-pattern-scaffolding`](form-pattern-scaffolding.instructions.md) | FormRun lifecycle, 9 form patterns, Display/Action/Output menu items |

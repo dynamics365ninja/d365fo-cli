@@ -586,6 +586,26 @@ them:
 `notCovered` no longer names entity data sources and enum fields. Index schema v25: the next
 `d365fo index refresh` re-extracts every model that has tables, table extensions or data
 entities. Until then those rows are missing, as before.
+### Fixed — contradictory failure-handling guidance halted agents at the first `METHOD_NOT_FOUND`
+
+- **The guidance contradicted itself.** `SKILL.md` said "If `d365fo` fails, stop and report", the
+  agent prompt and MCP server instructions said a `*_NOT_FOUND` means "stop and ask", and the
+  README / `docs/CAPABILITIES.md` said "report the error to the user and stop" — while the workflow
+  itself depends on discovering methods and recovering from a wrong guess. Agents stopped after a
+  harmless `METHOD_NOT_FOUND` instead of reading the method list and continuing.
+- **One source, one policy.** New topic `discovery-and-failure-recovery` carries a
+  `failure-handling` canon block, emitted into `SKILL.md`, composed into `d365fo agent-prompt` and
+  the MCP `initialize` instructions: discover before use (`schema` / `--help`, `get`, `read`; never
+  invent a method name or signature); treat a failed read-only call as a probe (`METHOD_NOT_FOUND` →
+  methods and base classes; an object-not-found code → kind, spelling, index freshness, kernel
+  type; `BAD_INPUT` → schema / help); only configuration, validation, bridge and write failures
+  block the affected operation, and independent read-only investigation may continue.
+- **Unchanged boundaries.** No direct AOT XML access and no `XppSource` as a metadata workaround,
+  no script fallback, no bypassing validation or write gates, unknown errors are investigated
+  rather than assumed recoverable.
+- `x++-class-authoring`'s "on `ok:false`, stop the task" rule and the README / CAPABILITIES notes
+  were reworded to match. `FailureHandlingGuidanceTests` and the canon tests fail if a surface
+  drifts or the blanket-stop wording returns.
 
 ### Added — `get` reads expose rich AOT metadata: form designs, menus, tiles, query ranges and sorts, entity keys, privilege grants
 
