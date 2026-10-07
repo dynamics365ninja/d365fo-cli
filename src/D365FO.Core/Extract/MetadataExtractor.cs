@@ -1678,6 +1678,9 @@ public sealed class MetadataExtractor
 
     // -------- v11: security policies --------
 
+    // `ConstrainedTable` is the NoYes flag ("the primary table is constrained"); the table itself
+    // is `PrimaryTable`. An omitted member stays null — the provider default applies, which this
+    // offline read cannot know — rather than being guessed here.
     private static ExtractedSecurityPolicy? ParseSecurityPolicy(XDocument doc, string file)
     {
         var root = doc.Root;
@@ -1685,13 +1688,44 @@ public sealed class MetadataExtractor
         var name = Local(root, "Name") ?? Path.GetFileNameWithoutExtension(file);
         return new ExtractedSecurityPolicy(
             name,
-            ConstrainedTable: Local(root, "ConstrainedTable"),
-            PolicyQuery:      Local(root, "Query") ?? Local(root, "PolicyQuery"),
-            OperationType:    Local(root, "Operation") ?? Local(root, "OperationType"),
-            ContextType:      Local(root, "ContextType"),
-            IsEnabled:        !string.Equals(Local(root, "IsEnabled"), "No", StringComparison.OrdinalIgnoreCase),
-            IsMandatory:      string.Equals(Local(root, "IsMandatory"), "Yes", StringComparison.OrdinalIgnoreCase),
-            SourcePath:       file);
+            PrimaryTable:     NullIfEmpty(Local(root, "PrimaryTable")),
+            ConstrainedTable: NullIfEmpty(Local(root, "ConstrainedTable")),
+            PolicyQuery:      NullIfEmpty(Local(root, "Query")),
+            OperationType:    NullIfEmpty(Local(root, "Operation")),
+            ContextType:      NullIfEmpty(Local(root, "ContextType")),
+            ContextString:    NullIfEmpty(Local(root, "ContextString")),
+            RoleName:         NullIfEmpty(Local(root, "RoleName")),
+            Enabled:          NullIfEmpty(Local(root, "Enabled")),
+            UseNotExistJoin:  NullIfEmpty(Local(root, "UseNotExistJoin")),
+            SourcePath:       file)
+        {
+            ConstrainedTables = ParsePolicyConstrainedTables(root),
+        };
+    }
+
+    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private static IReadOnlyList<ExtractedPolicyConstrainedTable> ParsePolicyConstrainedTables(XElement parent)
+    {
+        var container = parent.Elements().FirstOrDefault(x => x.Name.LocalName == "ConstrainedTables");
+        if (container is null) return Array.Empty<ExtractedPolicyConstrainedTable>();
+
+        var nodes = new List<ExtractedPolicyConstrainedTable>();
+        foreach (var node in container.Elements())
+        {
+            var nodeName = NullIfEmpty(Local(node, "Name"));
+            if (nodeName is null) continue;
+            var kind = node.Attributes().FirstOrDefault(a => a.Name.LocalName == "type")?.Value;
+            var colon = kind?.IndexOf(':') ?? -1;
+            if (colon >= 0) kind = kind![(colon + 1)..];
+            nodes.Add(new ExtractedPolicyConstrainedTable(
+                nodeName,
+                NullIfEmpty(Local(node, "Constrained")),
+                NullIfEmpty(Local(node, "TableRelation")),
+                NullIfEmpty(kind) ?? node.Name.LocalName,
+                ParsePolicyConstrainedTables(node)));
+        }
+        return nodes;
     }
 
     // -------- v11: configuration keys --------

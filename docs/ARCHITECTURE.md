@@ -78,7 +78,7 @@ since it cannot reference the net10 Core). Folder names are ground-truthed again
 | SecurityDuty | `AxSecurityDuty` | Privileges |
 | SecurityPrivilege | `AxSecurityPrivilege` | Entry points, and data entity grants as entry points of type `DataEntity` |
 | SecurityRoleExtension, SecurityDutyExtension | `AxSecurityRoleExtension`, `AxSecurityDutyExtension` | Duties and privileges added to the target (`SecurityExtensionGrants`, owned by the extending model) |
-| SecurityPolicy | `AxSecurityPolicy` | ConstrainedTable, PolicyQuery, OperationType, ContextType |
+| SecurityPolicy | `AxSecurityPolicy` | PrimaryTable, ConstrainedTable flag, PolicyQuery, Operation, ContextType, constrained-table tree |
 | ConfigurationKey | `AxConfigurationKey` | ParentKey, LicenseCode, IsEnabled |
 | BusinessEvent | detected in `AxClass` | Category, ContractClass, `[BusinessEvents(...)]` attribute |
 | Tile | `AxTile` | MenuItemName, TileType |
@@ -108,9 +108,11 @@ Commands:
 
 Extensible Data Security (XDS) policies restrict which rows a user can read or write based on the user's security context. They live in `AxSecurityPolicy` directories and are indexed with:
 
-- `Name`, `ConstrainedTable`, `PolicyQuery`, `OperationType` (All / Select / Insert / Update / Delete)
-- `ContextType` (ContextString / RoleName), `ContextValue`
-- `IsEnabled`, `IsMandatory`, `ModelId`
+- `Name`, `PrimaryTable` (the table name), `ConstrainedTable` (a `Yes`/`No` flag), `PolicyQuery`, `Operation` (`Select` / `AllOperations`)
+- `ContextType` (`RoleName` / `ContextString`) with `RoleName` or `ContextString`
+- `Enabled`, `UseNotExistJoin`, `ModelId`, and the recursive constrained-table tree (`SecurityPolicyConstrainedTables`: name, `Constrained` flag, table relation, kind)
+
+Members the provider omits (default-valued) are stored as NULL and reported as undetermined, not defaulted. `get security-policy` reads the bridge first (effective values) and falls back to the index; `security coverage` returns `Unknown` rather than `NotConstrained` when evidence is incomplete.
 
 Commands:
 - `d365fo search security-policy <query>` — find policies by name or constrained table

@@ -48,6 +48,10 @@ namespace D365FO.Bridge
 
         internal JsonObject ReadForm(JsonObject args) { return ReadArtifact(args, "Forms", "form"); }
 
+        // The provider-deserialised AxSecurityPolicy, so the JSON carries the effective value of
+        // every property — including the ones the on-disk XML omits because they equal the default.
+        internal JsonObject ReadSecurityPolicy(JsonObject args) { return ReadArtifact(args, "SecurityPolicies", "security-policy"); }
+
         /// <summary>
         /// Read an artefact and hand back its <b>raw XmlSerializer XML</b> (not the
         /// reflection-based JSON projection <see cref="AxSerializer"/> produces) —

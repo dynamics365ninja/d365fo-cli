@@ -246,16 +246,44 @@ public sealed record ExtractedBusinessEvent(
     string? ContractClass,
     string? SourcePath);
 
-/// <summary>An AxSecurityPolicy (XDS row-level security policy).</summary>
+/// <summary>
+/// An AxSecurityPolicy (XDS row-level security policy).
+/// </summary>
+/// <remarks>
+/// <c>ConstrainedTable</c> is the <c>NoYes</c> flag ("the primary table is constrained"), not a
+/// table name — the table is <c>PrimaryTable</c>. Every property the source file omits is
+/// <c>null</c> (meaning "the metadata provider's default applies"), never a guessed default.
+/// </remarks>
 public sealed record ExtractedSecurityPolicy(
     string Name,
+    string? PrimaryTable,
     string? ConstrainedTable,
     string? PolicyQuery,
     string? OperationType,
     string? ContextType,
-    bool IsEnabled,
-    bool IsMandatory,
-    string? SourcePath);
+    string? ContextString,
+    string? RoleName,
+    string? Enabled,
+    string? UseNotExistJoin,
+    string? SourcePath)
+{
+    /// <summary>The <c>ConstrainedTables</c> tree, in document order.</summary>
+    public IReadOnlyList<ExtractedPolicyConstrainedTable> ConstrainedTables { get; init; } =
+        Array.Empty<ExtractedPolicyConstrainedTable>();
+}
+
+/// <summary>One node of a policy's <c>ConstrainedTables</c> tree.</summary>
+/// <param name="Name">Table or entity the policy reaches.</param>
+/// <param name="Constrained"><c>Yes</c>/<c>No</c> as written, or null when omitted.</param>
+/// <param name="TableRelation">Relation used to reach this node, when present.</param>
+/// <param name="Kind">The element's <c>i:type</c> (local name), when present.</param>
+/// <param name="Children">Nodes reached through this one.</param>
+public sealed record ExtractedPolicyConstrainedTable(
+    string Name,
+    string? Constrained,
+    string? TableRelation,
+    string? Kind,
+    IReadOnlyList<ExtractedPolicyConstrainedTable> Children);
 
 /// <summary>An AxConfigurationKey gating feature availability.</summary>
 public sealed record ExtractedConfigurationKey(
