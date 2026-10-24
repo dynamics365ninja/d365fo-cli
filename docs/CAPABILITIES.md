@@ -112,6 +112,18 @@ Two findings, deliberately kept apart:
 - **Uncovered** families are where the tool is merely *narrow* — an AOT folder it was never built
   to handle. On a real installation that is dozens of entries (40 of 83 on the box this was
   written against), so it is off by default and never fails the command.
+- **Index coverage** is the third finding: models present under the packages roots that the index
+  never extracted are reported as an `index-coverage` gap, so a partial index no longer reads as
+  clean. The result also lists `inspected` and `notInspected`; when part of the check cannot run
+  (for example no packages root) `partial` is true and the verdict says it is not a clean bill of
+  health. Object-level contents are never compared with disk.
+- `index status` shows the same `coverage`, warns `partial-index` with a remediation, and explains
+  that `staleness.truncated` only means the modification-time scan stopped at 5000 files — it says
+  nothing about index completeness. Staleness now watches the configured custom models, including
+  those inside a package folder, instead of a capped scan of the whole packages root.
+- `index extract --model <NAME>` matches a model folder **or a package name** (`ApplicationSuite`
+  expands to its models); a filter matching nothing fails with `MODEL_NOT_FOUND` instead of
+  succeeding with zero models.
 
 The fix for a gap is to regenerate the named catalog on the installation that produced it
 (`scripts/emit-form-patterns.ps1`, `scripts/emit-metadata-contracts.ps1`), not to hand-add an entry.

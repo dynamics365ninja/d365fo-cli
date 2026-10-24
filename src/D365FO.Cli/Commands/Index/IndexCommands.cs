@@ -77,7 +77,7 @@ public sealed class IndexStatusCommand : Command<IndexStatusCommand.Settings>
                 roots.AddRange(cfg.CustomPackagesPaths);
                 if (roots.Count > 0)
                 {
-                    staleness = IndexStaleness.Check(repo, roots);
+                    staleness = IndexStaleness.Check(repo, roots, cfg.CustomModels);
                     departed = IndexPrune.Find(repo, roots);
                 }
             }
@@ -94,6 +94,26 @@ public sealed class IndexStatusCommand : Command<IndexStatusCommand.Settings>
             warnings.Add($"departed-models: {departed.Departed.Count} indexed model(s) no longer under any configured root "
                 + $"({string.Join(", ", departed.Departed.Select(d => d.Model))}). {IndexPrune.PruneHint}");
 
+        IndexCoverageResult? coverage = null;
+        if (exists && statusWarning is null)
+        {
+            try
+            {
+                var coverageRoots = new List<string>();
+                if (!string.IsNullOrEmpty(cfg.PackagesPath)) coverageRoots.Add(cfg.PackagesPath!);
+                coverageRoots.AddRange(cfg.CustomPackagesPaths);
+                coverage = IndexCoverage.Compute(RepoFactory.Create(), coverageRoots);
+            }
+            catch (Exception ex)
+            {
+                warnings.Add($"coverage-unchecked: {ex.Message}");
+            }
+        }
+        if (coverage is { IsComplete: false })
+            warnings.Add($"partial-index: {coverage.MissingCount} of {coverage.ModelsOnDisk} model(s) on disk are not indexed " +
+                         $"(e.g. {string.Join(", ", coverage.MissingModels.Take(5))}). Run `d365fo index refresh` or " +
+                         "`d365fo index extract --model <MODEL>` (a model or package name).");
+
         var result = ToolResult<object>.Success(new
         {
             databasePath = cfg.DatabasePath,
@@ -105,6 +125,14 @@ public sealed class IndexStatusCommand : Command<IndexStatusCommand.Settings>
             customModels = cfg.CustomModels,
             labelLanguages = cfg.LabelLanguages,
             counts,
+            coverage = coverage is null ? null : new
+            {
+                modelsOnDisk = coverage.ModelsOnDisk,
+                modelsIndexed = coverage.ModelsIndexed,
+                missingCount = coverage.MissingCount,
+                missingModels = coverage.MissingModels,
+                complete = coverage.IsComplete,
+            },
             staleness = staleness is null ? null : new
             {
                 isStale = staleness.IsStale,
@@ -115,6 +143,9 @@ public sealed class IndexStatusCommand : Command<IndexStatusCommand.Settings>
                 scannedFiles = staleness.ScannedFiles,
                 truncated = staleness.Truncated,
                 staleModels = staleness.StaleModels is { Count: > 0 } ? staleness.StaleModels : null,
+                truncatedMeaning = staleness.Truncated
+                    ? $"The modification-time scan stopped at {IndexStaleness.MaxScannedFiles} files. It says nothing about whether the index is complete — see `coverage`."
+                    : null,
             },
             departedModels = departed is { Departed.Count: > 0 }
                 ? departed.Departed.Select(d => new { model = d.Model, isCustom = d.IsCustom, indexedFolder = d.IndexedFolder, reason = d.Reason })
@@ -140,7 +171,7 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
         public string? DatabasePath { get; init; }
 
         [CommandOption("--model <NAME>")]
-        [System.ComponentModel.Description("Limit extraction to a single model folder (optional).")]
+        [System.ComponentModel.Description("Limit extraction to one model folder, or to every model of one package (e.g. `Foundation`, or the package `ApplicationSuite`). Optional.")]
         public string? OnlyModel { get; init; }
 
         [CommandOption("--since <ISO8601>")]
@@ -274,6 +305,17 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
         // Deduplicate: the same model folder reached from two roots is extracted once. Compared
         // by resolved path, because the packages root often links to a custom root's folders.
         modelDirs = IndexSync.DistinctModelDirs(modelDirs);
+
+        // A filter that matches nothing used to "succeed" with zero models — indistinguishable
+        // from a healthy extract, and the reason a package name passed to --model looked like a no-op.
+        if (modelDirs.Count == 0 && !string.IsNullOrWhiteSpace(onlyModel))
+        {
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(
+                "MODEL_NOT_FOUND",
+                $"--model '{onlyModel}' matched no model or package under the packages root(s).",
+                "Pass a model folder name (e.g. Foundation) or a package name (e.g. ApplicationSuite); " +
+                "`d365fo index status` lists missing models under coverage.missingModels."));
+        }
 
         // Largest models first: with bounded parallelism, starting the big
         // models (ApplicationSuite & co.) early shortens the overall makespan —

@@ -35,10 +35,19 @@ public sealed record CrossCheckReport(
     IReadOnlyList<CatalogGap> Gaps,
     IReadOnlyList<UncoveredFamily> Uncovered,
     IReadOnlyList<UnusedCatalogEntry> Unused,
-    long ObjectsConsidered)
+    long ObjectsConsidered,
+    IReadOnlyList<string>? Inspected = null,
+    IReadOnlyList<string>? NotInspected = null,
+    IndexCoverageResult? Coverage = null)
 {
-    /// <summary>Nothing the installation uses is missing from a catalog that claims to cover it.</summary>
+    /// <summary>Nothing the installation uses is missing from a catalog or the index.</summary>
     public bool Clean => Gaps.Count == 0;
+
+    /// <summary>
+    /// A clean verdict only covers <see cref="Inspected"/>. True when part of the check could not run,
+    /// so "clean" must not be read as "everything is fine".
+    /// </summary>
+    public bool Partial => NotInspected is { Count: > 0 };
 }
 
 /// <summary>
@@ -88,25 +97,62 @@ public static class CatalogCrossCheck
     public const string ObjectTypeCatalog = "object-types";
     public const string ContractCatalog = "metadata-contracts";
 
+    public const string IndexCoverageCatalog = "index-coverage";
+
     /// <summary>Run every cross-check.</summary>
     /// <param name="repo">The index, for what the extractor actually saw.</param>
     /// <param name="packagesPath">
     /// A packages root to sweep for AOT folders. Skipped when null or absent — the form-pattern
     /// half still runs, because it needs only the index.
     /// </param>
-    public static CrossCheckReport Run(MetadataRepository repo, string? packagesPath = null)
+    /// <param name="extraPackagesPaths">Additional roots (custom/UDE) included in the index-coverage sweep.</param>
+    public static CrossCheckReport Run(
+        MetadataRepository repo, string? packagesPath = null, IReadOnlyCollection<string>? extraPackagesPaths = null)
     {
         ArgumentNullException.ThrowIfNull(repo);
 
         var gaps = new List<CatalogGap>();
         var uncovered = new List<UncoveredFamily>();
         var unused = new List<UnusedCatalogEntry>();
+        var inspected = new List<string>();
+        var notInspected = new List<string>();
         long considered = 0;
 
+        inspected.Add("form-patterns: patterns of indexed forms vs the form-pattern registry");
         considered += CheckFormPatterns(repo, gaps, unused);
+
+        if (string.IsNullOrWhiteSpace(packagesPath) || !Directory.Exists(packagesPath))
+        {
+            notInspected.Add("aot-folders: no packages root available (set D365FO_PACKAGES_PATH or pass --packages)");
+            notInspected.Add("index-coverage: no packages root available, so models on disk could not be compared with the index");
+            return new CrossCheckReport(gaps, uncovered, unused, considered, inspected, notInspected, null);
+        }
+
+        inspected.Add("aot-folders: AOT folder families on disk vs the object-type and contract catalogs");
         considered += CheckAotFolders(packagesPath, gaps, uncovered);
 
-        return new CrossCheckReport(gaps, uncovered, unused, considered);
+        var roots = new List<string> { packagesPath! };
+        if (extraPackagesPaths is not null) roots.AddRange(extraPackagesPaths);
+        IndexCoverageResult? coverage = null;
+        try { coverage = IndexCoverage.Compute(repo, roots); }
+        catch (Exception) { /* reported below as not inspected */ }
+
+        if (coverage is null)
+        {
+            notInspected.Add("index-coverage: could not compare models on disk with the index");
+        }
+        else
+        {
+            inspected.Add($"index-coverage: {coverage.ModelsOnDisk} model folder(s) on disk vs the index");
+            if (!coverage.IsComplete)
+                gaps.Add(new CatalogGap(
+                    IndexCoverageCatalog, $"{coverage.MissingCount} model(s) not indexed", coverage.MissingCount,
+                    "The index lacks model(s) that exist on disk (" + string.Join(", ", coverage.MissingModels.Take(10)) +
+                    (coverage.MissingCount > 10 ? ", ..." : "") + "), so lookups of their objects answer NOT_FOUND from the index. " +
+                    "Run `d365fo index refresh`, or `d365fo index extract --model <MODEL>`; --model takes a model OR a package name."));
+        }
+
+        return new CrossCheckReport(gaps, uncovered, unused, considered, inspected, notInspected, coverage);
     }
 
     /// <summary>

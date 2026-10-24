@@ -237,7 +237,8 @@ public static class IndexSync
             ? null
             : roots
                 .Where(r => !string.IsNullOrWhiteSpace(r) && Directory.Exists(r))
-                .SelectMany(r => EnumerateModelDirs(r!, model))
+                .SelectMany(r => EnumerateModelDirs(r!, null))
+                .Where(d => string.Equals(Path.GetFileName(d), model, StringComparison.OrdinalIgnoreCase))
                 .FirstOrDefault();
 
     /// <summary>
@@ -343,7 +344,8 @@ public static class IndexSync
                 if (MetadataExtractor.IsFormAdaptorPackage(Path.GetFileName(model))) continue;
                 // Name first: it costs nothing, and narrows a one-model lookup to one listing.
                 if (onlyModel is { Length: > 0 } only &&
-                    !string.Equals(Path.GetFileName(model), only, StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(Path.GetFileName(model), only, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(Path.GetFileName(pkg), only, StringComparison.OrdinalIgnoreCase))
                     continue;
                 if (!ObjectTypeRegistry.IsModelDirectory(model)) continue;
                 yield return model;

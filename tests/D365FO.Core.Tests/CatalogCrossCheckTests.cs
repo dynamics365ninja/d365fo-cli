@@ -131,7 +131,64 @@ public sealed class CatalogCrossCheckTests : IDisposable
         var report = CatalogCrossCheck.Run(_repo, _packages);
 
         Assert.Empty(report.Uncovered);
-        Assert.Empty(report.Gaps);
+        // The folder is a model on disk the (empty) index never extracted — a coverage gap, not a catalog gap.
+        Assert.DoesNotContain(report.Gaps, g => g.Catalog != CatalogCrossCheck.IndexCoverageCatalog);
+    }
+
+    [Fact]
+    public void A_model_on_disk_the_index_never_extracted_is_a_coverage_gap_and_not_clean()
+    {
+        SeedAotFolder("ConFleet", "AxTable");
+        SeedAotFolder("ConOther", "AxClass");
+        _repo.ApplyExtract(ExtractBatch.Empty("ConFleet"));
+
+        var report = CatalogCrossCheck.Run(_repo, _packages);
+
+        var gap = Assert.Single(report.Gaps);
+        Assert.Equal(CatalogCrossCheck.IndexCoverageCatalog, gap.Catalog);
+        Assert.Contains("ConOther", gap.Detail);
+        Assert.Contains("index refresh", gap.Detail);
+        Assert.False(report.Clean);
+        Assert.Equal(1, report.Coverage!.MissingCount);
+        Assert.Equal(2, report.Coverage.ModelsOnDisk);
+    }
+
+    [Fact]
+    public void A_fully_indexed_installation_is_clean_with_declared_scope()
+    {
+        SeedAotFolder("ConFleet", "AxTable");
+        _repo.ApplyExtract(ExtractBatch.Empty("ConFleet"));
+
+        var report = CatalogCrossCheck.Run(_repo, _packages);
+
+        Assert.True(report.Clean);
+        Assert.False(report.Partial);
+        Assert.Contains(report.Inspected!, s => s.StartsWith("index-coverage"));
+    }
+
+    [Fact]
+    public void Without_a_packages_root_clean_is_flagged_partial_not_a_bill_of_health()
+    {
+        var report = CatalogCrossCheck.Run(_repo, null);
+
+        Assert.True(report.Clean);
+        Assert.True(report.Partial);
+        Assert.Contains(report.NotInspected!, s => s.StartsWith("index-coverage"));
+    }
+
+    [Fact]
+    public void Extract_model_filter_accepts_a_package_name()
+    {
+        Directory.CreateDirectory(Path.Combine(_packages, "SuitePkg", "ModelA", "AxTable"));
+        Directory.CreateDirectory(Path.Combine(_packages, "SuitePkg", "ModelB", "AxClass"));
+        Directory.CreateDirectory(Path.Combine(_packages, "OtherPkg", "ModelC", "AxTable"));
+
+        var byPackage = IndexSync.EnumerateModelDirs(_packages, "SuitePkg").Select(Path.GetFileName).OrderBy(n => n).ToArray();
+        var byModel = IndexSync.EnumerateModelDirs(_packages, "ModelC").Select(Path.GetFileName).ToArray();
+
+        Assert.Equal(new[] { "ModelA", "ModelB" }, byPackage);
+        Assert.Equal(new[] { "ModelC" }, byModel);
+        Assert.Empty(IndexSync.EnumerateModelDirs(_packages, "Nope"));
     }
 
     [Fact]
