@@ -251,7 +251,7 @@ flowchart LR
 > |---|---|---|
 > | `.github/skills/d365fo-cli/` | SKILL.md + 43 topic references, loaded on demand | **the default** — cheapest by far (see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md)), the agent decides when it is relevant |
 > | `.github/instructions/*.instructions.md` | the same 43 topics as per-file rules with `applyTo` globs | when you want rules to fire deterministically by file pattern, or your Copilot build doesn't discover skills |
-> | `.github/copilot-instructions.md` | the pre-skill single always-on file | **retired.** The skill replaced it; delete it if an older install left one behind |
+> | `.github/copilot-instructions.md` | always-on project policies, or legacy bundled guidance | Retain project-specific policies; remove only reviewed, duplicated tooling guidance |
 >
 > The first two coexist — they do not clobber each other — but running both means paying for the instruction files in every request. Start with the skill alone.
 
@@ -315,6 +315,16 @@ Reference the `skills/anthropic/*/SKILL.md` files from your session prompt or `A
 ```
 
 `d365fo-cli-mcp` is the bundled JSON-RPC 2.0 adapter that exposes 32 consolidated, discriminator-based tools backed by the same SQLite index and bridge. Useful for hosts without a shell tool — see [ARCHITECTURE.md#mcp-coexistence](ARCHITECTURE.md#mcp-coexistence).
+
+CLI and MCP knowledge is embedded at build time; copied agent skills are separate
+snapshots. After a tooling update, publish both executables, rerun
+`scripts\Install-D365FoCopilotSkills.ps1` or `scripts\Install-D365FoClaudeSkills.ps1`
+for each project, and refresh any personal skill copy. Restart the MCP server and
+start a new chat so old processes/context do not retain old guidance. Legacy MCP
+initialization publishes the shared rule canon; the default SDK initialization
+publishes compact routing guidance and serves detailed rules through knowledge tools.
+Use supported writers for AOT changes, including method CDATA;
+validate standalone X++ before writing and verify the resulting metadata afterward.
 
 ### Verify
 

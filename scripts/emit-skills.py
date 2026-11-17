@@ -122,6 +122,10 @@ TOPIC_LINK_FORMAT = {
 }
 
 
+def anthropic_skill_name(topic_id: str) -> str:
+    return topic_id.replace("++", "pp")
+
+
 def rewrite_topic_links(body: str, target: str, topic_ids: set[str]) -> str:
     """
     Point `](<id>.md)` links at the file that topic becomes in `target`.
@@ -135,7 +139,9 @@ def rewrite_topic_links(body: str, target: str, topic_ids: set[str]) -> str:
     def repl(m: re.Match) -> str:
         if m.group(1) not in topic_ids:
             return m.group(0)
-        return "](" + fmt.format(id=m.group(1)) + (m.group(2) or "") + ")"
+        topic_id = m.group(1)
+        link_id = anthropic_skill_name(topic_id) if target == "anthropic" else topic_id
+        return "](" + fmt.format(id=link_id) + (m.group(2) or "") + ")"
 
     return TOPIC_LINK_RX.sub(repl, body)
 
@@ -172,12 +178,13 @@ def emit_copilot(meta: dict, body: str, out_dir: Path) -> Path:
 
 def emit_anthropic(meta: dict, body: str, out_dir: Path) -> Path:
     sid = meta["id"]
-    lines = ["---", f"name: {sid}", f"description: {yaml_scalar(meta['description'])}"]
+    name = anthropic_skill_name(sid)
+    lines = ["---", f"name: {name}", f"description: {yaml_scalar(meta['description'])}"]
     if "appliesWhen" in meta:
         lines.append(f"applies_when: {yaml_scalar(meta['appliesWhen'])}")
     lines.append("---\n")
     fm = "\n".join(lines)
-    dir_ = out_dir / sid
+    dir_ = out_dir / name
     dir_.mkdir(parents=True, exist_ok=True)
     path = dir_ / "SKILL.md"
     path.write_text(fm + body, encoding="utf-8")
@@ -219,7 +226,7 @@ def replace_region(text: str, name: str, body: str) -> str:
 # the Claude router links the sibling topic skill.
 SKILL_MD_ROW = {
     "d365fo-cli": ("| Resource file | Covers |", "| [`{id}`](references/{id}.md) | {covers} |"),
-    "anthropic": ("| Skill | Covers |", "| [`{id}`](../{id}/SKILL.md) | {covers} |"),
+    "anthropic": ("| Skill | Covers |", "| [`{id}`](../{skill_name}/SKILL.md) | {covers} |"),
     "copilot": ("| Instruction file | Covers |", "| [`{id}`]({id}.instructions.md) | {covers} |"),
 }
 
@@ -231,7 +238,7 @@ def emit_skill_md(topics: list[dict], canon: dict[str, str], path: Path, target:
 
     header, row = SKILL_MD_ROW[target]
     rows = [header, "|---|---|"]
-    rows += [row.format(id=t["id"], covers=t["covers"]) for t in topics]
+    rows += [row.format(id=t["id"], skill_name=anthropic_skill_name(t["id"]), covers=t["covers"]) for t in topics]
 
     blocks = []
     for canon_id, heading in SKILL_CANON:
