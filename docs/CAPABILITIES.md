@@ -11,8 +11,9 @@ Full reference of what the tool provides. For setup see [SETUP.md](SETUP.md), fo
 Reference validation checks kernel enum member names against the metadata-provider
 catalog when available, through one bridge connection and one time budget per
 validation run. A member the catalog does not list is an error. When the catalog cannot
-answer (bridge off or missing, timeout, provider unavailable, `READ_FAILED`, enum not
-found) kernel members are reported as unverified warnings, not as proven references.
+answer (bridge off or missing, startup or transport failure, timeout, provider
+unavailable, `READ_FAILED`, enum not found) kernel members are reported as unverified
+warnings, not as proven references.
 AOT enum handling remains compatible with extension-added values. Label validation
 accepts indexed keys stored as full label tokens as well as bare keys.
 

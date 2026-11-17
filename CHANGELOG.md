@@ -30,9 +30,9 @@ not checked against the indexed values, so values added by enum extensions still
 - **A member the catalog does not list is an `unknown-enum-member` error.** An enum the catalog
   knows with no members rejects every member.
 - **When the catalog cannot answer, the member is an `unverified-enum-member` warning**, not an
-  error and not a verified reference: bridge off or missing, a timeout, the metadata provider
-  unavailable, `READ_FAILED`, or the enum not found. A name that is neither indexed, allow-listed
-  nor known to the catalog is still an `unknown-type` error.
+  error and not a verified reference: bridge off or missing, startup or transport failure, a
+  timeout, the metadata provider unavailable, `READ_FAILED`, or the enum not found. A name that
+  is neither indexed, allow-listed nor known to the catalog is still an `unknown-type` error.
 - **One bridge per validation run.** Every kernel enum in the code is read through the same bridge
   client, under one 90 s budget for the run; once the bridge proves unavailable, the remaining
   names are not tried. A client per name could wait out a cold start for each.

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using D365FO.Core.Bridge;
@@ -64,21 +65,25 @@ internal sealed class EnumMemberCatalog : IDisposable
         var remaining = budget - elapsed.Elapsed;
         if (remaining <= TimeSpan.Zero) return Unavailable();
 
-        if (!started)
-        {
-            started = true;
-            client = clientFactory();
-        }
-        if (client is null) return Unavailable();
-
         JsonObject? reply;
         try
         {
+            if (!started)
+            {
+                started = true;
+                client = clientFactory();
+            }
+            if (client is null) return Unavailable();
+
             using var cancel = new CancellationTokenSource(remaining);
             reply = client.SendAsync("readEnum", new JsonObject { ["name"] = enumName }, cancel.Token)
                 .GetAwaiter().GetResult();
         }
         catch (BridgeException)
+        {
+            return Unavailable();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
         {
             return Unavailable();
         }

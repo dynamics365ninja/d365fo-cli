@@ -208,6 +208,74 @@ public sealed class EnumMemberCatalogTests : IDisposable
     }
 
     [Fact]
+    public void Bridge_start_failure_leaves_members_unverified_and_is_not_retried()
+    {
+        var executable = Path.GetTempFileName();
+        try
+        {
+            _repo.EnumCatalogClientFactory = () =>
+            {
+                _starts++;
+                var client = new BridgeClient(new BridgeOptions { ExecutablePath = executable });
+                _clients.Add(client);
+                return client;
+            };
+
+            var result = ReferenceResolver.Resolve("if (NoYes::Yes && SortOrder::Ascending) return;", _repo);
+
+            Assert.Equal(1, _starts);
+            Assert.Equal(2, result.Violations.Count(v => v.Kind == "unverified-enum-member" && v.Severity == "warning"));
+        }
+        finally
+        {
+            File.Delete(executable);
+        }
+    }
+
+    [Fact]
+    public void Broken_bridge_pipe_leaves_members_unverified_and_is_not_retried()
+    {
+        var writer = new BrokenPipeWriter();
+        _repo.EnumCatalogClientFactory = () =>
+        {
+            _starts++;
+            var client = new BridgeClient(writer, new StringReader(""));
+            _clients.Add(client);
+            return client;
+        };
+
+        var result = ReferenceResolver.Resolve("if (NoYes::Yes && SortOrder::Ascending) return;", _repo);
+
+        Assert.Equal(1, _starts);
+        Assert.Equal(1, writer.Attempts);
+        Assert.Equal(2, result.Violations.Count(v => v.Kind == "unverified-enum-member" && v.Severity == "warning"));
+    }
+
+    [Fact]
+    public void Bridge_factory_access_failure_is_not_retried()
+    {
+        _repo.EnumCatalogClientFactory = () =>
+        {
+            _starts++;
+            throw new UnauthorizedAccessException("Bridge access denied.");
+        };
+
+        var result = ReferenceResolver.Resolve("if (NoYes::Yes && SortOrder::Ascending) return;", _repo);
+
+        Assert.Equal(1, _starts);
+        Assert.Equal(2, result.Violations.Count(v => v.Kind == "unverified-enum-member" && v.Severity == "warning"));
+    }
+
+    [Fact]
+    public void Unexpected_bridge_factory_failure_propagates()
+    {
+        _repo.EnumCatalogClientFactory = () => throw new InvalidOperationException("Unexpected failure.");
+
+        Assert.Throws<InvalidOperationException>(
+            () => ReferenceResolver.Resolve("if (NoYes::Yes) return;", _repo));
+    }
+
+    [Fact]
     public void Exhausted_budget_does_not_start_the_bridge()
     {
         using var catalog = new EnumMemberCatalog(() => { _starts++; return null; }, ownsClient: false, TimeSpan.Zero);
@@ -215,6 +283,17 @@ public sealed class EnumMemberCatalogTests : IDisposable
         Assert.Null(catalog.MemberNames("NoYes"));
         Assert.Null(catalog.MemberNames("SortOrder"));
         Assert.Equal(0, _starts);
+    }
+
+    private sealed class BrokenPipeWriter : TextWriter
+    {
+        public int Attempts { get; private set; }
+        public override Encoding Encoding => Encoding.UTF8;
+        public override void WriteLine(string? value)
+        {
+            Attempts++;
+            throw new IOException("Broken bridge pipe.");
+        }
     }
 
     private sealed class RequestWriter(ReplyReader reader) : TextWriter

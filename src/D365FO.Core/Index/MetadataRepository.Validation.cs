@@ -96,7 +96,8 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
     /// and one time budget; outside it each call opens and closes its own.
     /// A null result means neither source could authoritatively identify the enum: it is not
     /// there (NOT_FOUND), it could not be read (READ_FAILED), or the bridge is off, missing,
-    /// timed out or reports its metadata provider unavailable. <see cref="ReferenceResolver"/>
+    /// cannot start, loses its transport, times out or reports its metadata provider unavailable.
+    /// <see cref="ReferenceResolver"/>
     /// turns null into an <c>unverified-enum-member</c> warning for a kernel enum and keeps
     /// <c>unknown-type</c> as an error for any other name; a member missing from a list that was
     /// read is an <c>unknown-enum-member</c> error.
