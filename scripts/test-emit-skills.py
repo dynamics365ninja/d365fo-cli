@@ -187,11 +187,12 @@ if shell:
         legacy = installed / "x++-class-authoring" / "SKILL.md"
         legacy.parent.mkdir(parents=True)
         current = output / "anthropic" / "xpp-class-authoring" / "SKILL.md"
-        legacy.write_text(current.read_text(encoding="utf-8").replace(
-            "name: xpp-class-authoring", "name: x++-class-authoring", 1), encoding="utf-8")
+        legacy_text = current.read_text(encoding="utf-8").replace(
+            "name: xpp-class-authoring", "name: x++-class-authoring", 1)
+        legacy.write_text(legacy_text, encoding="utf-8")
         unrelated = installed / "unrelated" / "SKILL.md"
         unrelated.parent.mkdir()
-        unrelated_text = "---\nname: unrelated\ndescription: Project policy.\n---\nKeep this policy.\n"
+        unrelated_text = "---\nname: unrelated\ndescription: Use d365fo for project policy.\n---\nKeep this policy.\n"
         unrelated.write_text(unrelated_text, encoding="utf-8")
         result = subprocess.run(
             [shell, "-NoProfile", "-File", str(emit.ROOT / "scripts" / "Install-D365FoClaudeSkills.ps1"),
@@ -199,7 +200,9 @@ if shell:
             capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
-        assert not legacy.parent.exists(), "Installer left the retired x++ topic folder"
+        assert unrelated.is_file(), "Installer removed an unrelated project skill"
+        assert legacy.read_text(encoding="utf-8") == legacy_text
+        assert "x++-class-authoring" in result.stdout + result.stderr
         assert frontmatter.check(installed / "xpp-class-authoring" / "SKILL.md") == []
         assert unrelated.read_text(encoding="utf-8") == unrelated_text
         assert (installed / "d365fo-cli" / "SKILL.md").is_file()

@@ -491,9 +491,10 @@ text edit skips validation and leaves the index stale for the next read.
   editing AOT XML or its CDATA; validate standalone X++ before writing.
 - **Claude skill names are valid.** A skill `name` allows only lowercase letters, digits and
   hyphens, so `x++-class-authoring` did not load. Generated Anthropic skills and their directories
-  write `++` as `pp`; topic ids and the other targets are unchanged. Rerunning
-  `Install-D365FoClaudeSkills.ps1` removes the old folder. `check-skill-frontmatter.py` now checks
-  the name format and that it matches its directory.
+  write `++` as `pp`; topic ids and the other targets are unchanged.
+  `Install-D365FoClaudeSkills.ps1` warns about the old folder for manual review and no longer
+  deletes other skills based on their contents. `check-skill-frontmatter.py` now checks the name
+  format and that it matches its directory.
 - **Legacy instruction files are reviewed, not deleted.** The installer and `docs/SETUP.md` no
   longer tell users to delete `.github/copilot-instructions.md`, which often holds project policy.
 

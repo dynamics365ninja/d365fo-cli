@@ -17,10 +17,9 @@
     regenerates it first, using whichever host is available: pwsh, Windows
     PowerShell, or python.
 
-    Skill folders in the target that no longer exist upstream are removed, so a
-    renamed or retired topic does not linger and keep feeding the agent guidance
-    this version of the corpus has dropped. Only folders this script owns are
-    considered: any other skill in .claude/skills/ is left alone.
+    Other skill folders are left alone because previously installed topics have
+    no reliable ownership marker. Review and remove obsolete bundled skills
+    manually; the script warns about the renamed x++-class-authoring topic.
 
     Re-run after pulling updates to d365fo-cli to keep the skills current.
 
@@ -138,17 +137,10 @@ foreach ($dir in $skillDirs) {
     $copied++
 }
 
-# -- Prune skills that no longer exist upstream --------------------------------
-# Only folders that look like ours (they carry a SKILL.md we previously wrote and
-# match an upstream naming) are considered - an unrelated skill in the same folder
-# must survive.
-$expected = @($skillDirs | ForEach-Object { $_.Name })
-$stale = @(Get-ChildItem -Path $dstRoot -Directory -ErrorAction SilentlyContinue |
-           Where-Object { $expected -notcontains $_.Name -and (Test-Path (Join-Path $_.FullName 'SKILL.md')) } |
-           Where-Object { (Get-Content (Join-Path $_.FullName 'SKILL.md') -TotalCount 40) -match 'd365fo ' })
-foreach ($d in $stale) {
-    Remove-Item -Path $d.FullName -Recurse -Force
-    Write-Host "[--] removed stale skill $($d.Name)"
+# -- Warn about the renamed topic without deleting project-owned files ----------
+$legacy = Join-Path $dstRoot 'x++-class-authoring'
+if (Test-Path -LiteralPath (Join-Path $legacy 'SKILL.md') -PathType Leaf) {
+    Write-Warning "Legacy x++-class-authoring skill remains at '$legacy'. Review and remove it manually if it was installed by d365fo-cli."
 }
 
 Write-Host ""
