@@ -8,6 +8,14 @@ Full reference of what the tool provides. For setup see [SETUP.md](SETUP.md), fo
 
 ## Index
 
+Reference validation checks kernel enum member names against the metadata-provider
+catalog when available, through one bridge connection and one time budget per
+validation run. A member the catalog does not list is an error. When the catalog cannot
+answer (bridge off or missing, timeout, provider unavailable, `READ_FAILED`, enum not
+found) kernel members are reported as unverified warnings, not as proven references.
+AOT enum handling remains compatible with extension-added values. Label validation
+accepts indexed keys stored as full label tokens as well as bare keys.
+
 The SQLite index (`$D365FO_INDEX_DB`) stores AOT metadata extracted from `PackagesLocalDirectory`. It covers 22 AOT object types and is populated by `d365fo index extract`.
 
 By default the index stores object/method *metadata* only — method bodies (the X++ source) are parsed for lint flags and then discarded; the canonical source stays in the AOT XML on disk. Pass `--index-source` to additionally full-text index method bodies into `MethodSourceFts` (see below). The choice is remembered per model: a later `index extract`, `index refresh` or `index sync` that passes neither `--index-source` nor `--no-index-source` keeps each model as its last extract left it, so the post-write `index refresh --model <Model>` no longer drops the model from `find refs`.

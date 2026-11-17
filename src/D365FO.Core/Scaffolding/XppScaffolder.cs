@@ -2023,13 +2023,13 @@ public static class XppScaffolder
         var exact = e switch
         {
             "integer" or "int"                                      => "Int",
-            "int64" or "recid"                                      => "Int64",
+            "int64" or "recid" or "refrecid"                         => "Int64",
             "amount" or "amountmst" or "qty" or "weight" or "real"  => "Real",
             "date" or "transdate"                                   => "Date",
             "utcdatetime" or "transdatetime"                        => "UtcDateTime",
             "noyes" or "noyesid" or "boolean"                       => "Enum",
             "timeofday" or "time"                                   => "Time",
-            "guid"                                                   => "Guid",
+            "guid" or "sysguid"                                      => "Guid",
             "container"                                              => "Container",
             _                                                        => null,
         };

@@ -1,4 +1,5 @@
-﻿using D365FO.Core.Validation;
+﻿using D365FO.Core.Bridge;
+using D365FO.Core.Validation;
 using Dapper;
 
 namespace D365FO.Core.Index;
@@ -53,6 +54,62 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
         return conn.ExecuteScalar<long>(
             "SELECT COUNT(1) FROM MenuItems WHERE Name = @name COLLATE NOCASE LIMIT 1",
             new { name }) > 0;
+    }
+
+    /// <summary>
+    /// Test seam for the provider catalog: when set, it supplies the bridge client the enum
+    /// catalog reads through instead of spawning <c>D365FO.Bridge.exe</c>; the caller owns the
+    /// client. Returning null stands for an unavailable bridge.
+    /// </summary>
+    internal Func<BridgeClient?>? EnumCatalogClientFactory { get; set; }
+
+    private readonly AsyncLocal<EnumMemberCatalog?> _enumCatalog = new();
+
+    /// <inheritdoc />
+    public IDisposable? BeginEnumMemberScope()
+    {
+        if (_enumCatalog.Value is not null) return null;
+        var catalog = NewEnumCatalog();
+        _enumCatalog.Value = catalog;
+        return new EnumCatalogScope(this, catalog);
+    }
+
+    private EnumMemberCatalog NewEnumCatalog()
+        => EnumCatalogClientFactory is { } factory
+            ? new EnumMemberCatalog(factory, ownsClient: false)
+            : EnumMemberCatalog.ForConfiguredBridge();
+
+    private sealed class EnumCatalogScope(MetadataRepository owner, EnumMemberCatalog catalog) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (ReferenceEquals(owner._enumCatalog.Value, catalog)) owner._enumCatalog.Value = null;
+            catalog.Dispose();
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Kernel enums have no AOT row to index. When the index has no enum, ask the
+    /// metadata-provider enum reader, which also resolves CLR enums from the X++ support
+    /// assemblies. Inside <see cref="BeginEnumMemberScope"/> every name shares one bridge client
+    /// and one time budget; outside it each call opens and closes its own.
+    /// A null result means neither source could authoritatively identify the enum: it is not
+    /// there (NOT_FOUND), it could not be read (READ_FAILED), or the bridge is off, missing,
+    /// timed out or reports its metadata provider unavailable. <see cref="ReferenceResolver"/>
+    /// turns null into an <c>unverified-enum-member</c> warning for a kernel enum and keeps
+    /// <c>unknown-type</c> as an error for any other name; a member missing from a list that was
+    /// read is an <c>unknown-enum-member</c> error.
+    /// </remarks>
+    public IReadOnlyList<string>? EnumMemberNames(string enumName)
+    {
+        var indexed = GetEnum(enumName);
+        if (indexed is not null)
+            return indexed.Values.Select(value => value.Name).ToArray();
+
+        if (_enumCatalog.Value is { } scoped) return scoped.MemberNames(enumName);
+        using var oneShot = NewEnumCatalog();
+        return oneShot.MemberNames(enumName);
     }
 
     /// <summary>
@@ -294,10 +351,14 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
             return ResolveLabel(key).Count > 0;
         }
         using var conn = OpenReadOnly();
+        var keyWithAt = "@" + key.TrimStart('@');
+        var fullToken = "@" + labelFile + ":" + key.TrimStart('@');
+        var fullTokenWithoutAt = fullToken.TrimStart('@');
         return conn.ExecuteScalar<long>(@"
             SELECT COUNT(1) FROM Labels
-            WHERE LabelFile = @labelFile COLLATE NOCASE AND Key = @key COLLATE NOCASE",
-            new { key, labelFile }) > 0;
+            WHERE LabelFile = @labelFile COLLATE NOCASE
+              AND Key COLLATE NOCASE IN (@key, @keyWithAt, @fullToken, @fullTokenWithoutAt)",
+            new { key, keyWithAt, fullToken, fullTokenWithoutAt, labelFile }) > 0;
     }
 
     /// <inheritdoc />

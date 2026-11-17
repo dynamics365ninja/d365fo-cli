@@ -18,6 +18,34 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `validate references` checks kernel enum members against the provider catalog
+
+Kernel enums (`NoYes`, `SortOrder`, `DialogButton`, …) are not in the metadata XML, so the
+allow-list from #230 accepted any member on them: `NoYes::NotAValue` passed as verified. They are
+now kept apart from the kernel classes, and `Enum::member` on one is checked against the enum's
+members as the metadata provider reads them (the same `readEnum` that `get enum` uses, including
+its CLR fallback for enums compiled into the X++ runtime). AOT enums are unchanged: membership is
+not checked against the indexed values, so values added by enum extensions still pass.
+
+- **A member the catalog does not list is an `unknown-enum-member` error.** An enum the catalog
+  knows with no members rejects every member.
+- **When the catalog cannot answer, the member is an `unverified-enum-member` warning**, not an
+  error and not a verified reference: bridge off or missing, a timeout, the metadata provider
+  unavailable, `READ_FAILED`, or the enum not found. A name that is neither indexed, allow-listed
+  nor known to the catalog is still an `unknown-type` error.
+- **One bridge per validation run.** Every kernel enum in the code is read through the same bridge
+  client, under one 90 s budget for the run; once the bridge proves unavailable, the remaining
+  names are not tried. A client per name could wait out a cold start for each.
+- **The CLR fallback in the bridge ignores case**, as X++ does, so `noyes::Yes` resolves like
+  `NoYes::Yes`. A found member list answers for every spelling of the name within a run; a miss
+  answers only for the spelling that missed.
+- **Indexed label keys stored as full tokens** (`@File:Key`, `File:Key`) or with an `@` prefix are
+  recognised, so a label that exists is no longer reported as `unknown-label`.
+- **`SysGuid` and `RefRecId` in the name heuristic.** When the index has no base type for a
+  field's EDT (#233 types fields from the indexed base type when it is there), the last-resort
+  guess now gives `Guid` and `Int64` for these two standard EDTs instead of `String`. The
+  `EDT_BASETYPE_UNRESOLVED` warning is still raised for the guess.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,

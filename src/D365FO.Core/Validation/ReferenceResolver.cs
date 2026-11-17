@@ -72,6 +72,18 @@ public interface IReferenceIndex
     bool LabelExists(string key, string? labelFile);
 
     bool LabelFileExists(string fileId);
+
+    /// <summary>
+    /// Return authoritative enum member names when the enum is known, or null when this
+    /// index/provider cannot resolve it. A known enum with no members returns an empty list.
+    /// </summary>
+    IReadOnlyList<string>? EnumMemberNames(string enumName) => null;
+
+    /// <summary>
+    /// Open a scope in which <see cref="EnumMemberNames"/> reuses one provider connection and
+    /// one time budget, for the length of a validation run. Null when there is nothing to share.
+    /// </summary>
+    IDisposable? BeginEnumMemberScope() => null;
 }
 
 /// <summary>
@@ -157,27 +169,27 @@ public static partial class ReferenceResolver
         "fileiopermission", "runaspermission", "datetimeutil", "timezone", "random",
         "runbase", "image", "clrinterop", "clrobject", "thread", "webrequest",
         "webresponse", "gc", "session", "infolog", "debug", "global",
-        // Kernel enums (not in metadata XML). `noyes` and `exception` are the two
-        // commonest names in shipped X++, and precisely the two an index-only check
-        // used to fail as hallucinations — `d365fo search any NoYes` then offers
-        // NoYesBlank / NoYesCombo / DefaultNoYes, which are different types.
-        "noyes", "exception",
-        "types", "tablescope", "utcdatetimeorder", "dateorder", "dateday",
-        "datemonth", "dateyear", "statementtype", "concurrencymodel", "isolationlevel",
-        // More kernel enums shipped metadata and attributes use (upstream measured 44 such
-        // names in a real install; this list is known-incomplete, which is why unknown
-        // DECLARED types degrade to warnings rather than errors).
-        "utilelementtype", "tablegroup", "accessright", "accesstype", "sortorder",
-        "joinmode", "menuitemtype", "messageseverity", "openmode", "units",
-        // Reported in #230 and checked absent from a full 10.0.2790 index: query range status,
-        // the Box/dialog answer enum, the reference-group form control, the remaining kernel
-        // form controls and query/reflection classes, and the event-handler argument classes.
-        "rangestatus", "dialogbutton", "formreferencecontrol",
+        // Controls, query/reflection classes and event-handler arguments absent from the
+        // metadata index (#230). The enums are checked separately below.
+        "formreferencecontrol",
         "formtimecontrol", "formguidcontrol", "formcontainercontrol", "formradiocontrol",
         "formhtmlcontrol", "formimagecontrol", "formbuilddatasource",
         "querybuilddynalink", "queryorderbyfield", "dictmethod", "dictfieldgroup",
         "xppprepostargs", "formcontroleventargs", "dataeventargs", "validateeventargs",
         "validatefieldvalueeventargs",
+    };
+
+    /// <summary>
+    /// Kernel enums are also absent from metadata XML, but unlike kernel classes their static
+    /// members must be checked against the live provider catalog when available.
+    /// </summary>
+    private static readonly HashSet<string> KernelEnums = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "noyes", "exception", "types", "tablescope", "utcdatetimeorder", "dateorder",
+        "dateday", "datemonth", "dateyear", "statementtype", "concurrencymodel",
+        "isolationlevel", "utilelementtype", "tablegroup", "accessright", "accesstype",
+        "sortorder", "joinmode", "menuitemtype", "messageseverity", "openmode", "units",
+        "rangestatus", "dialogbutton",
     };
 
     /// <summary>
@@ -210,7 +222,8 @@ public static partial class ReferenceResolver
     /// hallucination. Names listed in <see cref="ExtraKernelTypesKey"/> count as well.
     /// </summary>
     public static bool IsKernelType(string name)
-        => KernelTypes.Contains(name) || Knowledge.KernelEdts.Contains(name) || ExtraKernelTypes().Contains(name);
+        => KernelTypes.Contains(name) || KernelEnums.Contains(name) || Knowledge.KernelEdts.Contains(name)
+           || ExtraKernelTypes().Contains(name);
 
     /// <summary>Methods available on every table buffer via the kernel xRecord/Common base.</summary>
     private static readonly HashSet<string> TableBuiltinMethods = new(StringComparer.OrdinalIgnoreCase)
@@ -485,6 +498,11 @@ public static partial class ReferenceResolver
         var locals = CollectLocals(cleaned);
 
         var kindCache = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        // One provider connection for every enum this run asks about. Found member lists answer
+        // for any spelling of the name; a miss only for the spelling that missed.
+        using var enumScope = index.BeginEnumMemberScope();
+        var enumHits = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        var enumMisses = new HashSet<string>(StringComparer.Ordinal);
         IReadOnlyList<string> LookupKinds(string name)
         {
             if (!kindCache.TryGetValue(name, out var kinds))
@@ -498,14 +516,48 @@ public static partial class ReferenceResolver
 
         var extraKernelTypes = ExtraKernelTypes();
         bool IsKernel(string name)
-            => KernelTypes.Contains(name) || Knowledge.KernelEdts.Contains(name) || extraKernelTypes.Contains(name);
+            => KernelTypes.Contains(name) || Knowledge.KernelEdts.Contains(name) || KernelEnums.Contains(name) || extraKernelTypes.Contains(name);
         var ownSet = new HashSet<string>(ownMembers ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
+
+        IReadOnlyList<string>? LookupEnumMembers(string name)
+        {
+            if (enumHits.TryGetValue(name, out var cached)) return cached;
+            if (enumMisses.Contains(name)) return null;
+            var members = index.EnumMemberNames(name);
+            if (members is null) enumMisses.Add(name);
+            else enumHits[name] = members;
+            return members;
+        }
+
+        bool VerifyEnumMember(string typeName, string member, int line)
+        {
+            var members = LookupEnumMembers(typeName);
+            if (members is null)
+            {
+                if (!KernelEnums.Contains(typeName)) return false;
+                violations.Add(new ReferenceViolation("unverified-enum-member", "warning", line,
+                    $"{typeName}::{member}",
+                    $"Kernel enum values for {typeName} could not be read from the metadata provider. Enable the bridge or verify with `d365fo get enum {typeName}`."));
+                return true;
+            }
+            if (members.Contains(member, StringComparer.OrdinalIgnoreCase))
+            {
+                verifiedCount++;
+                return true;
+            }
+
+            violations.Add(new ReferenceViolation("unknown-enum-member", "error", line,
+                $"{typeName}::{member}",
+                $"Enum value \"{member}\" is not declared by {typeName}. Use `d365fo get enum {typeName}` to inspect its values."));
+            return true;
+        }
 
         bool IsKnownType(string name)
             => XppBuiltinTypes.Contains(name)
                || IsKernel(name)
                || locals.DeclaredNames.Contains(name)
-               || LookupKinds(name).Count > 0;
+               || LookupKinds(name).Count > 0
+               || LookupEnumMembers(name) is not null;
 
         // ── 1. Label references (from original string literals) ─────────────
         foreach (var s in strings)
@@ -641,7 +693,12 @@ public static partial class ReferenceResolver
             int line = LineOf(cleaned, m.Index);
 
             if (locals.DeclaredNames.Contains(typeName)) continue;
-            if (IsKernel(typeName)) { verifiedCount++; continue; } // no metadata for kernel statics
+            if (KernelTypes.Contains(typeName) || Knowledge.KernelEdts.Contains(typeName)
+                || (extraKernelTypes.Contains(typeName) && !KernelEnums.Contains(typeName)))
+            {
+                verifiedCount++; // no metadata for kernel statics
+                continue;
+            }
             if (owner is not null && string.Equals(typeName, owner, StringComparison.OrdinalIgnoreCase)
                 && ownSet.Contains(member))
             {
@@ -652,6 +709,7 @@ public static partial class ReferenceResolver
             var kinds = LookupKinds(typeName);
             if (kinds.Count == 0)
             {
+                if (VerifyEnumMember(typeName, member, line)) continue;
                 violations.Add(new ReferenceViolation("unknown-type", "error", line,
                     $"{typeName}::{member}",
                     $"\"{typeName}\" not found in the index. Use `d365fo search any {typeName}` to find the correct name. " +
@@ -660,9 +718,13 @@ public static partial class ReferenceResolver
             }
             if (kinds.Contains("enum", StringComparer.OrdinalIgnoreCase))
             {
-                // Enum value membership is verified separately when EnumValues are indexed;
-                // the enum type itself is proven here.
-                verifiedCount++;
+                // Preserve the existing treatment of AOT enums: enum extensions can contribute
+                // members outside the base enum's indexed EnumValues list. Kernel enums have no
+                // AOT extension/index row, so their membership is validated through the provider.
+                if (KernelEnums.Contains(typeName) && !VerifyEnumMember(typeName, member, line))
+                    verifiedCount++;
+                else if (!KernelEnums.Contains(typeName))
+                    verifiedCount++;
                 continue;
             }
 
