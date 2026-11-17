@@ -18,6 +18,13 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `schema --output json` is accepted
+
+`schema` had no `--output` option, so an agent that passes `--output json` to every query
+command got an unknown-option error from it. `schema` now accepts
+`-o|--output` like every other command (its output is always JSON) and lists the option in its
+own manifest entry.
+
 ## [0.4.0] - 2026-11-30
 
 Shorter CoC and event-handler lists, the whole of `lint` over MCP, `index refresh` that says why
