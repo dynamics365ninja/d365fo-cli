@@ -252,6 +252,24 @@ public sealed class EnumMemberCatalogTests : IDisposable
     }
 
     [Fact]
+    public void An_owned_bridge_with_a_broken_process_pipe_can_be_disposed()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var executable = Path.Combine(Environment.SystemDirectory, "where.exe");
+        Assert.True(File.Exists(executable));
+        using (var bridge = new BridgeClient(new BridgeOptions { ExecutablePath = executable }))
+        {
+            Assert.ThrowsAny<IOException>(() => bridge.SendAsync(
+                "readEnum", new JsonObject { ["name"] = new string('X', 1_000_000) })
+                .GetAwaiter().GetResult());
+        }
+        using var catalog = new EnumMemberCatalog(
+            () => new BridgeClient(new BridgeOptions { ExecutablePath = executable }), ownsClient: true);
+
+        Assert.Null(catalog.MemberNames(new string('X', 1_000_000)));
+    }
+
+    [Fact]
     public void Bridge_factory_access_failure_is_not_retried()
     {
         _repo.EnumCatalogClientFactory = () =>
