@@ -481,6 +481,24 @@ them:
 `notCovered` no longer names entity data sources and enum fields. Index schema v25: the next
 `d365fo index refresh` re-extracts every model that has tables, table extensions or data
 entities. Until then those rows are missing, as before.
+### Added — `get` reads expose rich AOT metadata: form designs, menus, tiles, query ranges and sorts, entity keys, privilege grants
+
+Most `get` readers returned only what the index stores, so an agent that needed a form's control
+tree, a query's ranges or an entity's keys opened the XML itself. The readers now project those
+details from the object's source, through the CLI and MCP alike, and fall back to the indexed
+object with a `METADATA_SOURCE_UNAVAILABLE` warning when no source is found.
+
+- **`get form --design`** returns the design and control tree with data bindings. It does not
+  combine with `--brief` (`BAD_INPUT`); MCP rejects `design` with `detail=brief` the same way.
+- **`get menu` and `get tile`** are new. `get menu --merged` folds in every menu extension;
+  menu items report `menuItemName` and `menuItemType`, menu references report `menuName`.
+- **`get query`** adds ranges and sorts per data source; a sort reports the data source named
+  on its order-by field, which may be a nested source.
+- **`get entity`** adds keys, staging table and methods, and still reports `matchedOn`. A public
+  or entity-set name reads the source of the entity it resolved to, not the name typed.
+- **`get privilege`** adds entity grants.
+- **Sources are found in every model folder of a package,** including models not named after
+  their package, so merged menus do not lose extensions that live there.
 
 ## [0.4.0] - 2026-11-30
 

@@ -377,6 +377,46 @@ public sealed class GetMenuItemCommand : Command<GetMenuItemCommand.Settings>
     }
 }
 
+public sealed class GetTileCommand : Command<GetTileCommand.Settings>
+{
+    public sealed class Settings : D365OutputSettings
+    {
+        [CommandArgument(0, "<NAME>")]
+        public string Name { get; init; } = "";
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings)
+    {
+        var kind = OutputMode.Resolve(settings.Output);
+        var (data, code, message) = ObjectLookup.FetchTile(RepoFactory.Create(), settings.Name);
+        return RenderHelpers.Render(kind, data is null
+            ? ToolResult<object>.Fail(code ?? "TILE_NOT_FOUND", message ?? $"Tile '{settings.Name}' not found.")
+            : ToolResult<object>.Success(data));
+    }
+}
+
+public sealed class GetMenuCommand : Command<GetMenuCommand.Settings>
+{
+    public sealed class Settings : D365OutputSettings
+    {
+        [CommandArgument(0, "<NAME>")]
+        public string Name { get; init; } = "";
+
+        [CommandOption("--merged")]
+        [System.ComponentModel.Description("Include menu extensions in the returned element tree.")]
+        public bool Merged { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings)
+    {
+        var kind = OutputMode.Resolve(settings.Output);
+        var (data, code, message) = ObjectLookup.FetchMenu(RepoFactory.Create(), settings.Name, settings.Merged);
+        return RenderHelpers.Render(kind, data is null
+            ? ToolResult<object>.Fail(code ?? "MENU_NOT_FOUND", message ?? $"Menu '{settings.Name}' not found.")
+            : ToolResult<object>.Success(data));
+    }
+}
+
 public sealed class GetSecurityCommand : Command<GetSecurityCommand.Settings>
 {
     public sealed class Settings : D365OutputSettings
@@ -515,6 +555,10 @@ public sealed class GetFormCommand : Command<GetFormCommand.Settings>
         [CommandOption("--brief")]
         [System.ComponentModel.Description("Summary only: properties, design pattern and caption, data sources with table and join, top-level controls with how many each holds, method names. A fraction of the full answer.")]
         public bool Brief { get; init; }
+
+        [CommandOption("--design")]
+        [System.ComponentModel.Description("Return the design properties and nested control tree instead of datasources.")]
+        public bool Design { get; init; }
     }
 
     /// <summary>
@@ -540,8 +584,14 @@ public sealed class GetFormCommand : Command<GetFormCommand.Settings>
     public override int Execute(CommandContext ctx, Settings settings)
     {
         var kind = OutputMode.Resolve(settings.Output);
+        if (settings.Brief && settings.Design)
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail("BAD_INPUT",
+                "--brief and --design are different shapes and do not combine.",
+                "Drop --brief to read the control tree, or drop --design to read the summary."));
         if (settings.Brief)
             return RenderHelpers.Render(kind, Brief(settings.Name));
+        if (settings.Design)
+            return RenderHelpers.Render(kind, ObjectLookup.FetchFormDesign(RepoFactory.Create(), settings.Name));
         if (BridgeGate.ShouldTry())
         {
             var bridged = BridgeGate.TryReadForm(settings.Name);
@@ -608,11 +658,7 @@ public sealed class GetPrivilegeCommand : Command<GetPrivilegeCommand.Settings>
     public override int Execute(CommandContext ctx, Settings settings)
     {
         var kind = OutputMode.Resolve(settings.Output);
-        var repo = RepoFactory.Create();
-        var p = repo.GetSecurityPrivilege(settings.Name);
-        return RenderHelpers.Render(kind, p is null
-            ? ToolResult<object>.Fail("PRIVILEGE_NOT_FOUND", $"Privilege '{settings.Name}' not found.")
-            : ToolResult<object>.Success(p));
+        return RenderHelpers.Render(kind, ObjectLookup.FetchPrivilege(RepoFactory.Create(), settings.Name));
     }
 }
 
@@ -649,10 +695,7 @@ public sealed class GetQueryCommand : Command<GetQueryCommand.Settings>
     public override int Execute(CommandContext ctx, Settings settings)
     {
         var kind = OutputMode.Resolve(settings.Output);
-        var q = RepoFactory.Create().GetQuery(settings.Name);
-        return RenderHelpers.Render(kind, q is null
-            ? ToolResult<object>.Fail("QUERY_NOT_FOUND", $"Query '{settings.Name}' not found.")
-            : ToolResult<object>.Success(q));
+        return RenderHelpers.Render(kind, ObjectLookup.FetchQuery(RepoFactory.Create(), settings.Name));
     }
 }
 
@@ -685,7 +728,8 @@ public sealed class GetEntityCommand : Command<GetEntityCommand.Settings>
     public override int Execute(CommandContext ctx, Settings settings)
     {
         var kind = OutputMode.Resolve(settings.Output);
-        var e = RepoFactory.Create().GetDataEntity(settings.Name);
+        var repo = RepoFactory.Create();
+        var e = repo.GetDataEntity(settings.Name);
         if (e is null)
             return RenderHelpers.Render(kind, ToolResult<object>.Fail("ENTITY_NOT_FOUND", $"Data entity '{settings.Name}' not found.",
                 $"Looked for an AOT name, PublicEntityName or PublicCollectionName equal to '{settings.Name}'. For a partial name run `d365fo search entity {settings.Name}`."));
@@ -696,7 +740,7 @@ public sealed class GetEntityCommand : Command<GetEntityCommand.Settings>
             return RenderHelpers.Render(kind, ToolResult<object>.Success(new { metadata }));
         }
 
-        return RenderHelpers.Render(kind, ToolResult<object>.Success(e));
+        return RenderHelpers.Render(kind, ObjectLookup.FetchEntity(e));
     }
 
     private static string BuildODataMetadata(D365FO.Core.Index.DataEntityDetails e)
@@ -780,11 +824,19 @@ public sealed class GetObjectCommand : Command<GetObjectCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandArgument(0, "<KIND>")]
-        [System.ComponentModel.Description("class|table|edt|enum|form|menu-item|query|view|entity|report|service|service-group|role|duty|privilege")]
+        [System.ComponentModel.Description("class|table|edt|enum|form|menu|tile|menu-item|query|view|entity|report|service|service-group|role|duty|privilege")]
         public string Kind { get; init; } = "";
 
         [CommandArgument(1, "<NAME>")]
         public string Name { get; init; } = "";
+
+        [CommandOption("--design")]
+        [System.ComponentModel.Description("Return the control tree; only valid for forms.")]
+        public bool Design { get; init; }
+
+        [CommandOption("--merged")]
+        [System.ComponentModel.Description("Include extensions; only valid for menus.")]
+        public bool Merged { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -794,11 +846,7 @@ public sealed class GetObjectCommand : Command<GetObjectCommand.Settings>
             return RenderHelpers.Render(output, ToolResult<object>.Fail("BAD_INPUT", "Kind and name are required."));
 
         var repo = RepoFactory.Create();
-        var (data, code, message) = ObjectLookup.Fetch(repo, settings.Kind, settings.Name);
-        return RenderHelpers.Render(output, data is null
-            ? ToolResult<object>.Fail(code!, message!,
-                code == "BAD_INPUT" ? ObjectLookup.SupportedKindsHint : null)
-            : ToolResult<object>.Success(data));
+        return RenderHelpers.Render(output, ObjectLookup.FetchResult(repo, settings.Kind, settings.Name, settings.Design, settings.Merged));
     }
 }
 
@@ -816,6 +864,14 @@ public sealed class GetBatchCommand : Command<GetBatchCommand.Settings>
         [CommandArgument(0, "<SPEC>")]
         [System.ComponentModel.Description("Object specs, each as <kind>:<name> (e.g. table:CustTable class:SalesLineType). Max 10 per call.")]
         public string[] Specs { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--design")]
+        [System.ComponentModel.Description("Include control trees for form specs; other kinds are unchanged.")]
+        public bool Design { get; init; }
+
+        [CommandOption("--merged")]
+        [System.ComponentModel.Description("Include extensions for menu specs; other kinds are unchanged.")]
+        public bool Merged { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -843,15 +899,17 @@ public sealed class GetBatchCommand : Command<GetBatchCommand.Settings>
             }
             var kind = spec[..idx].Trim();
             var name = spec[(idx + 1)..].Trim();
-            var (data, code, message) = ObjectLookup.Fetch(repo, kind, name);
-            if (data is null)
+            var normalized = ObjectLookup.NormalizeKind(kind);
+            var result = ObjectLookup.FetchResult(repo, kind, name,
+                settings.Design && normalized == "form", settings.Merged && normalized == "menu");
+            if (!result.Ok)
             {
-                items.Add(new { spec, kind, name, ok = false, error = new { code, message } });
+                items.Add(new { spec, kind, name, ok = false, error = result.Error });
             }
             else
             {
                 found++;
-                items.Add(new { spec, kind, name, ok = true, data });
+                items.Add(new { spec, kind, name, ok = true, data = result.Data, warnings = result.Warnings });
             }
         }
 

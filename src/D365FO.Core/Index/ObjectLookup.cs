@@ -1,3 +1,5 @@
+using D365FO.Core.Scaffolding;
+
 namespace D365FO.Core.Index;
 
 /// <summary>
@@ -9,7 +11,7 @@ namespace D365FO.Core.Index;
 public static class ObjectLookup
 {
     public const string SupportedKindsHint =
-        "Use class, table, edt, enum, form, menu-item, query, view, entity, report, service, service-group, role, duty, or privilege.";
+        "Use class, table, edt, enum, form, menu-item, menu, tile, query, view, entity, report, service, service-group, role, duty, or privilege.";
 
     /// <summary>
     /// Lower-case the kind and strip separators: "menu-item" → "menuitem". Shares
@@ -18,6 +20,111 @@ public static class ObjectLookup
     /// </summary>
     public static string NormalizeKind(string value)
         => D365FO.Core.ObjectTypes.ObjectTypeRegistry.NormalizeKind(value);
+
+    public static ToolResult<object> FetchResult(MetadataRepository repo, string kind, string name, bool design = false, bool merged = false)
+    {
+        var normalized = NormalizeKind(kind);
+        if (design && normalized != "form")
+            return ToolResult<object>.Fail("BAD_INPUT", "--design is only supported for forms.");
+        if (merged && normalized != "menu")
+            return ToolResult<object>.Fail("BAD_INPUT", "--merged is only supported for menus.");
+        if (design) return FetchFormDesign(repo, name);
+        if (normalized == "query") return FetchQuery(repo, name);
+        if (normalized is "entity" or "dataentity") return FetchEntity(repo, name);
+        if (normalized == "privilege") return FetchPrivilege(repo, name);
+        var (data, code, message) = merged ? FetchMenu(repo, name, true) : Fetch(repo, kind, name);
+        return data is null
+            ? ToolResult<object>.Fail(code!, message!, code == "BAD_INPUT" ? SupportedKindsHint : null)
+            : ToolResult<object>.Success(data);
+    }
+
+    public static ToolResult<object> FetchFormDesign(MetadataRepository repo, string name)
+    {
+        var form = repo.GetForm(name);
+        var (xml, error, code) = AotMetadataReader.Read("form", form?.Form.Name ?? name, form?.Form.SourcePath);
+        if (xml is null)
+            return ToolResult<object>.Fail(code == "SOURCE_UNAVAILABLE" ? "FORM_NOT_FOUND" : code!, error!,
+                "Configure the metadata roots or enable a working metadata bridge.");
+        try
+        {
+            var design = FormDesignReader.Parse(xml);
+            return design is null
+                ? ToolResult<object>.Fail("NO_DESIGN", $"Form '{name}' has no Design section.")
+                : ToolResult<object>.Success(design);
+        }
+        catch (System.Xml.XmlException ex) { return ToolResult<object>.Fail("PARSE_ERROR", $"Could not parse form XML: {ex.Message}"); }
+    }
+
+    public static ToolResult<object> FetchQuery(MetadataRepository repo, string name)
+    {
+        var query = repo.GetQuery(name);
+        if (query is null) return ToolResult<object>.Fail("QUERY_NOT_FOUND", $"Query '{name}' not found.");
+        return Enrich("query", query.Query.Name, query.Query.SourcePath, query, xml => new
+        {
+            query = query.Query,
+            dataSources = query.DataSources,
+            sources = AotMetadataProjection.QuerySources(xml),
+        });
+    }
+
+    public static ToolResult<object> FetchEntity(MetadataRepository repo, string name)
+    {
+        var entity = repo.GetDataEntity(name);
+        return entity is null
+            ? ToolResult<object>.Fail("ENTITY_NOT_FOUND", $"Data entity '{name}' not found.")
+            : FetchEntity(entity);
+    }
+
+    /// <summary>
+    /// Enriches an entity the index already resolved. The source is read by the canonical AOT
+    /// name, never the alias the caller typed (PublicEntityName / PublicCollectionName).
+    /// </summary>
+    public static ToolResult<object> FetchEntity(DataEntityDetails entity)
+    {
+        return Enrich("dataentityview", entity.Entity.Name, entity.Entity.SourcePath, entity, xml =>
+        {
+            var metadata = AotMetadataProjection.Entity(xml);
+            return new
+            {
+                entity = entity.Entity,
+                matchedOn = entity.MatchedOn,
+                fields = metadata.Fields,
+                keys = metadata.Keys,
+                isPublic = metadata.IsPublic,
+                dataManagementEnabled = metadata.DataManagementEnabled,
+                stagingTable = metadata.StagingTable,
+                methods = metadata.Methods,
+            };
+        });
+    }
+
+    public static ToolResult<object> FetchPrivilege(MetadataRepository repo, string name)
+    {
+        var privilege = repo.GetSecurityPrivilege(name);
+        if (privilege is null) return ToolResult<object>.Fail("PRIVILEGE_NOT_FOUND", $"Privilege '{name}' not found.");
+        return Enrich("securityprivilege", privilege.Name, null, privilege, xml => new
+        {
+            privilege.Name,
+            privilege.Label,
+            privilege.Model,
+            privilege.EntryPoints,
+            dataEntityPermissions = AotMetadataProjection.EntityPermissions(xml),
+        });
+    }
+
+    private static ToolResult<object> Enrich(
+        string kind, string name, string? sourcePath, object indexed, Func<string, object> project)
+    {
+        var (xml, error, code) = AotMetadataReader.Read(kind, name, sourcePath);
+        if (xml is null)
+            return code == "SOURCE_UNAVAILABLE"
+                ? ToolResult<object>.Success(indexed,
+                    [$"METADATA_SOURCE_UNAVAILABLE: returning indexed metadata only; rich properties were not read. {error}"])
+                : ToolResult<object>.Fail(code!, error!, "Check metadata source access and bridge configuration.");
+        try { return ToolResult<object>.Success(project(xml)); }
+        catch (System.Xml.XmlException ex) { return ToolResult<object>.Fail("PARSE_ERROR", $"Could not parse {kind} XML: {ex.Message}"); }
+        catch (InvalidDataException ex) { return ToolResult<object>.Fail("METADATA_READ_FAILED", ex.Message); }
+    }
 
     public static (object? Data, string? Code, string? Message) Fetch(MetadataRepository repo, string kind, string name)
     {
@@ -29,6 +136,8 @@ public static class ObjectLookup
             "enum" => Wrap(repo.GetEnum(name), "ENUM_NOT_FOUND", $"Enum '{name}' not found."),
             "form" => Wrap(repo.GetForm(name), "FORM_NOT_FOUND", $"Form '{name}' not found."),
             "menuitem" => Wrap(repo.GetMenuItem(name), "MENU_ITEM_NOT_FOUND", $"Menu item '{name}' not found."),
+            "menu" => FetchMenu(repo, name, false),
+            "tile" => FetchTile(repo, name),
             "query" => Wrap(repo.GetQuery(name), "QUERY_NOT_FOUND", $"Query '{name}' not found."),
             "view" => Wrap(repo.GetView(name), "VIEW_NOT_FOUND", $"View '{name}' not found."),
             "entity" or "dataentity" => Wrap(repo.GetDataEntity(name), "ENTITY_NOT_FOUND", $"Data entity '{name}' not found."),
@@ -40,6 +149,45 @@ public static class ObjectLookup
             "privilege" => Wrap(repo.GetSecurityPrivilege(name), "PRIVILEGE_NOT_FOUND", $"Privilege '{name}' not found."),
             _ => (null, "BAD_INPUT", $"Unsupported object kind '{kind}'."),
         };
+    }
+
+    public static (object? Data, string? Code, string? Message) FetchTile(MetadataRepository repo, string name)
+    {
+        var tile = repo.GetTile(name);
+        if (tile is null) return (null, "TILE_NOT_FOUND", $"Tile '{name}' not found.");
+        var (xml, error, code) = AotMetadataReader.Read("tile", tile.Name, tile.SourcePath);
+        if (xml is null) return (null, code, error);
+        try
+        {
+            return (new { tile, details = D365FO.Core.Scaffolding.AotMetadataProjection.Tile(xml) }, null, null);
+        }
+        catch (System.Xml.XmlException ex) { return (null, "PARSE_ERROR", $"Could not parse tile XML: {ex.Message}"); }
+    }
+
+    public static (object? Data, string? Code, string? Message) FetchMenu(MetadataRepository repo, string name, bool merged)
+    {
+        var (xml, error, code) = AotMetadataReader.Read("menu", name);
+        if (xml is null) return (null, code == "SOURCE_UNAVAILABLE" ? "MENU_NOT_FOUND" : code, error);
+        try
+        {
+            List<string>? extensionXml = null;
+            if (merged)
+            {
+                extensionXml = [];
+                foreach (var path in D365FO.Core.Scaffolding.AotMetadataReader.ReadMenuExtensions(name))
+                {
+                    var (extension, extensionError, extensionCode) = AotMetadataReader.Read(
+                        "menuextension", Path.GetFileNameWithoutExtension(path), path);
+                    if (extension is null) return (null, extensionCode, extensionError);
+                    extensionXml.Add(extension);
+                }
+            }
+            var details = D365FO.Core.Scaffolding.AotMetadataProjection.Menu(xml, extensionXml);
+            return (new { menu = details, merged }, null, null);
+        }
+        catch (System.Xml.XmlException ex) { return (null, "PARSE_ERROR", $"Could not parse menu XML: {ex.Message}"); }
+        catch (InvalidDataException ex) { return (null, "METADATA_READ_FAILED", ex.Message); }
+        catch (IOException ex) { return (null, "METADATA_READ_FAILED", ex.Message); }
     }
 
     private static (object?, string?, string?) Wrap<T>(T? data, string code, string message) where T : class

@@ -92,6 +92,52 @@ when-to-use criteria, Microsoft reference forms, and lifecycle guidance.
 Pure catalog data — needs no index. Free-text aliases (`master`, `toc`,
 `transaction`, …) resolve to the canonical pattern.
 
+### `get` — inspect rich AOT metadata
+
+```sh
+d365fo get form CustTable --design --output json
+d365fo get tile MyWorkspaceTile --output json
+d365fo get menu MainMenu --merged --output json
+d365fo get query MyQuery --output json
+d365fo get entity MyEntity --output json
+d365fo get privilege MyPrivilege --output json
+```
+
+Form design output includes the nested control tree and control overrides from
+`SourceCode/DataControls`. Controls expose `tile`, `part`, `menuItemName`,
+`menuItemType`, and `referenceField`. Design/control `properties` arrays preserve
+other scalar and nested properties, including part links, as nodes with `name`,
+`value`, `attributes`, and `children`. Missing scalar values are omitted from
+JSON; an explicitly empty scalar is an empty string. Container nodes omit `value`
+and have readable children, not a collection type-name string. `Controls` and `Methods` are kept
+in their dedicated arrays.
+Tile `tileSize` reads the AOT `Size` property.
+Merged menus place extension elements under their named parent, honor
+Begin/AfterItem/End ordering, and apply element and menu property modifications.
+Unresolved or ambiguous menu extension targets return an explicit error rather
+than a misleading partial tree. Query, entity and privilege
+details include ranges/sort fields, entity keys/staging/methods and data-entity
+permissions respectively. Reads use the metadata bridge when enabled; otherwise
+they parse the indexed source file or XML in the configured metadata roots.
+If a query, entity or privilege's source is unavailable, the original indexed
+payload is returned with a `METADATA_SOURCE_UNAVAILABLE` warning; absent rich
+properties do not mean empty metadata. An enabled bridge failure or malformed
+XML is an error, not an index-only fallback. Privilege entry points remain at
+`data.entryPoints`, alongside the added `data.dataEntityPermissions`.
+
+The same readers are available through generic, batch and MCP routes:
+
+```sh
+d365fo get object form CustTable --design --output json
+d365fo get object menu MainMenu --merged --output json
+d365fo get batch form:CustTable menu:MainMenu query:MyQuery --design --merged --output json
+```
+
+On `get object`, `--design` is valid only for forms and `--merged` only for menus.
+On a mixed batch each flag affects only its matching kind, and warnings are
+reported per item. MCP `get_object_info` accepts `objectType=menu|tile|privilege`
+and the `design`/`merged` flags; `batch_get_info` accepts both flags as well.
+
 ### `get batch` — several objects in one call
 
 ```sh

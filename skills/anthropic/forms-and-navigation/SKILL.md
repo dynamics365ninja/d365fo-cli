@@ -57,9 +57,27 @@ the table is `d365fo knowledge get table-scaffolding --section "Validation and d
 usually prefixed:
 
 ```sh
-d365fo get form CustTable --output json | jq '.data.controls[].name'
+d365fo get form CustTable --design --output json | jq '.data.controls[].name'
 d365fo find extensions CustTable --output json     # who already extends this form?
 ```
+
+`--design` returns design properties and a nested `controls[].children` tree,
+including each control's source overrides in `methods`. Inspect `tile`, `part`,
+`menuItemName`/`menuItemType`, and `referenceField` before changing navigation or
+reference bindings. Design and control `properties` arrays retain other XML
+properties with `name`, `value`, `attributes`, and recursive `children`, including
+part links. Missing scalar bindings are omitted from JSON, not proof of a platform default.
+The default form read
+remains datasource metadata. Do not treat an empty top-level control list as
+proof that no nested controls exist.
+
+Inspect navigation before changing it with `get tile <Name>` and
+`get menu <Name> --merged`. The merged menu reader applies extension wrappers,
+parent placement and property modifications; unresolved or ambiguous targets
+are errors. Generic reads accept `get object form <Name> --design` and
+`get object menu <Name> --merged`. Mixed `get batch` reads accept both flags,
+applying them only to forms and menus. MCP `get_object_info` and
+`batch_get_info` expose the same flags.
 
 ## 2. Extending a form
 

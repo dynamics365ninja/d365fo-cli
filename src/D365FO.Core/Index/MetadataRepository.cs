@@ -2081,6 +2081,15 @@ public sealed partial class MetadataRepository
             p).ToList();
     }
 
+    public TileInfo? GetTile(string name)
+    {
+        using var conn = OpenReadOnly();
+        return conn.QueryFirstOrDefault<TileInfo>(@"
+            SELECT t.Id, t.Name, t.MenuItemName, t.MenuItemType, t.Label, t.TileType, m.Name AS Model, t.SourcePath
+            FROM Tiles t JOIN Models m ON m.ModelId = t.ModelId
+            WHERE t.Name = @name COLLATE NOCASE ORDER BY m.IsCustom DESC LIMIT 1", new { name });
+    }
+
     public IReadOnlyList<TileInfo> SearchTiles(string query, int limit = 50)
     {
         limit = ClampLimit(limit, 50);
