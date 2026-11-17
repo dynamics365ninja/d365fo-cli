@@ -27,6 +27,9 @@ but `L1-report-parameters` already writes 3.5 KB, so the next richer scaffold wo
 are now drained while the child runs. A new test replays `schema` (about 17 KB) through the same
 path under a 30-second deadline; without the fix it times out.
 
+The published-CLI smoke script also uses each build's scratch directory as its workspace, so a
+custom `-WorkDir` outside the system temp directory works without relaxing the write guard.
+
 ## [0.4.0] - 2026-11-30
 
 Shorter CoC and event-handler lists, the whole of `lint` over MCP, `index refresh` that says why
