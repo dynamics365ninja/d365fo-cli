@@ -195,7 +195,8 @@ and control also has a `properties` array preserving all other XML properties as
 `Controls` and `Methods` are exposed separately rather than duplicated there,
 including control overrides in `SourceCode/DataControls`. `--design` does not
 combine with `--brief`. `get tile` adds query, display, size and type metadata. `get menu <M> --merged` applies menu
-extensions with parent-scoped placement and property modifications.
+extension additions with parent-scoped placement and property modifications; non-empty
+`Customizations` are not supported and return an error.
 
 Query reads add ranges, sort fields (with the data source each field belongs to)
 and dynamic-field flags. Menu elements carry `menuItemName` and `menuItemType` for

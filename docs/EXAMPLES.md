@@ -114,10 +114,11 @@ in their dedicated arrays.
 Tile `tileSize` reads the AOT `Size` property.
 Merged menus place extension elements under their named parent, honor
 Begin/AfterItem/End ordering, and apply element and menu property modifications.
-Unresolved or ambiguous menu extension targets return an explicit error rather
-than a misleading partial tree. Query, entity and privilege
-details include ranges/sort fields, entity keys/staging/methods and data-entity
-permissions respectively. Reads use the metadata bridge when enabled; otherwise
+Unresolved or ambiguous menu extension targets and non-empty unsupported
+`Customizations` return an explicit error rather than a misleading partial tree.
+Query, entity and privilege details include ranges and sort fields, entity keys,
+staging and methods, and data-entity permissions respectively. Reads use the
+metadata bridge when enabled; otherwise
 they parse the indexed source file or XML in the configured metadata roots.
 If a query, entity or privilege's source is unavailable, the original indexed
 payload is returned with a `METADATA_SOURCE_UNAVAILABLE` warning; absent rich

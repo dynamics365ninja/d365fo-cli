@@ -239,6 +239,14 @@ public static class AotMetadataProjection
         {
             var extensions = extensionXml.Select(x => XDocument.Parse(x).Root
                 ?? throw new InvalidDataException("Menu extension XML has no root element.")).ToList();
+            foreach (var extension in extensions)
+            {
+                var customizations = Child(extension, "Customizations");
+                if (customizations is not null &&
+                    (customizations.HasElements || !string.IsNullOrWhiteSpace(customizations.Value)))
+                    throw new InvalidDataException(
+                        $"Menu extension '{Value(extension, "Name")}' contains customizations, which are not supported when merging menus.");
+            }
             var elements = Child(root, "Elements");
             if (elements is null)
             {

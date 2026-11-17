@@ -113,8 +113,8 @@ public static class FormDesignReader
             methods,
             ReadControls(e, methodsByControl))
         {
-            Tile = Text(e, "Tile"),
-            Part = Text(e, "Part"),
+            Tile = ExtensionProperty(e, "TileButtonControl", "tile") ?? Text(e, "Tile"),
+            Part = ExtensionProperty(e, "FormPartControl", "targetName") ?? Text(e, "Part"),
             ReferenceField = Text(e, "ReferenceField"),
             Properties = ReadProperties(e),
         };
@@ -135,6 +135,15 @@ public static class FormDesignReader
     private static IReadOnlyList<string> ReadMethods(XElement e) =>
         Child(e, "Methods")?.Elements()
             .Select(m => Text(m, "Name")).Where(n => !string.IsNullOrEmpty(n)).Select(n => n!).ToList() ?? [];
+
+    private static string? ExtensionProperty(XElement control, string extensionName, string propertyName) =>
+        control.Elements()
+            .Where(e => e.Name.LocalName == "FormControlExtension" &&
+                string.Equals(Text(e, "Name"), extensionName, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(e => Child(e, "ExtensionProperties")?.Elements() ?? [])
+            .Where(e => string.Equals(Text(e, "Name"), propertyName, StringComparison.OrdinalIgnoreCase))
+            .Select(e => Text(e, "Value"))
+            .FirstOrDefault(value => value is not null);
 
     private static int Count(IReadOnlyList<FormDesignControl> nodes) =>
         nodes.Sum(n => 1 + Count(n.Children));

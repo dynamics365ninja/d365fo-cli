@@ -65,14 +65,22 @@ public class FormDesignReaderTests
             <AxForm xmlns="Microsoft.Dynamics.AX.Metadata.V6" xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
               <Name>SampleWorkspace</Name><Design><Pattern>Workspace</Pattern><TitleDataSource>Records</TitleDataSource>
                 <Controls><AxFormControl i:type="AxFormGroupControl"><Name>Container</Name><Controls>
-                  <AxFormControl i:type="AxFormTileButtonControl"><Name>Today</Name><Tile>SampleTodayTile</Tile>
-                    <ShowLabel>Yes</ShowLabel><Label></Label></AxFormControl>
-                  <AxFormControl i:type="AxFormPartControl"><Name>RecordsPart</Name><Part>SamplePart</Part>
+                  <AxFormControl i:type="AxFormMenuFunctionButtonControl"><Name>Today</Name>
                     <MenuItemName>SamplePartOpen</MenuItemName><MenuItemType>Display</MenuItemType>
-                    <PartReference>SampleReference</PartReference><PartLinks>
-                      <AxFormPartLink i:type="SampleLink"><Name>First</Name><Value>Records.Id</Value></AxFormPartLink>
-                      <AxFormPartLink><Name>Second</Name><Value>Records.ParentId</Value></AxFormPartLink>
-                    </PartLinks></AxFormControl>
+                    <Visible>Yes</Visible><Enabled></Enabled><Type>MenuFunctionButton</Type>
+                    <FormControlExtension><Name>TileButtonControl</Name><ExtensionComponents />
+                      <ExtensionProperties><AxFormControlExtensionProperty>
+                        <Name>tile</Name><Type>String</Type><Value>SampleTodayTile</Value>
+                      </AxFormControlExtensionProperty></ExtensionProperties>
+                    </FormControlExtension>
+                  </AxFormControl>
+                  <AxFormControl><Name>RecordsPart</Name>
+                    <FormControlExtension><Name>FormPartControl</Name><ExtensionComponents />
+                      <ExtensionProperties><AxFormControlExtensionProperty>
+                        <Name>targetName</Name><Type>String</Type><Value>SamplePart</Value>
+                      </AxFormControlExtensionProperty></ExtensionProperties>
+                    </FormControlExtension>
+                  </AxFormControl>
                   <AxFormControl i:type="AxFormReferenceGroupControl"><Name>Owner</Name>
                     <DataSource>Records</DataSource><ReferenceField>Owner</ReferenceField></AxFormControl>
                 </Controls></AxFormControl></Controls>
@@ -85,21 +93,40 @@ public class FormDesignReaderTests
         var controls = Assert.Single(info.Controls).Children;
         Assert.Equal("SampleTodayTile", controls[0].Tile);
         Assert.Null(controls[0].Part);
-        Assert.Equal("Yes", Assert.Single(controls[0].Properties, p => p.Name == "ShowLabel").Value);
-        Assert.Equal("", Assert.Single(controls[0].Properties, p => p.Name == "Label").Value);
+        Assert.Equal("Yes", Assert.Single(controls[0].Properties, p => p.Name == "Visible").Value);
+        Assert.Equal("", Assert.Single(controls[0].Properties, p => p.Name == "Enabled").Value);
         Assert.Equal("SamplePart", controls[1].Part);
-        Assert.Equal("SamplePartOpen", controls[1].MenuItemName);
-        Assert.Equal("Display", controls[1].MenuItemType);
-        Assert.Equal("SampleReference", Assert.Single(controls[1].Properties, p => p.Name == "PartReference").Value);
-        var links = Assert.Single(controls[1].Properties, p => p.Name == "PartLinks");
-        Assert.Null(links.Value);
-        Assert.Equal(2, links.Children.Count);
-        Assert.Equal("SampleLink", links.Children[0].Attributes["{http://www.w3.org/2001/XMLSchema-instance}type"]);
-        Assert.Equal("Records.ParentId", Assert.Single(links.Children[1].Children, p => p.Name == "Value").Value);
+        Assert.Equal("SamplePartOpen", controls[0].MenuItemName);
+        Assert.Equal("Display", controls[0].MenuItemType);
+        var extension = Assert.Single(controls[1].Properties, p => p.Name == "FormControlExtension");
+        var properties = Assert.Single(extension.Children, p => p.Name == "ExtensionProperties");
+        var binding = Assert.Single(properties.Children);
+        Assert.Equal("targetName", Assert.Single(binding.Children, p => p.Name == "Name").Value);
+        Assert.Equal("SamplePart", Assert.Single(binding.Children, p => p.Name == "Value").Value);
         Assert.Equal("Owner", controls[2].ReferenceField);
         Assert.Equal("Records", controls[2].DataSource);
         Assert.DoesNotContain(info.Properties, p => p.Name is "Controls" or "Methods");
         Assert.DoesNotContain(info.Controls[0].Properties, p => p.Name is "Controls" or "Methods");
+    }
+
+    [Fact]
+    public void Navigation_bindings_ignore_other_extensions_and_keep_direct_property_fallback()
+    {
+        var info = FormDesignReader.Parse("""
+            <AxForm><Design><Controls>
+              <AxFormControl><Name>Other</Name><FormControlExtension><Name>OtherControl</Name>
+                <ExtensionProperties><AxFormControlExtensionProperty>
+                  <Name>tile</Name><Value>NotATile</Value>
+                </AxFormControlExtensionProperty></ExtensionProperties>
+              </FormControlExtension></AxFormControl>
+              <AxFormControl><Name>Direct</Name><Tile>LegacyTile</Tile><Part>LegacyPart</Part></AxFormControl>
+            </Controls></Design></AxForm>
+            """)!;
+
+        Assert.Null(info.Controls[0].Tile);
+        Assert.Null(info.Controls[0].Part);
+        Assert.Equal("LegacyTile", info.Controls[1].Tile);
+        Assert.Equal("LegacyPart", info.Controls[1].Part);
     }
 
     [Fact]

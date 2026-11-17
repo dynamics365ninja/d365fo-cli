@@ -207,7 +207,7 @@ public class AotMetadataProjectionTests
     public void Menu_extension_applies_parent_scoped_and_root_property_modifications()
     {
         const string extension = """
-            <AxMenuExtension><Name>M.Test</Name><Elements />
+            <AxMenuExtension><Name>M.Test</Name><Elements /><Customizations />
               <MenuElementModifications><AxExtensionModification>
                 <Name>Old</Name><Parent>Parent</Parent><PropertyModifications>
                   <AxPropertyModification><Name>Label</Name><Value>Updated</Value></AxPropertyModification>
@@ -224,6 +224,19 @@ public class AotMetadataProjectionTests
         Assert.Equal("Updated", menu.Elements[0].Children[1].Label);
         Assert.Equal("NewTarget", menu.Elements[0].Children[1].MenuItemName);
         Assert.Equal("LastTarget", menu.Elements[1].MenuItemName);
+    }
+
+    [Fact]
+    public void Menu_extension_customizations_are_reported_as_unsupported()
+    {
+        const string extension = """
+            <AxMenuExtension><Customizations><AxMenuCustomizationElement>
+              <Name>Old</Name><Visible>No</Visible>
+            </AxMenuCustomizationElement></Customizations></AxMenuExtension>
+            """;
+
+        var error = Assert.Throws<InvalidDataException>(() => AotMetadataProjection.Menu(MenuXml, [extension]));
+        Assert.Contains("customizations", error.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

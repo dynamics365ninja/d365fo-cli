@@ -69,7 +69,8 @@ proof that no nested controls exist.
 Inspect navigation before changing it with `get tile <Name>` and
 `get menu <Name> --merged`. The merged menu reader applies extension wrappers,
 parent placement and property modifications; unresolved or ambiguous targets
-are errors. Generic reads accept `get object form <Name> --design` and
+and non-empty unsupported `Customizations` are errors. Generic reads accept
+`get object form <Name> --design` and
 `get object menu <Name> --merged`. Mixed `get batch` reads accept both flags,
 applying them only to forms and menus. MCP `get_object_info` and
 `batch_get_info` expose the same flags.

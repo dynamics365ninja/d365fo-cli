@@ -178,10 +178,14 @@ public sealed class RichMetadataReadTests : IDisposable
             Assert.Equal("SampleTile", children[0].GetProperty("tile").GetString());
             Assert.Equal("SamplePart", children[1].GetProperty("part").GetString());
             Assert.Equal("Owner", children[2].GetProperty("referenceField").GetString());
-            Assert.Equal("SampleOpen", children[1].GetProperty("menuItemName").GetString());
-            var links = Assert.Single(children[1].GetProperty("properties").EnumerateArray(),
-                p => p.GetProperty("name").GetString() == "PartLinks");
-            Assert.Equal("Records.Id", links.GetProperty("children")[0].GetProperty("children")[0].GetProperty("value").GetString());
+            Assert.Equal("SampleOpen", children[0].GetProperty("menuItemName").GetString());
+            var extension = Assert.Single(children[1].GetProperty("properties").EnumerateArray(),
+                p => p.GetProperty("name").GetString() == "FormControlExtension");
+            var properties = Assert.Single(extension.GetProperty("children").EnumerateArray(),
+                p => p.GetProperty("name").GetString() == "ExtensionProperties");
+            var binding = properties.GetProperty("children")[0];
+            Assert.Equal("SamplePart", Assert.Single(binding.GetProperty("children").EnumerateArray(),
+                p => p.GetProperty("name").GetString() == "Value").GetProperty("value").GetString());
         }
         if (kind == "privilege")
         {
@@ -189,6 +193,25 @@ public sealed class RichMetadataReadTests : IDisposable
             Assert.Single(data.GetProperty("entryPoints").EnumerateArray());
             Assert.False(data.TryGetProperty("privilege", out _));
         }
+    }
+
+    [Fact]
+    public void Merged_menu_customizations_return_an_explicit_error()
+    {
+        Write("AxMenu", "SampleMenu", "<AxMenu><Name>SampleMenu</Name><Elements /></AxMenu>");
+        Write("AxMenuExtension", "SampleMenu.Test", """
+            <AxMenuExtension><Name>SampleMenu.Test</Name><Customizations><AxMenuCustomizationElement>
+              <Name>Old</Name><Visible>No</Visible>
+            </AxMenuCustomizationElement></Customizations></AxMenuExtension>
+            """);
+
+        var result = ObjectLookup.FetchResult(_repo, "menu", "SampleMenu", merged: true);
+
+        Assert.False(result.Ok);
+        Assert.Equal("METADATA_READ_FAILED", result.Error!.Code);
+        Assert.Contains("customizations", result.Error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("METADATA_READ_FAILED", Mcp("menu", "SampleMenu", merged: true)
+            .GetProperty("error").GetProperty("code").GetString());
     }
 
     [Theory]
@@ -299,9 +322,20 @@ public sealed class RichMetadataReadTests : IDisposable
             <AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance"><Name>SampleForm</Name><Design>
               <Pattern>SimpleList</Pattern><Controls><AxFormControl i:type="AxFormGroupControl"><Name>Open</Name>
                 <Controls>
-                  <AxFormControl i:type="AxFormTileButtonControl"><Name>Today</Name><Tile>SampleTile</Tile></AxFormControl>
-                  <AxFormControl i:type="AxFormPartControl"><Name>RecordsPart</Name><Part>SamplePart</Part>
-                    <MenuItemName>SampleOpen</MenuItemName><PartLinks><AxFormPartLink><Value>Records.Id</Value></AxFormPartLink></PartLinks>
+                  <AxFormControl i:type="AxFormMenuFunctionButtonControl"><Name>Today</Name>
+                    <MenuItemName>SampleOpen</MenuItemName><Type>MenuFunctionButton</Type>
+                    <FormControlExtension><Name>TileButtonControl</Name><ExtensionComponents />
+                      <ExtensionProperties><AxFormControlExtensionProperty>
+                        <Name>tile</Name><Type>String</Type><Value>SampleTile</Value>
+                      </AxFormControlExtensionProperty></ExtensionProperties>
+                    </FormControlExtension>
+                  </AxFormControl>
+                  <AxFormControl><Name>RecordsPart</Name>
+                    <FormControlExtension><Name>FormPartControl</Name><ExtensionComponents />
+                      <ExtensionProperties><AxFormControlExtensionProperty>
+                        <Name>targetName</Name><Type>String</Type><Value>SamplePart</Value>
+                      </AxFormControlExtensionProperty></ExtensionProperties>
+                    </FormControlExtension>
                   </AxFormControl>
                   <AxFormControl i:type="AxFormReferenceGroupControl"><Name>Owner</Name><ReferenceField>Owner</ReferenceField></AxFormControl>
                 </Controls>
