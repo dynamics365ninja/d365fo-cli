@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `eval run` no longer hangs when a replayed command writes more than a pipe holds
+
+The replay started `d365fo` with standard output and error redirected, then waited for it to exit
+without reading either stream. Once a command writes more than the pipe buffer (4 KB on Windows),
+the child blocks on that write and `eval run` waits forever. No current case crosses that line,
+but `L1-report-parameters` already writes 3.5 KB, so the next richer scaffold would. Both streams
+are now drained while the child runs. A new test replays `schema` (about 17 KB) through the same
+path under a 30-second deadline; without the fix it times out.
+
 ## [0.4.0] - 2026-11-30
 
 Shorter CoC and event-handler lists, the whole of `lint` over MCP, `index refresh` that says why
