@@ -150,6 +150,42 @@ function Update-Checkout([string]$dir, [bool]$fresh) {
     if ($LASTEXITCODE -ne 0) { Fail 'git pull failed - resolve the conflict in the install directory and re-run.' }
 }
 
+# A running d365fo, d365fo-cli-mcp (an editor keeps it running for as long as it is open) or
+# D365FO.Bridge holds its files, so publishing or copying over them fails, and the only way out
+# was to close every session first. Windows does let a file in use be renamed: the running
+# process keeps the image it mapped, and the new build takes the name. The renamed copies are
+# removed by a later run, once nothing holds them any more. Returns how many files were moved.
+function Move-InUseFiles([string]$dir, [string[]]$patterns) {
+    if (-not (Test-Path -LiteralPath $dir)) { return 0 }
+    Get-ChildItem -LiteralPath $dir -Filter '*.old-*' -File -ErrorAction SilentlyContinue | ForEach-Object {
+        try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop } catch { }
+    }
+    $stamp = Get-Date -Format 'yyyyMMddHHmmss'
+    $moved = 0
+    foreach ($pattern in $patterns) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $dir -Filter $pattern -File -ErrorAction SilentlyContinue)) {
+            if ($file.Name -like '*.old-*') { continue }
+            $inUse = $false
+            try { ([IO.File]::Open($file.FullName, 'Open', 'ReadWrite', 'None')).Dispose() } catch { $inUse = $true }
+            if (-not $inUse) { continue }
+            try {
+                Rename-Item -LiteralPath $file.FullName -NewName "$($file.Name).old-$stamp" -ErrorAction Stop
+                $moved++
+            } catch {
+                Write-Note "Could not move $($file.FullName) aside - $($_.Exception.Message)"
+            }
+        }
+    }
+    return $moved
+}
+
+function Write-MovedNote([int]$moved, [string]$dir) {
+    if ($moved -gt 0) {
+        Write-Note "$moved file(s) in $dir were in use and were moved aside as *.old-<time>."
+        Write-Note 'Sessions that are running keep the old version until they restart.'
+    }
+}
+
 function Get-InstallDir {
     if ($env:D365FO_CLI_DIR) { return $env:D365FO_CLI_DIR }
     return (Join-Path $env:USERPROFILE 'd365fo-cli')
@@ -184,9 +220,11 @@ function Install-Bridge {
 
     try {
         New-Item -ItemType Directory -Force -Path $bridgeDir | Out-Null
+        # A running bridge (spawned by d365fo, the daemon or an MCP session) holds its files.
+        $moved = Move-InUseFiles $bridgeDir @('*.exe', '*.dll')
         Copy-Item -Path (Join-Path $staging '*') -Destination $bridgeDir -Recurse -Force
+        Write-MovedNote $moved $bridgeDir
     } catch {
-        # A running bridge (spawned by d365fo, the daemon or an MCP session) locks its files.
         Write-Note "Could not update $bridgeDir - $($_.Exception.Message)"
         Write-Note 'Close any d365fo / d365fo-cli-mcp sessions that use the bridge and re-run the installer.'
         return
@@ -214,9 +252,11 @@ function Build-And-Install([string]$dir) {
     try {
         Write-Step 'Publishing d365fo (dotnet publish -c Release)'
         $binDir = Join-Path $env:LOCALAPPDATA 'd365fo-cli\bin'
+        $moved = Move-InUseFiles $binDir @('*.exe', '*.dll')
         dotnet publish src\D365FO.Cli -c Release -r win-x64 --self-contained `
             -p:PublishSingleFile=true -p:PublishTrimmed=true -o $binDir
         if ($LASTEXITCODE -ne 0) { Fail 'dotnet publish failed - see the error above.' }
+        Write-MovedNote $moved $binDir
 
         $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
         if ($userPath -notlike "*$binDir*") {

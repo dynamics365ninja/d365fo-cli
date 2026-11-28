@@ -18,6 +18,20 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `install.ps1` updates an installation whose MCP server is running
+
+An editor keeps `d365fo-cli-mcp` running for as long as it is open, and a running `d365fo`,
+daemon or bridge holds its files too. Re-running the installer then failed to publish over them
+(or, for the bridge, stopped with "close any sessions and re-run"), so an update meant closing
+every editor first.
+
+- Before it publishes into `%LOCALAPPDATA%\d365fo-cli\bin` or copies into `D365FO.Bridge`, the
+  installer renames each file in use to `<name>.old-<time>`. Windows allows renaming a running
+  image: the running session keeps its version until it restarts, and the new build takes the
+  name.
+- A later run removes the `*.old-*` copies that nothing holds any more.
+- The npm path (`d365fo update`) is unchanged.
+
 ## [0.3.1] - 2026-11-28
 
 The first release published to npm:
