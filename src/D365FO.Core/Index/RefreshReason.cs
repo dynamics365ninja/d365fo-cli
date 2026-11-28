@@ -34,6 +34,7 @@ public static class RefreshReason
     /// <summary>
     /// The reason for one model that the run is about to read (it was not skipped).
     /// </summary>
+    /// <param name="model">The model folder name.</param>
     /// <param name="storedFingerprints">The index's fingerprints, or null when the run does not compare them.</param>
     /// <param name="forced">The caller asked for every model to be read.</param>
     /// <param name="hasSince">The run filters on a <c>--since</c> threshold.</param>
