@@ -18,6 +18,22 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `index refresh` says why it read each model
+
+A refresh with nothing to do skips every model in seconds. When it instead reads a hundred models
+for minutes, nothing in the answer said why. An index upgrade that clears fingerprints on purpose
+(v21 and v23 do) looked exactly like a refresh that had stopped recognising unchanged models, and a
+scheduled task or an agent without a terminal saw only the elapsed time. Measured on a UDE: the
+first refresh after the v22 to v24 upgrade read 123 of 186 models in 483 s.
+
+- Each `perModel` row carries `reason`: `changed`, `new-model`, `no-fingerprint`, `forced`,
+  `newer-than-since` or `extract`.
+- The answer carries `reasons`, the count per reason, and `note` when models were read because
+  their fingerprint was missing, which says that this happens once after an upgrade.
+- The table output prints the same as "read because: …".
+
+No index change.
+
 ## [0.3.1] - 2026-11-28
 
 The first release published to npm:
