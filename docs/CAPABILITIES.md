@@ -250,6 +250,7 @@ d365fo lint --format sarif > lint.sarif             # SARIF 2.1.0 for CI
 | `cache-lookup-mismatch` | `CacheLookup` inconsistent with `TableGroup` | warning |
 | `missing-delete-action` | Table relation without `DeleteAction` or `OnDelete` | warning |
 | `no-alternate-key` | Tables with unique indexes but no `AlternateKey` | warning |
+| `interface-method-no-body` | Interface method declared with `;` instead of `{ }` | error |
 
 ---
 

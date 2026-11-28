@@ -18,6 +18,19 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `lint` finds interface methods declared without a body, and the MCP tool runs every category
+
+- **`interface-method-no-body`**: an X++ interface method written C#-style, `void m(str _a);`.
+  xppc stops with "'{' expected", and the errors that follow on the implementors ("declared
+  private on the base class") and the callers ("expects 0 argument(s)") point away from the
+  cause. The rule reads the model's `AxClass` files, since the index does not keep interface
+  declarations. Over the standard models of a UDE (61k classes) it reports nothing.
+- **The MCP `lint` tool runs the same categories as `d365fo lint`.** It kept its own list of
+  three and answered an empty section for the other thirteen, the same as a clean result. Both
+  now share `LintRules`, and the tool's default is every category, like the CLI's.
+- **An unknown category is refused** (`BAD_INPUT`, with the list of categories) by both, instead of
+  being reported with zero findings.
+
 ## [0.3.1] - 2026-11-28
 
 The first release published to npm:

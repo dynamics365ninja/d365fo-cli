@@ -244,7 +244,7 @@ Unified label operations via `action`: search (substring across label files) · 
 
 ### `lint`
 
-In-process Best-Practice gate. Categories: table-no-index, ext-named-not-attributed, string-without-edt.
+In-process Best-Practice gate, the same as `d365fo lint`. `categories` (default: all): table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-t…
 
 | CLI command | Discriminator |
 |---|---|
