@@ -195,7 +195,8 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
         int? parallelism = null,
         IReadOnlyList<string>? extraPackagesPaths = null,
         bool? indexSource = null,
-        bool prune = false)
+        bool prune = false,
+        bool forced = false)
     {
         var cfg = D365FoSettings.FromEnvironment(databaseOverride);
         var root = packagesOverride ?? cfg.PackagesPath;
@@ -245,6 +246,7 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
             since = sinceParsed;
         }
         var per = new List<object>();
+        var reasonCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var runSw = System.Diagnostics.Stopwatch.StartNew();
 
         // Effective model-level parallelism: default = half the CPU core count.
@@ -297,7 +299,7 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
             // (parallelism + 1) parsed batches at a time, capping memory usage while
             // keeping the consumer fed.
             var queue = new System.Collections.Concurrent.BlockingCollection<(
-                ExtractBatch Batch, string Fp, DateTime StartedUtc, long ParseMs)>(
+                ExtractBatch Batch, string Fp, DateTime StartedUtc, long ParseMs, string Reason)>(
                 boundedCapacity: effectiveParallelism + 1);
             var cts = new System.Threading.CancellationTokenSource();
 
@@ -336,6 +338,7 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
                                 System.Threading.Interlocked.Increment(ref skippedCount);
                                 return;
                             }
+                            var reason = RefreshReason.For(model, fingerprintsByModel, forced, since.HasValue);
                             var startedUtc = DateTime.UtcNow;
                             var parseSw = System.Diagnostics.Stopwatch.StartNew();
                             ExtractBatch batch;
@@ -346,7 +349,7 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
                             }
                             catch { return; }
                             parseSw.Stop();
-                            try { queue.Add((batch, fp, startedUtc, parseSw.ElapsedMilliseconds), cts.Token); }
+                            try { queue.Add((batch, fp, startedUtc, parseSw.ElapsedMilliseconds, reason), cts.Token); }
                             catch (OperationCanceledException) { /* consumer cancelled; stop */ }
                         });
                 }
@@ -356,7 +359,7 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
 
             try
             {
-                foreach (var (batch, fp, startedUtc, parseMs) in queue.GetConsumingEnumerable())
+                foreach (var (batch, fp, startedUtc, parseMs, reason) in queue.GetConsumingEnumerable())
                 {
                     onStart?.Invoke(batch.Model);
                     var writeSw = System.Diagnostics.Stopwatch.StartNew();
@@ -369,9 +372,12 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
                         batch.Enums.Count, batch.Labels.Count, batch.IsCustom);
                     modelCount++;
                     if (batch.IsCustom) customCount++;
+                    reasonCounts[reason] = reasonCounts.GetValueOrDefault(reason) + 1;
                     per.Add(new
                     {
                         model = batch.Model,
+                        // Why this model was read rather than skipped (RefreshReason).
+                        reason,
                         isCustom = batch.IsCustom,
                         tables = batch.Tables.Count,
                         classes = batch.Classes.Count,
@@ -456,6 +462,10 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
             customModelsMatched = customCount,
             customModelPatterns = cfg.CustomModels,
             elapsedMs = runSw.ElapsedMilliseconds,
+            // How many models were read for each reason, and a sentence when the reason is one
+            // that makes a refresh unexpectedly long (fingerprints cleared by an index upgrade).
+            reasons = reasonCounts.Count > 0 ? reasonCounts : null,
+            note = RefreshReason.Note(reasonCounts),
             perModel = per,
             pruned = prune ? pruned : null,
             relocatedModels = pruneReport is { Relocated.Count: > 0 }
@@ -470,6 +480,11 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
             AnsiConsole.MarkupLine("[green]OK[/] index extract completed");
             AnsiConsole.MarkupLine($"models processed: [bold]{modelCount}[/], skipped: [bold]{skippedCount}[/], custom: [bold]{customCount}[/]");
             AnsiConsole.MarkupLine($"elapsed: [bold]{runSw.ElapsedMilliseconds}[/] ms");
+            if (reasonCounts.Count > 0)
+                AnsiConsole.MarkupLine("read because: " + Markup.Escape(string.Join(", ",
+                    reasonCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value}"))));
+            if (RefreshReason.Note(reasonCounts) is { } reasonNote)
+                AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(reasonNote)}[/]");
             if (pruned is not null)
                 AnsiConsole.MarkupLine(pruned.Count == 0
                     ? "pruned: [bold]0[/] (no indexed model has left the configured roots)"
@@ -634,7 +649,8 @@ public sealed class IndexRefreshCommand : Command<IndexRefreshCommand.Settings>
             parallelism: settings.Parallelism,
             extraPackagesPaths: extraPaths,
             indexSource: IndexSync.SourceChoice(settings.IndexSource, settings.NoIndexSource),
-            prune: settings.Prune);
+            prune: settings.Prune,
+            forced: settings.Force);
     }
 }
 

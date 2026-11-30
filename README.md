@@ -10,7 +10,7 @@ so GitHub Copilot, Claude Code and any agent with a shell write X++ that compile
 [![npm](https://img.shields.io/npm/v/d365fo-cli.svg?logo=npm&color=cb3837)](https://www.npmjs.com/package/d365fo-cli)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-10-purple.svg)](https://dotnet.microsoft.com/)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](docs/SETUP.md)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey.svg)](docs/SETUP.md)
 [![Tests](https://img.shields.io/badge/tests-3200%2B-brightgreen.svg)](docs/TESTING.md)
 [![Eval coverage](https://img.shields.io/badge/eval_coverage-100%25-brightgreen.svg)](eval/COVERAGE.md)
 [![Successor to d365fo-mcp-server](https://img.shields.io/badge/successor%20to-d365fo--mcp--server-orange.svg)](https://github.com/dynamics365ninja/d365fo-mcp-server)
@@ -178,7 +178,7 @@ irm https://raw.githubusercontent.com/dynamics365ninja/d365fo-cli/main/install.p
 ```
 
 ```sh
-# macOS / Linux
+# Linux
 curl -fsSL https://raw.githubusercontent.com/dynamics365ninja/d365fo-cli/main/install.sh | bash
 ```
 
@@ -187,14 +187,16 @@ Set `D365FO_CLI_VERSION=v<version>` to install a particular release.
 </details>
 
 <details>
-<summary><b>Windows, macOS or Linux?</b></summary>
+<summary><b>Windows or Linux?</b></summary>
 
 <br/>
 
 | | Search · read · scaffold · validate | `build` · `sync` · `test` · `bp` · bridge writes |
 |---|:---:|:---:|
 | Windows D365FO VM (classic or UDE) | ✅ | ✅ |
-| macOS, Linux, CI | ✅ (index extracted from a share or imported) | ❌ `UNSUPPORTED_PLATFORM` |
+| Linux, containers, CI | ✅ (index extracted from a share or imported) | ❌ `UNSUPPORTED_PLATFORM` |
+
+macOS has no build after 0.3.1. On a Mac, run the Linux build in a container.
 
 On Windows, `d365fo` installed by npm is a command shim: an argument with `%VAR%` or a line break
 does not survive `cmd.exe`. Call it from PowerShell or Git Bash, or pass such text through a file.

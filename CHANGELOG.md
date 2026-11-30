@@ -18,6 +18,22 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `index refresh` says why it read each model
+
+A refresh with nothing to do skips every model in seconds. When it instead reads a hundred models
+for minutes, nothing in the answer said why. An index upgrade that clears fingerprints on purpose
+(v21 and v23 do) looked exactly like a refresh that had stopped recognising unchanged models, and a
+scheduled task or an agent without a terminal saw only the elapsed time. Measured on a UDE: the
+first refresh after the v22 to v24 upgrade read 123 of 186 models in 483 s.
+
+- Each `perModel` row carries `reason`: `changed`, `new-model`, `no-fingerprint`, `forced`,
+  `newer-than-since` or `extract`.
+- The answer carries `reasons`, the count per reason, and `note` when models were read because
+  their fingerprint was missing, which says that this happens once after an upgrade.
+- The table output prints the same as "read because: …".
+
+No index change.
+
 ### Changed — CoC and event-handler lists stop at a limit
 
 `find coc` and `find handlers` (MCP `extension_info` modes `coc` and `events`) returned every row.
@@ -29,7 +45,18 @@ few are.
 - An answer within the limit keeps its shape. A cut answer adds `total`, `truncated: true` and a
   `hint` on how to narrow it (name the method, filter the kind).
 - `find related` accepted `--limit` and dropped it for every relation but `name-search` and
-  `refs`. It now applies to `coc`, `handlers`, `extensions`, `relations` and the table relations.
+  `refs`. It now applies to `coc`, `handlers`, `extensions`, `table-relations`, `table-methods`,
+  `table-indexes` and `table-delete-actions` too. Its default was already 100, so those lists now
+  stop there: a large standard table has more methods than that, and the answer says so.
+
+### Removed
+
+- **macOS builds.** Releases publish `win-x64` and `linux-x64` only; the `osx-x64` and
+  `osx-arm64` archives and the npm packages `@dynamics365ninja/d365fo-cli-darwin-x64` and
+  `-darwin-arm64` end with 0.3.1, and CI no longer runs on macOS. D365FO development runs on
+  Windows, and `linux-x64` covers containers and CI. On a Mac, `d365fo` from npm now says that
+  0.3.1 was the last macOS build, and `install.sh` stops with the same advice; run the Linux
+  build in a container, or stay on `npm install -g d365fo-cli@0.3.1`.
 
 ## [0.3.1] - 2026-11-28
 
