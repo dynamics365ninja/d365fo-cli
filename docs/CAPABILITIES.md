@@ -221,14 +221,22 @@ read form <F> [--lines 10-40]
 
 ## Lint
 
-`d365fo lint` runs 16 in-process heuristics against the index without touching the VM.
+`d365fo lint` runs 17 in-process heuristics against the index without touching the VM.
 
 ```sh
 d365fo lint                                         # all rules, custom models only
 d365fo lint --all-models                            # include MS/ISV content
+d365fo lint --model ContosoExt                      # one model, custom or not
+d365fo lint --limit 20                              # list 20 findings per rule, count them all
 d365fo lint --category insert-in-loop,force-literals  # specific rules
 d365fo lint --format sarif > lint.sarif             # SARIF 2.1.0 for CI
 ```
+
+Each section counts every finding. With `--limit`, it lists the first N and adds `shown` and
+`truncated: true`. The CLI lists everything by default. The MCP `lint` tool lists 20 per category
+(`limit: 0` for all), because it runs every category when none is named. `--model` (MCP `model`)
+takes a model name in any case and refuses an unknown one with `MODEL_NOT_FOUND`. SARIF output is
+never cut.
 
 ### Rule catalogue
 
