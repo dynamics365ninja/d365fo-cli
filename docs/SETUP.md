@@ -15,7 +15,7 @@ d365fo init
 ```
 
 Needs [Node.js](https://nodejs.org) 18 or later and nothing else: the package for your system
-(`win32-x64`, `linux-x64`, `darwin-x64`, `darwin-arm64`) carries self-contained `d365fo` and
+(`win32-x64` or `linux-x64`) carries self-contained `d365fo` and
 `d365fo-cli-mcp` binaries, and on Windows the metadata bridge. Configuration and the index live in
 `%LOCALAPPDATA%\d365fo-cli` (`~/.local/share/d365fo-cli`), outside the package.
 
@@ -39,7 +39,7 @@ irm https://raw.githubusercontent.com/dynamics365ninja/d365fo-cli/main/install.p
 ```
 
 ```sh
-# macOS / Linux
+# Linux
 curl -fsSL https://raw.githubusercontent.com/dynamics365ninja/d365fo-cli/main/install.sh | bash
 ```
 
@@ -64,7 +64,7 @@ What's left after either installer: **Step 4** below to populate the index (unle
 flowchart TD
     Q1{Working on a<br/>Windows D365FO VM?}
     Q1 -->|yes — VS 2022 or UDE| A[<b>A · Windows VM</b><br/>all commands incl. build/sync/test/bp]
-    Q1 -->|no — macOS / Linux / CI| B[<b>B · Off-platform</b><br/>read · search · scaffold only]
+    Q1 -->|no — Linux / container / CI| B[<b>B · Off-platform</b><br/>read · search · scaffold only]
     A --> Q2{UDE / dual<br/>PackagesLocalDirectory?}
     Q2 -->|yes| AU[set <b>D365FO_CUSTOM_PACKAGES_PATH</b><br/>too]
     Q2 -->|no| Anow[single <b>D365FO_PACKAGES_PATH</b>]
@@ -74,7 +74,7 @@ flowchart TD
 |---|:---:|:---:|:---:|:---:|
 | **A** · Windows D365FO VM | ✅ local SQLite | ✅ | ✅ | ✅ |
 | **A-UDE** · UDE dual roots | ✅ local SQLite | ✅ | ✅ | ✅ |
-| **B** · Off-platform (mac/Linux/CI) | ✅ local SQLite (extracted from a network share or imported) | ✅ | ❌ `UNSUPPORTED_PLATFORM` | ❌ |
+| **B** · Off-platform (Linux/container/CI) | ✅ local SQLite (extracted from a network share or imported) | ✅ | ❌ `UNSUPPORTED_PLATFORM` | ❌ |
 
 ---
 
@@ -125,12 +125,12 @@ function d365fo { dotnet run --project C:\path\to\d365fo-cli\src\D365FO.Cli -- @
 dotnet publish src/D365FO.Cli -c Release -r win-x64 --self-contained `
   -p:PublishSingleFile=true -p:PublishTrimmed=true
 
-# macOS / Linux
-dotnet publish src/D365FO.Cli -c Release -r osx-arm64 --self-contained \
+# Linux
+dotnet publish src/D365FO.Cli -c Release -r linux-x64 --self-contained \
   -p:PublishSingleFile=true -p:PublishTrimmed=true
 ```
 
-Supported RIDs: `win-x64`, `linux-x64`, `osx-x64`, `osx-arm64`. Output lands in `src/D365FO.Cli/bin/Release/net10.0/<rid>/publish/`. Rename to `d365fo` (`d365fo.exe` on Windows) and put it on `PATH`. Drop `--self-contained` if .NET 10 is already installed — output shrinks from ~70 MB to a few MB.
+Supported RIDs: `win-x64`, `linux-x64` (macOS has no build after 0.3.1). Output lands in `src/D365FO.Cli/bin/Release/net10.0/<rid>/publish/`. Rename to `d365fo` (`d365fo.exe` on Windows) and put it on `PATH`. Drop `--self-contained` if .NET 10 is already installed — output shrinks from ~70 MB to a few MB.
 
 ---
 

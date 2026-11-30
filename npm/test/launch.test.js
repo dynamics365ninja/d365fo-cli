@@ -6,7 +6,7 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 
 const launcher = path.join(__dirname, '..', 'd365fo-cli', 'launcher', 'launch.js');
-const { PLATFORMS, LaunchError, executablePath } = require(launcher);
+const { PLATFORMS, LAST_DARWIN_RELEASE, LaunchError, executablePath } = require(launcher);
 
 const resolveInto = (root) => (request) => path.join(root, request);
 
@@ -16,8 +16,8 @@ test('each tool resolves into its folder of the platform package', () => {
     executablePath('d365fo', { platform: 'win32', arch: 'x64', resolve }),
     path.join('/modules', '@dynamics365ninja', 'd365fo-cli-win32-x64', 'bin', 'd365fo.exe'));
   assert.strictEqual(
-    executablePath('d365fo-cli-mcp', { platform: 'darwin', arch: 'arm64', resolve }),
-    path.join('/modules', '@dynamics365ninja', 'd365fo-cli-darwin-arm64', 'mcp', 'd365fo-cli-mcp'));
+    executablePath('d365fo-cli-mcp', { platform: 'linux', arch: 'x64', resolve }),
+    path.join('/modules', '@dynamics365ninja', 'd365fo-cli-linux-x64', 'mcp', 'd365fo-cli-mcp'));
 });
 
 test('an unsupported platform is named with the supported ones', () => {
@@ -25,6 +25,15 @@ test('an unsupported platform is named with the supported ones', () => {
     () => executablePath('d365fo', { platform: 'linux', arch: 'arm64' }),
     (error) => error instanceof LaunchError && error.message.includes('linux-arm64')
       && PLATFORMS.every((target) => error.message.includes(target)));
+});
+
+test('macOS names the last release that had a build for it', () => {
+  for (const arch of ['arm64', 'x64']) {
+    assert.throws(
+      () => executablePath('d365fo', { platform: 'darwin', arch }),
+      (error) => error instanceof LaunchError && error.message.includes(`darwin-${arch}`)
+        && error.message.includes(`d365fo-cli@${LAST_DARWIN_RELEASE}`));
+  }
 });
 
 test('a missing platform package says how to reinstall', () => {
