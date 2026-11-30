@@ -133,10 +133,31 @@ public sealed partial class ToolHandlers
         return ToolResult<object>.Success(hit);
     }
 
-    public ToolResult<object> FindCoc(string targetClass, string? method = null)
+    /// <summary>Default row cap of the extension lists (<see cref="FindCoc"/>, <see cref="FindEventSubscribers"/>).</summary>
+    public const int DefaultListLimit = 100;
+
+    public ToolResult<object> FindCoc(string targetClass, string? method = null, int limit = DefaultListLimit)
+        => ToolResult<object>.Success(CappedList(_repo.FindCocExtensions(targetClass, method), limit,
+            "Name the method (`Class::method`, MCP `method`) to see only its wrappers, or raise the limit."));
+
+    /// <summary>
+    /// A list answer cut at <paramref name="limit"/> rows. A heavily extended standard class has
+    /// hundreds of wrappers or handlers (SalesLine: 151 CoC rows, 22 KB), and those lists had no
+    /// cap at all. <c>count</c> is what came back. <c>total</c>, <c>truncated</c> and
+    /// <c>hint</c> appear only when rows were left out. A limit of 0 or less means no cap.
+    /// </summary>
+    public static object CappedList<T>(IReadOnlyList<T> all, int limit, string narrowHint)
     {
-        var items = _repo.FindCocExtensions(targetClass, method);
-        return ToolResult<object>.Success(new { count = items.Count, items });
+        if (limit <= 0 || all.Count <= limit) return new { count = all.Count, items = all };
+        var items = all.Take(limit).ToList();
+        return new
+        {
+            count = items.Count,
+            total = all.Count,
+            truncated = true,
+            items,
+            hint = $"{all.Count - items.Count} more row(s) not shown. {narrowHint}",
+        };
     }
 
     public ToolResult<object> FindUsages(string symbol, int limit = 100)
@@ -407,11 +428,9 @@ public sealed partial class ToolHandlers
         return ToolResult<object>.Success(new { count = items.Count, items });
     }
 
-    public ToolResult<object> FindEventSubscribers(string sourceObject, string? sourceKind = null)
-    {
-        var items = _repo.FindEventSubscribers(sourceObject, sourceKind);
-        return ToolResult<object>.Success(new { count = items.Count, items });
-    }
+    public ToolResult<object> FindEventSubscribers(string sourceObject, string? sourceKind = null, int limit = DefaultListLimit)
+        => ToolResult<object>.Success(CappedList(_repo.FindEventSubscribers(sourceObject, sourceKind), limit,
+            "Filter by the source kind (`--kind`, MCP `objectType`), or raise the limit."));
 
     // ---- Labels ----
 

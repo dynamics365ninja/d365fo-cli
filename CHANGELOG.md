@@ -52,6 +52,21 @@ and re-run"), so an update meant closing every editor first.
 - A later run removes the `*.old-*` copies that nothing holds any more.
 - The npm path (`d365fo update`) is unchanged.
 
+### Changed — CoC and event-handler lists stop at a limit
+
+`find coc` and `find handlers` (MCP `extension_info` modes `coc` and `events`) returned every row.
+A heavily extended standard class answers with hundreds: `find coc SalesLine` was 151 rows and
+22 KB on a UDE, when the caller usually wanted to know whether a wrapper exists and what the first
+few are.
+
+- Both take `--limit` (MCP `limit`), default 100, `0` for all rows.
+- An answer within the limit keeps its shape. A cut answer adds `total`, `truncated: true` and a
+  `hint` on how to narrow it (name the method, filter the kind).
+- `find related` accepted `--limit` and dropped it for every relation but `name-search` and
+  `refs`. It now applies to `coc`, `handlers`, `extensions`, `table-relations`, `table-methods`,
+  `table-indexes` and `table-delete-actions` too. Its default was already 100, so those lists now
+  stop there: a large standard table has more methods than that, and the answer says so.
+
 ### Removed
 
 - **macOS builds.** Releases publish `win-x64` and `linux-x64` only; the `osx-x64` and

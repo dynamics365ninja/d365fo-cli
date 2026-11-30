@@ -14,6 +14,10 @@ public sealed class FindCocCommand : Command<FindCocCommand.Settings>
         [CommandArgument(0, "<TARGET>")]
         [System.ComponentModel.Description("ClassName or ClassName::methodName")]
         public string Target { get; init; } = "";
+
+        [CommandOption("-l|--limit <N>")]
+        [System.ComponentModel.Description("Row cap (default 100, 0 = all). A cut answer carries total and truncated.")]
+        public int Limit { get; init; } = D365FO.Mcp.ToolHandlers.DefaultListLimit;
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -33,10 +37,8 @@ public sealed class FindCocCommand : Command<FindCocCommand.Settings>
         var cls = parts[0];
         var method = parts.Length > 1 ? parts[1] : null;
 
-        var repo = RepoFactory.Create();
-        var items = repo.FindCocExtensions(cls, method);
-        return RenderHelpers.Render(kind,
-            ToolResult<object>.Success(new { count = items.Count, items }));
+        // Shared with MCP extension_info mode=coc, so both cap the list alike.
+        return RenderHelpers.Render(kind, new D365FO.Mcp.ToolHandlers(RepoFactory.Create()).FindCoc(cls, method, settings.Limit));
     }
 }
 
@@ -178,6 +180,10 @@ public sealed class FindHandlersCommand : Command<FindHandlersCommand.Settings>
         [CommandOption("--kind <KIND>")]
         [System.ComponentModel.Description("Filter: Form/FormDataSource/FormControl/Table/Delegate")]
         public string? Kind { get; init; }
+
+        [CommandOption("-l|--limit <N>")]
+        [System.ComponentModel.Description("Row cap (default 100, 0 = all). A cut answer carries total and truncated.")]
+        public int Limit { get; init; } = D365FO.Mcp.ToolHandlers.DefaultListLimit;
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -185,10 +191,8 @@ public sealed class FindHandlersCommand : Command<FindHandlersCommand.Settings>
         var kind = OutputMode.Resolve(settings.Output);
         if (string.IsNullOrWhiteSpace(settings.Object))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail("BAD_INPUT", "Object required."));
-        var repo = RepoFactory.Create();
-        var items = repo.FindEventSubscribers(settings.Object, settings.Kind);
-        return RenderHelpers.Render(kind,
-            ToolResult<object>.Success(new { count = items.Count, items }));
+        return RenderHelpers.Render(kind, new D365FO.Mcp.ToolHandlers(RepoFactory.Create())
+            .FindEventSubscribers(settings.Object, settings.Kind, settings.Limit));
     }
 }
 
@@ -406,16 +410,16 @@ public sealed class FindRelatedCommand : Command<FindRelatedCommand.Settings>
         {
             "namesearch" or "name-search" => RenderUsages(output, repo, settings.Name, settings.Limit),
             "refs" or "references" => RenderRefs(output, repo, settings.Name, settings.Kind, settings.Limit),
-            "tablerelations" or "relations" => RenderItems(output, repo.GetTableRelations(settings.Name)),
-            "coc" => RenderItems(output, repo.FindCocExtensions(settings.Name, settings.Method)),
+            "tablerelations" or "relations" => RenderItems(output, repo.GetTableRelations(settings.Name), settings.Limit),
+            "coc" => RenderItems(output, repo.FindCocExtensions(settings.Name, settings.Method), settings.Limit),
             "security" => RenderHelpers.Render(output, ToolResult<object>.Success(repo.GetSecurityCoverage(
                 settings.Name,
                 string.IsNullOrWhiteSpace(settings.Kind) ? "Menuitem" : settings.Kind))),
-            "extensions" => RenderItems(output, repo.FindExtensions(settings.Name, settings.Kind)),
-            "handlers" or "eventhandlers" => RenderItems(output, repo.FindEventSubscribers(settings.Name, settings.Kind)),
-            "tablemethods" => RenderItems(output, repo.GetTableMethods(settings.Name)),
-            "tableindexes" => RenderItems(output, repo.GetTableIndexes(settings.Name)),
-            "tabledeleteactions" => RenderItems(output, repo.GetTableDeleteActions(settings.Name)),
+            "extensions" => RenderItems(output, repo.FindExtensions(settings.Name, settings.Kind), settings.Limit),
+            "handlers" or "eventhandlers" => RenderItems(output, repo.FindEventSubscribers(settings.Name, settings.Kind), settings.Limit),
+            "tablemethods" => RenderItems(output, repo.GetTableMethods(settings.Name), settings.Limit),
+            "tableindexes" => RenderItems(output, repo.GetTableIndexes(settings.Name), settings.Limit),
+            "tabledeleteactions" => RenderItems(output, repo.GetTableDeleteActions(settings.Name), settings.Limit),
             _ => RenderHelpers.Render(output, ToolResult<object>.Fail(
                 "BAD_INPUT",
                 $"Unsupported relation '{settings.Relation}'.",
@@ -436,8 +440,10 @@ public sealed class FindRelatedCommand : Command<FindRelatedCommand.Settings>
         // (names-only rows, plus the scope/coverage/hint of the text scan).
         RenderHelpers.Render(output, new D365FO.Mcp.ToolHandlers(repo).FindReferences(name, kind, model: null, limit));
 
-    private static int RenderItems<T>(OutputMode.Kind output, IReadOnlyList<T> items)
-        => RenderHelpers.Render(output, ToolResult<object>.Success(new { count = items.Count, items }));
+    // --limit was accepted and then dropped for every relation but name-search and refs.
+    private static int RenderItems<T>(OutputMode.Kind output, IReadOnlyList<T> items, int limit)
+        => RenderHelpers.Render(output, ToolResult<object>.Success(
+            D365FO.Mcp.ToolHandlers.CappedList(items, limit, "Raise --limit (0 = all) to see them.")));
 }
 
 /// <summary>Find all RunBaseBatch / SysOperationServiceController subclasses in the index.</summary>
