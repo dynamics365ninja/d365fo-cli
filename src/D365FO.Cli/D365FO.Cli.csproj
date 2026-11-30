@@ -45,6 +45,12 @@
          damage is silent: `journal list` returned an empty list on a 500-entry journal.
          Reflection still works in a trimmed (non-AOT) app, so switch it back on. -->
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- PublishTrimmed turns this off too. SqlClient's native transport on Windows marshals a
+         struct with object fields when it switches the connection to TLS
+         (SNIAddProviderWrapper, AuthProviderInfo), which needs built-in COM interop. Without
+         it `find refs` with xref failed with a bare TypeLoadException in every trimmed build,
+         and only against a server that answers: an unreachable one fails earlier. -->
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
   </PropertyGroup>
 
   <ItemGroup>
