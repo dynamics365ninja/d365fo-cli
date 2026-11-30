@@ -1,4 +1,5 @@
 using D365FO.Core;
+using D365FO.Core.Analysis;
 using D365FO.Core.Index;
 using Spectre.Console;
 using Spectre.Console.Cli;
@@ -8,16 +9,15 @@ namespace D365FO.Cli.Commands.Lint;
 
 /// <summary>
 /// In-process Best-Practice gate. Corresponds to ROADMAP §7.1.
-/// Categories today: <c>table-no-index</c>, <c>ext-named-not-attributed</c>,
-/// <c>string-without-edt</c>. More will land as the index gains coverage
-/// (e.g. UI literal strings once forms carry their label text).
+/// The categories and the query behind each are in <see cref="LintRules"/>, shared with the
+/// MCP <c>lint</c> tool.
 /// </summary>
 public sealed class LintCommand : Command<LintCommand.Settings>
 {
     public sealed class Settings : D365OutputSettings
     {
         [CommandOption("--category <NAMES>")]
-        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key.")]
+        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body.")]
         public string? Category { get; init; }
 
         [CommandOption("--all-models")]
@@ -29,49 +29,18 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         public string? Format { get; init; }
     }
 
-    private static readonly string[] All =
-        { "table-no-index", "ext-named-not-attributed", "string-without-edt",
-          "today-usage", "do-insert-update", "doc-comment-missing",
-          "nested-select", "insert-in-loop", "tts-try-catch", "empty-table-method",
-          "batch-no-cango", "force-literals", "public-instance-field",
-          "cache-lookup-mismatch", "missing-delete-action", "no-alternate-key" };
-
     public override int Execute(CommandContext ctx, Settings settings)
     {
         var kind = OutputMode.Resolve(settings.Output);
         var repo = RepoFactory.Create();
-        var categories = (settings.Category ?? "")
-            .Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(s => s.ToLowerInvariant())
-            .ToArray();
-        var run = categories.Length == 0 ? All : categories;
+        var run = LintRules.Resolve(settings.Category is null ? null : [settings.Category], out var unknown);
         var onlyCustom = !settings.AllModels;
 
-        var hitsByCat = new Dictionary<string, IReadOnlyList<LintHit>>();
-        foreach (var cat in run)
-        {
-            IReadOnlyList<LintHit> hits = cat switch
-            {
-                "table-no-index"          => repo.FindTablesWithoutIndex(onlyCustom),
-                "ext-named-not-attributed" => repo.FindExtensionNamedButNotAttributed(onlyCustom),
-                "string-without-edt"      => repo.FindStringFieldsWithoutEdt(onlyCustom),
-                "today-usage"             => repo.FindTodayCallMethods(onlyCustom),
-                "do-insert-update"        => repo.FindDoInsertOrUpdateMethods(onlyCustom),
-                "doc-comment-missing"     => repo.FindMissingDocCommentMethods(onlyCustom),
-                "nested-select"           => repo.FindNestedSelectMethods(onlyCustom),
-                "insert-in-loop"          => repo.FindInsertInLoopMethods(onlyCustom),
-                "tts-try-catch"           => repo.FindTtsTryCatchMethods(onlyCustom),
-                "empty-table-method"      => repo.FindEmptyTableMethodOverrides(onlyCustom),
-                "batch-no-cango"          => repo.FindRunBaseBatchWithoutCanGoBatch(onlyCustom),
-                "force-literals"          => repo.FindForceLiteralsMethods(onlyCustom),
-                "public-instance-field"   => repo.FindPublicInstanceFieldClasses(onlyCustom),
-                "cache-lookup-mismatch"   => repo.FindCacheLookupMismatches(onlyCustom),
-                "missing-delete-action"   => repo.FindMissingDeleteActions(onlyCustom),
-                "no-alternate-key"        => repo.FindTablesWithoutAlternateKey(onlyCustom),
-                _ => Array.Empty<LintHit>(),
-            };
-            hitsByCat[cat] = hits;
-        }
+        // An unknown category used to run nothing and report zero findings for it.
+        if (unknown.Count > 0) return RenderHelpers.Render(kind, LintRules.Unknown(unknown));
+
+        var warnings = new List<string>();
+        var hitsByCat = LintRules.Run(repo, run, onlyCustom, warnings);
 
         // SARIF 2.1.0 short-circuits the normal envelope: tooling (e.g. GitHub Code Scanning,
         // VS Code SARIF viewer) expects a raw SARIF document on stdout.
@@ -79,6 +48,8 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         {
             var sarif = BuildSarif(hitsByCat);
             Console.WriteLine(JsonSerializer.Serialize(sarif, new JsonSerializerOptions { WriteIndented = true }));
+            // Stdout is the SARIF document, so what was not checked goes to stderr.
+            foreach (var warning in warnings) Console.Error.WriteLine($"warning: {warning}");
             return hitsByCat.Values.Sum(l => l.Count) == 0 ? 0 : 0; // BP findings are not a build failure by default
         }
 
@@ -102,7 +73,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
             categories = run,
             totalFindings = total,
             sections,
-        });
+        }, warnings.Count > 0 ? warnings : null);
 
         return RenderHelpers.Render(kind, result, _ =>
         {
@@ -112,6 +83,8 @@ public sealed class LintCommand : Command<LintCommand.Settings>
                 var colour = count == 0 ? "green" : "yellow";
                 AnsiConsole.MarkupLine($"[{colour}]{count}[/] [bold]{s}[/]");
             }
+            foreach (var warning in warnings)
+                AnsiConsole.MarkupLine($"[yellow]warning:[/] {Markup.Escape(warning)}");
         });
     }
 
@@ -149,6 +122,8 @@ public sealed class LintCommand : Command<LintCommand.Settings>
             "Table relation without a delete action may leave orphaned records. Add a delete action (Cascade/Restricted/Cascade+Restricted)."),
         ["no-alternate-key"] = ("note", "UniqueIndexWithoutAlternateKey",
             "Table has a unique index but no AlternateKey index. AlternateKey enables the framework to use the index as a surrogate key."),
+        ["interface-method-no-body"] = ("error", "InterfaceMethodWithoutBody",
+            "An X++ interface method needs an empty body ({ }), not a semicolon. xppc stops with \"'{' expected\"."),
     };
 
     private static object BuildSarif(Dictionary<string, IReadOnlyList<LintHit>> hitsByCat)

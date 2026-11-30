@@ -880,7 +880,10 @@ public static class ToolCatalog
             }),
 
         new Descriptor("lint", ToolEffect.Read,
-            "In-process Best-Practice gate. Categories: table-no-index, ext-named-not-attributed, string-without-edt.",
+            "In-process Best-Practice gate, the same as `d365fo lint`. `categories` (default: all): table-no-index, " +
+            "ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, " +
+            "insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, " +
+            "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body. An unknown category is refused.",
             Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false)),
             (h, p) => h.Lint(StrArray(p, "categories"), Bool(p, "onlyCustomModels", true))),
 

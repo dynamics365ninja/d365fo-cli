@@ -601,30 +601,19 @@ public sealed partial class ToolHandlers
 
     public ToolResult<object> Lint(string[]? categories = null, bool onlyCustomModels = true)
     {
-        var run = categories is { Length: > 0 }
-            ? categories
-            : new[] { "table-no-index", "ext-named-not-attributed", "string-without-edt" };
-        var sections = new List<object>();
-        int total = 0;
-        foreach (var cat in run)
-        {
-            IReadOnlyList<LintHit> hits = cat.ToLowerInvariant() switch
-            {
-                "table-no-index" => _repo.FindTablesWithoutIndex(onlyCustomModels),
-                "ext-named-not-attributed" => _repo.FindExtensionNamedButNotAttributed(onlyCustomModels),
-                "string-without-edt" => _repo.FindStringFieldsWithoutEdt(onlyCustomModels),
-                _ => Array.Empty<LintHit>(),
-            };
-            total += hits.Count;
-            sections.Add(new { category = cat, count = hits.Count, items = hits });
-        }
+        // Same categories and queries as `d365fo lint`. This tool used to know three of them and
+        // answer an empty section for the rest, which read like a clean result.
+        var run = D365FO.Core.Analysis.LintRules.Resolve(categories, out var unknown);
+        if (unknown.Count > 0) return D365FO.Core.Analysis.LintRules.Unknown(unknown);
+        var warnings = new List<string>();
+        var hits = D365FO.Core.Analysis.LintRules.Run(_repo, run, onlyCustomModels, warnings);
         return ToolResult<object>.Success(new
         {
             onlyCustomModels,
             categories = run,
-            totalFindings = total,
-            sections,
-        });
+            totalFindings = hits.Values.Sum(h => h.Count),
+            sections = run.Select(cat => new { category = cat, count = hits[cat].Count, items = hits[cat] }).ToList(),
+        }, warnings.Count > 0 ? warnings : null);
     }
 
     // ---- label write-ops (ROADMAP §4.2) ----
