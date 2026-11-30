@@ -18,6 +18,29 @@ was ported from.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-30
+
+Shorter CoC and event-handler lists, the whole of `lint` over MCP, `index refresh` that says why
+it read a model, a working `find refs --xref` in the published Windows build, and no more macOS
+builds.
+
+```sh
+d365fo update               # an npm installation
+```
+
+### Compatibility
+
+- No index change: schema v24, no re-extract.
+- CLI and bridge must come from the same release; the npm Windows package carries both.
+- **macOS has no build after 0.3.1.**
+- **`find coc`, `find handlers` and their MCP modes (`extension_info` `coc` and `events`) now
+  return 100 rows at most.** So do the `find related` relations that used to ignore `--limit`. A
+  cut answer carries `truncated: true` and `total`; `--limit 0` (MCP `limit: 0`) returns
+  every row.
+- **`lint` refuses an unknown category** with `BAD_INPUT`, instead of reporting zero findings.
+- **The MCP `lint` tool runs every category by default**, not three, so its answer can be much
+  longer. Pass `categories` to narrow it.
+
 ### Added — `index refresh` says why it read each model
 
 A refresh with nothing to do skips every model in seconds. When it instead reads a hundred models
