@@ -593,6 +593,7 @@ MCP parity: `labels (action=update)`.
 ```sh
 d365fo labels audit --model ContosoExt --output json
 d365fo labels audit --model ContosoExt --check unused --all-models
+d365fo labels audit --model ContosoExt --check untranslated --base origin/main   # what this branch left behind
 ```
 
 Three checks, counts first, then up to `--limit` findings per check (default 50):
@@ -610,6 +611,20 @@ Three checks, counts first, then up to `--limit` findings per check (default 50)
 The model's XML and its `*.label.txt` files are read from disk (every property, every language). Every
 other model's labels come from the index. Not checked: whether the package that defines a label is
 referenced by the model — the build reports that one. MCP parity: `labels (action=audit)`.
+
+**`--base <ref>`** (MCP `base`) adds `parity`: the label changes since the merge base of the ref and
+`HEAD` that were made in some languages and not in the others. The untranslated check also reports
+old debt. `parity` answers the pull-request question, what did this change leave behind:
+
+- `added`: a key the branch added in some languages and that is missing in others (`addedIn`, `missingIn`).
+- `changed`: a key whose text the branch changed in some languages while the others kept the old
+  text (`changedIn`, `unchangedIn`), so their translation may no longer match. A comment change is
+  not a text change.
+- `removed`: a key the branch removed from some languages and kept in others (`removedIn`, `stillIn`).
+
+The base side is read with `git show` from the merge base, the branch side from the working tree, so
+uncommitted edits count. A folder outside git or a ref that does not resolve is refused with
+`GIT_FAILED`.
 
 ## Modification journal & undo
 

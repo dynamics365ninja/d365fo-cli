@@ -109,8 +109,11 @@ public static class LabelAudit
     /// <param name="checks">Comma-separated <c>undefined</c>, <c>untranslated</c>, <c>unused</c>; all when empty.</param>
     /// <param name="allModels">Count a use anywhere in the index for the unused check.</param>
     /// <param name="limit">Findings listed per check.</param>
+    /// <param name="baseRef">A git ref. Adds <c>parity</c>: the label changes since the merge base of the
+    /// ref and <c>HEAD</c> made in some languages and not in the others (see <see cref="LabelParity"/>).</param>
     public static ToolResult<object> Run(
-        MetadataRepository? repo, string? model, string? path, string? checks, bool allModels, int limit)
+        MetadataRepository? repo, string? model, string? path, string? checks, bool allModels, int limit,
+        string? baseRef = null)
     {
         if (string.IsNullOrWhiteSpace(model) && string.IsNullOrWhiteSpace(path))
         {
@@ -148,7 +151,7 @@ public static class LabelAudit
         }
 
         var name = string.IsNullOrWhiteSpace(model) ? Path.GetFileName(Path.TrimEndingDirectorySeparator(root!)) : model!;
-        return Run(repo, name, root!, selected, allModels, limit);
+        return Run(repo, name, root!, selected, allModels, limit, baseRef);
     }
 
     /// <summary>Run the audit for one model.</summary>
@@ -158,14 +161,24 @@ public static class LabelAudit
     /// <param name="checks">Which checks to run.</param>
     /// <param name="allModels">Count a use anywhere in the index, not only in the model, for the unused check.</param>
     /// <param name="limit">Findings listed per check; the counts are always complete.</param>
+    /// <param name="baseRef">A git ref to compare the label files with, or null.</param>
     public static ToolResult<object> Run(
         MetadataRepository? repo, string model, string modelRoot, Checks checks = Checks.All,
-        bool allModels = false, int limit = 50)
+        bool allModels = false, int limit = 50, string? baseRef = null)
     {
         if (!Directory.Exists(modelRoot))
             return ToolResult<object>.Fail(D365FoErrorCodes.ModelNotFound, $"No model folder at {modelRoot}.");
         limit = Math.Clamp(limit, 1, 1000);
         var warnings = new List<string>();
+
+        LabelParity.Result? parity = null;
+        if (!string.IsNullOrWhiteSpace(baseRef))
+        {
+            parity = LabelParity.Run(modelRoot, baseRef.Trim(), limit, out var gitError);
+            if (parity is null)
+                return ToolResult<object>.Fail(D365FoErrorCodes.GitFailed, gitError!,
+                    "Pass a branch, tag or commit that shares history with HEAD, for example --base origin/main.");
+        }
 
         var files = ReadLabelFiles(modelRoot);
         var (uses, filesScanned) = ScanUses(modelRoot);
@@ -282,7 +295,18 @@ public static class LabelAudit
             untranslated = checks.HasFlag(Checks.Untranslated) ? untranslated : null,
             unused = checks.HasFlag(Checks.Unused) ? unused : null,
             unusedScope,
+            parity = parity is null ? null : new
+            {
+                @base = parity.Base,
+                mergeBase = parity.MergeBase,
+                counts = new { added = parity.AddedCount, changed = parity.ChangedCount, removed = parity.RemovedCount },
+                added = parity.Added,
+                changed = parity.Changed,
+                removed = parity.Removed,
+            },
             truncated = undefinedCount > undefined.Count || untranslatedCount > untranslated.Count || unusedCount > unused.Count
+                || (parity is not null && (parity.AddedCount > parity.Added.Count || parity.ChangedCount > parity.Changed.Count
+                    || parity.RemovedCount > parity.Removed.Count))
                 ? true : (bool?)null,
         };
         return ToolResult<object>.Success(data, warnings.Count > 0 ? warnings : null);
