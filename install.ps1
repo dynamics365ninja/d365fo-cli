@@ -150,6 +150,69 @@ function Update-Checkout([string]$dir, [bool]$fresh) {
     if ($LASTEXITCODE -ne 0) { Fail 'git pull failed - resolve the conflict in the install directory and re-run.' }
 }
 
+# A running d365fo, d365fo-cli-mcp (an editor keeps it running for as long as it is open) or
+# D365FO.Bridge holds its files, so copying over them fails, and the only way out was to close
+# every session first. Windows does let a file in use be renamed: the running process keeps the
+# image it mapped, and the new build takes the name. That is enough to install, not to keep the
+# old process healthy: what it has not loaded yet it looks for under the original name, so it has
+# to be restarted. The renamed copies are removed by a later run, once nothing holds them any
+# more. Returns one object (Path, MovedTo) per moved file.
+function Move-InUseFiles([string]$dir, [string[]]$patterns) {
+    if (-not (Test-Path -LiteralPath $dir)) { return }
+    Get-ChildItem -LiteralPath $dir -Filter '*.old-*' -File -ErrorAction SilentlyContinue | ForEach-Object {
+        try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop } catch { }
+    }
+    $stamp = Get-Date -Format 'yyyyMMddHHmmss'
+    foreach ($pattern in $patterns) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $dir -Filter $pattern -File -ErrorAction SilentlyContinue)) {
+            if ($file.Name -like '*.old-*') { continue }
+            $inUse = $false
+            try { ([IO.File]::Open($file.FullName, 'Open', 'ReadWrite', 'None')).Dispose() } catch { $inUse = $true }
+            if (-not $inUse) { continue }
+            try {
+                Rename-Item -LiteralPath $file.FullName -NewName "$($file.Name).old-$stamp" -ErrorAction Stop
+                [pscustomobject]@{ Path = $file.FullName; MovedTo = "$($file.FullName).old-$stamp" }
+            } catch {
+                Write-Note "Could not move $($file.FullName) aside - $($_.Exception.Message)"
+            }
+        }
+    }
+}
+
+# Closes what Move-InUseFiles opened: a moved file that nothing replaced (the copy failed) gets
+# its name back, so the installation is never left without it.
+function Complete-MovedFiles([object[]]$moved) {
+    $replaced = 0
+    foreach ($item in $moved) {
+        if (Test-Path -LiteralPath $item.Path) { $replaced++; continue }
+        try {
+            Rename-Item -LiteralPath $item.MovedTo -NewName (Split-Path $item.Path -Leaf) -ErrorAction Stop
+        } catch {
+            Write-Note "Could not restore $($item.Path) - rename $($item.MovedTo) back by hand. $($_.Exception.Message)"
+        }
+    }
+    if ($replaced -gt 0) {
+        Write-Note "$replaced file(s) in use were moved aside as *.old-<time> and replaced."
+        Write-Note 'Restart what was running. It holds the old build, and can fail on code it had not'
+        Write-Note 'loaded yet (a d365fo daemon then answers FileNotFoundException).'
+    }
+}
+
+# Copies a finished publish over an installation that may be running. Only the files the new
+# build brings are moved aside, so anything else in the folder is left alone.
+function Copy-OverInstall([string]$from, [string]$dir) {
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $names = @(Get-ChildItem -LiteralPath $from -File |
+        Where-Object { $_.Extension -eq '.exe' -or $_.Extension -eq '.dll' } |
+        ForEach-Object { $_.Name })
+    $moved = @(Move-InUseFiles $dir $names)
+    try {
+        Copy-Item -Path (Join-Path $from '*') -Destination $dir -Recurse -Force
+    } finally {
+        Complete-MovedFiles $moved
+    }
+}
+
 function Get-InstallDir {
     if ($env:D365FO_CLI_DIR) { return $env:D365FO_CLI_DIR }
     return (Join-Path $env:USERPROFILE 'd365fo-cli')
@@ -183,10 +246,9 @@ function Install-Bridge {
     }
 
     try {
-        New-Item -ItemType Directory -Force -Path $bridgeDir | Out-Null
-        Copy-Item -Path (Join-Path $staging '*') -Destination $bridgeDir -Recurse -Force
+        # A running bridge (spawned by d365fo, the daemon or an MCP session) holds its files.
+        Copy-OverInstall $staging $bridgeDir
     } catch {
-        # A running bridge (spawned by d365fo, the daemon or an MCP session) locks its files.
         Write-Note "Could not update $bridgeDir - $($_.Exception.Message)"
         Write-Note 'Close any d365fo / d365fo-cli-mcp sessions that use the bridge and re-run the installer.'
         return
@@ -214,9 +276,20 @@ function Build-And-Install([string]$dir) {
     try {
         Write-Step 'Publishing d365fo (dotnet publish -c Release)'
         $binDir = Join-Path $env:LOCALAPPDATA 'd365fo-cli\bin'
+        # Published aside first: a build that fails leaves the installation as it was, and the
+        # installed d365fo keeps its name for the minutes the build takes.
+        $staging = Join-Path $env:TEMP 'd365fo-cli-publish'
+        if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
         dotnet publish src\D365FO.Cli -c Release -r win-x64 --self-contained `
-            -p:PublishSingleFile=true -p:PublishTrimmed=true -o $binDir
+            -p:PublishSingleFile=true -p:PublishTrimmed=true -o $staging
         if ($LASTEXITCODE -ne 0) { Fail 'dotnet publish failed - see the error above.' }
+        try {
+            Copy-OverInstall $staging $binDir
+        } catch {
+            Fail "Could not update $binDir - $($_.Exception.Message)"
+        } finally {
+            Remove-Item -Recurse -Force $staging -ErrorAction SilentlyContinue
+        }
 
         $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
         if ($userPath -notlike "*$binDir*") {
