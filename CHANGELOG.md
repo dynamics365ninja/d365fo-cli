@@ -34,23 +34,19 @@ first refresh after the v22 to v24 upgrade read 123 of 186 models in 483 s.
 
 No index change.
 
-### Fixed — `install.ps1` updates an installation that is running
+### Added — `lint` finds interface methods declared without a body, and the MCP tool runs every category
 
-A running `d365fo`, daemon, bridge or MCP session holds the installed files. Re-running the
-installer then failed to publish over them (or, for the bridge, stopped with "close any sessions
-and re-run"), so an update meant closing every editor first.
-
-- The installer publishes to a temporary folder and then copies into
-  `%LOCALAPPDATA%\d365fo-cli\bin` and `D365FO.Bridge`. A build that fails leaves the installation
-  as it was.
-- Before the copy it renames each file in use that the new build brings to `<name>.old-<time>`.
-  Windows allows renaming a running image, so the new build takes the name. A file the copy did
-  not replace gets its name back.
-- **Restart what was running.** A running `d365fo.exe` is a single-file bundle that loads code
-  from its path as it needs it, so after the swap a daemon can answer `FileNotFoundException`
-  until it is restarted. The installer says so when it replaced a file in use.
-- A later run removes the `*.old-*` copies that nothing holds any more.
-- The npm path (`d365fo update`) is unchanged.
+- **`interface-method-no-body`**: an X++ interface method written C#-style, `void m(str _a);`.
+  xppc stops with "'{' expected", and the errors that follow on the implementors ("declared
+  private on the base class") and the callers ("expects 0 argument(s)") point away from the
+  cause. The rule reads the model's `AxClass` files, since the index does not keep interface
+  declarations. Over the standard models of a UDE (61k classes) it reports nothing. A model whose
+  folder is under no configured packages root is named in `warnings`, not reported clean.
+- **The MCP `lint` tool runs the same categories as `d365fo lint`.** It kept its own list of
+  three and answered an empty section for the other thirteen, the same as a clean result. Both
+  now share `LintRules`, and the tool's default is every category, like the CLI's.
+- **An unknown category is refused** (`BAD_INPUT`, with the list of categories) by both, instead of
+  being reported with zero findings.
 
 ### Changed — CoC and event-handler lists stop at a limit
 
@@ -76,19 +72,23 @@ few are.
   0.3.1 was the last macOS build, and `install.sh` stops with the same advice; run the Linux
   build in a container, or stay on `npm install -g d365fo-cli@0.3.1`.
 
-### Added — `lint` finds interface methods declared without a body, and the MCP tool runs every category
+### Fixed — `install.ps1` updates an installation that is running
 
-- **`interface-method-no-body`**: an X++ interface method written C#-style, `void m(str _a);`.
-  xppc stops with "'{' expected", and the errors that follow on the implementors ("declared
-  private on the base class") and the callers ("expects 0 argument(s)") point away from the
-  cause. The rule reads the model's `AxClass` files, since the index does not keep interface
-  declarations. Over the standard models of a UDE (61k classes) it reports nothing. A model whose
-  folder is under no configured packages root is named in `warnings`, not reported clean.
-- **The MCP `lint` tool runs the same categories as `d365fo lint`.** It kept its own list of
-  three and answered an empty section for the other thirteen, the same as a clean result. Both
-  now share `LintRules`, and the tool's default is every category, like the CLI's.
-- **An unknown category is refused** (`BAD_INPUT`, with the list of categories) by both, instead of
-  being reported with zero findings.
+A running `d365fo`, daemon, bridge or MCP session holds the installed files. Re-running the
+installer then failed to publish over them (or, for the bridge, stopped with "close any sessions
+and re-run"), so an update meant closing every editor first.
+
+- The installer publishes to a temporary folder and then copies into
+  `%LOCALAPPDATA%\d365fo-cli\bin` and `D365FO.Bridge`. A build that fails leaves the installation
+  as it was.
+- Before the copy it renames each file in use that the new build brings to `<name>.old-<time>`.
+  Windows allows renaming a running image, so the new build takes the name. A file the copy did
+  not replace gets its name back.
+- **Restart what was running.** A running `d365fo.exe` is a single-file bundle that loads code
+  from its path as it needs it, so after the swap a daemon can answer `FileNotFoundException`
+  until it is restarted. The installer says so when it replaced a file in use.
+- A later run removes the `*.old-*` copies that nothing holds any more.
+- The npm path (`d365fo update`) is unchanged.
 
 ## [0.3.1] - 2026-11-28
 
