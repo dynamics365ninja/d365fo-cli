@@ -43,12 +43,11 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# $IsWindows/$IsMacOS are PowerShell 7 automatic variables. Windows PowerShell 5.1 - still the
+# $IsWindows is a PowerShell 7 automatic variable. Windows PowerShell 5.1 - still the
 # default shell on a D365FO VM - does not define them, and StrictMode turns reading one into an
 # error rather than a silent $null, so seed them before anything reads them.
 if (-not (Test-Path 'variable:IsWindows')) {
     $IsWindows = $true
-    $IsMacOS = $false
 }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -56,7 +55,7 @@ $fixture = Join-Path $repoRoot 'tests/Samples/MiniAot'
 $project = Join-Path $repoRoot 'src/D365FO.Cli'
 
 if (-not $Rid) {
-    $Rid = if ($IsWindows) { 'win-x64' } elseif ($IsMacOS) { 'osx-x64' } else { 'linux-x64' }
+    $Rid = if ($IsWindows) { 'win-x64' } else { 'linux-x64' }
 }
 if (-not $WorkDir) {
     $WorkDir = Join-Path ([IO.Path]::GetTempPath()) ('d365fo-smoke-' + [Guid]::NewGuid().ToString('N'))

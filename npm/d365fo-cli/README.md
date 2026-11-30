@@ -16,8 +16,8 @@ An update succeeds while an editor or the daemon still runs the previous version
 
 Two commands are installed: `d365fo` and `d365fo-cli-mcp` (the MCP server).
 
-npm picks the package with the binaries for your system (`win32-x64`, `linux-x64`,
-`darwin-x64`, `darwin-arm64`). They are self-contained: no .NET installation is needed. The
+npm picks the package with the binaries for your system (`win32-x64` or `linux-x64`; macOS
+has no build after 0.3.1). They are self-contained: no .NET installation is needed. The
 Windows package carries the metadata bridge, which uses the .NET Framework 4.8 a D365FO VM
 already has. Configuration and the index live outside the package, so an update keeps them.
 
