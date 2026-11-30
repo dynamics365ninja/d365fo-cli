@@ -107,7 +107,7 @@ is not evidence of anything.
 
 | Job | What fails it |
 |---|---|
-| `build-test` (ubuntu · windows · macos) | Any test on any platform. |
+| `build-test` (ubuntu · windows) | Any test on any platform. |
 | `warning-baseline` | Warning count rising above the ratchet — **or dropping below it** without lowering the baseline. |
 | `published-cli` (win-x64 · linux-x64) | The published, trimmed, single-file shape behaving differently from an ordinary build. It has caught what `dotnet test` could not (#182). |
 | `eval` | A golden mismatch, or a stale `eval/COVERAGE.md`. |

@@ -18,19 +18,32 @@ was ported from.
 
 ## [Unreleased]
 
-### Fixed — `install.ps1` updates an installation whose MCP server is running
+### Fixed — `install.ps1` updates an installation that is running
 
-An editor keeps `d365fo-cli-mcp` running for as long as it is open, and a running `d365fo`,
-daemon or bridge holds its files too. Re-running the installer then failed to publish over them
-(or, for the bridge, stopped with "close any sessions and re-run"), so an update meant closing
-every editor first.
+A running `d365fo`, daemon, bridge or MCP session holds the installed files. Re-running the
+installer then failed to publish over them (or, for the bridge, stopped with "close any sessions
+and re-run"), so an update meant closing every editor first.
 
-- Before it publishes into `%LOCALAPPDATA%\d365fo-cli\bin` or copies into `D365FO.Bridge`, the
-  installer renames each file in use to `<name>.old-<time>`. Windows allows renaming a running
-  image: the running session keeps its version until it restarts, and the new build takes the
-  name.
+- The installer publishes to a temporary folder and then copies into
+  `%LOCALAPPDATA%\d365fo-cli\bin` and `D365FO.Bridge`. A build that fails leaves the installation
+  as it was.
+- Before the copy it renames each file in use that the new build brings to `<name>.old-<time>`.
+  Windows allows renaming a running image, so the new build takes the name. A file the copy did
+  not replace gets its name back.
+- **Restart what was running.** A running `d365fo.exe` is a single-file bundle that loads code
+  from its path as it needs it, so after the swap a daemon can answer `FileNotFoundException`
+  until it is restarted. The installer says so when it replaced a file in use.
 - A later run removes the `*.old-*` copies that nothing holds any more.
 - The npm path (`d365fo update`) is unchanged.
+
+### Removed
+
+- **macOS builds.** Releases publish `win-x64` and `linux-x64` only; the `osx-x64` and
+  `osx-arm64` archives and the npm packages `@dynamics365ninja/d365fo-cli-darwin-x64` and
+  `-darwin-arm64` end with 0.3.1, and CI no longer runs on macOS. D365FO development runs on
+  Windows, and `linux-x64` covers containers and CI. On a Mac, `d365fo` from npm now says that
+  0.3.1 was the last macOS build, and `install.sh` stops with the same advice; run the Linux
+  build in a container, or stay on `npm install -g d365fo-cli@0.3.1`.
 
 ## [0.3.1] - 2026-11-28
 
