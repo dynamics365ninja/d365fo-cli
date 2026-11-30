@@ -43,12 +43,10 @@ public static class LintRules
 
     /// <summary>
     /// Run the categories. The file-based rules read the folders of the models in scope, found
-    /// under the configured packages roots, once per run.
+    /// under the configured packages roots, once per run. <paramref name="warnings"/> receives a
+    /// line when such a rule could not read some models, so that its empty section is not taken
+    /// for a clean result.
     /// </summary>
-    /// <param name="warnings">
-    /// Receives a line when a file-based rule could not read some models, so that its empty
-    /// section is not taken for a clean result.
-    /// </param>
     public static Dictionary<string, IReadOnlyList<LintHit>> Run(
         MetadataRepository repo, IReadOnlyList<string> categories, bool onlyCustom, ICollection<string>? warnings = null)
     {
