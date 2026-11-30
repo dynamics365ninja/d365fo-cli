@@ -117,9 +117,9 @@ Commands:
 
 ---
 
-## Lint rule categories (16 rules)
+## Lint rule categories (17 rules)
 
-`d365fo lint` runs in-process heuristics against the SQLite index. Rules are evaluated without touching the VM.
+`d365fo lint` runs in-process heuristics against the SQLite index, without touching the VM. One rule reads the model's AOT files as well, and the answer warns when it cannot find a model's folder.
 
 | Category | What it finds | Severity |
 |----------|--------------|---------|

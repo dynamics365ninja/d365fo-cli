@@ -60,6 +60,32 @@ public sealed class LintRulesParityTests : IDisposable
     }
 
     [Fact]
+    public void A_category_named_twice_runs_once()
+        => Assert.Equal(["today-usage"], LintRules.Resolve(["today-usage", "Today-Usage"], out _));
+
+    [Fact]
+    public void A_model_whose_files_cannot_be_found_is_named_not_reported_clean()
+    {
+        // Indexed, but under no configured packages root.
+        _repo.ApplyExtract(ExtractBatch.Empty("ConLintGhostModel") with { IsCustom = true });
+
+        var result = new ToolHandlers(_repo).Lint(["interface-method-no-body"]);
+
+        Assert.True(result.Ok);
+        var warning = Assert.Single(result.Warnings!);
+        Assert.Contains("ConLintGhostModel", warning);
+        Assert.Contains("not checked", warning);
+    }
+
+    [Fact]
+    public void An_index_rule_alone_needs_no_files_and_warns_about_none()
+    {
+        _repo.ApplyExtract(ExtractBatch.Empty("ConLintGhostModel") with { IsCustom = true });
+
+        Assert.Null(new ToolHandlers(_repo).Lint(["today-usage"]).Warnings);
+    }
+
+    [Fact]
     public void Every_category_has_a_query()
     {
         // Run throws for a name in All that the switch does not handle.

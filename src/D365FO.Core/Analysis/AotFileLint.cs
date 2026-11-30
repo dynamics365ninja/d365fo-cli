@@ -52,17 +52,19 @@ public static partial class AotFileLint
         return hits;
     }
 
-    /// <summary>True when the declaration (comments and attributes aside) declares an interface.</summary>
+    /// <summary>True when the declaration (comments and string literals aside) declares an interface.</summary>
     public static bool IsInterfaceDeclaration(string declaration)
-        => InterfaceKeyword().IsMatch(StripComments(declaration));
+        => InterfaceKeyword().IsMatch(StripCommentsAndStrings(declaration));
 
-    /// <summary>True when the method source, comments aside, has a brace-delimited body.</summary>
-    public static bool HasBody(string methodSource) => StripComments(methodSource).Contains('{');
+    /// <summary>True when the method source, comments and string literals aside, has a brace-delimited body.</summary>
+    public static bool HasBody(string methodSource) => StripCommentsAndStrings(methodSource).Contains('{');
 
-    private static string StripComments(string source) => Comments().Replace(source, " ");
+    private static string StripCommentsAndStrings(string source) => CommentsAndStrings().Replace(source, " ");
 
-    [GeneratedRegex(@"//[^\n]*|/\*.*?\*/", RegexOptions.Singleline)]
-    private static partial Regex Comments();
+    // One pass, left to right, so that "//" inside a string is not a comment and a quote inside a
+    // comment does not open a string.
+    [GeneratedRegex(@"//[^\n]*|/\*.*?\*/|""(?:[^""\\\r\n]|\\.)*""|'(?:[^'\\\r\n]|\\.)*'", RegexOptions.Singleline)]
+    private static partial Regex CommentsAndStrings();
 
     [GeneratedRegex(@"\binterface\s+\w+", RegexOptions.IgnoreCase)]
     private static partial Regex InterfaceKeyword();

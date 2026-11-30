@@ -57,6 +57,14 @@ public sealed class InterfaceMethodLintTests : IDisposable
     }
 
     [Theory]
+    [InlineData("void setUrl(str _url = 'http://fleet') { }", true)]
+    [InlineData("void setUrl(str _url = \"{\");", false)]
+    [InlineData("// can't { here\nvoid setPlan();", false)]
+    public void Strings_and_comments_do_not_decide_what_a_body_is(string source, bool expected)
+        => Assert.Equal(expected, AotFileLint.HasBody(source));
+
+    [Theory]
+    [InlineData("[SysObsolete('Use the interface FleetI instead')]\npublic class FleetOld\n{\n}", false)]
     [InlineData("public interface FleetI\n{\n}", true)]
     [InlineData("interface FleetI extends BaseI\n{\n}", true)]
     [InlineData("/* interface Old */ public class FleetI\n{\n}", false)]

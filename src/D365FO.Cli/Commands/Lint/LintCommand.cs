@@ -9,9 +9,8 @@ namespace D365FO.Cli.Commands.Lint;
 
 /// <summary>
 /// In-process Best-Practice gate. Corresponds to ROADMAP §7.1.
-/// Categories today: <c>table-no-index</c>, <c>ext-named-not-attributed</c>,
-/// <c>string-without-edt</c>. More will land as the index gains coverage
-/// (e.g. UI literal strings once forms carry their label text).
+/// The categories and the query behind each are in <see cref="LintRules"/>, shared with the
+/// MCP <c>lint</c> tool.
 /// </summary>
 public sealed class LintCommand : Command<LintCommand.Settings>
 {
@@ -40,7 +39,8 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         // An unknown category used to run nothing and report zero findings for it.
         if (unknown.Count > 0) return RenderHelpers.Render(kind, LintRules.Unknown(unknown));
 
-        var hitsByCat = LintRules.Run(repo, run, onlyCustom);
+        var warnings = new List<string>();
+        var hitsByCat = LintRules.Run(repo, run, onlyCustom, warnings);
 
         // SARIF 2.1.0 short-circuits the normal envelope: tooling (e.g. GitHub Code Scanning,
         // VS Code SARIF viewer) expects a raw SARIF document on stdout.
@@ -48,6 +48,8 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         {
             var sarif = BuildSarif(hitsByCat);
             Console.WriteLine(JsonSerializer.Serialize(sarif, new JsonSerializerOptions { WriteIndented = true }));
+            // Stdout is the SARIF document, so what was not checked goes to stderr.
+            foreach (var warning in warnings) Console.Error.WriteLine($"warning: {warning}");
             return hitsByCat.Values.Sum(l => l.Count) == 0 ? 0 : 0; // BP findings are not a build failure by default
         }
 
@@ -71,7 +73,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
             categories = run,
             totalFindings = total,
             sections,
-        });
+        }, warnings.Count > 0 ? warnings : null);
 
         return RenderHelpers.Render(kind, result, _ =>
         {
@@ -81,6 +83,8 @@ public sealed class LintCommand : Command<LintCommand.Settings>
                 var colour = count == 0 ? "green" : "yellow";
                 AnsiConsole.MarkupLine($"[{colour}]{count}[/] [bold]{s}[/]");
             }
+            foreach (var warning in warnings)
+                AnsiConsole.MarkupLine($"[yellow]warning:[/] {Markup.Escape(warning)}");
         });
     }
 

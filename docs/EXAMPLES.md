@@ -191,7 +191,7 @@ d365fo lint --category today-usage,do-insert-update,doc-comment-missing
 d365fo lint --format sarif > lint.sarif
 ```
 
-16 rule categories (see [ARCHITECTURE.md](ARCHITECTURE.md) for the full list):
+17 rule categories (see [ARCHITECTURE.md](ARCHITECTURE.md) for the full list):
 
 | Category | What it finds |
 |---|---|
@@ -201,9 +201,9 @@ d365fo lint --format sarif > lint.sarif
 | `nested-select` | Nested `while select` loops |
 | `force-literals` | `forceLiterals` in a select — SQL injection risk |
 | `tts-try-catch` | `try` inside `ttsbegin`/`ttscommit` |
-| `runbase-no-can-go-batch` | `RunBaseBatch` subclass without `canGoBatch()` |
+| `batch-no-cango` | `RunBaseBatch` subclass without `canGoBatch()` |
 | `doc-comment-missing` | Public/protected methods without `/// <summary>` |
-| … | (and 8 more — see ARCHITECTURE.md) |
+| … | (and 9 more — see ARCHITECTURE.md) |
 
 Defaults to custom models only; `--all-models` includes ISV/MS content. `--format sarif` emits SARIF 2.1.0 for CI (GitHub code-scanning, Azure DevOps).
 
