@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# d365fo CLI - one-line installer (macOS / Linux)
+# d365fo CLI - one-line installer (Linux)
 #
 #   curl -fsSL https://raw.githubusercontent.com/dynamics365ninja/d365fo-cli/main/install.sh | bash
 #
@@ -28,7 +28,7 @@ note() { printf '\033[33m  * %s\033[0m\n' "$1"; }
 fail() { printf '\033[31m  x %s\033[0m\n' "$1"; exit 1; }
 
 case "$(uname -s)" in
-  Darwin) OS=osx ;;
+  Darwin) fail "macOS is not supported after 0.3.1. Use the Linux build in a container, or a Windows D365FO VM (docs/SETUP.md)." ;;
   Linux)  OS=linux ;;
   *) fail "Unsupported OS: $(uname -s). See docs/SETUP.md for manual steps." ;;
 esac
@@ -38,10 +38,10 @@ case "$(uname -m)" in
   *) fail "Unsupported architecture: $(uname -m)." ;;
 esac
 RID="${OS}-${ARCH}"
-# Published RIDs (see docs/SETUP.md): win-x64, linux-x64, osx-x64, osx-arm64 - no linux-arm64.
+# Published RIDs (see docs/SETUP.md): win-x64, linux-x64 - no linux-arm64.
 case "$RID" in
-  linux-x64|osx-x64|osx-arm64) ;;
-  *) fail "Unsupported platform: $RID. Supported: linux-x64, osx-x64, osx-arm64." ;;
+  linux-x64) ;;
+  *) fail "Unsupported platform: $RID. Supported: linux-x64." ;;
 esac
 
 ensure_dotnet() {

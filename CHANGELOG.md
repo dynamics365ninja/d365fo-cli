@@ -18,13 +18,39 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `index refresh` says why it read each model
+
+A refresh with nothing to do skips every model in seconds. When it instead reads a hundred models
+for minutes, nothing in the answer said why. An index upgrade that clears fingerprints on purpose
+(v21 and v23 do) looked exactly like a refresh that had stopped recognising unchanged models, and a
+scheduled task or an agent without a terminal saw only the elapsed time. Measured on a UDE: the
+first refresh after the v22 to v24 upgrade read 123 of 186 models in 483 s.
+
+- Each `perModel` row carries `reason`: `changed`, `new-model`, `no-fingerprint`, `forced`,
+  `newer-than-since` or `extract`.
+- The answer carries `reasons`, the count per reason, and `note` when models were read because
+  their fingerprint was missing, which says that this happens once after an upgrade.
+- The table output prints the same as "read because: …".
+
+No index change.
+
+### Removed
+
+- **macOS builds.** Releases publish `win-x64` and `linux-x64` only; the `osx-x64` and
+  `osx-arm64` archives and the npm packages `@dynamics365ninja/d365fo-cli-darwin-x64` and
+  `-darwin-arm64` end with 0.3.1, and CI no longer runs on macOS. D365FO development runs on
+  Windows, and `linux-x64` covers containers and CI. On a Mac, `d365fo` from npm now says that
+  0.3.1 was the last macOS build, and `install.sh` stops with the same advice; run the Linux
+  build in a container, or stay on `npm install -g d365fo-cli@0.3.1`.
+
 ### Added — `lint` finds interface methods declared without a body, and the MCP tool runs every category
 
 - **`interface-method-no-body`**: an X++ interface method written C#-style, `void m(str _a);`.
   xppc stops with "'{' expected", and the errors that follow on the implementors ("declared
   private on the base class") and the callers ("expects 0 argument(s)") point away from the
   cause. The rule reads the model's `AxClass` files, since the index does not keep interface
-  declarations. Over the standard models of a UDE (61k classes) it reports nothing.
+  declarations. Over the standard models of a UDE (61k classes) it reports nothing. A model whose
+  folder is under no configured packages root is named in `warnings`, not reported clean.
 - **The MCP `lint` tool runs the same categories as `d365fo lint`.** It kept its own list of
   three and answered an empty section for the other thirteen, the same as a clean result. Both
   now share `LintRules`, and the tool's default is every category, like the CLI's.
