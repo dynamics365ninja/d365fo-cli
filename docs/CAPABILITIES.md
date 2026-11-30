@@ -169,10 +169,10 @@ violations remain.
 Cross-reference queries.
 
 ```
-find coc <Class> [--method <M>]       — Chain-of-Command wrappers
+find coc <Class>[::<method>] [--limit N] — Chain-of-Command wrappers (first 100 by default, `total` when cut)
 find usages <needle> [--kind k,k,…]  — All references by kind
 find extensions <target>              — All object extensions
-find handlers <object>                — Event subscribers
+find handlers <object> [--limit N]    — Event subscribers (first 100 by default, `total` when cut)
 find relations <table>                — FK relations
 find fields <name|EDT>                — Tables that declare a field name or EDT (exact). `find tables-by-field` is the same command, named like the MCP tool
 find refs <needle>                    — Who uses it: one row per object + matching methods (FTS5 when `--index-source` was used, else on-demand source scan); --lines N for sample lines. A form hit names its member: `init`, `CustTable.init`, `CustTable.AccountNum.modified`, `OkButton.clicked`. Each model is answered from the index when it has source indexed, else from disk. Without `--model` the scope is the source-indexed models plus the custom models (`D365FO_CUSTOM_MODELS`); `--all-models` scans every other model from disk too. The answer carries `scope` and a `coverage` block (models from the index, from disk, not searched). `Owner.member` (or `Owner::member`) without `--xref` searches the member and keeps methods that also mention Owner, flagged `match.kind: member-text`. A method's own declaration is not a reference to it. A needle the index does not know gets a `hint`, and so does a table, whose metadata uses a code scan cannot see

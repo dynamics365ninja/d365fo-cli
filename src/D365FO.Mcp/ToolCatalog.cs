@@ -334,13 +334,15 @@ public static class ToolCatalog
             "points (Table/Form/Enum/EDT _Extension objects targeting `target`; filter with `kind`) · " +
             "strategy (enumerate existing extensions/handlers/CoC on `target` and recommend the least-invasive change). " +
             "Use before writing any extension to check for conflicts and pick the right mechanism. " +
-            "`target` may be the base object (CustTable) or the full extension name (CustTable.Extension) — both resolve to the base.",
+            "`target` may be the base object (CustTable) or the full extension name (CustTable.Extension) — both resolve to the base. " +
+            "coc and events return at most `limit` rows (default 100, 0 = all), with `total` when cut.",
             Schema(("mode", "string", true), ("target", "string", true),
-                   ("method", "string", false), ("objectType", "string", false), ("kind", "string", false)),
+                   ("method", "string", false), ("objectType", "string", false), ("kind", "string", false),
+                   ("limit", "integer", false)),
             (h, p) => StrOr(p, "mode", "").ToLowerInvariant() switch
             {
-                "coc"         => h.FindCoc(Str(p, "target"), StrOrNull(p, "method")),
-                "events"      => h.FindEventSubscribers(Str(p, "target"), StrOrNull(p, "objectType")),
+                "coc"         => h.FindCoc(Str(p, "target"), StrOrNull(p, "method"), Int(p, "limit", ToolHandlers.DefaultListLimit)),
+                "events"      => h.FindEventSubscribers(Str(p, "target"), StrOrNull(p, "objectType"), Int(p, "limit", ToolHandlers.DefaultListLimit)),
                 "table-merge" => h.GetTableExtensionInfo(Str(p, "target")),
                 "points"      => h.FindExtensions(Str(p, "target"), StrOrNull(p, "kind")),
                 "strategy"    => h.AnalyzeExtensionPoints(Str(p, "target")),
