@@ -9,7 +9,10 @@ const path = require('node:path');
 
 // "<process.platform>-<process.arch>" of every build a release publishes.
 // scripts/build-npm-packages.mjs reads this list, so there is one.
-const PLATFORMS = ['win32-x64', 'linux-x64', 'darwin-x64', 'darwin-arm64'];
+const PLATFORMS = ['win32-x64', 'linux-x64'];
+
+// macOS had builds up to this release; `d365fo update` there lands on a launcher without them.
+const LAST_DARWIN_RELEASE = '0.3.1';
 
 // Tool name -> folder of the platform package that holds it (the release archive layout).
 const TOOLS = { 'd365fo': 'bin', 'd365fo-cli-mcp': 'mcp' };
@@ -29,7 +32,12 @@ function executablePath(tool, options = {}) {
   const { platform = process.platform, arch = process.arch, resolve = require.resolve } = options;
   const target = `${platform}-${arch}`;
   if (!PLATFORMS.includes(target)) {
-    throw new LaunchError(`${PACKAGE} has no build for ${target}. Supported: ${PLATFORMS.join(', ')}.`);
+    let message = `${PACKAGE} has no build for ${target}. Supported: ${PLATFORMS.join(', ')}.`;
+    if (platform === 'darwin') {
+      message += ` macOS builds ended with ${LAST_DARWIN_RELEASE}: npm install -g ${PACKAGE}@${LAST_DARWIN_RELEASE},`
+        + ' or run the linux-x64 build in a container.';
+    }
+    throw new LaunchError(message);
   }
 
   const name = platformPackage(target);
@@ -100,4 +108,4 @@ function run(tool) {
   launch(file, process.argv.slice(2));
 }
 
-module.exports = { PACKAGE, PLATFORM_SCOPE, PLATFORMS, TOOLS, LaunchError, platformPackage, executablePath, launch, run };
+module.exports = { PACKAGE, PLATFORM_SCOPE, PLATFORMS, LAST_DARWIN_RELEASE, TOOLS, LaunchError, platformPackage, executablePath, launch, run };

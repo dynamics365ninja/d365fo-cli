@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Removed
+
+- **macOS builds.** Releases publish `win-x64` and `linux-x64` only; the `osx-x64` and
+  `osx-arm64` archives and the npm packages `@dynamics365ninja/d365fo-cli-darwin-x64` and
+  `-darwin-arm64` end with 0.3.1, and CI no longer runs on macOS. D365FO development runs on
+  Windows, and `linux-x64` covers containers and CI. On a Mac, `d365fo` from npm now says that
+  0.3.1 was the last macOS build, and `install.sh` stops with the same advice; run the Linux
+  build in a container, or stay on `npm install -g d365fo-cli@0.3.1`.
+
 ## [0.3.1] - 2026-11-28
 
 The first release published to npm:

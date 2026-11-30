@@ -63,16 +63,15 @@ tests, and attaches to the GitHub release:
 |---|---|
 | `d365fo-cli-<version>-win-x64.zip` | `bin\d365fo.exe`, `mcp\d365fo-cli-mcp.exe`, `D365FO.Bridge\`, `LICENSE` |
 | `d365fo-cli-<version>-linux-x64.tar.gz` | `bin/d365fo`, `mcp/d365fo-cli-mcp` |
-| `d365fo-cli-<version>-osx-x64.tar.gz` | `bin/d365fo`, `mcp/d365fo-cli-mcp` |
-| `d365fo-cli-<version>-osx-arm64.tar.gz` | `bin/d365fo`, `mcp/d365fo-cli-mcp` |
 | `SHA256SUMS` | Checksums of the archives |
 
 The binaries are self-contained (no .NET runtime needed; the bridge uses the .NET Framework 4.8
-that a D365FO VM already has). They are not code-signed.
+that a D365FO VM already has). They are not code-signed. There is no macOS build after 0.3.1;
+its npm packages are deprecated, not unpublished (see below).
 
 ## npm packages
 
-The workflow's `npm` job makes five packages from the release archives. The one a user installs
+The workflow's `npm` job makes three packages from the release archives. The one a user installs
 is unscoped; the platform packages, which only npm installs, are in the npm scope
 `@dynamics365ninja` (npm's spam detection refused their unscoped names):
 
@@ -80,7 +79,7 @@ is unscoped; the platform packages, which only npm installs, are in the npm scop
 |---|---|
 | `d365fo-cli` | The Node launcher behind the `d365fo` and `d365fo-cli-mcp` commands |
 | `@dynamics365ninja/d365fo-cli-win32-x64` | `bin`, `mcp`, `D365FO.Bridge` |
-| `@dynamics365ninja/d365fo-cli-linux-x64`, `-darwin-x64`, `-darwin-arm64` | `bin`, `mcp` |
+| `@dynamics365ninja/d365fo-cli-linux-x64` | `bin`, `mcp` |
 
 The platform packages are `optionalDependencies` of `d365fo-cli` at the same version, so npm
 installs the one that matches the machine; none runs an install script. The launcher sources are
@@ -110,20 +109,34 @@ published by hand, once:
    ```
 
    Or from the run's page on GitHub: Artifacts, `npm-packages`, then unzip it into `npm-packages`.
-3. `npm login`, then publish the four platform packages and the launcher **last**:
+3. `npm login`, then publish the two platform packages and the launcher **last**:
 
    ```sh
    npm publish ./npm-packages/dynamics365ninja-d365fo-cli-win32-x64-<version>.tgz --access public
-   # … linux-x64, darwin-x64, darwin-arm64, then:
+   # … linux-x64, then:
    npm publish ./npm-packages/d365fo-cli-<version>.tgz --access public
    ```
 
-4. On npmjs.com, in the settings of **each** of the five packages, add a trusted publisher:
+4. On npmjs.com, in the settings of **each** of the three packages, add a trusted publisher:
    GitHub Actions, organization `dynamics365ninja`, repository `d365fo-cli`, workflow filename
    `release.yml`, with direct `npm publish` allowed. A new configuration expires unless it is
    used for a successful publish within 2 days, so do this shortly before the next release, or
    expect to add it again.
 5. Set the repository variable: `gh variable set NPM_PUBLISH --body true`.
+
+### Retired platforms
+
+macOS (`darwin-x64`, `darwin-arm64`) was published up to 0.3.1. Its packages stay in the
+registry and are deprecated instead of unpublished: `d365fo-cli@0.3.1` names them as
+`optionalDependencies`, npm's unpublish policy refuses a package other packages depend on, and a
+removed name and version can never be published again.
+
+```sh
+npm deprecate @dynamics365ninja/d365fo-cli-darwin-arm64 "macOS is no longer built after 0.3.1. Run the linux-x64 build in a container."
+npm deprecate @dynamics365ninja/d365fo-cli-darwin-x64 "macOS is no longer built after 0.3.1. Run the linux-x64 build in a container."
+```
+
+On a Mac, the launcher of a later release names 0.3.1 as the last version with a macOS build.
 
 Renaming `release.yml` breaks publishing until all five configurations name the new file.
 

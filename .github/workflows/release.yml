@@ -48,8 +48,9 @@ jobs:
           name: release-notes
           path: release-notes.md
 
-  # Each platform is published on its own runner, so the executable bit and the macOS
-  # code signature are the ones the platform itself produces.
+  # Each platform is published on its own runner, so the executable bit is the one the
+  # platform itself produces. There is no macOS build after 0.3.1: D365FO development runs on
+  # Windows, and linux-x64 covers containers and CI (see CHANGELOG).
   publish:
     needs: verify
     strategy:
@@ -57,8 +58,6 @@ jobs:
         include:
           - { os: windows-latest, rid: win-x64 }
           - { os: ubuntu-latest, rid: linux-x64 }
-          - { os: macos-latest, rid: osx-arm64 }
-          - { os: macos-latest, rid: osx-x64 }
     runs-on: ${{ matrix.os }}
     env:
       RID: ${{ matrix.rid }}
@@ -77,9 +76,7 @@ jobs:
         shell: bash
         run: bash scripts/publish-release-layout.sh "$RID" publish
 
-      # Only where the runner can execute what it built (the macOS runner is arm64).
       - name: Check the published version
-        if: matrix.rid != 'osx-x64'
         shell: bash
         run: |
           reported="$(./publish/bin/d365fo --version | tr -d '\r')"
@@ -166,7 +163,7 @@ jobs:
       # executable bit, which an Actions artifact does not.
       - name: Unpack the release archives
         run: |
-          for rid in win-x64 linux-x64 osx-x64 osx-arm64; do
+          for rid in win-x64 linux-x64; do
             mkdir -p "layout/$rid"
             if [ "$rid" = "win-x64" ]; then
               unzip -q "dist/d365fo-cli-$VERSION-$rid.zip" -d "layout/$rid"
@@ -178,8 +175,7 @@ jobs:
       - name: Pack the npm packages
         run: |
           node scripts/build-npm-packages.mjs --version "$VERSION" --out npm-out --pack \
-            win-x64=layout/win-x64 linux-x64=layout/linux-x64 \
-            osx-x64=layout/osx-x64 osx-arm64=layout/osx-arm64
+            win-x64=layout/win-x64 linux-x64=layout/linux-x64
 
       - name: Install and check the Linux package
         run: node scripts/smoke-npm-package.mjs --version "$VERSION" --tarballs npm-out/tarballs
@@ -197,8 +193,7 @@ jobs:
         run: |
           tag=latest
           case "$VERSION" in *-*) tag=next ;; esac
-          for name in @dynamics365ninja/d365fo-cli-win32-x64 @dynamics365ninja/d365fo-cli-linux-x64 \
-                      @dynamics365ninja/d365fo-cli-darwin-x64 @dynamics365ninja/d365fo-cli-darwin-arm64 d365fo-cli; do
+          for name in @dynamics365ninja/d365fo-cli-win32-x64 @dynamics365ninja/d365fo-cli-linux-x64 d365fo-cli; do
             if [ "$(npm view "$name@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
               echo "$name@$VERSION is already published."
             else

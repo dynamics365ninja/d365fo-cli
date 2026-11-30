@@ -22,8 +22,6 @@ const { PACKAGE, PLATFORMS, TOOLS, platformPackage } = createRequire(import.meta
 const RID_TARGETS = {
   'win-x64': 'win32-x64',
   'linux-x64': 'linux-x64',
-  'osx-x64': 'darwin-x64',
-  'osx-arm64': 'darwin-arm64',
 };
 
 function fail(message) {

@@ -10,7 +10,7 @@ Common failure modes and their fixes. For installation details see [SETUP.md](SE
 
 | Symptom | Cause and fix |
 |---|---|
-| `d365fo` not recognized after `npm install -g` | npm's global folder is not on `PATH`. `npm config get prefix` names it (on Linux and macOS its `bin`); add it and open a new shell |
+| `d365fo` not recognized after `npm install -g` | npm's global folder is not on `PATH`. `npm config get prefix` names it (on Linux its `bin`); add it and open a new shell |
 | PowerShell: `d365fo.ps1 cannot be loaded because running scripts is disabled` | The execution policy blocks npm's PowerShell shim. `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, or call `d365fo.cmd` |
 | An argument arrives cut off, or `%NAME%` is replaced | `d365fo.cmd` goes through `cmd.exe`. Call it from PowerShell or Git Bash, or pass the text through a file (`--source-file`, `--file`) |
 | `The package @dynamics365ninja/d365fo-cli-<platform> … is not installed` | Installed with `--omit=optional`, or the platform download failed. `npm install -g d365fo-cli` again |
@@ -189,7 +189,7 @@ never SQL Server Management Studio's. Override it with `--msbuild <path>` or
 
 ### `.NET 4.8 bridge not found` on non-Windows systems
 
-The `D365FO.Bridge` child process requires the .NET Framework 4.8 runtime, which is Windows-only. On macOS or Linux the bridge is unavailable and the CLI falls back to the SQLite index automatically:
+The `D365FO.Bridge` child process requires the .NET Framework 4.8 runtime, which is Windows-only. On Linux the bridge is unavailable and the CLI falls back to the SQLite index automatically:
 
 ```
 warning: bridge unavailable on this platform; falling back to index
