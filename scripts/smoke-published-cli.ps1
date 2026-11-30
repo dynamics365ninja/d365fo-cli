@@ -249,21 +249,70 @@ foreach ($build in @('baseline', 'published')) {
     }
 }
 
-Write-Step 'The xref query reaches SQL Server (Microsoft.Data.SqlClient survives trimming)'
-# Nothing listens on port 9, so the query must fail - with the server's own SqlException. A
-# trimmed-away SNI transport, config section or auth provider fails before that, as a type
-# load or initializer error, and would read to a user as "the database is down".
-$env:D365FO_XREF_CONNECTIONSTRING = 'Server=tcp:127.0.0.1,9;Database=DYNAMICSXREFDB;Integrated Security=true;Connect Timeout=2'
-$env:D365FO_BRIDGE_ENABLED = '0'
-foreach ($build in @('baseline', 'published')) {
-    $xref = Invoke-Cli $build @('find', 'refs', 'FmVehicle', '--xref', '--output', 'json')
-    if ($xref -notmatch '"code":\s*"XREF_UNAVAILABLE"' -or $xref -notmatch 'SqlException') {
-        Add-Failure "[$build] find refs --xref did not reach SqlClient's connect: $(Get-Excerpt $xref)"
-    } else {
-        Write-Ok "[$build] find refs --xref -> XREF_UNAVAILABLE (SqlException)"
+Write-Step 'The xref query gets into the SQL Server handshake (Microsoft.Data.SqlClient survives trimming)'
+# A port nothing listens on fails too early to show anything: on Windows the part trimming broke
+# runs only after a server has answered the prelogin and the client switches to TLS. So answer it:
+# a listener that replies as a default local SQL Server does, "encrypt the login", and hangs up on
+# the TLS hello. The query must then fail with the client's own SqlException. A type the trimmed
+# build cannot load fails before that, as a TypeLoadException that reads to a user as "the database
+# is down".
+$preLoginReply = [byte[]](
+    0x04, 0x01, 0x00, 0x1A, 0x00, 0x00, 0x01, 0x00,  # packet header: server reply, last, 26 bytes
+    0x00, 0x00, 0x0B, 0x00, 0x06,                    # VERSION at offset 11, 6 bytes
+    0x01, 0x00, 0x11, 0x00, 0x01,                    # ENCRYPTION at offset 17, 1 byte
+    0xFF,                                            # end of options
+    0x10, 0x00, 0x00, 0x00, 0x00, 0x00,              # version 16.0
+    0x00)                                            # ENCRYPT_OFF: the login only
+
+$listener = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Loopback), 0
+$listener.Start()
+$seen = [hashtable]::Synchronized(@{ Replies = 0 })
+$server = [PowerShell]::Create()
+[void]$server.AddScript({
+    param($listener, $reply, $seen)
+    $buffer = New-Object byte[] 4096
+    # Bounded, and the accept sits in its own try: it throws once the listener is stopped, which
+    # PowerShell would otherwise report and carry on from, spinning for ever.
+    for ($i = 0; $i -lt 16; $i++) {
+        try { $client = $listener.AcceptTcpClient() } catch { break }
+        try {
+            $client.ReceiveTimeout = 2000
+            $stream = $client.GetStream()
+            [void]$stream.Read($buffer, 0, $buffer.Length)   # the client's prelogin
+            $stream.Write($reply, 0, $reply.Length)
+            $seen.Replies++
+            [void]$stream.Read($buffer, 0, $buffer.Length)   # its TLS hello, left unanswered
+        } catch { } finally { $client.Close() }
     }
+}).AddArgument($listener).AddArgument($preLoginReply).AddArgument($seen)
+$serving = $server.BeginInvoke()
+
+$env:D365FO_XREF_CONNECTIONSTRING = "Server=tcp:127.0.0.1,$($listener.LocalEndpoint.Port);Database=DYNAMICSXREFDB;Integrated Security=true;Connect Timeout=5"
+$env:D365FO_BRIDGE_ENABLED = '0'
+try {
+    foreach ($build in @('baseline', 'published')) {
+        $seen.Replies = 0
+        $xref = Invoke-Cli $build @('find', 'refs', 'FmVehicle', '--xref', '--output', 'json')
+        if ($seen.Replies -eq 0) {
+            Add-Failure "[$build] find refs --xref never reached the stand-in server: $(Get-Excerpt $xref)"
+        } elseif ($xref -notmatch '"code":\s*"XREF_UNAVAILABLE"' -or $xref -notmatch 'SqlException' -or $xref -match 'TypeLoadException') {
+            Add-Failure "[$build] find refs --xref did not fail as SqlClient does: $(Get-Excerpt $xref)"
+        } else {
+            Write-Ok "[$build] find refs --xref -> XREF_UNAVAILABLE (SqlException) after the prelogin"
+        }
+    }
+} finally {
+    $listener.Stop()
+    # Never wait for the stand-in without a limit: a check that hangs is worse than one that fails.
+    if ($serving.AsyncWaitHandle.WaitOne(10000)) {
+        try { [void]$server.EndInvoke($serving) } catch { }
+    } else {
+        $server.Stop()
+        Add-Failure 'the stand-in SQL Server did not stop'
+    }
+    $server.Dispose()
+    Remove-Item Env:D365FO_XREF_CONNECTIONSTRING, Env:D365FO_BRIDGE_ENABLED -ErrorAction SilentlyContinue
 }
-Remove-Item Env:D365FO_XREF_CONNECTIONSTRING, Env:D365FO_BRIDGE_ENABLED -ErrorAction SilentlyContinue
 
 Write-Step 'The single-file binary runs with no sibling files (bundled native SQLite)'
 $aloneDir = Join-Path $WorkDir 'alone'
@@ -298,7 +347,8 @@ if ($failures.Count -gt 0) {
     Write-Host 'A published build that differs from the baseline is a trimming/single-file defect,'
     Write-Host 'not a test bug. The knobs that keep the two in step are the roots in'
     Write-Host 'src/D365FO.Cli/TrimmerRootDescriptor.xml and the JsonSerializerIsReflectionEnabledByDefault'
-    Write-Host '/ IncludeNativeLibrariesForSelfExtract properties in src/D365FO.Cli/D365FO.Cli.csproj.'
+    Write-Host '/ BuiltInComInteropSupport / IncludeNativeLibrariesForSelfExtract properties in'
+    Write-Host 'src/D365FO.Cli/D365FO.Cli.csproj.'
     exit 1
 }
 

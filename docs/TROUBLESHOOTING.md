@@ -356,6 +356,7 @@ different and less complete answer: drop `--xref` to ask for that on purpose.
 | `A network-related or instance-specific error` / `server was not found` | Not on the VM that hosts the database, or SQL Server is not running. Set `D365FO_XREF_CONNECTIONSTRING` to reach it. The bridge fallback is skipped for this one: it reads the same server. For LocalDB see below. |
 | `Login failed` | The default uses integrated auth (the signed-in Windows user). Grant that user read access, or put credentials in the connection string. |
 | `Cannot open database "DYNAMICSXREFDB"` | The database has not been created: build once in Visual Studio with *Build cross reference data* enabled. |
+| `TypeLoadException` with no message | A published CLI up to 0.3.1 on Windows, or one built from source before this fix. Update `d365fo`. |
 | `certificate chain was issued by an authority that is not trusted` | The connection string sets `Encrypt=True`/`Strict`; use `Encrypt=Optional` or add `TrustServerCertificate=True` for a local self-signed certificate. |
 
 The answer is only as fresh as the last build with cross-references enabled. Code written since

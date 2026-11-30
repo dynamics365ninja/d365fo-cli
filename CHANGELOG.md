@@ -72,6 +72,15 @@ few are.
   0.3.1 was the last macOS build, and `install.sh` stops with the same advice; run the Linux
   build in a container, or stay on `npm install -g d365fo-cli@0.3.1`.
 
+### Fixed — `find refs --xref` works in the published CLI on Windows
+
+Against a SQL Server that answered, the xref query failed with `XREF_UNAVAILABLE` and a bare
+`TypeLoadException`. The CLI is published trimmed, which switches built-in COM interop off, and
+SqlClient's native transport needs it to start TLS. It affected the release archives and the npm
+Windows package up to 0.3.1 and builds from `install.ps1`. An ordinary `dotnet build` and the MCP
+server of a release were not affected. The published-build check in CI now answers the SQL prelogin,
+so the query gets as far as the part that failed.
+
 ### Fixed — `install.ps1` updates an installation that is running
 
 A running `d365fo`, daemon, bridge or MCP session holds the installed files. Re-running the
