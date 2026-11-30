@@ -34,6 +34,24 @@ first refresh after the v22 to v24 upgrade read 123 of 186 models in 483 s.
 
 No index change.
 
+### Fixed — `install.ps1` updates an installation that is running
+
+A running `d365fo`, daemon, bridge or MCP session holds the installed files. Re-running the
+installer then failed to publish over them (or, for the bridge, stopped with "close any sessions
+and re-run"), so an update meant closing every editor first.
+
+- The installer publishes to a temporary folder and then copies into
+  `%LOCALAPPDATA%\d365fo-cli\bin` and `D365FO.Bridge`. A build that fails leaves the installation
+  as it was.
+- Before the copy it renames each file in use that the new build brings to `<name>.old-<time>`.
+  Windows allows renaming a running image, so the new build takes the name. A file the copy did
+  not replace gets its name back.
+- **Restart what was running.** A running `d365fo.exe` is a single-file bundle that loads code
+  from its path as it needs it, so after the swap a daemon can answer `FileNotFoundException`
+  until it is restarted. The installer says so when it replaced a file in use.
+- A later run removes the `*.old-*` copies that nothing holds any more.
+- The npm path (`d365fo update`) is unchanged.
+
 ### Changed — CoC and event-handler lists stop at a limit
 
 `find coc` and `find handlers` (MCP `extension_info` modes `coc` and `events`) returned every row.
