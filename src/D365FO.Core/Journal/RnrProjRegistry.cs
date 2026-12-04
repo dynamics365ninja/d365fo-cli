@@ -315,6 +315,31 @@ public static class RnrProjRegistry
     }
 
     /// <summary>
+    /// Take <paramref name="axSubfolder"/>\<paramref name="objectName"/> out of a project the caller
+    /// named, whichever item shape lists it (<c>Content Include="AxTable\X"</c> with its Link, or
+    /// <c>Compile Include="AxTable\X.xml"</c>). Null when the project does not list it. The rest of
+    /// the file stays byte-for-byte as it was; the returned delta re-adds the item on undo.
+    /// </summary>
+    public static RnrProjDelta? RemoveFromProject(string rnrprojPath, string axSubfolder, string objectName)
+    {
+        if (!IsProjectFile(rnrprojPath))
+            throw new ArgumentException($"'{rnrprojPath}' is not an existing .rnrproj file.", nameof(rnrprojPath));
+
+        var doc = XDocument.Load(rnrprojPath, LoadOptions.PreserveWhitespace);
+        var itemGroups = doc.Root?.Elements(doc.Root.Name.Namespace + "ItemGroup").ToList() ?? new List<XElement>();
+        var match = FindInclude(itemGroups, axSubfolder + "\\" + objectName);
+        if (match is null) return null;
+
+        var delta = new RnrProjDelta(rnrprojPath, match.Name.LocalName, (string)match.Attribute("Include")!, WasAdded: false);
+        if (!TryRemoveItemText(delta with { WasAdded = true }))
+        {
+            match.Remove();
+            doc.Save(rnrprojPath);
+        }
+        return delta;
+    }
+
+    /// <summary>
     /// Remove an item <see cref="RegisterInProject"/> added, as text, so undo leaves the rest of
     /// the file byte-for-byte as it was. False when the item is not found in the shape written.
     /// </summary>

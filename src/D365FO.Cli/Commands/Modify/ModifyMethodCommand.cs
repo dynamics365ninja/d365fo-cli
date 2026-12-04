@@ -1,4 +1,6 @@
 using D365FO.Cli;
+using D365FO.Cli.Commands.Ops;
+using D365FO.Core.Journal;
 using D365FO.Core;
 using D365FO.Core.Bridge;
 using D365FO.Core.Index;
@@ -41,6 +43,10 @@ public sealed class ModifyMethodCommand : Command<ModifyMethodCommand.Settings>
         [System.ComponentModel.Description("Owning model. Resolved via the index when omitted.")]
         public string? Model { get; init; }
 
+        [CommandOption("--project <RNRPROJ>")]
+        [System.ComponentModel.Description("After the write, list the object in this Visual Studio project, once.")]
+        public string? Project { get; init; }
+
         [CommandOption("--grounding-token <TOKEN>")]
         [System.ComponentModel.Description("Grounding token from `d365fo prepare change`/`prepare create`. Required for the token check when D365FO_GROUNDING_ENFORCE=true; the reference/BP validation gate itself always blocks on error-severity findings.")]
         public string? GroundingToken { get; init; }
@@ -72,7 +78,7 @@ public sealed class ModifyMethodCommand : Command<ModifyMethodCommand.Settings>
             settings.Source);
 
         var result = MethodModifyEngine.Modify(request, repo);
-        return RenderHelpers.Render(kind, result);
+        return RenderHelpers.Render(kind, ProjectItems.RegisterAfterWrite(result, settings.Project, settings.Kind, settings.ObjectName, settings.Model));
     }
 }
 
@@ -107,6 +113,10 @@ public sealed class ModifyAddMethodCommand : Command<ModifyAddMethodCommand.Sett
         [CommandOption("--model <MODEL>")]
         [System.ComponentModel.Description("Owning model. Resolved via the index when omitted.")]
         public string? Model { get; init; }
+
+        [CommandOption("--project <RNRPROJ>")]
+        [System.ComponentModel.Description("After the write, list the object in this Visual Studio project, once.")]
+        public string? Project { get; init; }
 
         [CommandOption("--grounding-token <TOKEN>")]
         [System.ComponentModel.Description("Grounding token from `d365fo prepare change`. Required for the token check when D365FO_GROUNDING_ENFORCE=true; the reference/BP validation gate always blocks on error-severity findings.")]
@@ -144,7 +154,7 @@ public sealed class ModifyAddMethodCommand : Command<ModifyAddMethodCommand.Sett
             new MethodModifyEngine.AddRequest(settings.Kind, settings.ObjectName, settings.Method, source!,
                 settings.Model, settings.GroundingToken),
             repo);
-        return RenderHelpers.Render(kind, result);
+        return RenderHelpers.Render(kind, ProjectItems.RegisterAfterWrite(result, settings.Project, settings.Kind, settings.ObjectName, settings.Model));
     }
 }
 
@@ -176,6 +186,10 @@ public sealed class ModifyDeclarationCommand : Command<ModifyDeclarationCommand.
         [System.ComponentModel.Description("Owning model. Resolved via the index when omitted.")]
         public string? Model { get; init; }
 
+        [CommandOption("--project <RNRPROJ>")]
+        [System.ComponentModel.Description("After the write, list the object in this Visual Studio project, once.")]
+        public string? Project { get; init; }
+
         [CommandOption("--grounding-token <TOKEN>")]
         [System.ComponentModel.Description("Grounding token from `d365fo prepare change`; the reference/BP gate always blocks on error-severity findings.")]
         public string? GroundingToken { get; init; }
@@ -190,9 +204,10 @@ public sealed class ModifyDeclarationCommand : Command<ModifyDeclarationCommand.
         MetadataRepository? repo = null;
         try { repo = RepoFactory.Create(); } catch { /* degrade to bridge-only */ }
 
-        return RenderHelpers.Render(kind, MethodModifyEngine.SetDeclaration(
+        var result = MethodModifyEngine.SetDeclaration(
             new MethodModifyEngine.DeclarationRequest(settings.Kind, settings.ObjectName, source!, settings.Model, settings.GroundingToken),
-            repo));
+            repo);
+        return RenderHelpers.Render(kind, ProjectItems.RegisterAfterWrite(result, settings.Project, settings.Kind, settings.ObjectName, settings.Model));
     }
 }
 
@@ -216,6 +231,10 @@ public sealed class ModifyRemoveMethodCommand : Command<ModifyRemoveMethodComman
         [CommandOption("--model <MODEL>")]
         [System.ComponentModel.Description("Owning model. Resolved via the index when omitted.")]
         public string? Model { get; init; }
+
+        [CommandOption("--project <RNRPROJ>")]
+        [System.ComponentModel.Description("After the write, list the object in this Visual Studio project, once.")]
+        public string? Project { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -223,8 +242,8 @@ public sealed class ModifyRemoveMethodCommand : Command<ModifyRemoveMethodComman
         var kind = OutputMode.Resolve(settings.Output);
         MetadataRepository? repo = null;
         try { repo = RepoFactory.Create(); } catch { /* degrade to bridge-only */ }
-        return RenderHelpers.Render(kind,
-            MethodModifyEngine.RemoveMethod(settings.Kind, settings.ObjectName, settings.Method, settings.Model, repo));
+        var result = MethodModifyEngine.RemoveMethod(settings.Kind, settings.ObjectName, settings.Method, settings.Model, repo);
+        return RenderHelpers.Render(kind, ProjectItems.RegisterAfterWrite(result, settings.Project, settings.Kind, settings.ObjectName, settings.Model));
     }
 }
 
@@ -251,6 +270,10 @@ public sealed class ModifyRenameCommand : Command<ModifyRenameCommand.Settings>
         [CommandOption("--model <MODEL>")]
         [System.ComponentModel.Description("Owning model. Resolved via the index when omitted.")]
         public string? Model { get; init; }
+
+        [CommandOption("--project <RNRPROJ>")]
+        [System.ComponentModel.Description("After the write, list the object in this Visual Studio project, once.")]
+        public string? Project { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -264,8 +287,15 @@ public sealed class ModifyRenameCommand : Command<ModifyRenameCommand.Settings>
         }
         MetadataRepository? repo = null;
         try { repo = RepoFactory.Create(); } catch { /* degrade to bridge-only */ }
-        return RenderHelpers.Render(kind,
-            MethodModifyEngine.RenameClass(settings.OldName, settings.NewName, settings.Model, repo));
+        var result = MethodModifyEngine.RenameClass(settings.OldName, settings.NewName, settings.Model, repo);
+        if (result.Ok && !string.IsNullOrWhiteSpace(settings.Project))
+        {
+            // The old name leaves the project with the old file; the new one takes its place.
+            try { RnrProjRegistry.RemoveFromProject(settings.Project!, "AxClass", settings.OldName); }
+            catch (Exception ex) when (ex is ArgumentException or IOException or System.Xml.XmlException) { /* reported by the add below */ }
+            result = ProjectItems.RegisterAfterWrite(result, settings.Project, "class", settings.NewName, settings.Model);
+        }
+        return RenderHelpers.Render(kind, result);
     }
 }
 

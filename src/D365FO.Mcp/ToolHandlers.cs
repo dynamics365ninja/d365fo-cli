@@ -1085,7 +1085,7 @@ public sealed partial class ToolHandlers
     /// Cross-check a model folder against its <c>.rnrproj</c>: present on disk, and listed by the
     /// project that compiles it.
     /// </summary>
-    public ToolResult<object> VerifyProject(string? model, string? path, string[]? expect)
+    public ToolResult<object> VerifyProject(string? model, string? path, string[]? expect, string? project = null)
     {
         var folder = path;
         if (string.IsNullOrWhiteSpace(folder))
@@ -1102,7 +1102,7 @@ public sealed partial class ToolHandlers
                     "Set D365FO_PACKAGES_PATH (and D365FO_CUSTOM_PACKAGES_PATH for custom-model roots), or pass a path.");
         }
 
-        return D365FO.Core.Journal.ProjectVerifier.Verify(folder!, expect);
+        return D365FO.Core.Journal.ProjectVerifier.Verify(folder!, expect, project);
     }
 
     public ToolResult<object> AnalyzeIntegration(string? model)

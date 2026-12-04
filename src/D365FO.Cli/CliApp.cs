@@ -362,6 +362,13 @@ public static class CliApp
                 b.AddCommand<DaemonWarmupCommand>("warmup").WithDescription("Pre-warm the SQLite page cache for faster first queries.");
             });
 
+            cfg.AddBranch("project", b =>
+            {
+                b.SetDescription("Visual Studio project (.rnrproj) items.");
+                b.AddCommand<D365FO.Cli.Commands.Ops.ProjectAddCommand>("add").WithDescription("List an existing object in a project (Content + Link + Folder entries), once.");
+                b.AddCommand<D365FO.Cli.Commands.Ops.ProjectRemoveCommand>("remove").WithDescription("Take an object out of a project; its file is not touched.");
+            });
+
             cfg.AddCommand<D365FO.Cli.Commands.Journal.UndoCommand>("undo").WithDescription("Revert the last N modification-journal entries (create removed, update/delete restored to their exact pre-image).");
             cfg.AddCommand<D365FO.Cli.Commands.Journal.DeleteObjectCommand>("delete").WithDescription("Delete an AOT object (bridge or on-disk), journaled for `d365fo undo`.");
 

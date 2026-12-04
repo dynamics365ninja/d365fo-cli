@@ -1,3 +1,4 @@
+using D365FO.Cli.Commands.Ops;
 using D365FO.Core;
 using D365FO.Core.Bridge;
 using D365FO.Core.Index;
@@ -27,6 +28,10 @@ public abstract class ModifyObjectSettings : D365OutputSettings
     [System.ComponentModel.Description("Fail rather than ever modifying the base object in place.")]
     public bool RequireExtension { get; init; }
 
+    [CommandOption("--project <RNRPROJ>")]
+    [System.ComponentModel.Description("After the write, list the object it wrote (the base object, or the extension it created) in this Visual Studio project, once.")]
+    public string? Project { get; init; }
+
     /// <summary>Suffix requested via <c>--extension</c>; null when the flag was not passed.</summary>
     internal string? ResolvedExtensionSuffix =>
         Extension is { IsSet: true } f ? (string.IsNullOrWhiteSpace(f.Value) ? "Extension" : f.Value) : null;
@@ -43,7 +48,10 @@ internal static class ModifyRunner
         var kind = OutputMode.Resolve(settings.Output);
         MetadataRepository? repo = null;
         try { repo = RepoFactory.Create(); } catch { /* engine surfaces the degraded-mode warning */ }
-        return RenderHelpers.Render(kind, ObjectModifyEngine.Modify(request, repo));
+        var result = ObjectModifyEngine.Modify(request, repo);
+        if (!request.DryRun && ProjectItems.WrittenObject(result) is { } wrote)
+            result = ProjectItems.RegisterAfterWrite(result, settings.Project, wrote.Kind, wrote.Name, wrote.Model);
+        return RenderHelpers.Render(kind, result);
     }
 }
 

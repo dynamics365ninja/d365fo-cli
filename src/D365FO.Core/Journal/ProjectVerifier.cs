@@ -44,7 +44,13 @@ public static class ProjectVerifier
     /// <c>ConFleetVehicle</c>). Each is checked explicitly, so "I just generated these five" gets
     /// an answer about those five rather than about the whole model.
     /// </param>
-    public static ToolResult<object> Verify(string modelFolder, IReadOnlyList<string>? expected = null)
+    /// <param name="projectFile">
+    /// A project the caller named (projects usually live apart from the model, under
+    /// <c>Projects\</c>). Such a project lists the objects of one piece of work, not the whole
+    /// model, so only the model's changed files — modified against HEAD or untracked, per git —
+    /// are expected in it.
+    /// </param>
+    public static ToolResult<object> Verify(string modelFolder, IReadOnlyList<string>? expected = null, string? projectFile = null)
     {
         if (string.IsNullOrWhiteSpace(modelFolder) || !Directory.Exists(modelFolder))
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
@@ -59,9 +65,13 @@ public static class ProjectVerifier
                 onDisk[axName + "\\" + Path.GetFileNameWithoutExtension(file) + ".xml"] = file;
         }
 
-        var projectFile = RnrProjRegistry.FindRnrProj(modelFolder);
+        var named = projectFile is not null;
+        if (named && !RnrProjRegistry.IsProjectFile(projectFile))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"'{projectFile}' is not an existing .rnrproj file.");
+        projectFile ??= RnrProjRegistry.FindRnrProj(modelFolder);
         var registered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var hasItemList = false;
+        var warnings = new List<string>();
 
         if (projectFile is not null)
         {
@@ -75,7 +85,7 @@ public static class ProjectVerifier
                     var include = item.Attribute("Include")?.Value;
                     if (string.IsNullOrWhiteSpace(include)) continue;
                     hasItemList = true;
-                    registered.Add(include.Replace('/', '\\'));
+                    if (ObjectInclude(item.Name.LocalName, include) is { } key) registered.Add(key);
                 }
             }
             catch (Exception ex)
@@ -100,12 +110,23 @@ public static class ProjectVerifier
                 + "which does not say that the object was deleted or never arrived."));
         }
 
-        // Files the project does not list — only meaningful when it lists anything at all.
+        // Files the project does not list — only meaningful when it lists anything at all. A
+        // project the caller named is held to the model's changed files only.
+        HashSet<string>? changed = null;
+        if (named && hasItemList)
+        {
+            var (files, error) = D365FO.Core.Analysis.WorkspaceReview.ChangedFiles(modelFolder);
+            if (files is null)
+                warnings.Add($"Changed files could not be read ({error}); every file in the model is expected in the project instead.");
+            else
+                changed = files.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
         if (hasItemList)
         {
-            foreach (var (include, _) in onDisk)
+            foreach (var (include, full) in onDisk)
             {
                 if (registered.Contains(include)) continue;
+                if (changed is not null && !changed.Contains(Path.GetFullPath(full))) continue;
                 var parts = include.Split('\\');
                 issues.Add(new Issue(
                     Path.GetFileNameWithoutExtension(parts[^1]),
@@ -135,7 +156,6 @@ public static class ProjectVerifier
             });
         }
 
-        var warnings = new List<string>();
         if (projectFile is null)
             warnings.Add("No .rnrproj found beside this model, so only the on-disk side could be checked. "
                        + "An object outside the project is not compiled, and nothing here can tell you which ones.");
@@ -149,6 +169,7 @@ public static class ProjectVerifier
         {
             modelFolder,
             projectFile,
+            changedFilesChecked = changed?.Count,
             projectHasItemList = hasItemList,
             filesOnDisk = onDisk.Count,
             registeredItems = registered.Count,
@@ -156,5 +177,20 @@ public static class ProjectVerifier
             issues,
             expected = expectedReport.Count > 0 ? expectedReport : null,
         }, warnings.Count > 0 ? warnings : null);
+    }
+
+    /// <summary>
+    /// The object an item lists, as <c>AxFolder\Name.xml</c>; null for what is not an object —
+    /// <c>Folder</c> entries, label resources under <c>AxLabelFile\LabelResources\…</c>.
+    /// Visual Studio writes <c>Content Include="AxTable\X"</c>, older projects
+    /// <c>Compile Include="AxTable\X.xml"</c>; both are the same object.
+    /// </summary>
+    internal static string? ObjectInclude(string itemElement, string include)
+    {
+        if (string.Equals(itemElement, "Folder", StringComparison.OrdinalIgnoreCase)) return null;
+        var parts = include.Replace('/', '\\').Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 2 || !parts[0].StartsWith("Ax", StringComparison.OrdinalIgnoreCase)) return null;
+        var name = parts[1].EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ? parts[1][..^4] : parts[1];
+        return parts[0] + "\\" + name + ".xml";
     }
 }

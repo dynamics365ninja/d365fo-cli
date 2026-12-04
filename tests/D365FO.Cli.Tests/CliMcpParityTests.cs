@@ -92,6 +92,8 @@ public class CliMcpParityTests
     /// </remarks>
     private static readonly IReadOnlyDictionary<string, string> CliOnly = new Dictionary<string, string>(StringComparer.Ordinal)
     {
+        ["project add"] = "Edits a Visual Studio project file on the developer's workstation; no MCP write takes a project either (generate_object has no `project`), so a remote caller has none to edit.",
+        ["project remove"] = "See `project add`.",
         ["daemon start"] = "Runs a long-lived local process. An MCP server IS the long-lived process; starting a second one from inside it is not a tool call.",
         ["daemon stop"] = "See `daemon start`.",
         ["daemon status"] = "See `daemon start`.",

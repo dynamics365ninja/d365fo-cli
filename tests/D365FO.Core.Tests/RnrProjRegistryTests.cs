@@ -1,4 +1,4 @@
-using D365FO.Core.Journal;
+﻿using D365FO.Core.Journal;
 using Xunit;
 
 namespace D365FO.Core.Tests;
@@ -183,6 +183,26 @@ public sealed class RnrProjRegistryTests : IDisposable
         RnrProjRegistry.RegisterInProject(rnrproj, "AxForm", "MyForm", "MyModel");
         folders = System.Xml.Linq.XDocument.Load(rnrproj).Descendants(ns + "Folder").Select(f => (string?)f.Attribute("Include")).ToList();
         Assert.Equal([@"Classes\", @"Forms\"], folders);
+    }
+
+    [Fact]
+    public void RemoveFromProject_takes_out_a_visual_studio_item_and_nothing_else()
+    {
+        var rnrproj = Path.Combine(_dir, "MyProject.rnrproj");
+        File.WriteAllText(rnrproj, VisualStudioProject);
+        RnrProjRegistry.RegisterInProject(rnrproj, "AxTable", "Other", "MyModel");
+        var withBoth = File.ReadAllText(rnrproj);
+
+        var delta = RnrProjRegistry.RemoveFromProject(rnrproj, "AxClass", "Existing");
+
+        Assert.NotNull(delta);
+        Assert.False(delta!.WasAdded);
+        var after = File.ReadAllText(rnrproj);
+        Assert.DoesNotContain("AxClass\\Existing", after);
+        Assert.Contains("AxTable\\Other", after);
+        Assert.Equal(withBoth.Replace(
+            "    <Content Include=\"AxClass\\Existing\">\r\n      <SubType>Content</SubType>\r\n      <Name>Existing</Name>\r\n      <Link>Classes\\Existing</Link>\r\n    </Content>\r\n", ""), after);
+        Assert.Null(RnrProjRegistry.RemoveFromProject(rnrproj, "AxClass", "Existing"));
     }
 
     [Fact]

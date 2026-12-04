@@ -28,19 +28,50 @@ public sealed class DeleteObjectCommand : Command<DeleteObjectCommand.Settings>
         public string Name { get; init; } = "";
 
         [CommandOption("--install-to <MODEL>")]
-        [System.ComponentModel.Description("Delete via the metadata bridge (D365FO_BRIDGE_ENABLED=1). Mutually exclusive with --path.")]
+        [System.ComponentModel.Description("Delete via the metadata bridge (D365FO_BRIDGE_ENABLED=1) from this model. Exactly one of --install-to / --path is required.")]
         public string? InstallTo { get; init; }
 
         [CommandOption("--path <PATH>")]
-        [System.ComponentModel.Description("Delete the on-disk XML file directly at this path. Mutually exclusive with --install-to.")]
+        [System.ComponentModel.Description("Delete the on-disk XML file directly at this path. Exactly one of --install-to / --path is required.")]
         public string? Path { get; init; }
 
         [CommandOption("--model <MODEL>")]
         [System.ComponentModel.Description("Model name for --path deletes (used only for the optional .rnrproj bookkeeping delta; not required).")]
         public string? Model { get; init; }
+
+        [CommandOption("--project <RNRPROJ>")]
+        [System.ComponentModel.Description("Also take the object out of this Visual Studio project (a project beside the model folder is updated without it).")]
+        public string? Project { get; init; }
     }
 
-    public override int Execute(CommandContext ctx, Settings settings) =>
-        RenderHelpers.Render(OutputMode.Resolve(settings.Output),
-            AotObjectDeleter.Delete(settings.Kind, settings.Name, settings.InstallTo, settings.Path, settings.Model));
+    public override int Execute(CommandContext ctx, Settings settings)
+    {
+        var output = OutputMode.Resolve(settings.Output);
+        if (string.IsNullOrWhiteSpace(settings.InstallTo) == string.IsNullOrWhiteSpace(settings.Path))
+        {
+            return RenderHelpers.Render(output, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "Exactly one of --install-to <MODEL> (delete through the metadata bridge) or --path <FILE> (delete the XML file) is required.",
+                $"Example: d365fo delete --kind {(string.IsNullOrWhiteSpace(settings.Kind) ? "class" : settings.Kind)} --name {settings.Name} --install-to <MODEL>"));
+        }
+
+        var result = AotObjectDeleter.Delete(settings.Kind, settings.Name, settings.InstallTo, settings.Path, settings.Model);
+        if (result.Ok && !string.IsNullOrWhiteSpace(settings.Project))
+        {
+            var warnings = result.Warnings?.ToList() ?? new List<string>();
+            try
+            {
+                var folder = D365FO.Core.ObjectTypes.ObjectTypeRegistry.Find(settings.Kind)?.AotSubfolder ?? settings.Kind;
+                var delta = RnrProjRegistry.RemoveFromProject(settings.Project!, folder, settings.Name);
+                warnings.Add(delta is null
+                    ? $"project: {settings.Project} did not list {settings.Name}."
+                    : $"project: removed {delta.Include} from {settings.Project}.");
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or System.Xml.XmlException)
+            {
+                warnings.Add($"project: {settings.Name} was deleted but {settings.Project} was not updated: {ex.Message}");
+            }
+            result = result with { Warnings = warnings };
+        }
+        return RenderHelpers.Render(output, result);
+    }
 }
