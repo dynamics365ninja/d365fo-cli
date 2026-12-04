@@ -183,7 +183,11 @@ public static class MethodModifyEngine
 
         // ---- 4. Grounding + fail-closed validation gate ----
         var warnings = new List<string>();
-        var (grounding, gateFailure) = CheckGrounding(request, repo, warnings);
+        var siblings = methodsContainer.Elements()
+            .Where(e => e.Name.LocalName == "Method")
+            .Select(e => Local(e, "Name") ?? string.Empty)
+            .ToList();
+        var (grounding, gateFailure) = CheckGrounding(request, repo, warnings, oldBody, siblings);
         if (gateFailure is not null) return gateFailure;
 
         // ---- 5. Structured replace: only the <Source> CDATA of the matched <Method> ----
@@ -321,7 +325,11 @@ public static class MethodModifyEngine
         var warnings = new List<string>();
         var (grounding, gateFailure) = CheckGrounding(
             new ModifyRequest(kind, request.ObjectName, request.MethodName, null, model, request.GroundingToken, request.Source),
-            repo, warnings);
+            repo, warnings, oldCode: null,
+            ownMembers: (container?.Elements()
+                    .Where(e => e.Name.LocalName == "Method")
+                    .Select(e => Local(e, "Name") ?? string.Empty) ?? Enumerable.Empty<string>())
+                .Append(request.MethodName).ToList());
         if (gateFailure is not null) return gateFailure;
 
         // ---- 4. Append one <Method>; create <Methods> only when the object has none ----
@@ -529,8 +537,13 @@ public static class MethodModifyEngine
     /// to be blocked on validation failure regardless of D365FO_GROUNDING_ENFORCE,
     /// since this mutates a live, already-shipped object rather than a scaffold file.
     /// </summary>
+    /// <param name="oldCode">The method's source before the edit: a reference it already made is
+    /// reported as a warning, not a block, because the edit did not introduce it.</param>
+    /// <param name="ownMembers">Methods the object has, plus the one being added, so a call to
+    /// itself or to a sibling added since the last index refresh is not "unknown".</param>
     private static (object Grounding, ToolResult<object>? Failure) CheckGrounding(
-        ModifyRequest request, MetadataRepository? repo, List<string> warnings)
+        ModifyRequest request, MetadataRepository? repo, List<string> warnings,
+        string? oldCode = null, IReadOnlyCollection<string>? ownMembers = null)
     {
         int refErrors = 0, refWarnings = 0, bpErrors = 0, bpWarnings = 0, verified = 0;
         var violationDetails = new List<string>();
@@ -540,12 +553,18 @@ public static class MethodModifyEngine
             try
             {
                 var code = (string.IsNullOrWhiteSpace(request.NewBody) ? request.NewSource : request.NewBody) ?? string.Empty;
-                var resolved = ReferenceResolver.Resolve(code, repo);
+                var resolved = ReferenceResolver.Resolve(code, repo, request.ObjectName, ownMembers);
                 verified = resolved.VerifiedCount;
+                var inherited = string.IsNullOrWhiteSpace(oldCode)
+                    ? new HashSet<(string, string)>()
+                    : ReferenceResolver.Resolve(oldCode, repo, request.ObjectName, ownMembers).Violations
+                        .Select(v => (v.Kind, v.Identifier.ToLowerInvariant())).ToHashSet();
                 foreach (var v in resolved.Violations)
                 {
-                    if (v.Severity == "error") refErrors++; else refWarnings++;
-                    violationDetails.Add($"[{v.Kind}] line {v.Line}: {v.Identifier} — {v.Detail}");
+                    var preExisting = inherited.Contains((v.Kind, v.Identifier.ToLowerInvariant()));
+                    if (v.Severity == "error" && !preExisting) refErrors++; else refWarnings++;
+                    violationDetails.Add($"[{v.Kind}] line {v.Line}: {v.Identifier} — {v.Detail}"
+                        + (preExisting ? " (already in the old source, not introduced by this edit)" : string.Empty));
                 }
 
                 var stats = repo.HasPropertyStats() ? repo : (IPropertyStatsProvider?)null;

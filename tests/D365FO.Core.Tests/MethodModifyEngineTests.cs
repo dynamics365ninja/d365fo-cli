@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -548,6 +548,40 @@ public sealed class MethodModifyEngineTests : IDisposable
         Assert.False(result.Ok);
         Assert.Equal(D365FoErrorCodes.ValidationFailed, result.Error!.Code);
         Assert.Null(xml);
+    }
+
+    [Fact]
+    public void Add_of_a_recursive_static_method_is_not_blocked_by_its_own_name()
+    {
+        var (result, xml, _) = RunAdd(CustomClassXml,
+            new MethodModifyEngine.AddRequest("class", "ContosoHelper", "depth",
+                "public static int depth(int _n)\n{\n    return _n <= 0 ? 0 : ContosoHelper::depth(_n - 1) + 1;\n}\n"));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.NotNull(xml);
+    }
+
+    [Fact]
+    public void A_reference_the_old_body_already_made_does_not_block_the_edit()
+    {
+        SeedCustomModel();
+        const string xmlWithLegacyCall =
+            "<AxClass xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoHelper</Name><SourceCode>" +
+            "<Declaration><![CDATA[\npublic class ContosoHelper\n{\n}\n]]></Declaration>" +
+            "<Methods><Method><Name>run</Name><Source><![CDATA[\n    public void run()\n    {\n        CustBalance::legacyNotIndexed();\n    }\n]]></Source></Method></Methods>" +
+            "</SourceCode></AxClass>";
+
+        var (kept, _, _) = RunModify(xmlWithLegacyCall, new MethodModifyEngine.ModifyRequest(
+            "class", "ContosoHelper", "run", "    CustBalance::legacyNotIndexed();\n    info(\"x\");", "ContosoCustom", null));
+        var (added, _, addedWrite) = RunModify(xmlWithLegacyCall, new MethodModifyEngine.ModifyRequest(
+            "class", "ContosoHelper", "run", "    CustBalance::legacyNotIndexed();\n    CustBalance::anotherInvention();", "ContosoCustom", null));
+
+        Assert.True(kept.Ok, kept.Error?.Message);
+        Assert.False(added.Ok);
+        Assert.Contains("anotherInvention", added.Error!.Message);
+        Assert.Contains(added.Error.Message.Split('\n'),
+            l => l.Contains("legacyNotIndexed", StringComparison.Ordinal) && l.Contains("already in the old source", StringComparison.Ordinal));
+        Assert.False(addedWrite);
     }
 
     [Theory]

@@ -282,6 +282,51 @@ public class ReferenceResolverTests : IDisposable
     }
 
     [Fact]
+    public void A_kernel_edt_parameter_type_is_not_an_unknown_type()
+    {
+        // DataAreaId, FieldId, ClassId live in the kernel, not in the AOT XML the index reads.
+        var r = Resolve("void run(DataAreaId _company, FieldId _field, ClassId _class) { }");
+        Assert.DoesNotContain(r.Violations, v => v.Kind == "unknown-type");
+    }
+
+    [Fact]
+    public void A_static_on_a_data_entity_is_unverified_not_an_error()
+    {
+        _repo.ApplyExtract(ExtractBatch.Empty("ApplicationSuiteEntities") with
+        {
+            DataEntities = new[]
+            {
+                new ExtractedDataEntity("ForecastStagedImportPlanningDataEntity", null, null, null, null, null, "x",
+                    Array.Empty<ExtractedDataEntityField>()),
+            },
+        });
+
+        var r = Resolve("ForecastStagedImportPlanningDataEntity::RunForecastDemandPlanImportService(1);");
+
+        Assert.DoesNotContain(r.Violations, v => v.Severity == "error");
+        Assert.Contains(r.Violations, v => v.Kind == "unverified-static-member" && v.Severity == "warning");
+    }
+
+    [Fact]
+    public void A_hallucinated_static_on_a_class_is_still_an_error()
+    {
+        var r = Resolve("CustBalance::noSuchMethod();");
+        Assert.Contains(r.Violations, v => v.Kind == "unknown-static-member" && v.Severity == "error");
+    }
+
+    [Fact]
+    public void A_call_to_a_method_of_the_object_being_edited_resolves_before_the_index_knows_it()
+    {
+        var code = "static void walk(int _depth) { if (_depth > 0) { ContosoHelper::walk(_depth - 1); ContosoHelper::sibling(); } }";
+
+        var without = ReferenceResolver.Resolve(code, _repo);
+        var with = ReferenceResolver.Resolve(code, _repo, "ContosoHelper", new[] { "walk", "sibling" });
+
+        Assert.Contains(without.Violations, v => v.Severity == "error");
+        Assert.DoesNotContain(with.Violations, v => v.Severity == "error");
+    }
+
+    [Fact]
     public void Kernel_declared_type_verifies()
     {
         var r = Resolve("Map m = new Map(Types::String, Types::String);");

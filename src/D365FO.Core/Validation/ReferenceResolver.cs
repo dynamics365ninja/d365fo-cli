@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.RegularExpressions;
 
 namespace D365FO.Core.Validation;
@@ -470,6 +470,14 @@ public static partial class ReferenceResolver
     // ── Main resolver ───────────────────────────────────────────────────────
 
     public static ResolveResult Resolve(string code, IReferenceIndex index)
+        => Resolve(code, index, owner: null, ownMembers: null);
+
+    /// <summary>
+    /// Resolve <paramref name="code"/> written inside <paramref name="owner"/>, whose methods
+    /// <paramref name="ownMembers"/> are known even when the index has not seen them yet: the
+    /// method being added (recursion) and siblings added since the last index refresh.
+    /// </summary>
+    public static ResolveResult Resolve(string code, IReferenceIndex index, string? owner, IReadOnlyCollection<string>? ownMembers)
     {
         var violations = new List<ReferenceViolation>();
         int verifiedCount = 0;
@@ -489,7 +497,9 @@ public static partial class ReferenceResolver
         }
 
         var extraKernelTypes = ExtraKernelTypes();
-        bool IsKernel(string name) => KernelTypes.Contains(name) || extraKernelTypes.Contains(name);
+        bool IsKernel(string name)
+            => KernelTypes.Contains(name) || Knowledge.KernelEdts.Contains(name) || extraKernelTypes.Contains(name);
+        var ownSet = new HashSet<string>(ownMembers ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
 
         bool IsKnownType(string name)
             => XppBuiltinTypes.Contains(name)
@@ -632,6 +642,12 @@ public static partial class ReferenceResolver
 
             if (locals.DeclaredNames.Contains(typeName)) continue;
             if (IsKernel(typeName)) { verifiedCount++; continue; } // no metadata for kernel statics
+            if (owner is not null && string.Equals(typeName, owner, StringComparison.OrdinalIgnoreCase)
+                && ownSet.Contains(member))
+            {
+                verifiedCount++;
+                continue;
+            }
 
             var kinds = LookupKinds(typeName);
             if (kinds.Count == 0)
@@ -651,6 +667,18 @@ public static partial class ReferenceResolver
             }
 
             var method = SafeFindMethod(index, typeName, member);
+            if (method is null
+                && !kinds.Contains("class", StringComparer.OrdinalIgnoreCase)
+                && !kinds.Contains("table", StringComparer.OrdinalIgnoreCase))
+            {
+                // The index holds no methods for views, data entities and maps, so it cannot
+                // prove one missing; only a class or table lookup can.
+                violations.Add(new ReferenceViolation("unverified-static-member", "warning", line,
+                    $"{typeName}::{member}",
+                    $"\"{typeName}\" is a {string.Join("/", kinds)}; its methods are not indexed, so \"{member}\" could not be checked. " +
+                    "Check the object's XML if unsure."));
+                continue;
+            }
             if (method is null)
             {
                 violations.Add(new ReferenceViolation("unknown-static-member", "error", line,
