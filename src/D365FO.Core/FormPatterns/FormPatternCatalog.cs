@@ -1100,7 +1100,8 @@ public static class FormPatternCatalog
             XmlName = "ToolbarList",
             XmlAliases = new[] { "ToolbarAndList" },
             DisplayName = "Toolbar and List",
-            Versions = new[] { "1.1", "1.0" },
+            // 1.2 is the active version in the platform's pattern registry (form-patterns.json).
+            Versions = new[] { "1.2", "1.1", "1.0" },
             AppliesToControlTypes = new[] { "Group", "TabPage" },
             Purpose = "Container with actions (ActionPaneTab toolbar) above a grid.",
             ReferenceForms = new[] { "VendTable (TabCommunication)" },
@@ -1117,7 +1118,7 @@ public static class FormPatternCatalog
             XmlName = "ToolbarListDouble",
             XmlAliases = new[] { "ToolbarAndListDouble", "ToolbarAndList2", "ToolbarAndListsDouble" },
             DisplayName = "Toolbar and List - Double",
-            Versions = new[] { "1.0" },
+            Versions = new[] { "1.2", "1.0" },
             AppliesToControlTypes = new[] { "Group", "TabPage" },
             Purpose = "Container with actions above TWO grids.",
             ReferenceForms = new[] { "SalesQuickQuote (TabPageExistingItems)" },

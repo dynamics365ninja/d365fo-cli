@@ -1066,6 +1066,140 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("Make", control.Elements().First(e => e.Name.LocalName == "DataField").Value);
     }
 
+    // ---- control properties and the form-pattern check (C1/C2) ------------------
+
+    private ToolResult<object> RunOnForm(BridgeCapture capture, ObjectModifyEngine.ModifyRequest request)
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(request with { Kind = "form", ObjectName = "FmVehicleList", Model = "FleetCustom" },
+            _repo, harness.Client, _journalDb);
+    }
+
+    private static XElement Control(BridgeCapture capture, string name)
+        => XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants()
+            .Single(e => e.Name.LocalName == "AxFormControl" && e.Elements().Any(c => c.Name.LocalName == "Name" && c.Value == name));
+
+    [Fact]
+    public void Control_property_sets_a_property_the_control_type_declares()
+    {
+        var capture = new BridgeCapture(FormXml);
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetControlProperty, Kind = "form", ObjectName = "x",
+            Member = "Grid", Property = "multiselect", Value = "true",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("Yes", Control(capture, "Grid").Elements().Single(e => e.Name.LocalName == "MultiSelect").Value);
+    }
+
+    [Theory]
+    [InlineData("ForecastShipDate", "x", "has no property")]
+    [InlineData("MultiSelect", "maybe", "is not a value of NoYes")]
+    public void Control_property_refuses_what_the_control_type_does_not_take(string property, string value, string message)
+    {
+        var capture = new BridgeCapture(FormXml);
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetControlProperty, Kind = "form", ObjectName = "x",
+            Member = "Grid", Property = property, Value = value,
+        });
+
+        Assert.False(result.Ok);
+        Assert.Contains(message, result.Error!.Message);
+        Assert.Equal(0, capture.WriteCount);
+    }
+
+    [Fact]
+    public void Add_control_writes_the_properties_it_is_given()
+    {
+        var capture = new BridgeCapture(FormXml);
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddControl, Kind = "form", ObjectName = "x",
+            Member = "DetailsGroup", Type = "Group",
+            Properties = new Dictionary<string, string> { ["Caption"] = "@Fleet:Details", ["Pattern"] = "FieldsFieldGroups", ["PatternVersion"] = "1.1" },
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var group = Control(capture, "DetailsGroup");
+        Assert.Equal("@Fleet:Details", group.Elements().Single(e => e.Name.LocalName == "Caption").Value);
+        Assert.Equal("FieldsFieldGroups", group.Elements().Single(e => e.Name.LocalName == "Pattern").Value);
+    }
+
+    [Fact]
+    public void A_batch_step_with_a_key_nothing_reads_is_refused()
+    {
+        const string steps = "[{\"operation\":\"add-control\",\"member\":\"G\",\"type\":\"Group\",\"captoin\":\"@X\"}]";
+
+        var ex = Assert.Throws<InvalidOperationException>(() => BatchStepParser.Parse(steps, "form", "FmVehicleList", null));
+
+        Assert.Contains("captoin", ex.Message);
+    }
+
+    [Fact]
+    public void A_batch_step_carries_control_properties()
+    {
+        const string steps = "[{\"operation\":\"add-control\",\"member\":\"G\",\"type\":\"Group\",\"properties\":{\"Caption\":\"@X\",\"Skip\":true}}," +
+                             "{\"operation\":\"control-property\",\"control\":\"G\",\"property\":\"Style\",\"value\":\"Auto\"}]";
+
+        var parsed = BatchStepParser.Parse(steps, "form", "FmVehicleList", null);
+
+        Assert.Equal("@X", parsed[0].Properties!["caption"]);
+        Assert.Equal("Yes", parsed[0].Properties!["Skip"]);
+        Assert.Equal(ObjectModifyEngine.Operation.SetControlProperty, parsed[1].Operation);
+        Assert.Equal("G", parsed[1].Member);
+    }
+
+    [Fact]
+    public void A_form_write_reports_the_pattern_rules_it_newly_breaks()
+    {
+        var toc = D365FO.Core.Scaffolding.XppScaffolder.Form("FmVehicleList", "FmVehicle",
+            D365FO.Core.Scaffolding.FormPattern.TableOfContents, "@X",
+            gridFields: new[] { "VIN" }, sections: new[] { new D365FO.Core.Scaffolding.FormSectionSpec("TabPageGeneral", "General") });
+        var capture = new BridgeCapture(toc);
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.RemoveControl, Kind = "form", ObjectName = "x",
+            Member = "TabPageGeneralTitleGroup",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(1, capture.WriteCount);
+        Assert.Contains(result.Warnings, w => w.StartsWith("form-pattern FP003", StringComparison.Ordinal) && w.Contains("[TabPageGeneral]"));
+        Assert.Contains(result.Warnings, w => w.Contains("form-pattern spec TableOfContents"));
+    }
+
+    [Fact]
+    public void With_enforcement_switched_on_a_pattern_breaking_form_write_is_refused()
+    {
+        var toc = D365FO.Core.Scaffolding.XppScaffolder.Form("FmVehicleList", "FmVehicle",
+            D365FO.Core.Scaffolding.FormPattern.TableOfContents, "@X",
+            gridFields: new[] { "VIN" }, sections: new[] { new D365FO.Core.Scaffolding.FormSectionSpec("TabPageGeneral", "General") });
+        var capture = new BridgeCapture(toc);
+        var previous = Environment.GetEnvironmentVariable(ObjectModifyEngine.FormPatternEnforceKey);
+        Environment.SetEnvironmentVariable(ObjectModifyEngine.FormPatternEnforceKey, "true");
+        try
+        {
+            var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+            {
+                Operation = ObjectModifyEngine.Operation.RemoveControl, Kind = "form", ObjectName = "x",
+                Member = "TabPageGeneralTitleGroup",
+            });
+
+            Assert.Equal("FORM_PATTERN_VIOLATION", result.Error?.Code);
+            Assert.Equal(0, capture.WriteCount);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(ObjectModifyEngine.FormPatternEnforceKey, previous);
+        }
+    }
+
     [Theory]
     [InlineData("Integer")]
     [InlineData("Int")]

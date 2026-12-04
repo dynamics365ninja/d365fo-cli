@@ -72,6 +72,12 @@ public static class FormPatternValidator
         return 0;
     }
 
+    /// <summary>
+    /// "Custom" is the platform's escape hatch, not a misspelling: Visual Studio builds it and
+    /// reports only a best-practice warning, so the validator must not make it an error.
+    /// </summary>
+    private static bool IsCustom(string? pattern) => string.Equals(pattern?.Trim(), "Custom", StringComparison.OrdinalIgnoreCase);
+
     private static void CheckVersion(
         string? declared,
         IReadOnlyList<string> knownVersions,
@@ -292,7 +298,13 @@ public static class FormPatternValidator
             if (node.Pattern is not null)
             {
                 var sp = FormPatternCatalog.ResolveSubPattern(node.Pattern);
-                if (sp is null)
+                if (sp is null && IsCustom(node.Pattern))
+                {
+                    violations.Add(new("FP001", "warning", path,
+                        $"Custom sub-pattern on {node.Type} \"{node.Name}\" (Visual Studio: BPWarningFormDesignOrControlsWithCustomPattern)",
+                        "Apply a container sub-pattern when one fits; Custom builds, but nothing checks the container's structure."));
+                }
+                else if (sp is null)
                 {
                     violations.Add(new("FP001", "error", path,
                         $"Unknown sub-pattern \"{node.Pattern}\" on {node.Type} \"{node.Name}\"",
@@ -359,7 +371,11 @@ public static class FormPatternValidator
         else
         {
             spec = FormPatternCatalog.ResolveExact(design.Pattern);
-            if (spec is null)
+            if (spec is null && IsCustom(design.Pattern))
+                violations.Add(new("FP001", "warning", "Design",
+                    "Custom pattern on Design (Visual Studio: BPWarningFormDesignOrControlsWithCustomPattern)",
+                    $"Apply a form pattern when one fits: {string.Join(", ", FormPatternCatalog.KnownPatternNames())}."));
+            else if (spec is null)
                 violations.Add(new("FP001", "error", "Design",
                     $"Unknown form pattern \"{design.Pattern}\"",
                     $"Use one of the known patterns: {string.Join(", ", FormPatternCatalog.KnownPatternNames())}."));

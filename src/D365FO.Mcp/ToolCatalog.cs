@@ -481,7 +481,8 @@ public static class ToolCatalog
             "`xml` — the same gate `generate_object(objectType=form)` enforces before writing) · " +
             "repair (apply the deterministic fixes for those violations — missing required controls, control order, " +
             "PatternVersion, pattern-default properties, unambiguous sub-patterns — and return the repaired `xml` " +
-            "plus what it refused to change; pass `name` to adopt an unpatterned form into a pattern) · " +
+            "plus what it refused to change; pass `name` to adopt an unpatterned form into a pattern, `control` to " +
+            "repair only that control's subtree and leave the rest of the form untouched) · " +
             "analyze (mine the INDEXED forms rather than the catalog: no filter returns the pattern histogram, " +
             "`pattern`/`table` filter it, `similarTo` returns the peers of one form — the reference forms worth " +
             "cloning). " +
@@ -495,13 +496,13 @@ public static class ToolCatalog
             Schema(("domain", "string", false), ("action", "string", true), ("name", "string", false),
                    ("xml", "string", false), ("pattern", "string", false), ("table", "string", false),
                    ("similarTo", "string", false), ("model", "string", false), ("framework", "string", false),
-                   ("limit", "integer", false)),
+                   ("limit", "integer", false), ("control", "string", false)),
             (h, p) => StrOr(p, "domain", "form").ToLowerInvariant() switch
             {
                 "form" => StrOr(p, "action", "spec").ToLowerInvariant() switch
                 {
                     "validate" => h.ValidateFormPattern(Str(p, "xml")),
-                    "repair"   => h.RepairFormPattern(Str(p, "xml"), StrOrNull(p, "name")),
+                    "repair"   => h.RepairFormPattern(Str(p, "xml"), StrOrNull(p, "name"), StrOrNull(p, "control")),
                     "analyze"  => h.AnalyzeFormPatterns(StrOrNull(p, "pattern"), StrOrNull(p, "table"),
                                     StrOrNull(p, "similarTo"), StrOrNull(p, "model"), Int(p, "limit", 50)),
                     _          => h.GetFormPatternSpec(StrOrNull(p, "name")),
@@ -771,7 +772,7 @@ public static class ToolCatalog
 
         new Descriptor("modify_object", ToolEffect.Destructive,
             "Structured edits to an EXISTING object beyond its method bodies, via D365FO.Bridge (Windows VM, " +
-            "requires D365FO_BRIDGE_ENABLED=1). `action` names the edit — the same twenty-one the CLI's `d365fo " +
+            "requires D365FO_BRIDGE_ENABLED=1). `action` names the edit — the same twenty-three the CLI's `d365fo " +
             "modify` sub-commands carry:\n" +
             "• property — set `member` (Label, ConfigurationKey, TableGroup, …) to `value` on any kind; checked " +
             "against the object's AOT contract. A property with child elements is set one child at a time with a " +
@@ -794,7 +795,11 @@ public static class ToolCatalog
             "form `name`, optionally inside `parent` and bound to `dataSource` plus `dataField` or " +
             "`dataMethod` (a display/edit method, `Class.method` for one an extension class adds); " +
             "remove takes everything nested under it too. A `type` the parent cannot take fails " +
-            "CONTROL_NOT_ALLOWED\n" +
+            "CONTROL_NOT_ALLOWED. `properties` {Caption, Text, Style, Pattern, PatternVersion, Command, DataGroup, " +
+            "MenuItemName, …} are written on the new control, each checked against the control type's AOT contract\n" +
+            "• control-property — set `property` of control `member` on form `name` to `value` (Caption, Text, Style, " +
+            "Pattern, NeedsRecord, Skip, WidthMode, MenuItemName, …); checked against the control type's AOT contract. " +
+            "Form writes report the form-pattern rules they newly break in `warnings`\n" +
             "• add-data-source — datasource `member` over `table` on form `name`, joined with `joinSource` " +
             "and `linkType` (InnerJoin, OuterJoin, Delayed, …)\n" +
             "• add-query-range / remove-query-range — a range on field `member` of query `name`, in " +
@@ -828,6 +833,7 @@ public static class ToolCatalog
                    ("alternateKey", "boolean", false), ("newName", "string", false),
                    ("dataSourceName", "string", false), ("rangeValue", "string", false),
                    ("entryPointType", "string", false), ("access", "string", false),
+                   ("properties", "object", false),
                    ("operations", "object-array", false),
                    ("extensionSuffix", "string", false), ("extensionModel", "string", false),
                    ("requireExtension", "boolean", false), ("dryRun", "boolean", false)),
@@ -1198,6 +1204,19 @@ public static class ToolCatalog
             RangeValue = StrOrNull(p, "rangeValue"),
             EntryPointType = StrOrNull(p, "entryPointType") ?? StrOrNull(p, "type"),
             Access = StrOrNull(p, "access"),
+            Properties = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("properties", out var props)
+                         && props.ValueKind == JsonValueKind.Object
+                ? props.EnumerateObject().ToDictionary(
+                    x => x.Name,
+                    x => x.Value.ValueKind switch
+                    {
+                        JsonValueKind.String => x.Value.GetString()!,
+                        JsonValueKind.True => "Yes",
+                        JsonValueKind.False => "No",
+                        _ => x.Value.GetRawText(),
+                    },
+                    StringComparer.OrdinalIgnoreCase)
+                : null,
             ExtensionSuffix = StrOrNull(p, "extensionSuffix"),
             ExtensionModel = StrOrNull(p, "extensionModel"),
             RequireExtension = Bool(p, "requireExtension"),

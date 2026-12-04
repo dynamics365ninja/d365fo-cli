@@ -2070,12 +2070,12 @@ public sealed partial class ToolHandlers
     /// <see cref="ValidateFormPattern"/>. Returns the repaired XML plus what it changed
     /// and what it refused to change; the caller decides whether to persist it.
     /// </summary>
-    public ToolResult<object> RepairFormPattern(string xml, string? pattern)
+    public ToolResult<object> RepairFormPattern(string xml, string? pattern, string? control = null)
     {
         if (string.IsNullOrWhiteSpace(xml))
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "xml is required: complete AxForm XML.");
 
-        var result = D365FO.Core.FormPatterns.FormPatternRepairer.Repair(xml, pattern);
+        var result = D365FO.Core.FormPatterns.FormPatternRepairer.Repair(xml, pattern, control);
         return ToolResult<object>.Success(new
         {
             formName = result.Before.FormName,

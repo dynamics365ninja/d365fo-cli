@@ -394,6 +394,51 @@ public static class FormPatternRepairer
         RepairContainer(childControls, spec.Children, spec.Extra, path, parentPatternId, changes, skipped);
     }
 
+    /// <summary>
+    /// <see cref="Repair(string, string?)"/> limited to the subtree of control <paramref name="control"/>:
+    /// the form is repaired whole, then only that control's repaired subtree is taken over, so
+    /// nothing outside it — Design properties, sibling controls, other tab pages — changes.
+    /// </summary>
+    public static FormRepairResult Repair(string xml, string? pattern, string? control)
+    {
+        var full = Repair(xml, pattern);
+        if (string.IsNullOrWhiteSpace(control)) return full;
+
+        XDocument original, repaired;
+        try
+        {
+            original = XDocument.Parse(xml);
+            repaired = XDocument.Parse(full.Xml);
+        }
+        catch
+        {
+            return full;
+        }
+
+        var target = FindControl(original, control);
+        var replacement = FindControl(repaired, control);
+        if (target is null || replacement is null)
+        {
+            var skipped = new List<FormRepairChange> { new("FP000", control, "skipped", $"Control '{control}' is not on the form; nothing was repaired.") };
+            return new FormRepairResult { Xml = xml, Changes = Array.Empty<FormRepairChange>(), Skipped = skipped, Before = full.Before, After = full.Before };
+        }
+
+        target.ReplaceWith(new XElement(replacement));
+        var inside = $"[{control}]";
+        return Finish(original,
+            full.Changes.Where(c => c.Path.Contains(inside, StringComparison.OrdinalIgnoreCase)).ToList(),
+            full.Skipped.Where(c => c.Path.Contains(inside, StringComparison.OrdinalIgnoreCase)).ToList(),
+            full.Before);
+    }
+
+    private static XElement? FindControl(XDocument doc, string name)
+    {
+        var design = doc.Root is null ? null : FormDesignWalker.Child(doc.Root, "Design");
+        return design?.Descendants()
+            .Where(e => e.Name.LocalName.StartsWith("AxFormControl", StringComparison.Ordinal) && e.Parent?.Name.LocalName == "Controls")
+            .FirstOrDefault(e => string.Equals(FormDesignWalker.Child(e, "Name")?.Value.Trim(), name, StringComparison.OrdinalIgnoreCase));
+    }
+
     private static FormRepairResult Finish(
         XDocument doc, List<FormRepairChange> changes, List<FormRepairChange> skipped, FormPatternReport before)
     {

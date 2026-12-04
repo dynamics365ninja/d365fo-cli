@@ -1,4 +1,4 @@
-using D365FO.Core.FormPatterns;
+﻿using D365FO.Core.FormPatterns;
 using D365FO.Core.Scaffolding;
 using Xunit;
 
@@ -73,6 +73,26 @@ public class FormPatternValidatorTests
         Assert.NotNull(FormPatternCatalog.ResolveExact("simplelist")); // case-insensitive
         Assert.Null(FormPatternCatalog.ResolveExact("Simple List"));   // free text is not a serialized name
     }
+
+    [Fact]
+    public void A_custom_sub_pattern_is_a_warning_as_in_visual_studio()
+    {
+        var xml = XppScaffolder.Form("FmToc", "FmVehicle", FormPattern.TableOfContents, "@X",
+            gridFields: new[] { "VIN" }, sections: new[] { new FormSectionSpec("TabPageGeneral", "General") });
+        var doc = System.Xml.Linq.XDocument.Parse(xml);
+        var group = doc.Descendants().First(e => (string?)e.Element("Name") == "TabPageGeneralFieldsGroup");
+        group.Add(new System.Xml.Linq.XElement("Pattern", "Custom"));
+
+        var violations = FormPatternValidator.ValidateXml(doc.ToString()).Violations;
+
+        var custom = Assert.Single(violations, v => v.Rule == "FP001");
+        Assert.Equal("warning", custom.Severity);
+        Assert.Contains("BPWarningFormDesignOrControlsWithCustomPattern", custom.Excerpt);
+    }
+
+    [Fact]
+    public void ToolbarList_1_2_is_a_catalog_version()
+        => Assert.Contains("1.2", FormPatternCatalog.ResolveSubPattern("ToolbarList")!.Versions);
 
     // ── Validator rules ──────────────────────────────────────────────────────
 
