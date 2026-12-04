@@ -322,13 +322,9 @@ public static class LabelFileWriter
             foreach (var line in lines)
                 writer.WriteLine(line);
         }
-        if (File.Exists(fullPath))
-        {
-            var bak = fullPath + ".bak";
-            if (File.Exists(bak)) File.Delete(bak);
-            File.Move(fullPath, bak);
-        }
-        File.Move(tmp, fullPath);
+        // One atomic replace, and no `.bak` beside the label file: it landed untracked in the
+        // customer's repository, and the modification journal already holds what undo needs.
+        File.Move(tmp, fullPath, overwrite: true);
     }
 }
 

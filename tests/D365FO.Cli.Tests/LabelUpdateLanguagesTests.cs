@@ -1,4 +1,4 @@
-using D365FO.Cli.Commands.Label;
+﻿using D365FO.Cli.Commands.Label;
 using D365FO.Core.Index;
 using D365FO.Mcp;
 using Xunit;
@@ -57,7 +57,7 @@ public sealed class LabelUpdateLanguagesTests : IDisposable
     {
         var exit = Update(new()
         {
-            Key = "ConVehicle", InstallTo = "ConFleet", Lang = "en-us,cs",
+            Key = "ConVehicle", InstallTo = "ConFleet", Lang = new[] { "en-us,cs" },
             Text = ["en-us=Car"], Output = "json",
         });
 
@@ -68,11 +68,44 @@ public sealed class LabelUpdateLanguagesTests : IDisposable
     }
 
     [Fact]
+    public void A_repeated_lang_updates_every_language_in_one_call()
+    {
+        // `--lang en-US --lang cs` used to keep one value, so the other --text was "not targeted".
+        var exit = Update(new()
+        {
+            Key = "ConVehicle", InstallTo = "ConFleet", Lang = new[] { "en-us", "cs" },
+            Text = ["en-us=Car", "cs=Auto"], Output = "json",
+        });
+
+        Assert.Equal(0, exit);
+        Assert.Contains("ConVehicle=Car", File.ReadAllText(_en));
+        Assert.Contains("ConVehicle=Auto", File.ReadAllText(_cs));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(_en)!, "*.bak"));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(_cs)!, "*.bak"));
+    }
+
+    [Fact]
+    public void The_parser_accumulates_a_repeated_lang()
+    {
+        LabelUpdateCommand.Settings? seen = null;
+        var parsed = new Spectre.Console.Cli.CommandApp();
+        parsed.Configure(c =>
+        {
+            c.AddDelegate<LabelUpdateCommand.Settings>("update", (_, s) => { seen = s; return 0; });
+        });
+
+        parsed.Run(new[] { "update", "ConVehicle", "--lang", "en-US", "--lang", "nl" });
+
+        Assert.Equal(new[] { "en-US", "nl" }, seen!.Lang);
+        Assert.Equal("en-US,nl", seen.LangList);
+    }
+
+    [Fact]
     public void A_positional_value_is_refused_beside_several_languages()
     {
         var exit = Update(new()
         {
-            Key = "ConVehicle", Value = "Car", InstallTo = "ConFleet", Lang = "en-us,cs",
+            Key = "ConVehicle", Value = "Car", InstallTo = "ConFleet", Lang = new[] { "en-us,cs" },
             Text = ["en-us=Car"], Output = "json",
         });
 
