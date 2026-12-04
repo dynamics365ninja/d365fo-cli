@@ -946,6 +946,18 @@ public sealed class GenerateClassCommand : Command<GenerateClassCommand.Settings
 
         [CommandOption("--non-final")]
         public bool NonFinal { get; init; }
+
+        [CommandOption("--summary <TEXT>")]
+        [System.ComponentModel.Description("/// <summary> doc comment written over the class declaration (BPXmlDocNoHelpfulInformation).")]
+        public string? Summary { get; init; }
+
+        [CommandOption("--attribute <ATTRIBUTE>")]
+        [System.ComponentModel.Description("Repeatable. An attribute on the class, as written inside the brackets: --attribute \"ExportMetadata(classStr(X), 'y')\".")]
+        public string[] Attributes { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--member <DECLARATION>")]
+        [System.ComponentModel.Description("Repeatable. A member variable: --member \"CustAccount custAccount\". Change the declaration later with `d365fo modify declaration`.")]
+        public string[] Members { get; init; } = Array.Empty<string>();
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -954,7 +966,8 @@ public sealed class GenerateClassCommand : Command<GenerateClassCommand.Settings
         if (string.IsNullOrWhiteSpace(settings.Name))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail("BAD_INPUT", "Class name required."));
 
-        var doc = XppScaffolder.Class(settings.Name, settings.Extends, !settings.NonFinal);
+        var doc = XppScaffolder.Class(settings.Name, settings.Extends, !settings.NonFinal,
+            settings.Summary, settings.Attributes, settings.Members);
 
         var gate = GenerateInstaller.Gate(
             settings, settings.Name, doc,

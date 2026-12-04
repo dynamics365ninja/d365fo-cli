@@ -31,7 +31,7 @@ namespace D365FO.Core.Bridge;
 /// rather than falling back to CDATA string-replacement, which is exactly the failure mode
 /// this command replaces (see docs/MIGRATION_FROM_MCP.md).
 /// </summary>
-public static class MethodModifyEngine
+public static partial class MethodModifyEngine
 {
     private static readonly IReadOnlyDictionary<string, string> SupportedKinds =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

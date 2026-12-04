@@ -536,7 +536,7 @@ public static class ToolCatalog
             + "identifier cannot be proved. Two families share this one tool:\n" +
             "• WRITE to disk (requires `installTo` model name — resolves the path from the configured packages " +
             "paths — or `out` explicit path): table (pattern-aware, `fields` \"<name>:<edt>[:mandatory]\", " +
-            "`pattern` main|transaction|parameter|group|reference|miscellaneous) · class (`extends`, `nonFinal`) · " +
+            "`pattern` main|transaction|parameter|group|reference|miscellaneous) · class (`extends`, `nonFinal`, `summary` doc comment, `attributes`, `members` member variables) · " +
             "coc (`target` + `methods`; each wrapper copies the target's declaration, and a target that is internal, " +
             "private, Hookable/Wrappable(false) or unreadable is refused; `name` or `suffix` names the class " +
             "<target>_<suffix>_Class_Extension, default <target>_Extension; `allowStub` writes an unchecked stub " +
@@ -586,7 +586,8 @@ public static class ToolCatalog
             "\"<field>:<group>:<measure>:<edt>\", `dimensions` \"<field>:<group>:<dimension>:<attribute>:<edt>\").",
             Schema(("objectType", "string", true), ("name", "string", false), ("label", "string", false),
                    ("fields", "array", false), ("pattern", "string", false),
-                   ("extends", "string", false), ("nonFinal", "boolean", false),
+                   ("extends", "string", false), ("nonFinal", "boolean", false), ("summary", "string", false),
+                   ("attributes", "array", false), ("members", "array", false),
                    ("target", "string", false), ("methods", "array", false), ("allowStub", "boolean", false),
                    ("table", "string", false), ("caption", "string", false), ("linesTable", "string", false),
                    ("size", "integer", false), ("values", "array", false),
@@ -639,7 +640,8 @@ public static class ToolCatalog
                 // Write-to-disk objectTypes.
                 "class" => h.GenerateClass(Str(p, "name"), StrOrNull(p, "extends"), Bool(p, "nonFinal"),
                             StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"),
-                            StrOrNull(p, "groundingToken")),
+                            StrOrNull(p, "groundingToken"), StrOrNull(p, "summary"),
+                            StrArray(p, "attributes"), StrArray(p, "members")),
                 "coc"   => h.GenerateCoc(Str(p, "target"), StrArray(p, "methods") ?? Array.Empty<string>(),
                             StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"),
                             StrOrNull(p, "groundingToken"), StrOrNull(p, "name"), StrOrNull(p, "suffix"),
@@ -745,12 +747,27 @@ public static class ToolCatalog
             "signature included, which must declare exactly one method named `method`. " +
             "`add=true` instead ADDS a new method (`d365fo modify add-method`) to a class/table/form in a configured " +
             "custom model: `source` is the whole method, `static` in its signature makes a class method, and a name " +
-            "the object already has is refused (ALREADY_EXISTS). Use generate_object to create new objects.",
-            Schema(("kind", "string", true), ("name", "string", true), ("method", "string", true),
+            "the object already has is refused (ALREADY_EXISTS). Use generate_object to create new objects. " +
+            "`action` reaches the class-level edits: `declaration` replaces the declaration of a class/table/form " +
+            "with `source` (doc comment, attributes, header, member variables; `d365fo modify declaration`), " +
+            "`remove` removes `method` from a class/table/form in a custom model (`modify remove-method`), and " +
+            "`rename` renames class `name` to `newName` in a custom model (`modify rename class`). `method` is " +
+            "required except for declaration and rename.",
+            Schema(("kind", "string", true), ("name", "string", true), ("method", "string", false),
                    ("body", "string", false), ("source", "string", false), ("model", "string", false),
-                   ("groundingToken", "string", false), ("add", "boolean", false)),
-            (h, p) => h.ModifyMethod(Str(p, "kind"), Str(p, "name"), Str(p, "method"), StrOrNull(p, "body"),
-                        StrOrNull(p, "model"), StrOrNull(p, "groundingToken"), StrOrNull(p, "source"), Bool(p, "add"))),
+                   ("groundingToken", "string", false), ("add", "boolean", false),
+                   ("action", "string", false), ("newName", "string", false)),
+            (h, p) => StrOr(p, "action", "").ToLowerInvariant() switch
+            {
+                "" or "method" => h.ModifyMethod(Str(p, "kind"), Str(p, "name"), Str(p, "method"), StrOrNull(p, "body"),
+                        StrOrNull(p, "model"), StrOrNull(p, "groundingToken"), StrOrNull(p, "source"), Bool(p, "add")),
+                "declaration" => h.ModifyDeclaration(Str(p, "kind"), Str(p, "name"), StrOrNull(p, "source"),
+                        StrOrNull(p, "model"), StrOrNull(p, "groundingToken")),
+                "remove" => h.RemoveMethod(Str(p, "kind"), Str(p, "name"), Str(p, "method"), StrOrNull(p, "model")),
+                "rename" => h.RenameObject(Str(p, "kind"), Str(p, "name"), Str(p, "newName"), StrOrNull(p, "model")),
+                _ => ToolResult<object>.Fail("BAD_INPUT", $"Unknown action '{Str(p, "action")}' for modify_method.",
+                        "Use declaration, remove or rename, or omit action to replace/add a method."),
+            }),
 
         new Descriptor("modify_object", ToolEffect.Destructive,
             "Structured edits to an EXISTING object beyond its method bodies, via D365FO.Bridge (Windows VM, " +

@@ -1567,6 +1567,21 @@ public sealed partial class ToolHandlers
     /// upstream's <c>d365fo_file(action=modify)</c>. No on-disk fallback: fails
     /// <c>BRIDGE_REQUIRED</c> when the bridge is unavailable.
     /// </summary>
+    /// <summary><c>d365fo modify declaration</c>: replace a class/table/form declaration.</summary>
+    public ToolResult<object> ModifyDeclaration(string kind, string name, string? source, string? model, string? groundingToken)
+        => D365FO.Core.Bridge.MethodModifyEngine.SetDeclaration(
+            new D365FO.Core.Bridge.MethodModifyEngine.DeclarationRequest(kind, name, source ?? string.Empty, model, groundingToken), _repo);
+
+    /// <summary><c>d365fo modify remove-method</c>.</summary>
+    public ToolResult<object> RemoveMethod(string kind, string name, string method, string? model)
+        => D365FO.Core.Bridge.MethodModifyEngine.RemoveMethod(kind, name, method, model, _repo);
+
+    /// <summary><c>d365fo modify rename class</c>.</summary>
+    public ToolResult<object> RenameObject(string kind, string name, string newName, string? model)
+        => string.Equals(kind, "class", StringComparison.OrdinalIgnoreCase)
+            ? D365FO.Core.Bridge.MethodModifyEngine.RenameClass(name, newName, model, _repo)
+            : ToolResult<object>.Fail(D365FO.Core.D365FoErrorCodes.BadInput, $"Only classes can be renamed (got '{kind}').");
+
     public ToolResult<object> ModifyMethod(
         string kind, string name, string method, string? body,
         string? model = null, string? groundingToken = null, string? source = null, bool add = false)
@@ -1621,11 +1636,12 @@ public sealed partial class ToolHandlers
 
     public ToolResult<object> GenerateClass(
         string name, string? extends, bool nonFinal,
-        string? installTo, string? outPath, bool overwrite, string? groundingToken = null)
+        string? installTo, string? outPath, bool overwrite, string? groundingToken = null,
+        string? summary = null, string[]? attributes = null, string[]? members = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             return ToolResult<object>.Fail("BAD_INPUT", "name is required.");
-        var doc = D365FO.Core.Scaffolding.XppScaffolder.Class(name, extends, !nonFinal);
+        var doc = D365FO.Core.Scaffolding.XppScaffolder.Class(name, extends, !nonFinal, summary, attributes, members);
         return WriteScaffold(doc, name, "AxClass", "AxClass", installTo, outPath, overwrite, new { extends },
             groundingToken);
     }

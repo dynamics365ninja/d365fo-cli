@@ -264,15 +264,35 @@ public static class XppScaffolder
                     new XElement("DataField", f.Name)))));
 
     public static XDocument Class(string name, string? extends = null, bool isFinal = true)
+        => Class(name, extends, isFinal, summary: null, attributes: null, members: null);
+
+    /// <param name="summary">Text of a <c>/// &lt;summary&gt;</c> doc comment over the declaration.</param>
+    /// <param name="attributes">Attributes as written between the brackets, e.g. <c>ExportMetadata("x", "y")</c>.</param>
+    /// <param name="members">Member variable declarations, e.g. <c>CustAccount custAccount</c>; a trailing semicolon is added.</param>
+    public static XDocument Class(
+        string name, string? extends, bool isFinal, string? summary,
+        IReadOnlyList<string>? attributes, IReadOnlyList<string>? members)
     {
         var decl = isFinal ? "public final class" : "public class";
         var extendsClause = string.IsNullOrEmpty(extends) ? string.Empty : $" extends {extends}";
+        var text = new System.Text.StringBuilder();
+        if (!string.IsNullOrWhiteSpace(summary))
+        {
+            text.Append("/// <summary>\n");
+            foreach (var line in summary.Trim().Split('\n')) text.Append("/// ").Append(line.TrimEnd('\r')).Append('\n');
+            text.Append("/// </summary>\n");
+        }
+        foreach (var attribute in attributes ?? Array.Empty<string>())
+            text.Append('[').Append(attribute.Trim().TrimStart('[').TrimEnd(']')).Append("]\n");
+        text.Append($"{decl} {name}{extendsClause}\n{{\n");
+        foreach (var member in members ?? Array.Empty<string>())
+            text.Append("    ").Append(member.Trim().TrimEnd(';')).Append(";\n");
+        text.Append('}');
         return new XDocument(
             new XElement("AxClass",
                 new XElement("Name", name),
                 new XElement("SourceCode",
-                    new XElement("Declaration",
-                        new XCData($"{decl} {name}{extendsClause}\n{{\n}}")))));
+                    new XElement("Declaration", new XCData(text.ToString())))));
     }
 
     public static XDocument CocExtension(string targetClass, params string[] wrappedMethods)
