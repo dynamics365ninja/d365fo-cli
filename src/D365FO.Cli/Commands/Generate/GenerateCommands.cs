@@ -802,7 +802,7 @@ public sealed class GenerateTableCommand : Command<GenerateTableCommand.Settings
         // stamps the concrete i:type discriminator on every <AxTableField>.
         var edtResolver = GenerateInstaller.BuildEdtBaseTypeResolver();
         var doc = XppScaffolder.Table(settings.Name, settings.Label, fields2, pattern, storage, settings.PrimaryKey,
-            settings.ConfigurationKey, settings.FormRef, edtResolver.Resolve, fieldGroupSpecs, indexSpecs);
+            settings.ConfigurationKey, settings.FormRef, edtResolver.Resolve, fieldGroupSpecs, indexSpecs, edtResolver.EnumType);
 
         var fieldCount = fields2.Count > 0 ? fields2.Count : TablePatternPresets.DefaultFieldsFor(pattern).Count;
         var patternStr = pattern == TablePattern.None ? null : pattern.ToString();

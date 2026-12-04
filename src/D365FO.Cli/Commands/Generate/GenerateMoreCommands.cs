@@ -531,7 +531,7 @@ public sealed class GenerateExtensionCommand : Command<GenerateExtensionCommand.
             // AxEdt*Extension subtype; for a table extension the same resolver picks the
             // concrete AxTableField* subtype per field. The other kinds ignore it.
             _ => XppScaffolder.Extension(axFolder["Ax".Length..^"Extension".Length], targetBase, suffix,
-                     typeResolver.Resolve, fieldSpecs),
+                     typeResolver.Resolve, fieldSpecs, typeResolver.EnumType),
             };
         }
         catch (ArgumentException ex)

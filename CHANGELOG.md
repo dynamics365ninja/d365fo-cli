@@ -88,8 +88,11 @@ extension classes) hit the same walls over and over. Each item below is one of t
 - `generate table --pattern parameter` has a non-editable, invisible `Key` field keying
   `PrimaryIdx`, `CacheLookup=Found`, `PrimaryIndex`/`ReplacementKey`, keeps `Key` out of
   General/Overview, and writes a `find()` that creates the row with `Company::createParameter`.
-  `--pattern group` sets `CacheLookup=Found`, `TitleField1/2`, `PrimaryIndex`/`ReplacementKey`. A
-  caller `--field-group General:…` replaces the built-in group instead of being dropped.
+  `--pattern group` sets `CacheLookup=Found`, `TitleField1/2`, `PrimaryIndex`/`ReplacementKey` and
+  `AllowEdit=No` on its key (`BPErrorTablePrimaryKeyEditable`). A caller
+  `--field-group General:…` replaces the built-in group instead of being dropped.
+- A table field typed by an enum EDT (`--field Active:NoYesId`) carries the EDT's `<EnumType>` as
+  Visual Studio writes it (`BPErrorTableFieldNotDefinedUsingType`).
 - `lint` `cache-lookup-mismatch` judges `CacheLookup` against the table's `TableGroup`; it flagged
   every table with any cache.
 - `generate edt --base-type Integer` (and `Boolean`) no longer reports a property-honesty gap.

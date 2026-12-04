@@ -57,6 +57,34 @@ public class TablePatternScaffoldingTests
     }
 
     [Fact]
+    public void A_group_table_key_is_not_editable_after_create()
+    {
+        var doc = XppScaffolder.Table("FmVehicleGroup", fields: new[]
+        {
+            new TableFieldSpec("VehicleGroupId", "SysGroup", null, true),
+            new TableFieldSpec("Description", "Description", null, false),
+        }, pattern: TablePattern.Group);
+
+        string? AllowEdit(string field) => (string?)doc.Root!.Element("Fields")!.Elements("AxTableField")
+            .Single(f => (string?)f.Element("Name") == field).Element("AllowEdit");
+        Assert.Equal("No", AllowEdit("VehicleGroupId"));
+        Assert.Null(AllowEdit("Description"));
+    }
+
+    [Theory]
+    [InlineData("FABActive", "NoYesId", null, "NoYes")]        // known without an index
+    [InlineData("FABStatus", "FABStatusId", "FABStatus", "FABStatus")] // read from the index
+    public void An_enum_edt_field_names_its_enum(string field, string edt, string? indexed, string expected)
+    {
+        var doc = XppScaffolder.Table("FmVehicle", fields: new[] { new TableFieldSpec(field, edt, null, false) },
+            edtBaseTypeResolver: _ => "Enum", edtEnumTypeResolver: _ => indexed);
+
+        var el = doc.Root!.Element("Fields")!.Elements("AxTableField").Single();
+        Assert.Equal(edt, (string?)el.Element("ExtendedDataType"));
+        Assert.Equal(expected, (string?)el.Element("EnumType"));
+    }
+
+    [Fact]
     public void Pattern_None_emits_no_TableGroup_element()
     {
         var doc = XppScaffolder.Table("FmThing");

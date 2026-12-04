@@ -71,6 +71,7 @@ public static class XppScaffolder
     /// an index; <c>NoGap</c> is the SDK default the serializer omits, so only <c>Gap</c> is
     /// written explicitly.
     /// </param>
+    /// <param name="edtEnumTypeResolver">The base enum behind an enum EDT (NoYesId → NoYes), written as the field's EnumType.</param>
     public static XDocument Table(
         string name,
         string? label = null,
@@ -82,7 +83,8 @@ public static class XppScaffolder
         string? formRef = null,
         Func<string, string?>? edtBaseTypeResolver = null,
         IEnumerable<TableFieldGroupSpec>? fieldGroups = null,
-        IEnumerable<TableIndexSpec>? indexes = null)
+        IEnumerable<TableIndexSpec>? indexes = null,
+        Func<string, string?>? edtEnumTypeResolver = null)
     {
         // Resolve effective field list: caller-supplied wins; otherwise use the
         // pattern preset (if any). When neither is supplied, emit nothing —
@@ -107,7 +109,7 @@ public static class XppScaffolder
 
         var fieldEls = effectiveFields.Select(f =>
         {
-            var el = TableFieldElement(f, edtBaseTypeResolver);
+            var el = TableFieldElement(f, edtBaseTypeResolver, edtEnumTypeResolver);
             // The Key field is the platform's; nobody types into it or sees it.
             if (isParameter && string.Equals(f.Name, ParameterKeyField, StringComparison.OrdinalIgnoreCase))
             {
@@ -134,6 +136,19 @@ public static class XppScaffolder
         if (pkNames.Count == 0 && effectiveFields.Count > 0)
         {
             pkNames = new List<string> { effectiveFields[0].Name };
+        }
+
+        // A group table's key is typed once, on create (CustGroup.CustGroup): editable afterwards
+        // it is BPErrorTablePrimaryKeyEditable.
+        if (pattern == TablePattern.Group)
+        {
+            var keyFields = pkNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            fieldEls = fieldEls.Select(el =>
+            {
+                if (keyFields.Contains((string?)el.Element("Name") ?? "") && el.Element("AllowEdit") is null)
+                    el.Element("Name")!.AddAfterSelf(new XElement("AllowEdit", "No"));
+                return el;
+            }).ToList();
         }
 
         var indexEls = new List<XElement>();
@@ -266,7 +281,8 @@ public static class XppScaffolder
     /// table extension has exactly the shape it would have on the table itself, and two
     /// copies of that rule is one copy too many.
     /// </remarks>
-    private static XElement TableFieldElement(TableFieldSpec spec, Func<string, string?>? edtBaseTypeResolver)
+    private static XElement TableFieldElement(
+        TableFieldSpec spec, Func<string, string?>? edtBaseTypeResolver, Func<string, string?>? edtEnumTypeResolver)
     {
         var edtName = spec.Edt ?? "Name";
         var suffix = TableFieldConcreteSuffix(edtName, edtBaseTypeResolver);
@@ -281,6 +297,9 @@ public static class XppScaffolder
         if (!string.IsNullOrEmpty(spec.Label)) el.Add(new XElement("Label", spec.Label));
         if (spec.Mandatory) el.Add(new XElement("Mandatory", "Yes"));
         if (isBaseEnum) el.Add(new XElement("EnumType", edtName));
+        // An enum EDT names its enum too, as Visual Studio writes it (BPErrorTableFieldNotDefinedUsingType).
+        else if (suffix == "Enum" && (edtEnumTypeResolver?.Invoke(edtName) ?? InferEnumTypeFromExtends(edtName)) is { } enumType)
+            el.Add(new XElement("EnumType", enumType));
         return el;
     }
 
@@ -842,9 +861,10 @@ public static class XppScaffolder
     /// than dropping them silently — an <c>AxFormExtension</c> has no <c>Fields</c> member,
     /// so anything written there vanishes on read. Omit for the bare skeleton.
     /// </param>
+    /// <param name="edtEnumTypeResolver">The base enum behind an enum EDT, for the table fields' EnumType.</param>
     public static XDocument Extension(
         string kind, string targetName, string suffix, Func<string, string?>? edtBaseTypeResolver = null,
-        IEnumerable<TableFieldSpec>? tableFields = null)
+        IEnumerable<TableFieldSpec>? tableFields = null, Func<string, string?>? edtEnumTypeResolver = null)
     {
         // The type name is not derivable from the kind: a query's extension is
         // AxQuerySimpleExtension, not AxQueryExtension — there is no type or AOT folder of the
@@ -905,7 +925,7 @@ public static class XppScaffolder
         if (fields.Count > 0)
         {
             root.Add(new XElement("Fields",
-                fields.Select(f => TableFieldElement(f, edtBaseTypeResolver))));
+                fields.Select(f => TableFieldElement(f, edtBaseTypeResolver, edtEnumTypeResolver))));
         }
 
         return new XDocument(root);
