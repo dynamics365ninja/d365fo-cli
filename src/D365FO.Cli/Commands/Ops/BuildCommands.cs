@@ -46,7 +46,7 @@ public sealed class BuildCommand : Command<BuildCommand.Settings>
         public bool Xref { get; init; }
 
         [CommandOption("--no-pattern-check")]
-        [System.ComponentModel.Description("xppc: skip validating the built forms against their patterns. By default form-pattern errors count as build errors, because the Visual Studio build fails on them and xppc does not check them.")]
+        [System.ComponentModel.Description("xppc: skip validating the built forms against their patterns. By default form-pattern findings are reported as warnings (build errors with D365FO_FORM_PATTERN_ENFORCE=true), because the Visual Studio build fails on them and xppc does not check them.")]
         public bool NoPatternCheck { get; init; }
 
         [CommandOption("--packages <PATH>")]

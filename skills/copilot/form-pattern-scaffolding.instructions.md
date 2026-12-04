@@ -137,11 +137,12 @@ d365fo form-pattern repair ForecastParameters.xml --control TabPageTransport --a
 
 - Every `modify` form write returns the pattern rules it newly breaks in `warnings`
   (FP003 "missing a child required by pattern …"). xppc does not check patterns —
-  Visual Studio does — so treat those warnings as build errors; `d365fo build`
-  counts them as such. `D365FO_FORM_PATTERN_ENFORCE=true` refuses the write instead.
-- A TabPage of a TableOfContents form needs the pattern's scaffolding (title group,
-  body group/tab): read `d365fo form-pattern spec TableOfContents` before adding a
-  Group or Grid under it.
+  Visual Studio does — so treat those warnings as build errors. `d365fo build`
+  reports them as `FormPattern` warnings (errors with `D365FO_FORM_PATTERN_ENFORCE=true`,
+  which also refuses the write).
+- A TabPage of a TableOfContents form holds a title group and one body (a Group or a
+  Tab): put new controls inside the body, not beside it — a second body group is FP004
+  in Visual Studio. Read `d365fo form-pattern spec TableOfContents` first.
 - `modify batch` steps refuse unknown keys; an `add-control` step takes
   `"properties": {"Caption": "@X"}`, and `control-property` is a step operation.
 - A datasource for a parameter table does not create its record: the form's `init`
