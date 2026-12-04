@@ -91,6 +91,11 @@ public sealed class LabelUpdateLanguagesTests : IDisposable
         var parsed = new Spectre.Console.Cli.CommandApp();
         parsed.Configure(c =>
         {
+            // A console of its own: the default one is process-wide and other tests capture it.
+            c.Settings.Console = Spectre.Console.AnsiConsole.Create(new Spectre.Console.AnsiConsoleSettings
+            {
+                Out = new Spectre.Console.AnsiConsoleOutput(new StringWriter()),
+            });
             c.AddDelegate<LabelUpdateCommand.Settings>("update", (_, s) => { seen = s; return 0; });
         });
 
