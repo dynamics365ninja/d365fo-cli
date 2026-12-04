@@ -208,7 +208,11 @@ public static class FormPatternValidator
         {
             if (consumed[i]) continue;
             var child = actual[i];
-            var full = matched.FirstOrDefault(m => m.Spec.Bounded && !m.Spec.ControlTypes.Contains("*") && TypeMatches(child, m.Spec.ControlTypes));
+            // The filled slot nearest before the child names it best (a TOC page's body, not its title group).
+            var full = matched
+                .Where(m => m.Spec.Bounded && !m.Spec.ControlTypes.Contains("*") && TypeMatches(child, m.Spec.ControlTypes))
+                .OrderBy(m => m.ActualIndex < i ? 0 : 1).ThenByDescending(m => m.ActualIndex)
+                .FirstOrDefault();
             if (full is not null)
             {
                 violations.Add(new("FP004", "error", NodePath(parentPath, child),

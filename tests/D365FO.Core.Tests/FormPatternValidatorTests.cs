@@ -178,6 +178,7 @@ public class FormPatternValidatorTests
         var second = Assert.Single(FormPatternValidator.ValidateXml(doc.ToString()).Violations, v => v.Severity == "error");
         Assert.Equal("FP004", second.Rule);
         Assert.Contains("ZZTGroup", second.Path);
+        Assert.Contains("\"TabPageAFieldsGroup\"", second.Excerpt);
     }
 
     [Fact]
