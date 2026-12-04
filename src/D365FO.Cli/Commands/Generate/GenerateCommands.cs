@@ -1010,6 +1010,10 @@ public sealed class GenerateCocCommand : Command<GenerateCocCommand.Settings>
         [CommandOption("--allow-stub")]
         [System.ComponentModel.Description("When a target method's declaration cannot be read from the index, write an unchecked `public void m()` stub instead of refusing.")]
         public bool AllowStub { get; init; }
+
+        [CommandOption("--kind <KIND>")]
+        [System.ComponentModel.Description("Target kind: class, table, form, data-entity, view or map. Default: detected — a class or table wins over a same-named form, and the kind that declares every --method wins over one that does not.")]
+        public string? TargetKind { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -1037,10 +1041,21 @@ public sealed class GenerateCocCommand : Command<GenerateCocCommand.Settings>
             var existing = repo.FindCocExtensions(target);
             if (existing.Count > 0)
                 warnings.Add($"There are already {existing.Count} CoC extension(s) of {target}. Consider extending an existing one instead of stacking a new wrapper.");
-            var kinds = repo.SymbolKinds(target);
-            targetKind = kinds.FirstOrDefault(k => k is "class" or "table" or "form" or "data-entity" or "map" or "view") ?? "class";
         }
         catch { /* index may be empty; not fatal */ }
+        if (!string.IsNullOrWhiteSpace(settings.TargetKind))
+        {
+            targetKind = settings.TargetKind.Trim().ToLowerInvariant();
+            if (!CocPlanner.TargetKinds.Contains(targetKind))
+                return RenderHelpers.Render(kind, ToolResult<object>.Fail("BAD_INPUT",
+                    $"--kind must be one of {string.Join(", ", CocPlanner.TargetKinds)}."));
+        }
+        else
+        {
+            targetKind = CocPlanner.DetectKind(repo, target, settings.Methods, out var others);
+            if (others.Count > 0)
+                warnings.Add($"'{target}' is also a {string.Join(", ", others)}; extending the {targetKind}. Pass --kind to extend another.");
+        }
 
         var plan = CocPlanner.Build(repo, target, targetKind, settings.Methods, settings.InstallTo, settings.AllowStub);
         if (plan.ErrorCode is not null)

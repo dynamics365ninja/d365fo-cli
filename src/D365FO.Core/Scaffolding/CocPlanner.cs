@@ -75,6 +75,36 @@ public static class CocPlanner
         return top is not null && top.Count() * 2 >= names.Count ? top.Key : null;
     }
 
+    /// <summary>Object kinds a CoC can target, most likely first: a class or table wins over a same-named form.</summary>
+    public static readonly IReadOnlyList<string> TargetKinds = ["class", "table", "form", "data-entity", "view", "map"];
+
+    /// <summary>
+    /// The kind of <paramref name="target"/> to extend. SalesLine is a table, a form, a query and a menu
+    /// item; the index lists them alphabetically, so "the first one" used to be the form. Among the
+    /// kinds the index holds, the first in <see cref="TargetKinds"/> order on which every method
+    /// resolves wins; when none resolves them all, the first in that order. "class" when the index
+    /// knows none.
+    /// </summary>
+    /// <param name="repo">Index, or null.</param>
+    /// <param name="target">CoC target object.</param>
+    /// <param name="methods">Methods to wrap.</param>
+    /// <param name="others">The other kinds the name also has, for a "pass --kind" hint.</param>
+    public static string DetectKind(
+        MetadataRepository? repo, string target, IReadOnlyList<string> methods, out IReadOnlyList<string> others)
+    {
+        others = Array.Empty<string>();
+        if (repo is null) return "class";
+        var indexed = Safe(() => repo.SymbolKinds(target)) ?? (IReadOnlyList<string>)Array.Empty<string>();
+        var candidates = TargetKinds.Where(k => indexed.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (candidates.Count == 0) return "class";
+        var chosen = candidates.Count == 1
+            ? candidates[0]
+            : candidates.FirstOrDefault(k => methods.All(m => ReadDeclaration(repo, target, k, m).Declaration is not null))
+              ?? candidates[0];
+        others = candidates.Where(k => k != chosen).ToList();
+        return chosen;
+    }
+
     /// <summary>Facts from a class declaration's text (<c>internal final class X</c>, <c>[InternalUseOnly]</c>).</summary>
     public static ClassFacts ReadClassFacts(string? declaration)
     {
@@ -132,7 +162,7 @@ public static class CocPlanner
                         "(`d365fo index refresh`), or pass --allow-stub to write an unchecked `public void " + method + "()` stub to edit by hand.");
                 }
                 warnings.Add($"{target}.{method}: declaration not found; wrote an unchecked stub (--allow-stub). Copy the target's signature before building.");
-                wrappers.Add(new Wrapper(method, $"public void {method}()\n{{\n    next {method}();\n    // extension logic here\n}}\n", $"public void {method}()"));
+                wrappers.Add(new Wrapper(method, MethodSource($"public void {method}()", $"next {method}();\n// extension logic here\n"), $"public void {method}()"));
                 continue;
             }
 
@@ -160,9 +190,21 @@ public static class CocPlanner
         var arguments = string.Join(", ", target.Parameters.Select(p => p.Name));
         var declaration = $"{string.Join(' ', modifiers)} {target.ReturnType} {target.Name}({parameters})";
         var body = string.Equals(target.ReturnType, "void", StringComparison.OrdinalIgnoreCase)
-            ? $"    next {target.Name}({arguments});\n    // extension logic here\n"
-            : $"    {target.ReturnType} ret = next {target.Name}({arguments});\n    // extension logic here\n    return ret;\n";
-        return new Wrapper(target.Name, $"{declaration}\n{{\n{body}}}\n", declaration);
+            ? $"next {target.Name}({arguments});\n// extension logic here\n"
+            : $"{target.ReturnType} ret = next {target.Name}({arguments});\n// extension logic here\nreturn ret;\n";
+        return new Wrapper(target.Name, MethodSource(declaration, body), declaration);
+    }
+
+    /// <summary>
+    /// A method as Visual Studio stores it in the class XML: declaration and braces in column 5,
+    /// body in column 9 — anything else is BPIndentationError.
+    /// </summary>
+    /// <param name="declaration">The method's declaration line.</param>
+    /// <param name="body">Body lines, unindented.</param>
+    internal static string MethodSource(string declaration, string body)
+    {
+        var lines = body.TrimEnd('\n').Split('\n').Select(l => l.Length == 0 ? l : "        " + l);
+        return $"    {declaration}\n    {{\n{string.Join("\n", lines)}\n    }}\n";
     }
 
     /// <summary>Why <paramref name="decl"/> cannot be wrapped from another model, or null.</summary>

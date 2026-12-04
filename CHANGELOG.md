@@ -39,6 +39,14 @@ extension classes) hit the same walls over and over. Each item below is one of t
   `--install-to` and neither, a warning names the suffix the model's extension classes use. MCP
   `generate_object` coc takes `name`, `suffix`, `allowStub`, and now uses `tableStr`/`formStr` for
   tables and forms (it always wrote `classStr`).
+- `generate coc` picks the target's kind as class, then table, then form, and prefers the kind that
+  declares every `--method`. It took the alphabetically first kind the index listed, so `SalesLine`
+  (a form, a query, a menu item and a table) was extended as a form and failed
+  `COC_SIGNATURE_UNRESOLVED`, and `CustTable` silently got a form extension. A name with more than
+  one kind warns which one was chosen; `--kind` (MCP `targetKind`) picks another.
+- The CoC class carries a `/// <summary>` and its methods are indented as Visual Studio stores
+  them (declaration in column 5, body in column 9): Visual Studio reported
+  `BPXmlDocNoDocumentationComments` and `BPIndentationError` on every generated extension.
 - `modify declaration <class|table|form> <Object>` replaces a declaration (doc comment, attributes,
   header, members) behind the method gate; `generate class --summary/--attribute/--member`.
   `modify remove-method` and `modify rename class <Old> <New>` (self-references rewritten,

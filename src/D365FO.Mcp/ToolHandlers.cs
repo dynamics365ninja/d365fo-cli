@@ -1650,7 +1650,7 @@ public sealed partial class ToolHandlers
     public ToolResult<object> GenerateCoc(
         string target, string[] methods,
         string? installTo, string? outPath, bool overwrite, string? groundingToken = null,
-        string? name = null, string? suffix = null, bool allowStub = false)
+        string? name = null, string? suffix = null, bool allowStub = false, string? targetKind = null)
     {
         if (string.IsNullOrWhiteSpace(target))
             return ToolResult<object>.Fail("BAD_INPUT", "target is required.");
@@ -1664,16 +1664,26 @@ public sealed partial class ToolHandlers
         // Guardrail: warn if CoC wrappers already exist.
         var warnings = new List<string>();
         if (renameNote is not null) warnings.Add(renameNote);
-        var targetKind = "class";
         try
         {
             var existing = _repo.FindCocExtensions(target);
             if (existing.Count > 0)
                 warnings.Add($"There are already {existing.Count} CoC extension(s) of '{target}'. Consider extending an existing one instead.");
-            targetKind = _repo.SymbolKinds(target)
-                .FirstOrDefault(k => k is "class" or "table" or "form" or "data-entity" or "map" or "view") ?? "class";
         }
         catch { /* not fatal */ }
+        if (!string.IsNullOrWhiteSpace(targetKind))
+        {
+            targetKind = targetKind.Trim().ToLowerInvariant();
+            if (!D365FO.Core.Scaffolding.CocPlanner.TargetKinds.Contains(targetKind))
+                return ToolResult<object>.Fail("BAD_INPUT",
+                    $"targetKind must be one of {string.Join(", ", D365FO.Core.Scaffolding.CocPlanner.TargetKinds)}.");
+        }
+        else
+        {
+            targetKind = D365FO.Core.Scaffolding.CocPlanner.DetectKind(_repo, target, methods, out var others);
+            if (others.Count > 0)
+                warnings.Add($"'{target}' is also a {string.Join(", ", others)}; extending the {targetKind}. Pass targetKind to extend another.");
+        }
 
         var plan = D365FO.Core.Scaffolding.CocPlanner.Build(_repo, target, targetKind, methods, installTo, allowStub);
         if (plan.ErrorCode is not null) return ToolResult<object>.Fail(plan.ErrorCode, plan.Error!, plan.Hint);

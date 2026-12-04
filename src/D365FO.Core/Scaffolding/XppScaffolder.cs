@@ -387,7 +387,7 @@ public static class XppScaffolder
     public static XDocument CocExtension(string targetClass, string targetKind, params string[] wrappedMethods)
         => CocExtension(targetClass, targetKind, targetClass + "_Extension",
             wrappedMethods.Select(m => new CocPlanner.Wrapper(
-                m, $"public void {m}()\n{{\n    next {m}();\n    // extension logic here\n}}\n", $"public void {m}()")).ToList());
+                m, CocPlanner.MethodSource($"public void {m}()", $"next {m}();\n// extension logic here\n"), $"public void {m}()")).ToList());
 
     /// <summary>A CoC extension class named <paramref name="name"/> with the given wrappers (see <see cref="CocPlanner"/>).</summary>
     public static XDocument CocExtension(
@@ -414,7 +414,9 @@ public static class XppScaffolder
                 new XElement("Name", name),
                 new XElement("SourceCode",
                     new XElement("Declaration",
-                        new XCData($"[ExtensionOf({intrinsic}({targetClass}))]\nfinal class {name}\n{{\n}}")),
+                        // The summary keeps Visual Studio's BPXmlDocNoDocumentationComments quiet.
+                        new XCData($"/// <summary>\n/// Chain of Command extension of {targetClass}.\n/// </summary>\n" +
+                                   $"[ExtensionOf({intrinsic}({targetClass}))]\nfinal class {name}\n{{\n}}")),
                     new XElement("Methods", methodEls))));
     }
 

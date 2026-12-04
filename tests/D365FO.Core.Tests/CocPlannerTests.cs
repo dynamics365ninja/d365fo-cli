@@ -35,6 +35,12 @@ public sealed class CocPlannerTests : IDisposable
             ("sealedRun", "public final void sealedRun()\n{\n}"),
             ("hidden", "[InternalUseOnly]\npublic void hidden()\n{\n}"));
 
+        // SalesLine-shaped: a table and a form of one name; the table declares validateWrite, the form init.
+        var line = Aot("ForecastLine", "public class ForecastLine\n{\n}",
+            ("validateWrite", "public boolean validateWrite(boolean _skipCheck = false)\n{\n    return true;\n}"));
+        var lineForm = Aot("ForecastLineForm", "[Form]\npublic class ForecastLine extends FormRun\n{\n}",
+            ("init", "public void init()\n{\n    super();\n}"));
+
         _repo.ApplyExtract(ExtractBatch.Empty("Foundation") with
         {
             Classes = new[]
@@ -42,6 +48,8 @@ public sealed class CocPlannerTests : IDisposable
                 new ExtractedClass("ForecastImportService", null, false, true, service.File, service.Methods),
                 new ExtractedClass("ForecastPlanner", null, false, false, planner.File, planner.Methods),
             },
+            Tables = new[] { new ExtractedTable("ForecastLine", null, line.File, []) { Methods = line.Methods } },
+            Forms = new[] { new ExtractedForm("ForecastLine", lineForm.File, []) },
         });
     }
 
@@ -93,6 +101,41 @@ public sealed class CocPlannerTests : IDisposable
 
         Assert.DoesNotContain(resolved.Violations, v => v.Kind == "coc-target");
     }
+
+    [Fact]
+    public void The_extension_is_laid_out_as_visual_studio_writes_it()
+    {
+        var plan = Plan("ForecastPlanner", "calc");
+        var doc = XppScaffolder.CocExtension("ForecastPlanner", "class", "ForecastPlanner_Extension", plan.Wrappers);
+
+        // BPXmlDocNoDocumentationComments: the class has a summary.
+        Assert.StartsWith("/// <summary>", (string)doc.Descendants("Declaration").Single());
+        // BPIndentationError: declaration and braces in column 5, body in column 9.
+        var lines = ((string)doc.Descendants("Source").Single()).TrimEnd('\n').Split('\n');
+        Assert.Equal("    public static Qty calc(Qty _a, Qty _b)", lines[0]);
+        Assert.Equal("    {", lines[1]);
+        Assert.Equal("        Qty ret = next calc(_a, _b);", lines[2]);
+        Assert.Equal("    }", lines[^1]);
+    }
+
+    [Fact]
+    public void A_table_wins_over_a_same_named_form_that_sorts_first()
+    {
+        var kind = CocPlanner.DetectKind(_repo, "ForecastLine", ["validateWrite"], out var others);
+
+        Assert.Equal("table", kind);
+        Assert.Equal(["form"], others);
+        Assert.Equal("public boolean validateWrite(boolean _skipCheck)",
+            CocPlanner.Build(_repo, "ForecastLine", kind, ["validateWrite"], "FAB", false).Wrappers.Single().Declaration);
+    }
+
+    [Fact]
+    public void The_kind_that_declares_the_method_wins()
+        => Assert.Equal("form", CocPlanner.DetectKind(_repo, "ForecastLine", ["init"], out _));
+
+    [Fact]
+    public void An_unindexed_target_is_taken_as_a_class()
+        => Assert.Equal("class", CocPlanner.DetectKind(_repo, "NoSuchThing", ["run"], out _));
 
     [Fact]
     public void An_internal_class_of_another_model_is_refused()

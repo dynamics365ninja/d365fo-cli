@@ -541,7 +541,8 @@ public static class ToolCatalog
             "coc (`target` + `methods`; each wrapper copies the target's declaration, and a target that is internal, " +
             "private, Hookable/Wrappable(false) or unreadable is refused; `name` or `suffix` names the class " +
             "<target>_<suffix>_Class_Extension, default <target>_Extension; `allowStub` writes an unchecked stub " +
-            "when the declaration cannot be read) · form (`table`, `pattern` SimpleList|" +
+            "when the declaration cannot be read; `targetKind` class|table|form|data-entity|view|map, default detected — " +
+            "a class or table wins over a same-named form) · form (`table`, `pattern` SimpleList|" +
             "SimpleListDetails|DetailsMaster|DetailsTransaction|Dialog|TableOfContents|Lookup|ListPage|Workspace, " +
             "`caption`, `fields`, `linesTable`).\n" +
             "• XML-only, no file written (cloud/Linux friendly): edt (`extends`, `label`, `size`) · enum (`label`, " +
@@ -589,7 +590,7 @@ public static class ToolCatalog
                    ("fields", "array", false), ("pattern", "string", false),
                    ("extends", "string", false), ("nonFinal", "boolean", false), ("summary", "string", false),
                    ("attributes", "array", false), ("members", "array", false),
-                   ("target", "string", false), ("methods", "array", false), ("allowStub", "boolean", false),
+                   ("target", "string", false), ("methods", "array", false), ("allowStub", "boolean", false), ("targetKind", "string", false),
                    ("table", "string", false), ("caption", "string", false), ("linesTable", "string", false),
                    ("size", "integer", false), ("values", "array", false),
                    ("rootTable", "string", false), ("executionMode", "string", false),
@@ -646,7 +647,7 @@ public static class ToolCatalog
                 "coc"   => h.GenerateCoc(Str(p, "target"), StrArray(p, "methods") ?? Array.Empty<string>(),
                             StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"),
                             StrOrNull(p, "groundingToken"), StrOrNull(p, "name"), StrOrNull(p, "suffix"),
-                            Bool(p, "allowStub")),
+                            Bool(p, "allowStub"), StrOrNull(p, "targetKind")),
                 "form"  => h.GenerateForm(Str(p, "name"), StrOrNull(p, "table"), StrOrNull(p, "pattern"),
                             StrOrNull(p, "caption"), StrArray(p, "fields"), StrOrNull(p, "linesTable"),
                             StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"),
