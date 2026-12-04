@@ -117,7 +117,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         ["public-instance-field"] = ("note", "PublicInstanceField",
             "Public instance fields violate encapsulation. Use private/protected fields with accessor methods."),
         ["cache-lookup-mismatch"] = ("note", "CacheLookupSet",
-            "Table has a non-default CacheLookup setting. Verify it is appropriate for the table's usage pattern."),
+            "CacheLookup does not fit the table's TableGroup (EntireTable on a table that is written often). Use Found, or NotInTTS for transaction tables."),
         ["missing-delete-action"] = ("warning", "MissingDeleteAction",
             "Table relation without a delete action may leave orphaned records. Add a delete action (Cascade/Restricted/Cascade+Restricted)."),
         ["no-alternate-key"] = ("note", "UniqueIndexWithoutAlternateKey",

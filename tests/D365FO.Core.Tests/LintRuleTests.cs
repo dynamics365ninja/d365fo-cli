@@ -1,4 +1,4 @@
-using D365FO.Core.Index;
+﻿using D365FO.Core.Index;
 using Xunit;
 
 namespace D365FO.Core.Tests;
@@ -44,6 +44,42 @@ public class LintRuleTests : IDisposable
             MenuItems: Array.Empty<D365FO.Core.Index.ExtractedMenuItem>(),
             CocExtensions: Array.Empty<D365FO.Core.Index.ExtractedCoc>(),
             Labels: Array.Empty<D365FO.Core.Index.ExtractedLabel>());
+
+    // ---- cache-lookup-mismatch ----
+
+    [Fact]
+    public void CacheLookup_is_judged_against_the_table_group()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"d365fo-lint-tables-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string Table(string name, string group)
+            {
+                var path = Path.Combine(dir, name + ".xml");
+                File.WriteAllText(path, $"<AxTable><Name>{name}</Name><TableGroup>{group}</TableGroup><Fields /></AxTable>");
+                return path;
+            }
+
+            ApplyBatch(MinimalBatch("ModelA", Array.Empty<D365FO.Core.Index.ExtractedClass>(), new[]
+            {
+                new D365FO.Core.Index.ExtractedTable("ConParameters", null, Table("ConParameters", "Parameter"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()) { CacheLookup = "Found" },
+                new D365FO.Core.Index.ExtractedTable("ConGroup", null, Table("ConGroup", "Group"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()) { CacheLookup = "EntireTable" },
+                new D365FO.Core.Index.ExtractedTable("ConTrans", null, Table("ConTrans", "Transaction"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()) { CacheLookup = "EntireTable" },
+                new D365FO.Core.Index.ExtractedTable("ConTransFound", null, Table("ConTransFound", "Transaction"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()) { CacheLookup = "Found" },
+            }));
+
+            var hits = _repo.FindCacheLookupMismatches();
+
+            var hit = Assert.Single(hits);
+            Assert.Equal("ConTrans", hit.TargetName);
+            Assert.Contains("TableGroup Transaction", hit.Detail);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
 
     // ---- 4.1 insert-in-loop ----
 

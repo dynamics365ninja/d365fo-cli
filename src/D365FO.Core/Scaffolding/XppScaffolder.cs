@@ -60,9 +60,9 @@ public static class XppScaffolder
     /// is the last resort, defaulting to <c>AxTableFieldString</c>.
     /// </param>
     /// <param name="fieldGroups">
-    /// Caller-defined field groups, appended after the scaffold's built-ins. A group whose
-    /// name collides with a built-in (Auto*, Overview, General) is skipped rather than
-    /// duplicated — upstream measured that a silently dropped caller group surfaces later as
+    /// Caller-defined field groups, appended after the scaffold's built-ins. A group named
+    /// Overview or General replaces the built-in one; one named like an Auto* group is skipped
+    /// rather than duplicated — upstream measured that a silently dropped caller group surfaces later as
     /// "Field group 'X' does not exist" on the FORM, pointing away from the table that lost it.
     /// </param>
     /// <param name="indexes">
@@ -93,11 +93,31 @@ public static class XppScaffolder
             ? supplied
             : TablePatternPresets.DefaultFieldsFor(pattern).ToList();
 
+        // A parameter table is one row per company, found by its Key field; find() depends on it,
+        // so caller fields add to it rather than replace it.
+        var isParameter = pattern == TablePattern.Parameter;
+        if (isParameter && !effectiveFields.Any(f => string.Equals(f.Name, ParameterKeyField, StringComparison.OrdinalIgnoreCase)))
+            effectiveFields.Insert(0, new TableFieldSpec(ParameterKeyField, "ParametersKey", null, false));
+        if (isParameter && (primaryKeyFields is null || !primaryKeyFields.Any()))
+            primaryKeyFields = new[] { ParameterKeyField };
+
         // Microsoft's metadata reader requires the XMLSchema-instance namespace
         // and a concrete i:type on every polymorphic AxTableField (abstract base).
         XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
 
-        var fieldEls = effectiveFields.Select(f => TableFieldElement(f, edtBaseTypeResolver));
+        var fieldEls = effectiveFields.Select(f =>
+        {
+            var el = TableFieldElement(f, edtBaseTypeResolver);
+            // The Key field is the platform's; nobody types into it or sees it.
+            if (isParameter && string.Equals(f.Name, ParameterKeyField, StringComparison.OrdinalIgnoreCase))
+            {
+                // Always 0: Mandatory would make validateWrite refuse the row createParameter inserts.
+                el.Element("Mandatory")?.Remove();
+                el.Element("Name")!.AddAfterSelf(new XElement("AllowEdit", "No"), new XElement("AllowEditOnCreate", "No"));
+                el.Add(new XElement("Visible", "No"));
+            }
+            return el;
+        });
 
         // Pick the primary-key / alternate-key index. Order of preference:
         //   1. caller-supplied --primary-key list (must reference real fields).
@@ -153,6 +173,27 @@ public static class XppScaffolder
         var tableGroup = TablePatternPresets.TableGroupFor(pattern);
         var tableType  = storage == TableStorage.RegularTable ? null : TablePatternPresets.TableTypeFor(storage);
 
+        // Parameter and group tables are read far more than written and keyed by their
+        // alternate key: cache found records, and make that key the primary index and the
+        // replacement key, as the shipped ones do (CustParameters, CustGroup).
+        var keyed = (pattern is TablePattern.Parameter or TablePattern.Group) && indexesEl is not null;
+        var visibleFields = isParameter
+            ? effectiveFields.Where(f => !string.Equals(f.Name, ParameterKeyField, StringComparison.OrdinalIgnoreCase)).ToList()
+            : effectiveFields;
+        var callerGroups = (fieldGroups ?? Enumerable.Empty<TableFieldGroupSpec>())
+            .Where(g => !string.IsNullOrWhiteSpace(g.Name))
+            .ToList();
+        XElement BuiltInGroup(string groupName)
+        {
+            // A caller group named like a built-in one replaces it instead of being dropped.
+            var own = callerGroups.FirstOrDefault(g => string.Equals(g.Name, groupName, StringComparison.OrdinalIgnoreCase));
+            return own is null
+                ? BuildFieldGroup(groupName, visibleFields)
+                : new XElement("AxTableFieldGroup",
+                    new XElement("Name", groupName),
+                    new XElement("Fields", own.Fields.Select(f => new XElement("AxTableFieldGroupField", new XElement("DataField", f)))));
+        }
+
         return new XDocument(
             new XElement("AxTable",
                 // Declare the i: prefix once on the root so every field's
@@ -166,6 +207,12 @@ public static class XppScaffolder
                 string.IsNullOrEmpty(configurationKey) ? null : new XElement("ConfigurationKey", configurationKey),
                 string.IsNullOrEmpty(formRef) ? null : new XElement("FormRef", formRef),
                 tableGroup is null ? null : new XElement("TableGroup", tableGroup),
+                pattern == TablePattern.Group && effectiveFields.Count > 0 ? new XElement("TitleField1", effectiveFields[0].Name) : null,
+                pattern == TablePattern.Group && effectiveFields.Count > 1 ? new XElement("TitleField2", effectiveFields[1].Name) : null,
+                keyed ? new XElement("CacheLookup", "Found") : null,
+                keyed ? new XElement("PrimaryIndex", "PrimaryIdx") : null,
+                keyed ? new XElement("ReplacementKey", "PrimaryIdx") : null,
+                isParameter ? ParameterSourceCode(name) : null,
                 tableType  is null ? null : new XElement("TableType",  tableType),
                 // Standard models pin the clustered index to the PK index for
                 // predictable physical ordering (validate xpp XML005).
@@ -197,10 +244,9 @@ public static class XppScaffolder
                     BuildEmptyFieldGroup("AutoIdentification", autoPopulate: true),
                     BuildEmptyFieldGroup("AutoSummary"),
                     BuildEmptyFieldGroup("AutoBrowse"),
-                    BuildFieldGroup("Overview", effectiveFields),
-                    BuildFieldGroup("General", effectiveFields),
-                    (fieldGroups ?? Enumerable.Empty<TableFieldGroupSpec>())
-                        .Where(g => !string.IsNullOrWhiteSpace(g.Name))
+                    BuiltInGroup("Overview"),
+                    BuiltInGroup("General"),
+                    callerGroups
                         .Where(g => !ReservedFieldGroupNames.Contains(g.Name))
                         .Select(g => new XElement("AxTableFieldGroup",
                             new XElement("Name", g.Name),
@@ -249,6 +295,38 @@ public static class XppScaffolder
             new XElement("Name", name),
             autoPopulate ? new XElement("AutoPopulate", "Yes") : null,
             new XElement("Fields"));
+
+    /// <summary>The field that keys a parameter table's one row per company.</summary>
+    private const string ParameterKeyField = "Key";
+
+    /// <summary>
+    /// <c>find()</c> of a parameter table: the company's one row, created on first use by
+    /// <c>Company::createParameter</c>, as every shipped parameter table does.
+    /// </summary>
+    private static XElement ParameterSourceCode(string table) =>
+        new XElement("SourceCode",
+            new XElement("Declaration", new XCData($"public class {table} extends common\n{{\n}}\n")),
+            new XElement("Methods",
+                new XElement("Method",
+                    new XElement("Name", "find"),
+                    new XElement("Source", new XCData(
+                        "    /// <summary>\n" +
+                        "    /// Finds the parameter record of the current company, creating it on first use.\n" +
+                        "    /// </summary>\n" +
+                        "    /// <param name=\"_forupdate\">True to select the record for update.</param>\n" +
+                        $"    /// <returns>The {table} record.</returns>\n" +
+                        $"    public static {table} find(boolean _forupdate = false)\n" +
+                        "    {\n" +
+                        $"        {table} parameter;\n\n" +
+                        "        parameter.selectForUpdate(_forupdate);\n\n" +
+                        "        select firstonly parameter\n" +
+                        "            where parameter.Key == 0;\n\n" +
+                        "        if (!parameter && !parameter.isTmp())\n" +
+                        "        {\n" +
+                        "            Company::createParameter(parameter);\n" +
+                        "        }\n\n" +
+                        "        return parameter;\n" +
+                        "    }\n")))));
 
     /// <summary>Group names the scaffold always emits itself — a caller group by one of these names would be a duplicate.</summary>
     private static readonly HashSet<string> ReservedFieldGroupNames = new(StringComparer.OrdinalIgnoreCase)

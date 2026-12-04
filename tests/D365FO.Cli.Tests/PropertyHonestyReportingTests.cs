@@ -1,4 +1,4 @@
-using D365FO.Cli.Commands.Generate;
+﻿using D365FO.Cli.Commands.Generate;
 using Xunit;
 
 namespace D365FO.Cli.Tests;
@@ -80,6 +80,29 @@ public sealed class PropertyHonestyReportingTests : IDisposable
             GenerateInstaller.RequestedValues(settings), File.ReadAllText(settings.Out!));
 
         Assert.Empty(gaps);
+    }
+
+    [Theory]
+    [InlineData("Integer")]
+    [InlineData("Boolean")]
+    public void A_base_type_written_as_the_i_type_is_not_a_dropped_value(string baseType)
+    {
+        // `--base-type Integer` is written as i:type="AxEdtInt"; the word "Integer" is nowhere.
+        var name = "ConHonestyEdt" + baseType;
+        var settings = new GenerateEdtCommand.Settings
+        {
+            Name = name,
+            BaseType = baseType,
+            Out = Out(name),
+            Overwrite = true,
+            Output = "json",
+        };
+
+        Assert.Equal(0, new GenerateEdtCommand().Execute(null!, settings));
+
+        var gaps = D365FO.Core.Scaffolding.PropertyHonesty.Reconcile(
+            GenerateInstaller.RequestedValues(settings), File.ReadAllText(settings.Out!));
+        Assert.DoesNotContain(gaps, g => g.Option == "--base-type");
     }
 
     [Fact]
