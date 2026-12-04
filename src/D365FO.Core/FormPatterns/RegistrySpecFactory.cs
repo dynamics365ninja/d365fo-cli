@@ -78,6 +78,7 @@ public static class RegistrySpecFactory
         ControlTypes = part.Type.Split('|', StringSplitOptions.RemoveEmptyEntries)
             .Select(NormalizeType).ToList(),
         Occurrence = ToOccurrence(part.Count),
+        Bounded = part.Count is "1" or "0..1",
         // Never null: the repairer names a control it adds from the hint, and some
         // registry parts (the unnamed custom-filter group, choice slots) have no Part.
         NameHint = string.IsNullOrEmpty(part.Part)

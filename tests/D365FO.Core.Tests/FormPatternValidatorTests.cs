@@ -154,6 +154,102 @@ public class FormPatternValidatorTests
         Assert.Contains(report.Violations, v => v.Rule == "FP001" && v.Severity == "error");
     }
 
+    // ── Shapes Visual Studio builds cleanly (VM: FAB model build) ───────────
+
+    private static IReadOnlyList<FormPatternViolation> Errors(string design)
+        => FormPatternValidator.ValidateXml(Form(design)).Violations.Where(v => v.Severity == "error").ToList();
+
+    [Fact]
+    public void A_toc_page_takes_one_body_group_and_tolerates_a_grid()
+    {
+        // VM, VS build of ZZTCheckToc: "TabPageA has child 'ZZTGroup' … not allowed by pattern
+        // 'Table of Contents'", while the Grids beside it passed.
+        var xml = XppScaffolder.Form("ZZTCheckToc", "CustTable", FormPattern.TableOfContents, "@X",
+            gridFields: new[] { "AccountNum" }, sections: new[] { new FormSectionSpec("TabPageA", "@SYS1") });
+        var doc = System.Xml.Linq.XDocument.Parse(xml);
+        var page = doc.Descendants("AxFormControl").First(e => (string?)e.Element("Name") == "TabPageA").Element("Controls")!;
+        System.Xml.Linq.XElement Control(string type, string name) => new("AxFormControl",
+            new System.Xml.Linq.XAttribute(System.Xml.Linq.XNamespace.Get("http://www.w3.org/2001/XMLSchema-instance") + "type", type),
+            new System.Xml.Linq.XElement("Name", name));
+        page.Add(Control("AxFormGridControl", "ZZTGrid"));
+        Assert.DoesNotContain(FormPatternValidator.ValidateXml(doc.ToString()).Violations, v => v.Severity == "error");
+
+        page.Add(Control("AxFormGroupControl", "ZZTGroup"));
+        var second = Assert.Single(FormPatternValidator.ValidateXml(doc.ToString()).Violations, v => v.Severity == "error");
+        Assert.Equal("FP004", second.Rule);
+        Assert.Contains("ZZTGroup", second.Path);
+    }
+
+    [Fact]
+    public void A_pattern_in_the_registry_but_not_the_catalog_is_a_warning()
+    {
+        var report = FormPatternValidator.ValidateXml(Form("""
+    <Pattern>SimpleDetails-FastTabsContainer</Pattern>
+    <PatternVersion>1.1</PatternVersion>
+    <Controls />
+"""));
+        var fp001 = Assert.Single(report.Violations, v => v.Rule == "FP001");
+        Assert.Equal("warning", fp001.Severity);
+        Assert.False(report.HasErrors);
+    }
+
+    [Fact]
+    public void A_guid_field_is_allowed_in_fields_and_field_groups()
+        => Assert.Empty(Errors("""
+    <Controls>
+      <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>Body</Name><Pattern>FieldsFieldGroups</Pattern><PatternVersion>1.1</PatternVersion>
+        <Controls>
+          <AxFormControl xmlns="" i:type="AxFormGuidControl"><Name>RecGuid</Name></AxFormControl>
+        </Controls>
+      </AxFormControl>
+    </Controls>
+"""));
+
+    [Fact]
+    public void A_field_group_is_allowed_beside_a_dimension_entry_control()
+        => Assert.Empty(Errors("""
+    <Controls>
+      <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>Dims</Name><Pattern>DimensionEntryControl</Pattern><PatternVersion>1.0</PatternVersion>
+        <Controls>
+          <AxFormControl xmlns="" i:type="AxFormControl"><Name>DimensionEntryControl</Name></AxFormControl>
+          <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>Below</Name></AxFormControl>
+        </Controls>
+      </AxFormControl>
+    </Controls>
+"""));
+
+    [Fact]
+    public void A_dialog_may_have_an_action_pane_and_a_custom_body()
+        => Assert.Empty(Errors("""
+    <Pattern>Dialog</Pattern>
+    <PatternVersion>1.2</PatternVersion>
+    <Style>Dialog</Style>
+    <Controls>
+      <AxFormControl xmlns="" i:type="AxFormActionPaneControl"><Name>ActionPane</Name></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>DialogBody</Name><Pattern>Custom</Pattern></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormButtonGroupControl"><Name>ButtonGroup</Name>
+        <Controls>
+          <AxFormControl xmlns="" i:type="AxFormCommandButtonControl"><Name>OkButton</Name><Command>OK</Command></AxFormControl>
+          <AxFormControl xmlns="" i:type="AxFormCommandButtonControl"><Name>CancelButton</Name><Command>Cancel</Command></AxFormControl>
+        </Controls>
+      </AxFormControl>
+    </Controls>
+"""));
+
+    [Fact]
+    public void Task_parent_child_in_registry_order_is_not_out_of_order()
+        => Assert.DoesNotContain(Errors("""
+    <Pattern>TaskParentChild</Pattern>
+    <PatternVersion>1.1</PatternVersion>
+    <Controls>
+      <AxFormControl xmlns="" i:type="AxFormActionPaneControl"><Name>ActionPane</Name></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>CustomFilters</Name></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormTabControl"><Name>ParentTab</Name></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>Splitter</Name></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormTabControl"><Name>ChildTab</Name></AxFormControl>
+    </Controls>
+"""), v => v.Rule == "FP005");
+
     [Fact]
     public void FP002_unknown_version_is_error_newer_version_is_warning()
     {

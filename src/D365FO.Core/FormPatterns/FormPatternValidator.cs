@@ -78,6 +78,13 @@ public static class FormPatternValidator
     /// </summary>
     private static bool IsCustom(string? pattern) => string.Equals(pattern?.Trim(), "Custom", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// A pattern Visual Studio's registry has and this catalog does not model
+    /// (SimpleDetails-FastTabsContainer): Visual Studio accepts it, so it is no error here.
+    /// </summary>
+    private static bool InRegistryOnly(string? pattern)
+        => !string.IsNullOrWhiteSpace(pattern) && FormPatternRegistry.VersionsOf(pattern.Trim()).Count > 0;
+
     private static void CheckVersion(
         string? declared,
         IReadOnlyList<string> knownVersions,
@@ -201,6 +208,14 @@ public static class FormPatternValidator
         {
             if (consumed[i]) continue;
             var child = actual[i];
+            var full = matched.FirstOrDefault(m => m.Spec.Bounded && !m.Spec.ControlTypes.Contains("*") && TypeMatches(child, m.Spec.ControlTypes));
+            if (full is not null)
+            {
+                violations.Add(new("FP004", "error", NodePath(parentPath, child),
+                    $"{patternLabel}: \"{full.Spec.Id}\" takes one {string.Join("/", full.Spec.ControlTypes)} here (\"{full.Node.Name}\"); \"{child.Name}\" is a second",
+                    $"Put \"{child.Name}\" inside \"{full.Node.Name}\" or remove it."));
+                continue;
+            }
             if (!extra.Allows(child.Type))
             {
                 var fix = extra.IsNone
@@ -243,7 +258,8 @@ public static class FormPatternValidator
             if (spec.AllowedSubPatterns is { Count: > 0 })
             {
                 var declared = FormPatternCatalog.ResolveSubPattern(node.Pattern);
-                var allowed = spec.AllowedSubPatterns.Any(name =>
+                // The registry lists Custom on nearly every slot; it is reported as FP001 (warning) instead.
+                var allowed = IsCustom(node.Pattern) || spec.AllowedSubPatterns.Any(name =>
                     string.Equals(name, node.Pattern, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(declared?.Id, name, StringComparison.OrdinalIgnoreCase));
                 if (!allowed)
@@ -303,6 +319,12 @@ public static class FormPatternValidator
                     violations.Add(new("FP001", "warning", path,
                         $"Custom sub-pattern on {node.Type} \"{node.Name}\" (Visual Studio: BPWarningFormDesignOrControlsWithCustomPattern)",
                         "Apply a container sub-pattern when one fits; Custom builds, but nothing checks the container's structure."));
+                }
+                else if (sp is null && InRegistryOnly(node.Pattern))
+                {
+                    violations.Add(new("FP001", "warning", path,
+                        $"Sub-pattern \"{node.Pattern}\" on {node.Type} \"{node.Name}\" is in Visual Studio's pattern registry but not modelled here; its structure was not checked",
+                        "Visual Studio's build checks it."));
                 }
                 else if (sp is null)
                 {
@@ -375,6 +397,10 @@ public static class FormPatternValidator
                 violations.Add(new("FP001", "warning", "Design",
                     "Custom pattern on Design (Visual Studio: BPWarningFormDesignOrControlsWithCustomPattern)",
                     $"Apply a form pattern when one fits: {string.Join(", ", FormPatternCatalog.KnownPatternNames())}."));
+            else if (spec is null && InRegistryOnly(design.Pattern))
+                violations.Add(new("FP001", "warning", "Design",
+                    $"Form pattern \"{design.Pattern}\" is in Visual Studio's pattern registry but not modelled here; the form's structure was not checked",
+                    "Visual Studio's build checks it."));
             else if (spec is null)
                 violations.Add(new("FP001", "error", "Design",
                     $"Unknown form pattern \"{design.Pattern}\"",

@@ -80,6 +80,14 @@ public sealed class NodeSpec
 
     /// <summary>Children allowed beyond the spec'd ones (default Any — anti-false-positive posture).</summary>
     public ExtraChildren Extra { get; init; } = ExtraChildren.Any;
+
+    /// <summary>
+    /// A second control this slot's types match, beside the one it holds, is not allowed even
+    /// where extras are. Visual Studio's registry rule for a part counted 1 or 0..1: a TOC page
+    /// takes its one body group and rejects another ("has child 'X' … not allowed"), while a Grid,
+    /// which no part names, passes.
+    /// </summary>
+    public bool Bounded { get; init; }
 }
 
 /// <summary>Spec of a top-level form pattern (declared on Design).</summary>

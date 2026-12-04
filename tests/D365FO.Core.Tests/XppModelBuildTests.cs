@@ -9,6 +9,7 @@ namespace D365FO.Core.Tests;
 /// run its tasks outside Visual Studio, and the Visual Studio install judged for the build is
 /// one that carries the Dynamics 365 dev tools rather than whatever vswhere lists first.
 /// </summary>
+[Collection(EnvironmentCollectionDefinition.Name)]
 public class XppModelBuildTests : IDisposable
 {
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("d365fo-xppbuild-");
@@ -53,6 +54,71 @@ public class XppModelBuildTests : IDisposable
         string Object(object e) => JsonSerializer.SerializeToElement(e).GetProperty("object").GetString()!;
         Assert.Equal(new[] { "FABBroken", "FABUnlisted" }, whole.Select(Object).Distinct().OrderBy(n => n));
         Assert.Equal(new[] { "FABBroken" }, listed.Select(Object).Distinct());
+    }
+
+    [Fact]
+    public void A_locked_log_is_reported_even_when_the_built_forms_break_their_patterns()
+    {
+        if (OperatingSystem.IsWindows()) return; // the fake compiler is a shell script
+        var form = D365FO.Core.Scaffolding.XppScaffolder.Form("FABBroken", "CustTable",
+            D365FO.Core.Scaffolding.FormPattern.TableOfContents, "@X",
+            gridFields: new[] { "AccountNum" }, sections: new[] { new D365FO.Core.Scaffolding.FormSectionSpec("TabPageGeneral", "General") });
+        var broken = System.Xml.Linq.XDocument.Parse(form);
+        broken.Descendants().First(e => e.Name.LocalName == "AxFormControl" && (string?)e.Element("Name") == "TabPageGeneralTitleGroup").Remove();
+        Write(@"Packages\FAB\FAB\AxForm\FABBroken.xml", broken.ToString());
+        var packages = Path.Combine(root.FullName, "Packages");
+        var xppc = Write(@"Packages\bin\xppc.exe",
+            "#!/bin/sh\necho \"Error: The process cannot access the file 'BuildModelResult.log' because it is being used by another process.\"\nexit 255\n");
+        File.SetUnixFileMode(xppc, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        var result = XppModelBuild.Build([new XppModelBuild.Target("FAB", "FAB", packages, null)], packages,
+            incremental: false, reason: "test");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FO.Core.D365FoErrorCodes.BuildLogLocked, result.Error!.Code);
+    }
+
+    /// <summary>A model with one form missing its TOC title group, and an xppc that compiles it.</summary>
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private string BrokenFormModelThatCompiles()
+    {
+        var form = D365FO.Core.Scaffolding.XppScaffolder.Form("FABBroken", "CustTable",
+            D365FO.Core.Scaffolding.FormPattern.TableOfContents, "@X",
+            gridFields: new[] { "AccountNum" }, sections: new[] { new D365FO.Core.Scaffolding.FormSectionSpec("TabPageGeneral", "General") });
+        var broken = System.Xml.Linq.XDocument.Parse(form);
+        broken.Descendants().First(e => e.Name.LocalName == "AxFormControl" && (string?)e.Element("Name") == "TabPageGeneralTitleGroup").Remove();
+        Write(@"Packages\FAB\FAB\AxForm\FABBroken.xml", broken.ToString());
+        var xppc = Write(@"Packages\bin\xppc.exe", "#!/bin/sh\necho Compile succeeded.\nexit 0\n");
+        File.SetUnixFileMode(xppc, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return Path.Combine(root.FullName, "Packages");
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("true", false)]
+    public void Form_pattern_findings_fail_the_build_only_when_enforced(string? enforce, bool succeeds)
+    {
+        if (OperatingSystem.IsWindows()) return; // the fake compiler is a shell script
+        var packages = BrokenFormModelThatCompiles();
+        var key = D365FO.Core.Bridge.ObjectModifyEngine.FormPatternEnforceKey;
+        var previous = Environment.GetEnvironmentVariable(key);
+        Environment.SetEnvironmentVariable(key, enforce);
+        try
+        {
+            var result = XppModelBuild.Build([new XppModelBuild.Target("FAB", "FAB", packages, null)], packages,
+                incremental: false, reason: "test");
+
+            Assert.True(result.Ok);
+            var data = JsonSerializer.SerializeToElement(result.Data);
+            Assert.Equal(succeeds, data.GetProperty("buildSucceeded").GetBoolean());
+            var listed = data.GetProperty(succeeds ? "warnings" : "errors").EnumerateArray()
+                .Where(e => e.GetProperty("kind").GetString() == "FormPattern").ToList();
+            Assert.NotEmpty(listed);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(key, previous);
+        }
     }
 
     private static string Project(string model) =>

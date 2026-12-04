@@ -64,6 +64,13 @@ extension classes) hit the same walls over and over. Each item below is one of t
 - Every form write reports the form-pattern rules it newly breaks in `warnings` (xppc never checks
   patterns; Visual Studio fails the build on them). `D365FO_FORM_PATTERN_ENFORCE=true`, set
   explicitly, refuses the write.
+- The pattern validator follows Visual Studio's pattern registry where a model's build showed the
+  two apart: a pattern the registry has and the catalog does not model
+  (`SimpleDetails-FastTabsContainer`) is an FP001 warning, not an error; Guid fields are allowed in
+  Fields and Field Groups; a Dimension Entry Control container may hold groups; a Dialog may carry
+  an action pane and a `Custom` body; `TaskParentChild` in registry order is no FP005; and a second
+  control of a part the registry allows once (a second body group on a table-of-contents page) is
+  FP004, as Visual Studio reports it.
 - `form-pattern repair --control <Name>` repairs one subtree and nothing outside it.
 - `Custom` pattern/sub-pattern is an FP001 warning, as in Visual Studio; ToolbarList (and
   ToolbarListDouble) list version 1.2.
@@ -91,9 +98,12 @@ extension classes) hit the same walls over and over. Each item below is one of t
 
 - `label create/update/delete --lang` is repeatable as well as comma-separated, and label writes
   leave no `*.label.txt.bak` in the model folder.
-- `build` (xppc) counts form-pattern errors of the built forms as build errors (`--no-pattern-check`
-  skips it), lists the Visual Studio checks it still does not run, and answers `BUILD_LOG_LOCKED`
-  when another build holds `BuildModelResult.log` instead of `buildSucceeded:false` with 0 errors.
+- `build` (xppc) validates the built forms against their patterns and reports the findings as
+  warnings, with a promoted warning that Visual Studio may reject them; with
+  `D365FO_FORM_PATTERN_ENFORCE=true` they are build errors (`--no-pattern-check` skips the check).
+  It lists the Visual Studio checks it still does not run, and answers `BUILD_LOG_LOCKED` when
+  another build holds `BuildModelResult.log` instead of `buildSucceeded:false` with 0 errors, even
+  when the built forms have pattern findings.
 - `lint --model`, `--object`, `--changed` (MCP: `model`, `objects`).
 - `review diff` reviews untracked files and names the changed files it did not inspect.
 - `read table --method` names the extension class that adds a method missing from the table's file.

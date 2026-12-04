@@ -16,7 +16,7 @@ public static class FormPatternCatalog
     {
         "String", "Int", "Integer", "Int64", "Real", "Date", "UtcDateTime",
         "DateTime", "Time", "CheckBox", "ComboBox", "Radio", "RadioButton",
-        "ReferenceGroup", "SegmentedEntry", "MultilineText", "ListBox",
+        "ReferenceGroup", "SegmentedEntry", "MultilineText", "ListBox", "Guid",
         "Control", // extension/custom controls (e.g. dimension controls)
     };
 
@@ -394,6 +394,8 @@ public static class FormPatternCatalog
             RequiresDataSource = "none",
             Root = new[]
             {
+                // Registry (Dialog 1.2 and earlier): an optional strip action pane above the content.
+                ActionPane(Occurrence.Optional),
                 new NodeSpec
                 {
                     Id = "DialogBody",
@@ -844,7 +846,9 @@ public static class FormPatternCatalog
             {
                 new NodeSpec { Id = "ActionPane", ControlTypes = new[] { "ActionPane" }, Occurrence = Occurrence.Optional, Extra = ExtraChildren.Any },
                 new NodeSpec { Id = "UpperTabs", ControlTypes = new[] { "Tab" }, Occurrence = Occurrence.Required, Extra = ExtraChildren.Any },
-                new NodeSpec { Id = "LowerTabs", ControlTypes = new[] { "Tab", "Group" }, Occurrence = Occurrence.Optional, Extra = ExtraChildren.Any },
+                // Tab only: as Tab|Group it took the custom-filter group above UpperTabs and reported
+                // the registry's own order (filters, header tab, footer group, child tab) as FP005.
+                new NodeSpec { Id = "LowerTabs", ControlTypes = new[] { "Tab" }, Occurrence = Occurrence.Optional, Extra = ExtraChildren.Any },
             },
             ExtraRoot = ExtraChildren.Any,
             Notes = new[] { "Legacy pattern. xmlName to be confirmed by mining." },
@@ -1189,7 +1193,8 @@ public static class FormPatternCatalog
             {
                 new() { Id = "DimensionControl", ControlTypes = new[] { "Control", "*" }, Occurrence = Occurrence.Required },
             },
-            ExtraRoot = ExtraChildren.None,
+            // Registry 1.1: field groups above and below, and groups of dimension controls.
+            ExtraRoot = ExtraChildren.Of(new[] { "Group" }),
             // xmlName confirmed against the AOT pattern registry: the sub-pattern names the
         // AOS uses are the plain Section* / Filters* spellings; the Workspace_* forms this
         // catalog invented are kept as aliases so older hand-written forms still resolve.

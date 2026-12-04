@@ -794,8 +794,10 @@ d365fo bp check --model MyModel
 Returns `UNSUPPORTED_PLATFORM` on non-Windows.
 
 `build` on the xppc route validates the forms it built — those the project lists, else every form
-of the model — against their patterns and counts FP errors as build errors, because Visual Studio
-fails such a build and xppc never checks it (`--no-pattern-check` skips this). The payload's
+of the model — against their patterns, because Visual Studio fails such a build and xppc never
+checks it. The findings are warnings, since the catalog only approximates Visual Studio's pattern
+registry; `D365FO_FORM_PATTERN_ENFORCE=true` makes them build errors, and `--no-pattern-check`
+skips the check. The payload's
 `checksNotRun` says what still differs from a Visual Studio build (BP, DB sync, other build
 tasks). When xppc cannot write `BuildModelResult.log` because another build holds it, the answer
 is `BUILD_LOG_LOCKED`, not `buildSucceeded:false` with 0 errors.
