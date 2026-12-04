@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using D365FO.Core.Index;
 
@@ -31,6 +32,7 @@ public static class ClassBrief
     {
         detail = TableBrief.Detail,
         @class = details.Class,
+        visibility = Visibility(details.Class.SourcePath),
         methods = details.Methods.Select(m => new { name = m.Name, signature = m.Signature }).ToList(),
         inheritedMethodCount = details.InheritedMethods.Count,
     };
@@ -55,11 +57,32 @@ public static class ClassBrief
         foreach (var method in BriefJson.Items(payload, "Methods"))
             methods.Add(BriefJson.Method(method, signatures));
 
-        return new JsonObject
+        var result = new JsonObject
         {
             ["detail"] = TableBrief.Detail,
             ["properties"] = properties,
             ["methods"] = methods,
+        };
+        if (indexed is not null)
+            result["visibility"] = JsonSerializer.SerializeToNode(Visibility(indexed.Class.SourcePath));
+        return result;
+    }
+
+    /// <summary>
+    /// Who may extend the class, from its declaration: <c>internal</c> classes cannot be extended
+    /// from another model, and <c>[InternalUseOnly]</c> ones are not meant to be.
+    /// </summary>
+    public static object? Visibility(string? sourcePath)
+    {
+        var declaration = string.IsNullOrEmpty(sourcePath) ? null : D365FO.Core.Extract.XppSourceReader.Read(sourcePath)?.Declaration;
+        if (declaration is null) return null;
+        var facts = D365FO.Core.Scaffolding.CocPlanner.ReadClassFacts(declaration);
+        return new
+        {
+            visibility = facts.IsInternal ? "internal" : "public",
+            isInternal = facts.IsInternal,
+            isFinal = facts.IsFinal,
+            internalUseOnly = facts.InternalUseOnly,
         };
     }
 }

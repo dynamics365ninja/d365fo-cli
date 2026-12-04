@@ -284,8 +284,14 @@ public static class XppScaffolder
     /// X++ compiler verifies at compile time.</param>
     /// <param name="wrappedMethods">Methods that get a `next` wrapper.</param>
     public static XDocument CocExtension(string targetClass, string targetKind, params string[] wrappedMethods)
+        => CocExtension(targetClass, targetKind, targetClass + "_Extension",
+            wrappedMethods.Select(m => new CocPlanner.Wrapper(
+                m, $"public void {m}()\n{{\n    next {m}();\n    // extension logic here\n}}\n", $"public void {m}()")).ToList());
+
+    /// <summary>A CoC extension class named <paramref name="name"/> with the given wrappers (see <see cref="CocPlanner"/>).</summary>
+    public static XDocument CocExtension(
+        string targetClass, string targetKind, string name, IReadOnlyList<CocPlanner.Wrapper> wrappers)
     {
-        var name = targetClass + "_Extension";
         var intrinsic = targetKind.ToLowerInvariant() switch
         {
             // Data entities are table-like — their CoC uses tableStr too.
@@ -294,10 +300,9 @@ public static class XppScaffolder
             "map" => "mapStr",
             _ => "classStr",
         };
-        var methodEls = wrappedMethods.Select(m => new XElement("Method",
-            new XElement("Name", m),
-            new XElement("Source",
-                new XCData($"public void {m}()\n{{\n    next {m}();\n    // extension logic here\n}}\n"))));
+        var methodEls = wrappers.Select(w => new XElement("Method",
+            new XElement("Name", w.Method),
+            new XElement("Source", new XCData(w.Source))));
 
         // <Methods> MUST be nested inside <SourceCode> (after <Declaration>) —
         // this is the canonical AxClass shape the metadata deserializer expects.

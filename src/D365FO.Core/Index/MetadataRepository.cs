@@ -1305,6 +1305,18 @@ public sealed partial class MetadataRepository
     /// carries an <c>ExtensionOf</c> attribute — typical false extension
     /// from copy-paste scaffolding.
     /// </summary>
+    /// <summary>Names of the <c>[ExtensionOf]</c> classes in <paramref name="model"/>, for its naming convention.</summary>
+    public IReadOnlyList<string> ExtensionClassNamesInModel(string model)
+    {
+        using var conn = OpenReadOnly();
+        return conn.Query<string>(@"
+            SELECT DISTINCT c.Name
+            FROM Classes c
+            JOIN Models m ON m.ModelId = c.ModelId
+            JOIN ClassAttributes a ON a.ClassId = c.ClassId AND a.AttributeName = 'ExtensionOf'
+            WHERE m.Name = @model COLLATE NOCASE", new { model }).ToList();
+    }
+
     public IReadOnlyList<LintHit> FindExtensionNamedButNotAttributed(bool onlyCustomModels = true)
     {
         using var conn = OpenReadOnly();

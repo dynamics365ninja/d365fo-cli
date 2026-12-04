@@ -537,7 +537,10 @@ public static class ToolCatalog
             "• WRITE to disk (requires `installTo` model name — resolves the path from the configured packages " +
             "paths — or `out` explicit path): table (pattern-aware, `fields` \"<name>:<edt>[:mandatory]\", " +
             "`pattern` main|transaction|parameter|group|reference|miscellaneous) · class (`extends`, `nonFinal`) · " +
-            "coc (`target` + `methods`, writes <target>_Extension) · form (`table`, `pattern` SimpleList|" +
+            "coc (`target` + `methods`; each wrapper copies the target's declaration, and a target that is internal, " +
+            "private, Hookable/Wrappable(false) or unreadable is refused; `name` or `suffix` names the class " +
+            "<target>_<suffix>_Class_Extension, default <target>_Extension; `allowStub` writes an unchecked stub " +
+            "when the declaration cannot be read) · form (`table`, `pattern` SimpleList|" +
             "SimpleListDetails|DetailsMaster|DetailsTransaction|Dialog|TableOfContents|Lookup|ListPage|Workspace, " +
             "`caption`, `fields`, `linesTable`).\n" +
             "• XML-only, no file written (cloud/Linux friendly): edt (`extends`, `label`, `size`) · enum (`label`, " +
@@ -584,7 +587,7 @@ public static class ToolCatalog
             Schema(("objectType", "string", true), ("name", "string", false), ("label", "string", false),
                    ("fields", "array", false), ("pattern", "string", false),
                    ("extends", "string", false), ("nonFinal", "boolean", false),
-                   ("target", "string", false), ("methods", "array", false),
+                   ("target", "string", false), ("methods", "array", false), ("allowStub", "boolean", false),
                    ("table", "string", false), ("caption", "string", false), ("linesTable", "string", false),
                    ("size", "integer", false), ("values", "array", false),
                    ("rootTable", "string", false), ("executionMode", "string", false),
@@ -639,7 +642,8 @@ public static class ToolCatalog
                             StrOrNull(p, "groundingToken")),
                 "coc"   => h.GenerateCoc(Str(p, "target"), StrArray(p, "methods") ?? Array.Empty<string>(),
                             StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"),
-                            StrOrNull(p, "groundingToken")),
+                            StrOrNull(p, "groundingToken"), StrOrNull(p, "name"), StrOrNull(p, "suffix"),
+                            Bool(p, "allowStub")),
                 "form"  => h.GenerateForm(Str(p, "name"), StrOrNull(p, "table"), StrOrNull(p, "pattern"),
                             StrOrNull(p, "caption"), StrArray(p, "fields"), StrOrNull(p, "linesTable"),
                             StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"),

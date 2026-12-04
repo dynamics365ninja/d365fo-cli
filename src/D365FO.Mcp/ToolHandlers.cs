@@ -1632,7 +1632,8 @@ public sealed partial class ToolHandlers
 
     public ToolResult<object> GenerateCoc(
         string target, string[] methods,
-        string? installTo, string? outPath, bool overwrite, string? groundingToken = null)
+        string? installTo, string? outPath, bool overwrite, string? groundingToken = null,
+        string? name = null, string? suffix = null, bool allowStub = false)
     {
         if (string.IsNullOrWhiteSpace(target))
             return ToolResult<object>.Fail("BAD_INPUT", "target is required.");
@@ -1646,18 +1647,25 @@ public sealed partial class ToolHandlers
         // Guardrail: warn if CoC wrappers already exist.
         var warnings = new List<string>();
         if (renameNote is not null) warnings.Add(renameNote);
+        var targetKind = "class";
         try
         {
             var existing = _repo.FindCocExtensions(target);
             if (existing.Count > 0)
                 warnings.Add($"There are already {existing.Count} CoC extension(s) of '{target}'. Consider extending an existing one instead.");
+            targetKind = _repo.SymbolKinds(target)
+                .FirstOrDefault(k => k is "class" or "table" or "form" or "data-entity" or "map" or "view") ?? "class";
         }
         catch { /* not fatal */ }
 
-        var extensionName = target + "_Extension";
-        var doc = D365FO.Core.Scaffolding.XppScaffolder.CocExtension(target, methods);
+        var plan = D365FO.Core.Scaffolding.CocPlanner.Build(_repo, target, targetKind, methods, installTo, allowStub);
+        if (plan.ErrorCode is not null) return ToolResult<object>.Fail(plan.ErrorCode, plan.Error!, plan.Hint);
+        warnings.AddRange(plan.Warnings);
+
+        var extensionName = D365FO.Core.Scaffolding.CocPlanner.ExtensionName(target, targetKind, name, suffix);
+        var doc = D365FO.Core.Scaffolding.XppScaffolder.CocExtension(target, targetKind, extensionName, plan.Wrappers);
         var result = WriteScaffold(doc, extensionName, "AxClass", "AxClass", installTo, outPath, overwrite,
-            new { target, methodCount = methods.Length },
+            new { target, methodCount = methods.Length, wrappers = plan.Wrappers.Select(w => w.Declaration).ToArray() },
             groundingToken: groundingToken, targetObject: target, requiredSymbols: [target]);
 
         // Attach warnings to a successful result envelope.

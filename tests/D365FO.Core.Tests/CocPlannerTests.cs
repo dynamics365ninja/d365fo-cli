@@ -1,0 +1,176 @@
+using System.Xml.Linq;
+using D365FO.Core.Extract;
+using D365FO.Core.Index;
+using D365FO.Core.Scaffolding;
+using D365FO.Core.Validation;
+using Xunit;
+
+namespace D365FO.Core.Tests;
+
+/// <summary>
+/// <c>generate coc</c>: the wrapper copies the target's declaration, a target that cannot be
+/// extended is refused, and the class name follows --name / --suffix.
+/// </summary>
+public sealed class CocPlannerTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), $"cocplan-{Guid.NewGuid():N}");
+    private readonly string _dbPath;
+    private readonly MetadataRepository _repo;
+
+    public CocPlannerTests()
+    {
+        Directory.CreateDirectory(_dir);
+        _dbPath = Path.Combine(_dir, "index.sqlite");
+        _repo = new MetadataRepository(_dbPath);
+        _repo.EnsureSchema();
+
+        var service = Aot("ForecastImportService", "internal final class ForecastImportService\n{\n}",
+            ("initFromTemplate",
+             "protected ForecastSales initFromTemplate(ForecastSales _template, ForecastModelId _modelId, Qty _qty = 0)\n{\n    return _template;\n}"));
+        var planner = Aot("ForecastPlanner", "public class ForecastPlanner\n{\n}",
+            ("run", "public void run()\n{\n}"),
+            ("calc", "public static Qty calc(Qty _a, Qty _b = 1)\n{\n    return _a;\n}"),
+            ("secret", "private void secret()\n{\n}"),
+            ("noHook", "[Hookable(false)]\npublic void noHook()\n{\n}"),
+            ("sealedRun", "public final void sealedRun()\n{\n}"),
+            ("hidden", "[InternalUseOnly]\npublic void hidden()\n{\n}"));
+
+        _repo.ApplyExtract(ExtractBatch.Empty("Foundation") with
+        {
+            Classes = new[]
+            {
+                new ExtractedClass("ForecastImportService", null, false, true, service.File, service.Methods),
+                new ExtractedClass("ForecastPlanner", null, false, false, planner.File, planner.Methods),
+            },
+        });
+    }
+
+    public void Dispose()
+    {
+        SqlitePool.ReleaseFor(_dbPath);
+        try { Directory.Delete(_dir, recursive: true); } catch { }
+    }
+
+    private (string File, ExtractedMethod[] Methods) Aot(string type, string declaration, params (string Name, string Source)[] methods)
+    {
+        var file = Path.Combine(_dir, type + ".xml");
+        new XDocument(new XElement("AxClass",
+            new XElement("Name", type),
+            new XElement("SourceCode",
+                new XElement("Declaration", new XCData(declaration)),
+                new XElement("Methods", methods.Select(m => new XElement("Method",
+                    new XElement("Name", m.Name),
+                    new XElement("Source", new XCData(m.Source))))))))
+            .Save(file);
+        return (file, methods.Select(m => new ExtractedMethod(m.Name, null, null, false)).ToArray());
+    }
+
+    private CocPlanner.Plan Plan(string target, params string[] methods)
+        => CocPlanner.Build(_repo, target, "class", methods, installTo: "FAB", allowStub: false);
+
+    [Fact]
+    public void The_wrapper_copies_access_return_type_and_parameters_without_defaults()
+    {
+        var plan = Plan("ForecastPlanner", "calc", "run");
+
+        Assert.Null(plan.ErrorCode);
+        var calc = plan.Wrappers.Single(w => w.Method == "calc");
+        Assert.Equal("public static Qty calc(Qty _a, Qty _b)", calc.Declaration);
+        Assert.Contains("Qty ret = next calc(_a, _b);", calc.Source);
+        Assert.Contains("return ret;", calc.Source);
+        var run = plan.Wrappers.Single(w => w.Method == "run");
+        Assert.Contains("next run();", run.Source);
+        Assert.DoesNotContain("return", run.Source);
+    }
+
+    [Fact]
+    public void A_wrapper_built_from_the_plan_passes_the_reference_gate()
+    {
+        var plan = Plan("ForecastPlanner", "calc");
+        var doc = XppScaffolder.CocExtension("ForecastPlanner", "class", "ForecastPlanner_FAB_Class_Extension", plan.Wrappers);
+
+        var resolved = ReferenceResolver.Resolve(doc.ToString(), _repo);
+
+        Assert.DoesNotContain(resolved.Violations, v => v.Kind == "coc-target");
+    }
+
+    [Fact]
+    public void An_internal_class_of_another_model_is_refused()
+    {
+        var plan = Plan("ForecastImportService", "initFromTemplate");
+
+        Assert.Equal(CocPlanner.NotExtensible, plan.ErrorCode);
+        Assert.Contains("internal", plan.Error);
+        Assert.Empty(plan.Wrappers);
+    }
+
+    [Fact]
+    public void An_internal_class_may_be_extended_inside_its_own_model()
+    {
+        var plan = CocPlanner.Build(_repo, "ForecastImportService", "class", new[] { "initFromTemplate" }, "Foundation", false);
+
+        Assert.Null(plan.ErrorCode);
+        Assert.Equal("protected ForecastSales initFromTemplate(ForecastSales _template, ForecastModelId _modelId, Qty _qty)",
+            plan.Wrappers.Single().Declaration);
+    }
+
+    [Theory]
+    [InlineData("secret", "private")]
+    [InlineData("noHook", "Hookable(false)")]
+    [InlineData("sealedRun", "final")]
+    [InlineData("hidden", "InternalUseOnly")]
+    public void A_method_that_cannot_be_wrapped_is_refused(string method, string reason)
+    {
+        var plan = Plan("ForecastPlanner", method);
+
+        Assert.Equal(CocPlanner.NotExtensible, plan.ErrorCode);
+        Assert.Contains(reason, plan.Error);
+    }
+
+    [Fact]
+    public void An_unreadable_declaration_is_refused_unless_a_stub_is_allowed()
+    {
+        var refused = Plan("ForecastPlanner", "notThere");
+        var stub = CocPlanner.Build(_repo, "ForecastPlanner", "class", new[] { "notThere" }, "FAB", allowStub: true);
+
+        Assert.Equal(CocPlanner.SignatureUnresolved, refused.ErrorCode);
+        Assert.Null(stub.ErrorCode);
+        Assert.Equal("public void notThere()", stub.Wrappers.Single().Declaration);
+        Assert.NotEmpty(stub.Warnings);
+    }
+
+    [Theory]
+    [InlineData(null, null, "class", "ForecastPlanner_Extension")]
+    [InlineData(null, "FAB", "class", "ForecastPlanner_FAB_Class_Extension")]
+    [InlineData(null, "FAB", "table", "ForecastPlanner_FAB_Table_Extension")]
+    [InlineData("MyName_Extension", "FAB", "class", "MyName_Extension")]
+    public void The_class_name_follows_name_then_suffix(string? name, string? suffix, string kind, string expected)
+        => Assert.Equal(expected, CocPlanner.ExtensionName("ForecastPlanner", kind, name, suffix));
+
+    [Fact]
+    public void The_model_convention_is_read_from_its_extension_classes()
+    {
+        var names = new[] { "A_FAB_Class_Extension", "B_FAB_Table_Extension", "C_FAB_Form_Extension", "D_Extension" };
+
+        Assert.Equal("FAB", CocPlanner.ConventionalSuffix(names));
+        Assert.Null(CocPlanner.ConventionalSuffix(new[] { "A_Extension", "B_Extension", "C_FAB_Class_Extension" }));
+    }
+
+    [Fact]
+    public void Get_class_brief_says_the_class_is_internal()
+    {
+        var details = _repo.GetClassDetails("ForecastImportService")!;
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(D365FO.Core.Analysis.ClassBrief.FromIndex(details));
+
+        var visibility = json.GetProperty("visibility");
+        Assert.Equal("internal", visibility.GetProperty("visibility").GetString());
+        Assert.True(visibility.GetProperty("isInternal").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("internal final class X\n{\n}", true, true, false)]
+    [InlineData("[InternalUseOnly]\npublic class X\n{\n}", false, false, true)]
+    [InlineData("/// internal note\npublic class X extends Y\n{\n}", false, false, false)]
+    public void Class_facts_are_read_from_the_declaration(string declaration, bool isInternal, bool isFinal, bool internalUseOnly)
+        => Assert.Equal(new CocPlanner.ClassFacts(isInternal, isFinal, internalUseOnly), CocPlanner.ReadClassFacts(declaration));
+}

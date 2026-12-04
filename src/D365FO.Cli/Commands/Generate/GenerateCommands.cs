@@ -979,12 +979,24 @@ public sealed class GenerateCocCommand : Command<GenerateCocCommand.Settings>
     public sealed class Settings : GenerateSettings
     {
         [CommandArgument(0, "<TARGET>")]
-        [System.ComponentModel.Description("Target class name. Extension will be named <TARGET>_Extension.")]
+        [System.ComponentModel.Description("Target class, table or form. The extension is named <TARGET>_Extension unless --name or --suffix says otherwise.")]
         public string Target { get; init; } = "";
 
         [CommandOption("--method <NAME>")]
-        [System.ComponentModel.Description("Repeatable. Each method gets a `next` wrapper.")]
+        [System.ComponentModel.Description("Repeatable. Each method gets a `next` wrapper with the target's own access modifier, return type and parameters, read from the index.")]
         public string[] Methods { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--name <CLASS>")]
+        [System.ComponentModel.Description("Extension class name, e.g. MyTarget_FAB_Class_Extension. Wins over --suffix.")]
+        public string? Name { get; init; }
+
+        [CommandOption("--suffix <SUFFIX>")]
+        [System.ComponentModel.Description("Model suffix: names the class <TARGET>_<SUFFIX>_Class_Extension (Table/Form for those targets).")]
+        public string? Suffix { get; init; }
+
+        [CommandOption("--allow-stub")]
+        [System.ComponentModel.Description("When a target method's declaration cannot be read from the index, write an unchecked `public void m()` stub instead of refusing.")]
+        public bool AllowStub { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -1005,9 +1017,10 @@ public sealed class GenerateCocCommand : Command<GenerateCocCommand.Settings>
         var warnings = new List<string>();
         if (renameNote is not null) warnings.Add(renameNote);
         var targetKind = "class";
+        D365FO.Core.Index.MetadataRepository? repo = null;
         try
         {
-            var repo = RepoFactory.Create();
+            repo = RepoFactory.Create();
             var existing = repo.FindCocExtensions(target);
             if (existing.Count > 0)
                 warnings.Add($"There are already {existing.Count} CoC extension(s) of {target}. Consider extending an existing one instead of stacking a new wrapper.");
@@ -1016,7 +1029,27 @@ public sealed class GenerateCocCommand : Command<GenerateCocCommand.Settings>
         }
         catch { /* index may be empty; not fatal */ }
 
-        var doc = XppScaffolder.CocExtension(target, targetKind, settings.Methods);
+        var plan = CocPlanner.Build(repo, target, targetKind, settings.Methods, settings.InstallTo, settings.AllowStub);
+        if (plan.ErrorCode is not null)
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(plan.ErrorCode, plan.Error!, plan.Hint));
+        warnings.AddRange(plan.Warnings);
+
+        var extensionName = CocPlanner.ExtensionName(target, targetKind, settings.Name, settings.Suffix);
+        if (string.IsNullOrWhiteSpace(settings.Name) && string.IsNullOrWhiteSpace(settings.Suffix)
+            && repo is not null && !string.IsNullOrWhiteSpace(settings.InstallTo))
+        {
+            try
+            {
+                if (CocPlanner.ConventionalSuffix(repo.ExtensionClassNamesInModel(settings.InstallTo!)) is { } usual)
+                {
+                    warnings.Add($"Most extension classes in {settings.InstallTo} are named <Target>_{usual}_<Kind>_Extension; " +
+                                 $"this one is {extensionName}. Pass --suffix {usual} (or --name) to follow the model's convention.");
+                }
+            }
+            catch { /* convention hint only */ }
+        }
+
+        var doc = XppScaffolder.CocExtension(target, targetKind, extensionName, plan.Wrappers);
 
         // Grounding gate: prove the target and every wrapped method against the
         // index; fail closed under D365FO_GROUNDING_ENFORCE=true.
@@ -1029,12 +1062,13 @@ public sealed class GenerateCocCommand : Command<GenerateCocCommand.Settings>
         warnings.AddRange(gate.Warnings);
 
         return GenerateInstaller.Emit(
-            kind, gate, settings, "class", Folders.Class, target + "_Extension",
+            kind, gate, settings, "class", Folders.Class, extensionName,
             doc,
             r => new
             {
                 kind = "AxClass",
-                name = target + "_Extension",
+                name = extensionName,
+                wrappers = plan.Wrappers.Select(w => w.Declaration).ToArray(),
                 source = r.Source,
                 path = r.Path,
                 bytes = r.Bytes,
