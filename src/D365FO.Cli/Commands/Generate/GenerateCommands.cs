@@ -775,7 +775,7 @@ public sealed class GenerateTableCommand : Command<GenerateTableCommand.Settings
         public string? FormRef { get; init; }
 
         [CommandOption("--field-group <SPEC>")]
-        [System.ComponentModel.Description("Repeatable: <Name>[[:<F1>,<F2>,…]]. Adds a caller-defined field group after the built-ins (Auto*, Overview, General). Example: --field-group Pricing:Price,Currency")]
+        [System.ComponentModel.Description("Repeatable: <Name>[[:<F1>,<F2>,…]]. Adds a caller-defined field group after the built-ins (Auto*, Overview, General); one named General or Overview replaces that built-in group. Example: --field-group Pricing:Price,Currency")]
         public string[] FieldGroups { get; init; } = Array.Empty<string>();
 
         [CommandOption("--index <SPEC>")]
