@@ -1195,8 +1195,9 @@ public sealed class ObjectModifyEngineTests : IDisposable
 
         Assert.True(result.Ok, result.Error?.Message);
         Assert.Equal(1, capture.WriteCount);
-        Assert.Contains(result.Warnings, w => w.StartsWith("form-pattern FP003", StringComparison.Ordinal) && w.Contains("[TabPageGeneral]"));
-        Assert.Contains(result.Warnings, w => w.Contains("form-pattern spec TableOfContents"));
+        Assert.NotNull(result.Warnings);
+        Assert.Contains(result.Warnings!, w => w.StartsWith("form-pattern FP003", StringComparison.Ordinal) && w.Contains("[TabPageGeneral]"));
+        Assert.Contains(result.Warnings!, w => w.Contains("form-pattern spec TableOfContents"));
     }
 
     [Fact]

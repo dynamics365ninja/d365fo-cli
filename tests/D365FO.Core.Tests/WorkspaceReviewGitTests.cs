@@ -150,7 +150,7 @@ public sealed class WorkspaceReviewGitTests : IDisposable
 
         Assert.True(r.Ok, r.Error?.Message);
         var issues = Data(r).GetProperty("issues").EnumerateArray()
-            .Select(i => (i.GetProperty("Object").GetString(), i.GetProperty("Finding").GetString())).ToList();
+            .Select(i => (i.GetProperty("Object").GetString()!, i.GetProperty("Finding").GetString()!)).ToList();
         // The committed, unchanged table is not expected in the project; the folder entry is not an object.
         Assert.Equal(new[] { ("ContosoGone", "MISSING_FILE"), ("ContosoNewClass", "UNREGISTERED") },
             issues.OrderBy(i => i.Item1).ToArray());

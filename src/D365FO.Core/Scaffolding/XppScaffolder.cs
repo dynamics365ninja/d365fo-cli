@@ -344,6 +344,9 @@ public static class XppScaffolder
     public static XDocument Class(string name, string? extends = null, bool isFinal = true)
         => Class(name, extends, isFinal, summary: null, attributes: null, members: null);
 
+    /// <param name="name">Class name.</param>
+    /// <param name="extends">Base class, or null.</param>
+    /// <param name="isFinal">Declare the class <c>final</c>.</param>
     /// <param name="summary">Text of a <c>/// &lt;summary&gt;</c> doc comment over the declaration.</param>
     /// <param name="attributes">Attributes as written between the brackets, e.g. <c>ExportMetadata("x", "y")</c>.</param>
     /// <param name="members">Member variable declarations, e.g. <c>CustAccount custAccount</c>; a trailing semicolon is added.</param>

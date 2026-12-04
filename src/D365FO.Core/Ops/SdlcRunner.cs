@@ -56,6 +56,7 @@ public static class SdlcRunner
     /// <c>D365FO_XREF_CONNECTIONSTRING</c> (<c>-xref</c>), which is what <c>find refs --xref</c>
     /// reads. Nothing else writes it for a custom model on a developer machine.
     /// </param>
+    /// <param name="formPatternCheck">xppc only: validate the built forms' patterns, as the Visual Studio build does.</param>
     public static ToolResult<object> Build(
         string? msbuildPath, string? projectPath, string configuration = "Debug", string? xppcLogPath = null,
         string? model = null, string engine = "auto", bool incremental = false, string? packagesPath = null,

@@ -537,6 +537,9 @@ public static partial class MethodModifyEngine
     /// to be blocked on validation failure regardless of D365FO_GROUNDING_ENFORCE,
     /// since this mutates a live, already-shipped object rather than a scaffold file.
     /// </summary>
+    /// <param name="request">The edit: object, method, and the new body or source.</param>
+    /// <param name="repo">Index the references are resolved against; null skips the self-check.</param>
+    /// <param name="warnings">Receives every non-blocking finding.</param>
     /// <param name="oldCode">The method's source before the edit: a reference it already made is
     /// reported as a warning, not a block, because the edit did not introduce it.</param>
     /// <param name="ownMembers">Methods the object has, plus the one being added, so a call to
