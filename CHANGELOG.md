@@ -18,6 +18,88 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed / Added — gaps an agent hit building a feature end to end on a D365 F&O VM (0.4.0)
+
+A customer feature built entirely through the CLI on a development VM (custom model with 258
+extension classes) hit the same walls over and over. Each item below is one of them.
+
+**Chain of Command and class declarations**
+
+- `generate coc` writes the **target's own signature**: access modifier, `static`, return type and
+  parameters (defaults dropped), read from the indexed AOT file, and `ret = next m(…); return ret;`
+  for a non-void method. It wrote `public void m() { next m(); }` for every method, the reference
+  gate said "the wrapper declares 0 parameter(s), the target 6" as a warning, and the file was
+  written anyway. A declaration it cannot read now fails `COC_SIGNATURE_UNRESOLVED`
+  (`--allow-stub` keeps the old stub on request).
+- `generate coc` refuses what cannot be extended with `COC_TARGET_NOT_EXTENSIBLE`: an `internal`
+  class of another model (the build error was `ExtensionTargetClassCannotBeInternal`), private,
+  internal, final-without-`[Wrappable(true)]`, `[Hookable(false)]`, `[Wrappable(false)]` and
+  `[InternalUseOnly]` methods. `get class --brief` reports `visibility`/`isInternal`.
+- `generate coc --name <Class>` / `--suffix <S>` (`<Target>_<S>_Class_Extension`); with
+  `--install-to` and neither, a warning names the suffix the model's extension classes use. MCP
+  `generate_object` coc takes `name`, `suffix`, `allowStub`, and now uses `tableStr`/`formStr` for
+  tables and forms (it always wrote `classStr`).
+- `modify declaration <class|table|form> <Object>` replaces a declaration (doc comment, attributes,
+  header, members) behind the method gate; `generate class --summary/--attribute/--member`.
+  `modify remove-method` and `modify rename class <Old> <New>` (self-references rewritten,
+  remaining references listed, journaled as create + delete). MCP: `modify_method`
+  `action=declaration|remove|rename`.
+
+**The `modify method` / `add-method` gate**
+
+- A static call on a view, data entity or map is an unverified warning, not `unknown-static-member`:
+  the index holds no methods for those kinds and could not prove one missing.
+- The method being added and the object's existing methods are known to the gate, so recursion and
+  a sibling added in an earlier call (not yet indexed) no longer fail.
+- A reference the old source already made does not block the edit; it is listed as pre-existing.
+- Kernel EDTs (`DataAreaId`, `FieldId`, `ClassId`, …) are known declared types.
+
+**Forms**
+
+- `modify control-property <Form> <Control> <Property> --value` (batch operation and MCP action
+  too), checked against the control type's AOT contract. `modify add-control` takes `--caption`,
+  `--text`, `--style`, `--pattern`/`--pattern-version`, `--command`, `--data-group`,
+  `--property NAME=VALUE`; a batch step's `properties` object is written, and an unknown step key
+  is refused instead of dropped.
+- Every form write reports the form-pattern rules it newly breaks in `warnings` (xppc never checks
+  patterns; Visual Studio fails the build on them). `D365FO_FORM_PATTERN_ENFORCE=true`, set
+  explicitly, refuses the write.
+- `form-pattern repair --control <Name>` repairs one subtree and nothing outside it.
+- `Custom` pattern/sub-pattern is an FP001 warning, as in Visual Studio; ToolbarList (and
+  ToolbarListDouble) list version 1.2.
+
+**Tables and EDTs**
+
+- `generate table --pattern parameter` has a non-editable, invisible `Key` field keying
+  `PrimaryIdx`, `CacheLookup=Found`, `PrimaryIndex`/`ReplacementKey`, keeps `Key` out of
+  General/Overview, and writes a `find()` that creates the row with `Company::createParameter`.
+  `--pattern group` sets `CacheLookup=Found`, `TitleField1/2`, `PrimaryIndex`/`ReplacementKey`. A
+  caller `--field-group General:…` replaces the built-in group instead of being dropped.
+- `lint` `cache-lookup-mismatch` judges `CacheLookup` against the table's `TableGroup`; it flagged
+  every table with any cache.
+- `generate edt --base-type Integer` (and `Boolean`) no longer reports a property-honesty gap.
+
+**Visual Studio projects**
+
+- `project add <rnrproj> <kind> <name>` / `project remove`; `--project` on every `modify` command
+  and on `delete`. `delete` without `--install-to`/`--path` says so in those option names.
+- `verify --project <rnrproj>` checks a project kept apart from the model against the model's
+  changed files (git); `verify` reads Visual Studio's `Content Include="AxTable\X"` and `Folder`
+  items instead of reporting them as missing files.
+
+**Labels, build, lint, review, read**
+
+- `label create/update/delete --lang` is repeatable as well as comma-separated, and label writes
+  leave no `*.label.txt.bak` in the model folder.
+- `build` (xppc) counts form-pattern errors of the built forms as build errors (`--no-pattern-check`
+  skips it), lists the Visual Studio checks it still does not run, and answers `BUILD_LOG_LOCKED`
+  when another build holds `BuildModelResult.log` instead of `buildSucceeded:false` with 0 errors.
+- `lint --model`, `--object`, `--changed` (MCP: `model`, `objects`).
+- `review diff` reviews untracked files and names the changed files it did not inspect.
+- `read table --method` names the extension class that adds a method missing from the table's file.
+- A table operation on a data entity fails `NOT_SUPPORTED_FOR_ENTITY` and says where the field goes,
+  instead of `TABLE_NOT_FOUND`.
+
 ## [0.4.0] - 2026-11-30
 
 Shorter CoC and event-handler lists, the whole of `lint` over MCP, `index refresh` that says why

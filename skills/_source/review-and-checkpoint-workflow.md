@@ -88,9 +88,12 @@ NOT report added classes, modified fields, or new CoC wrappers. It only
 scans changed `.xml`/`.xpp` files and flags a small fixed set of issues:
 fields with no `<ExtendedDataType>` or no `<Label>` in changed
 `AxTable/…` XML, and hard-coded string literals / dynamic-`Query`
-construction in changed `AxClass/…` XML. Output shape: `{repo, baseRev,
-headRev, changedFiles, violationCount, violations: [{file, rule, severity,
-message, …}]}`. `--repo` (default the current directory) may be the
+construction in changed `AxClass/…` XML. Against the working tree (no
+`--head`) untracked files count as changed too, so new objects nobody has
+`git add`ed are reviewed. Output shape: `{repo, baseRev, headRev,
+changedFiles, untrackedFiles, violationCount, violations: [{file, rule,
+severity, message, …}], notInspected}` — `notInspected` names the changed
+files the probes do not read (forms, EDTs, …). `--repo` (default the current directory) may be the
 repository root, any folder inside it, or a linked `git worktree`. `repo` in
 the output is the work-tree root git resolved, and the diff always covers the
 whole work tree.
@@ -98,6 +101,8 @@ whole work tree.
 | Tool | Shows | Best for |
 |---|---|---|
 | `git diff` | Raw bytes per file | Spotting whitespace / unintended edits |
+| `d365fo verify <Model> --project <rnrproj>` | Changed objects (git diff + untracked) missing from the Visual Studio project, and project items whose file is gone | Before a build: an object outside the project is never compiled. Fix with `d365fo project add <rnrproj> <kind> <name>` |
+| `d365fo lint --model <M> --changed` | The lint rules over just the objects you changed | A BP pass scoped to this change |
 | `d365fo review diff` | A handful of BP-style probes (missing EDT/Label, hard-coded strings, dynamic query) over changed AxTable/AxClass XML | A fast heuristic pass before `bp check` — not a substitute for reading the diff |
 
 ## 4. Accept / reject

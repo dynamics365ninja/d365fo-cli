@@ -152,7 +152,12 @@ form-pattern analyze [--pattern P|--table T|--similar-to Form]  — pattern hist
 form-pattern spec [Name]        — required structure tree, versions, reference forms
 form-pattern validate [File]    — FP001–FP010 structural validation of AxForm XML
 form-pattern repair [File]      — auto-fix the deterministic violations; dry-run unless --apply/--out
+                                  --control <Name> repairs one subtree (a TabPage) and nothing else
 ```
+
+A `Custom` pattern or sub-pattern is reported as FP001 **warning**, as Visual Studio does
+(`BPWarningFormDesignOrControlsWithCustomPattern`): it builds, but nothing checks the
+container's structure.
 
 `repair` applies the fixes the validator already describes, and only those with a
 single correct outcome: insert a missing required control (FP003), reorder the
@@ -163,6 +168,10 @@ a disallowed child (FP004), a sub-pattern on the wrong control type (FP007), a
 datasource gap (FP008), or a container with several candidate sub-patterns are
 reported under `skipped` with the reason, for a human to resolve. Exit code 2 when
 violations remain.
+
+On a large existing form a whole-form repair proposes changes to controls nobody touched;
+`--control <Name>` (MCP: `control`) repairs that control's subtree only and leaves everything
+outside it — Design properties included — as it was.
 
 ### `find`
 
@@ -228,7 +237,13 @@ d365fo lint                                         # all rules, custom models o
 d365fo lint --all-models                            # include MS/ISV content
 d365fo lint --category insert-in-loop,force-literals  # specific rules
 d365fo lint --format sarif > lint.sarif             # SARIF 2.1.0 for CI
+d365fo lint --model FAB --object ForecastParameters   # findings on one object (repeat --object)
+d365fo lint --model FAB --changed                   # objects changed against HEAD or untracked
 ```
+
+`--model` and `--object` filter the findings (a method finding `Class::method` belongs to
+`Class`); `--changed` takes the objects from git — the model folder's files changed against
+HEAD plus the untracked ones. MCP `lint` takes `model` and `objects[]`.
 
 ### Rule catalogue
 
@@ -247,7 +262,7 @@ d365fo lint --format sarif > lint.sarif             # SARIF 2.1.0 for CI
 | `batch-no-cango` | `RunBaseBatch` subclass without `canGoBatch() { return true; }` | warning |
 | `force-literals` | `forceLiterals` in a select — SQL injection risk | error |
 | `public-instance-field` | Public instance fields on a class — violates encapsulation | warning |
-| `cache-lookup-mismatch` | `CacheLookup` inconsistent with `TableGroup` | warning |
+| `cache-lookup-mismatch` | `CacheLookup` inconsistent with `TableGroup`: `EntireTable` on a table that is not a parameter, group, reference or framework table. `TableGroup` is read from the table's file | note |
 | `missing-delete-action` | Table relation without `DeleteAction` or `OnDelete` | warning |
 | `no-alternate-key` | Tables with unique indexes but no `AlternateKey` | warning |
 | `interface-method-no-body` | Interface method declared with `;` instead of `{ }` | error |
@@ -267,8 +282,8 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | Command | Emits |
 |---------|-------|
 | `generate table` | `AxTable` XML with fields, indexes, relations (9 patterns) |
-| `generate class` | `AxClass` skeleton |
-| `generate coc` | Chain-of-Command extension class |
+| `generate class` | `AxClass` skeleton; `--summary` writes a `/// <summary>` doc comment, `--attribute` and `--member` (repeatable) attributes and member variables into the declaration |
+| `generate coc` | Chain-of-Command extension class. Each `--method` wrapper repeats the target's access modifier, `static`, return type and parameters (defaults dropped) read from the indexed AOT file, and a non-void wrapper returns what `next` returns. Refused with `COC_TARGET_NOT_EXTENSIBLE`: an `internal` class of another model, a private/internal method, a final one without `[Wrappable(true)]`, `[Hookable(false)]`, `[Wrappable(false)]`, `[InternalUseOnly]`. A declaration the index cannot read fails `COC_SIGNATURE_UNRESOLVED` (`--allow-stub` writes an unchecked `public void m()` stub instead). `--name <Class>` or `--suffix <S>` (→ `<Target>_<S>_Class_Extension`, `_Table_`/`_Form_` for those targets) name the class; with `--install-to` and neither, a warning names the suffix most extension classes in that model use |
 | `generate form` | `AxForm` XML (9 patterns: SimpleList, DetailsMaster, Workspace …) |
 | `generate datasource-method` | Add/override a method on a form datasource (form-level `SourceCode`); `--list` shows overridable methods |
 | `generate control-method` | Add/override a method on a form control (form-level `SourceCode`); `--list` shows overridable methods |
@@ -307,13 +322,17 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `generate simple-list` | Alias for `generate form --pattern SimpleList` |
 | `modify method` | Replace an existing method's body on a live class/table/edt/form via D365FO.Bridge (`IMetadataProvider`, structured `XDocument` replace — no CDATA string surgery, no on-disk fallback). `--body` is statements only: they replace what sits between the method's outer braces, and the doc comment, attributes and signature are kept. A full declaration passed as `--body` is refused, and so is a method with no body (abstract, delegate, interface). `--source` replaces the whole method instead and must declare exactly that one method. Reference/BP validation always blocks on error-severity findings. |
 | `modify add-method` | Add a new method to a live class/table/form of a configured custom model via D365FO.Bridge (#256). `--source` (or `--source-file`) is the whole method and is stored as given, so `static` in its signature makes a class method; the result reports `isStatic`. The source must declare exactly the named method with balanced braces; a name the object already has fails `ALREADY_EXISTS`, and an object of a model outside `D365FO_CUSTOM_MODELS` is refused (add the method to your extension class). Same validation gate, journal (`undo`) and index refresh as `modify method`. MCP: `modify_method` with `add=true`. |
+| `modify declaration` | Replace the declaration of a live class/table/form — doc comment, attributes, header, member variables — with `--source` / `--source-file`. Same reference/BP gate and journal as `modify method`; a source that declares another class or contains methods is refused. MCP: `modify_method` `action=declaration`. |
+| `modify remove-method` | Remove one method from a class/table/form of a custom model; journaled. Callers are not checked (`find refs`). MCP: `modify_method` `action=remove`. |
+| `modify rename class <Old> <New>` | Rename a class of a custom model: creates it under the new name with its own self-references rewritten (not inside strings), deletes the old one, journals both (`undo --steps 2`), and lists the metadata references that still name the old class. MCP: `modify_method` `action=rename` + `newName`. |
+| `modify control-property` | Set a property of one form control (`Caption`, `Text`, `Style`, `Pattern`, `PatternVersion`, `Command`, `NormalImage`, `ButtonDisplay`, `MultiSelect`, `NeedsRecord`, `Skip`, `WidthMode`, `FrameType`, `AllowUserSetup`, `ColumnsMode`, `DataGroup`, `MenuItemName`/`MenuItemType`, …), checked against the control type's AOT contract and its enum values. A batch operation too; MCP: `modify_object` `action=control-property`. |
 | `modify property` | Set a property (`Label`, `ConfigurationKey`, `TableGroup`, …) on a live object. The name, and an enum-typed value, are checked against the object's AOT contract, so a misspelled property is refused rather than written. A property with child elements is set one child at a time with a dotted name (`SubscriberAccessLevel.Read --value Allow`), and the parent is created in contract order when missing. A plain value for such a property is refused with the child names. |
 | `modify add-field` | Add a field to a live table; the concrete `AxTableField*` subtype is resolved from the EDT's indexed base type, and a base enum becomes `AxTableFieldEnum` with `EnumType`. A type the index cannot resolve is guessed from its name and reported as `EDT_BASETYPE_UNRESOLVED`. |
 | `modify add-enum-value` | Add a value to a live base enum. It is numbered one past the highest value; an enum with `UseEnumValue=No` and an enum extension get no number, because the platform assigns it. |
 | `modify add-field-group` | Add a field group to a live table, or the missing fields to a group it already has. In a table extension a group of the base table (the `Auto*` groups, `Overview`, your own) is extended through `FieldGroupExtensions`; `--label` is not written there. `remove-field-group` removes either form. |
-| `modify add-control` | Add a control to a live form's Design (or its extension), optionally inside `--parent` and bound to `--datasource` with `--datafield` or `--data-method`; `--datasource` alone binds a container such as a Grid. The datasource must exist on the form (base form, the extension written, or another indexed extension of it). `--data-method` takes a `display`/`edit` method declared on the form datasource or its table, or `<Class>.<method>` / `<Class>::<method>` for one an extension class adds; the control type must have a `DataMethod` property. Unknown names fail `DATA_SOURCE_NOT_FOUND` / `METHOD_NOT_FOUND`; what the index cannot see (methods of a view or data entity) is accepted with a warning. A control its direct parent cannot take (a RadioButton under a Grid, a TabPage at the Design root, anything under a field control) fails `CONTROL_NOT_ALLOWED` and writes nothing; the pairings are the compiler's own table. |
+| `modify add-control` | Add a control to a live form's Design (or its extension), optionally inside `--parent` and bound to `--datasource` with `--datafield` or `--data-method`; `--datasource` alone binds a container such as a Grid. The datasource must exist on the form (base form, the extension written, or another indexed extension of it). `--data-method` takes a `display`/`edit` method declared on the form datasource or its table, or `<Class>.<method>` / `<Class>::<method>` for one an extension class adds; the control type must have a `DataMethod` property. Unknown names fail `DATA_SOURCE_NOT_FOUND` / `METHOD_NOT_FOUND`; what the index cannot see (methods of a view or data entity) is accepted with a warning. A control its direct parent cannot take (a RadioButton under a Grid, a TabPage at the Design root, anything under a field control) fails `CONTROL_NOT_ALLOWED` and writes nothing; the pairings are the compiler's own table. `--caption`, `--text`, `--style`, `--pattern`/`--pattern-version`, `--command`, `--data-group` and `--property NAME=VALUE` (repeatable) are written on the new control, each checked like `control-property`. |
 | `modify add-data-source` | Add a datasource to a live form, or to its extension, without touching anything already there: `--table` (a table, view, data entity or map in the index), optionally `--join-source` with `--link-type`. A name the form or any indexed extension of it already uses fails `ALREADY_EXISTS`; the parent must be a datasource the written object can see. |
-| `modify batch` | Several steps in one read-edit-write: `modify batch <KIND> <OBJECT> --operations <JSON>` (or `--operations-file <PATH>`, `-` for stdin) applies them to one object, and a refused step discards the batch. When the steps name their own objects (`{"kind":"table","object":"MyTable","op":"property",…}`) the kind and object arguments become optional defaults, and one process with one bridge applies every object (#268): steps are grouped by object, each object is all-or-nothing, the others still run, and `data.results` reports each object. `BATCH_PARTIAL` when some were written and some refused; `data.undo` is the `d365fo undo --steps N` that reverts the batch. `--dry-run` applies the steps in memory and reports them without journaling or writing. MCP: `modify_object` `operations` (+ `dryRun`). |
+| `modify batch` | Several steps in one read-edit-write: `modify batch <KIND> <OBJECT> --operations <JSON>` (or `--operations-file <PATH>`, `-` for stdin) applies them to one object, and a refused step discards the batch. When the steps name their own objects (`{"kind":"table","object":"MyTable","op":"property",…}`) the kind and object arguments become optional defaults, and one process with one bridge applies every object (#268): steps are grouped by object, each object is all-or-nothing, the others still run, and `data.results` reports each object. `BATCH_PARTIAL` when some were written and some refused; `data.undo` is the `d365fo undo --steps N` that reverts the batch. `--dry-run` applies the steps in memory and reports them without journaling or writing. A step key nothing reads is refused, not dropped; an `add-control` step takes a `properties` object. MCP: `modify_object` `operations` (+ `dryRun`). |
 
 #### Extension fallback
 
@@ -551,7 +570,15 @@ names the tokens that did not resolve in `notResolved` and a warning. It fails w
 ```sh
 d365fo verify ConFleet --output json
 d365fo verify --path /repo/PackagesLocalDirectory/ConFleet/ConFleet --expect ConFleetVehicle
+d365fo verify --project C:\repo\Projects\FAB\FAB.rnrproj      # a project kept apart from the model
 ```
+
+`--project` checks a project that lives apart from the model (`Projects\…`). Such a project
+lists one piece of work, not the model, so only the model's **changed** files (git diff against
+HEAD plus untracked) are expected in it; its items whose file is gone are still reported. The
+model defaults to the project's `<Model>`. Visual Studio's item shape — `Content
+Include="AxTable\X"` with `Folder` entries — is read as the same objects as `Compile
+Include="AxTable\X.xml"`.
 
 Two findings, both invisible otherwise:
 
@@ -565,7 +592,20 @@ you believe you just created. A project with **no explicit item list** is not ju
 shapes glob their content, and calling every file unregistered there would be a wall of findings
 that are all wrong — the result says so instead.
 
-MCP parity: `verify_project` (`model` / `path`, `expect[]`).
+MCP parity: `verify_project` (`model` / `path`, `expect[]`, `project`).
+
+### `project add` / `project remove` — the project side of a change
+
+```sh
+d365fo project add C:\repo\Projects\FAB\FAB.rnrproj tableextension ForecastSales.FAB --model FAB
+d365fo project remove C:\repo\Projects\FAB\FAB.rnrproj class FABOldHelper
+```
+
+`add` lists an existing object as Visual Studio does (`Content` + `Link` + the display `Folder`
+entries), once; `remove` takes it out and leaves the rest of the file byte-for-byte as it was.
+Every `modify` command takes `--project <rnrproj>` to list the object it wrote (the extension it
+created, for a redirected edit), and `delete --project` takes a deleted object out. CLI-only: no
+MCP write takes a project.
 
 ### `labels update` — correct a label that already exists
 
@@ -581,6 +621,10 @@ d365fo labels update ConVehicle --install-to ConFleet --lang en-us,cs \
 Deliberately **not** `labels create --overwrite`: create writes a *new* entry when the key is
 absent, so a mistyped key in a correction produces a second label and reports success. `update`
 refuses a key that is not there and leaves the file untouched.
+
+`--lang` takes a comma-separated list or the option repeated (`--lang en-US --lang nl`) on
+`create`, `update` and `delete` alike. Label writes leave no `*.label.txt.bak` beside the file:
+the modification journal holds what `undo` needs.
 
 Targeting several languages with a single text is refused rather than applied — writing one
 language's string into every file silently replaces the other translations. The refusal names the
@@ -689,6 +733,10 @@ d365fo review diff --base main --head feature/my-branch
 
 Rules: `FIELD_WITHOUT_EDT`, `FIELD_WITHOUT_LABEL`, `HARDCODED_STRING`, `DYNAMIC_QUERY`.
 
+Against the working tree (no `--head`) untracked files are reviewed too — new objects an agent
+created are usually not `git add`ed yet — and `untrackedFiles` counts them. `notInspected` lists
+the changed files the rules do not read (only `AxTable` and `AxClass` XML are inspected).
+
 ---
 
 ## Developer Experience
@@ -744,6 +792,13 @@ d365fo bp check --model MyModel
 ```
 
 Returns `UNSUPPORTED_PLATFORM` on non-Windows.
+
+`build` on the xppc route validates the forms it built — those the project lists, else every form
+of the model — against their patterns and counts FP errors as build errors, because Visual Studio
+fails such a build and xppc never checks it (`--no-pattern-check` skips this). The payload's
+`checksNotRun` says what still differs from a Visual Studio build (BP, DB sync, other build
+tasks). When xppc cannot write `BuildModelResult.log` because another build holds it, the answer
+is `BUILD_LOG_LOCKED`, not `buildSucceeded:false` with 0 errors.
 
 ---
 

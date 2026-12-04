@@ -51,9 +51,10 @@ d365fo labels create "@FleetManagement:VehicleVin" "VIN" \
 - `--lang` only affects path resolution when using `--install-to <MODEL>`; it
   has no effect when `--file` is given directly — pass the full path to the
   target `<Name>.<lang>.label.txt` file yourself.
-- The CLI writes atomically (`.tmp` + move; `.bak` retained whenever the
-  target file already existed, on both first-write-to-existing-file and
-  `--overwrite`).
+- The CLI writes atomically (`.tmp` + one replacing move). No `.bak` is left
+  beside the label file — the modification journal holds what `d365fo undo` needs.
+- `--lang` takes a comma-separated list or the option repeated:
+  `labels update Key --install-to M --lang en-US --lang nl --text en-US=… --text nl=…`.
 
 ## 4. Rename a label key (refactor across the model)
 

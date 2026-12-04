@@ -110,10 +110,15 @@ public void doStuff()
 ## Scaffold
 
 ```sh
-d365fo generate coc <TargetClass> --method <method> --install-to <Model>
+d365fo generate coc <TargetClass> --method <method> --install-to <Model> --suffix <ModelSuffix>
 # or
 d365fo generate coc <TargetClass> --method <m1> --method <m2> --out src/MyExt/MyExt_Extension.xml
 ```
+
+- The generator copies each target method's declaration from the index (access modifier, `static`, return type, parameters without defaults) and returns what `next` returns. It refuses with `COC_TARGET_NOT_EXTENSIBLE` an `internal` class of another model and private / internal / non-wrappable final / `[Hookable(false)]` / `[Wrappable(false)]` / internal-use-only methods, and with `COC_SIGNATURE_UNRESOLVED` a declaration it cannot read (`--allow-stub` writes an unchecked stub to finish by hand).
+- Name the class the way the model does: `--suffix FAB` gives `<Target>_FAB_Class_Extension`; `--name` sets it outright. With `--install-to` and neither, a warning names the suffix most extension classes in that model use.
+- `d365fo get class <Target> --brief` reports `visibility` / `isInternal` before you try.
+- Wrong method or name afterwards: `d365fo modify remove-method class <Ext> <m>`, `d365fo modify rename class <Old> <New>`; the declaration (doc comment, attributes, members) with `d365fo modify declaration class <Ext> --source-file <f>`.
 
 ## Post-flight
 
