@@ -33,16 +33,79 @@ public class FailureHandlingGuidanceTests
         "surface `error.message` to the user and stop the task",
     ];
 
+    /// <summary>
+    /// Wordings that let an agent edit AOT XML as text. Method bodies are edited with
+    /// <c>d365fo modify method</c>, structure with <c>d365fo modify ...</c> / <c>generate ... --overwrite</c>.
+    /// </summary>
+    private static readonly string[] AotTextEditPermissions =
+    [
+        "allowed for method bodies only",
+        "Hand-editing the raw XML is fine",
+        "hand-edit the XML to add",
+        "NEVER hand-edit AOT XML when `index refresh`",
+        "targeted method body edit (inside CDATA) | \u26a0",
+    ];
+
+    private static readonly string[] AotGuidanceFiles =
+    [
+        "skills/d365fo-cli/SKILL.md",
+        "README.md",
+        "docs/CAPABILITIES.md",
+        "docs/MIGRATION_FROM_MCP.md",
+        "skills/_source/testing-and-quality.md",
+        "skills/_source/object-extension-authoring.md",
+        "skills/_source/review-and-checkpoint-workflow.md",
+        "skills/copilot/testing-and-quality.instructions.md",
+        "skills/copilot/object-extension-authoring.instructions.md",
+        "skills/copilot/review-and-checkpoint-workflow.instructions.md",
+        "skills/anthropic/testing-and-quality/SKILL.md",
+        "skills/anthropic/object-extension-authoring/SKILL.md",
+        "skills/anthropic/review-and-checkpoint-workflow/SKILL.md",
+        "skills/d365fo-cli/references/testing-and-quality.md",
+        "skills/d365fo-cli/references/object-extension-authoring.md",
+        "skills/d365fo-cli/references/review-and-checkpoint-workflow.md",
+    ];
+
+    public static IEnumerable<object[]> AotFiles() => AotGuidanceFiles.Select(f => new object[] { f });
+
+    [Theory]
+    [MemberData(nameof(AotFiles))]
+    public void No_guidance_permits_editing_aot_xml_as_text(string file)
+    {
+        var text = Read(file.Split('/'));
+        foreach (var phrase in AotTextEditPermissions)
+            Assert.False(text.Contains(phrase, StringComparison.OrdinalIgnoreCase),
+                $"{file} still permits text-editing AOT XML (\"{phrase}\") - use `d365fo modify ...` or `d365fo generate ... --overwrite`.");
+
+        // A text-editing tool may be named next to AOT XML only to forbid it.
+        var offenders = text.Split('\n')
+            .Select(l => l.Replace("non-AOT", "", StringComparison.OrdinalIgnoreCase))
+            .Where(l => l.Contains("replace_string_in_file") && (l.Contains("AOT") || l.Contains(".xml", StringComparison.OrdinalIgnoreCase)))
+            .Where(l => !l.Contains("never", StringComparison.OrdinalIgnoreCase) && !l.Contains("\u274c"))
+            .ToList();
+        Assert.True(offenders.Count == 0,
+            $"{file} names a text-editing tool for AOT XML without forbidding it: " + string.Join(" | ", offenders));
+    }
+
+    [Fact]
+    public void Skill_md_rule_three_forbids_text_editing_and_names_the_supported_route()
+    {
+        var skill = Surface("SKILL.md");
+        Assert.Contains("**Never edit `.xml` AOT files with text-editing tools**", skill, StringComparison.Ordinal);
+        Assert.Contains("not even for a method body", skill, StringComparison.Ordinal);
+        Assert.Contains("d365fo modify method", skill, StringComparison.Ordinal);
+    }
+
     /// <summary>Every on-disk surface that carries failure-handling prose, plus the two runtime ones.</summary>
     public static IEnumerable<object[]> Surfaces()
     {
         yield return ["SKILL.md"];
         yield return ["README.md"];
         yield return ["docs/CAPABILITIES.md"];
-        yield return ["x++-class-authoring source"];
-        yield return ["x++-class-authoring copilot"];
-        yield return ["x++-class-authoring anthropic"];
-        yield return ["x++-class-authoring reference"];
+        yield return ["xpp-class-authoring source"];
+        yield return ["xpp-class-authoring copilot"];
+        yield return ["xpp-class-authoring anthropic"];
+        yield return ["xpp-class-authoring reference"];
         yield return ["MCP instructions"];
     }
 
@@ -51,10 +114,10 @@ public class FailureHandlingGuidanceTests
         "SKILL.md" => Read("skills", "d365fo-cli", "SKILL.md"),
         "README.md" => Read("README.md"),
         "docs/CAPABILITIES.md" => Read("docs", "CAPABILITIES.md"),
-        "x++-class-authoring source" => Read("skills", "_source", "x++-class-authoring.md"),
-        "x++-class-authoring copilot" => Read("skills", "copilot", "x++-class-authoring.instructions.md"),
-        "x++-class-authoring anthropic" => Read("skills", "anthropic", "x++-class-authoring", "SKILL.md"),
-        "x++-class-authoring reference" => Read("skills", "d365fo-cli", "references", "x++-class-authoring.md"),
+        "xpp-class-authoring source" => Read("skills", "_source", "xpp-class-authoring.md"),
+        "xpp-class-authoring copilot" => Read("skills", "copilot", "xpp-class-authoring.instructions.md"),
+        "xpp-class-authoring anthropic" => Read("skills", "anthropic", "xpp-class-authoring", "SKILL.md"),
+        "xpp-class-authoring reference" => Read("skills", "d365fo-cli", "references", "xpp-class-authoring.md"),
         "MCP instructions" => D365FO.Mcp.ServerInstructions.Text,
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
     };

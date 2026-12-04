@@ -586,6 +586,26 @@ them:
 `notCovered` no longer names entity data sources and enum fields. Index schema v25: the next
 `d365fo index refresh` re-extracts every model that has tables, table extensions or data
 entities. Until then those rows are missing, as before.
+### Fixed — portable file names, and no guidance may tell an agent to text-edit AOT XML
+
+- **The X++ class-authoring topic was named `x++-class-authoring`,** and the id doubles as a
+  physical file and directory name (`skills/_source/`, `skills/copilot/`, `skills/anthropic/`,
+  `skills/d365fo-cli/references/`). `+` is not safe in every shell, URL, archive or file system.
+  The topic is now `xpp-class-authoring`; every reference (docs, `XppcFixHints`, the eval
+  coverage table, the knowledge-audit snapshot, the emit-skills test) follows.
+  `PortableFileNameTests` fails the build if any tracked path segment leaves `[A-Za-z0-9._-]`,
+  is a Windows reserved device name, ends in a dot or differs from another path only by case,
+  or if a knowledge topic id is not lowercase `[a-z0-9-]`.
+- **`SKILL.md` rule 3, `docs/CAPABILITIES.md`, `testing-and-quality`, `object-extension-authoring`
+  and the `never-auto` canon still allowed editing AOT XML as text** ("allowed for method bodies
+  only", "hand-editing the raw XML is fine", `replace_string_in_file` for a method body), which
+  contradicted the ban on direct AOT XML access. They now say: never edit `.xml` AOT files with
+  text-editing tools; change a method body with `d365fo modify method <kind> <Object> <Method>
+  --body …`, structure with `d365fo modify add-field|add-enum-value|property …` or
+  `d365fo generate … --overwrite`, then `d365fo index refresh`. Editing non-AOT files (scripts,
+  docs, JSON) with text tools is unchanged. `FailureHandlingGuidanceTests` pins this across all
+  generated variants.
+
 ### Fixed — contradictory failure-handling guidance halted agents at the first `METHOD_NOT_FOUND`
 
 - **The guidance contradicted itself.** `SKILL.md` said "If `d365fo` fails, stop and report", the
@@ -603,7 +623,7 @@ entities. Until then those rows are missing, as before.
 - **Unchanged boundaries.** No direct AOT XML access and no `XppSource` as a metadata workaround,
   no script fallback, no bypassing validation or write gates, unknown errors are investigated
   rather than assumed recoverable.
-- `x++-class-authoring`'s "on `ok:false`, stop the task" rule and the README / CAPABILITIES notes
+- `xpp-class-authoring`'s "on `ok:false`, stop the task" rule and the README / CAPABILITIES notes
   were reworded to match. `FailureHandlingGuidanceTests` and the canon tests fail if a surface
   drifts or the blanket-stop wording returns.
 

@@ -1115,7 +1115,7 @@ The same 43 topics are also emitted as `skills/copilot/*.instructions.md` (legac
 | `review-and-checkpoint-workflow` | PR review rules, BP check integration |
 | `security-hierarchy-trace` | Role → duty → privilege → entry-point chain |
 | `table-scaffolding` | TableGroup, indexes, relation, delete actions |
-| `x++-class-authoring` | Class hierarchy, CoC, access modifiers |
+| `xpp-class-authoring` | Class hierarchy, CoC, access modifiers |
 | `xpp-best-practice-rules` | CAR rule set cross-reference |
 | `xpp-class-and-method-rules` | Method-level BP rules |
 | `xpp-database-queries` | `select`/`while select`, `forUpdate`, TTS scope |
@@ -1158,8 +1158,8 @@ The same 43 topics are also emitted as `skills/copilot/*.instructions.md` (legac
 | Form pattern structure / requirements | ❌ | ✅ `d365fo form-pattern spec <Pattern> --output json` |
 | Validate a form against its pattern | ❌ | ✅ `d365fo form-pattern validate <file> --output json` |
 | Create a new AOT object (class, table, form…) | ❌ `create_file` — wrong location, wrong XML schema | ✅ `d365fo generate class/table/form … --install-to <Model>` |
-| Modify existing AOT XML — targeted method body edit (inside CDATA) | ⚠️ `replace_string_in_file` / `multi_replace_string_in_file` — allowed for method bodies only; run `d365fo index refresh` after | ✅ `d365fo generate … --overwrite` for full-file replace |
-| Modify existing AOT XML — structural change (add field, index, relation…) | ❌ `replace_string_in_file` — corrupts XML structure | ✅ `d365fo generate extension … --overwrite` or VS AOT |
+| Modify existing AOT XML — method body edit | ❌ `replace_string_in_file` / `multi_replace_string_in_file` — text-editing AOT XML is never allowed, method bodies included | ✅ `d365fo modify method <kind> <Object> <Method> --body …` |
+| Modify existing AOT XML — structural change (add field, enum value, property…) | ❌ `replace_string_in_file` — corrupts XML structure | ✅ `d365fo modify add-field\|add-enum-value\|property …`, `d365fo generate … --overwrite`, or VS AOT |
 | Search for a label | ❌ | ✅ `d365fo labels search "<text>" --output json` |
 | Resolve a label key | ❌ | ✅ `d365fo labels resolve @SYS12345 --lang en-us,cs` |
 | Trace security (Role → Duty → Privilege) | ❌ | ✅ `d365fo security coverage <Role> --type Role --output json` |

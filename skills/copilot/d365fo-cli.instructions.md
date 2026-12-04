@@ -291,9 +291,9 @@ yourself for tasks where no such file is (bug investigation, questions, reviews)
 | [`transactions-and-concurrency`](transactions-and-concurrency.instructions.md) | tts scoping, OCC retry, `UnitOfWork`, error handling |
 | [`warehouse-mobile-app`](warehouse-mobile-app.instructions.md) | warehouse-app screens, ProcessGuide flows, legacy WHSWorkExecuteDisplay, work execution |
 | [`workflow-authoring`](workflow-authoring.instructions.md) | `AxWorkflowTemplate`, document class, approvals and tasks |
-| [`x++-class-authoring`](x++-class-authoring.instructions.md) | Class hierarchy, CoC, access modifiers, constructor patterns |
 | [`xpp-best-practice-rules`](xpp-best-practice-rules.instructions.md) | BP rules: `today()`, labels, nested loops, alternate keys, `[SysObsolete]` |
 | [`xpp-class-and-method-rules`](xpp-class-and-method-rules.instructions.md) | Method modifiers, override visibility, optional params, `this` |
+| [`xpp-class-authoring`](xpp-class-authoring.instructions.md) | Class hierarchy, CoC, access modifiers, constructor patterns |
 | [`xpp-data-access-apis`](xpp-data-access-apis.instructions.md) | `Query`/`QueryRun`, SysDa, direct SQL |
 | [`xpp-database-queries`](xpp-database-queries.instructions.md) | `select` grammar, `crossCompany`, `in`, joins, aggregates |
 | [`xpp-runtime-functions`](xpp-runtime-functions.instructions.md) | predefined function catalog, arities, gone/obsolete names |

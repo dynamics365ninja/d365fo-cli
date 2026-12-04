@@ -274,9 +274,9 @@ Load the matching one before writing or reviewing code in that area:
 | [`transactions-and-concurrency`](../transactions-and-concurrency/SKILL.md) | tts scoping, OCC retry, `UnitOfWork`, error handling |
 | [`warehouse-mobile-app`](../warehouse-mobile-app/SKILL.md) | warehouse-app screens, ProcessGuide flows, legacy WHSWorkExecuteDisplay, work execution |
 | [`workflow-authoring`](../workflow-authoring/SKILL.md) | `AxWorkflowTemplate`, document class, approvals and tasks |
-| [`x++-class-authoring`](../xpp-class-authoring/SKILL.md) | Class hierarchy, CoC, access modifiers, constructor patterns |
 | [`xpp-best-practice-rules`](../xpp-best-practice-rules/SKILL.md) | BP rules: `today()`, labels, nested loops, alternate keys, `[SysObsolete]` |
 | [`xpp-class-and-method-rules`](../xpp-class-and-method-rules/SKILL.md) | Method modifiers, override visibility, optional params, `this` |
+| [`xpp-class-authoring`](../xpp-class-authoring/SKILL.md) | Class hierarchy, CoC, access modifiers, constructor patterns |
 | [`xpp-data-access-apis`](../xpp-data-access-apis/SKILL.md) | `Query`/`QueryRun`, SysDa, direct SQL |
 | [`xpp-database-queries`](../xpp-database-queries/SKILL.md) | `select` grammar, `crossCompany`, `in`, joins, aggregates |
 | [`xpp-runtime-functions`](../xpp-runtime-functions/SKILL.md) | predefined function catalog, arities, gone/obsolete names |

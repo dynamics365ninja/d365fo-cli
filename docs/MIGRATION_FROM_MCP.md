@@ -306,7 +306,7 @@ skipped silently. The MCP adapter exposes the same engine as `undo_last_modifica
 |---|---|
 | `get_knowledge` (`kind=knowledge`) | 19 lazy-loaded Skills (`skills/anthropic/`, `skills/copilot/`) — X++ rule canon loaded only when relevant |
 | `get_knowledge` (`kind=error`) | `xpp-best-practice-rules` skill + `d365fo validate xpp` diagnostics with `fix` hints |
-| `analyze_code` (`mode=api-usage\|patterns`) | `xpp-database-queries`, `x++-class-authoring`, … skills + `d365fo find references` |
+| `analyze_code` (`mode=api-usage\|patterns`) | `xpp-database-queries`, `xpp-class-authoring`, … skills + `d365fo find references` |
 | `analyze_code` (`mode=implementations`) / `code_completion` | covered by the host agent grounded via `prepare change` + `read class` |
 
 ### CLI-only commands (no MCP equivalent)
