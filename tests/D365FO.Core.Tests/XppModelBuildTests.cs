@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using D365FO.Core.Ops;
 using Xunit;
 
@@ -21,6 +21,38 @@ public class XppModelBuildTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, content);
         return path;
+    }
+
+    [Fact]
+    public void A_log_another_build_holds_is_recognised()
+    {
+        const string output = "Error: The process cannot access the file 'K:\\AosService\\PackagesLocalDirectory\\FAB\\BuildModelResult.log' because it is being used by another process.";
+
+        Assert.Equal("BuildModelResult.log", XppModelBuild.LockedBy(output, "BuildModelResult.log"));
+        Assert.Null(XppModelBuild.LockedBy("Compile succeeded.", "BuildModelResult.log"));
+    }
+
+    [Fact]
+    public void Form_pattern_errors_of_the_built_forms_are_build_errors()
+    {
+        var good = D365FO.Core.Scaffolding.XppScaffolder.Form("FABGood", "CustTable",
+            D365FO.Core.Scaffolding.FormPattern.TableOfContents, "@X",
+            gridFields: new[] { "AccountNum" }, sections: new[] { new D365FO.Core.Scaffolding.FormSectionSpec("TabPageGeneral", "General") });
+        var broken = System.Xml.Linq.XDocument.Parse(good.Replace("FABGood", "FABBroken"));
+        broken.Descendants().First(e => e.Name.LocalName == "AxFormControl" && (string?)e.Element("Name") == "TabPageGeneralTitleGroup").Remove();
+        Write(@"Packages\FAB\FAB\AxForm\FABGood.xml", good);
+        Write(@"Packages\FAB\FAB\AxForm\FABBroken.xml", broken.ToString());
+        Write(@"Packages\FAB\FAB\AxForm\FABUnlisted.xml", broken.ToString().Replace("FABBroken", "FABUnlisted"));
+        var project = Write(@"Projects\FAB.rnrproj", Project("FAB").Replace("</Project>",
+            "<ItemGroup><Content Include=\"AxForm\\FABGood\" /><Content Include=\"AxForm\\FABBroken\" /></ItemGroup></Project>"));
+        var packages = Path.Combine(root.FullName, "Packages");
+
+        var whole = XppModelBuild.FormPatternErrors(new XppModelBuild.Target("FAB", "FAB", packages, null)).ToList();
+        var listed = XppModelBuild.FormPatternErrors(new XppModelBuild.Target("FAB", "FAB", packages, project)).ToList();
+
+        string Object(object e) => JsonSerializer.SerializeToElement(e).GetProperty("object").GetString()!;
+        Assert.Equal(new[] { "FABBroken", "FABUnlisted" }, whole.Select(Object).Distinct().OrderBy(n => n));
+        Assert.Equal(new[] { "FABBroken" }, listed.Select(Object).Distinct());
     }
 
     private static string Project(string model) =>

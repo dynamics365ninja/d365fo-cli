@@ -56,6 +56,9 @@ public static class D365FoErrorCodes
 
     // Build / SDLC
     public const string BuildFailed = "BUILD_FAILED";
+
+    /// <summary>The build could not write its log because another build (usually Visual Studio) holds it.</summary>
+    public const string BuildLogLocked = "BUILD_LOG_LOCKED";
     public const string SyncFailed = "SYNC_FAILED";
     public const string TestsFailed = "TESTS_FAILED";
     public const string BpFailed = "BP_FAILED";
@@ -104,6 +107,9 @@ public static class D365FoErrorCodes
     /// </summary>
     public const string MemberNotFound = "MEMBER_NOT_FOUND";
     public const string AlreadyExists = "ALREADY_EXISTS";
+
+    /// <summary>A table operation was aimed at a data entity, which takes its fields from its datasources.</summary>
+    public const string NotSupportedForEntity = "NOT_SUPPORTED_FOR_ENTITY";
 
     /// <summary>
     /// A batch over several objects wrote some of them and refused others (issue #268). The

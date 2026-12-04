@@ -45,6 +45,30 @@ public class LintRuleTests : IDisposable
             CocExtensions: Array.Empty<D365FO.Core.Index.ExtractedCoc>(),
             Labels: Array.Empty<D365FO.Core.Index.ExtractedLabel>());
 
+    // ---- --model / --object filters ----
+
+    [Fact]
+    public void Lint_findings_are_filtered_by_model_and_object()
+    {
+        var hits = new Dictionary<string, IReadOnlyList<LintHit>>
+        {
+            ["today-usage"] = new[]
+            {
+                new LintHit("FABHelper::run", "FAB", null),
+                new LintHit("FABOther::run", "FAB", null),
+                new LintHit("ContosoHelper::run", "Contoso", null),
+            },
+            ["string-without-edt"] = new[] { new LintHit("FABTable.Note", "FAB", null) },
+        };
+
+        var byModel = D365FO.Core.Analysis.LintRules.Filter(hits, "FAB", null);
+        var byObject = D365FO.Core.Analysis.LintRules.Filter(hits, null, new[] { "fabhelper", "FABTable" });
+
+        Assert.Equal(2, byModel["today-usage"].Count);
+        Assert.Equal(new[] { "FABHelper::run" }, byObject["today-usage"].Select(h => h.TargetName));
+        Assert.Single(byObject["string-without-edt"]);
+    }
+
     // ---- cache-lookup-mismatch ----
 
     [Fact]

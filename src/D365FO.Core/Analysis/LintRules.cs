@@ -88,6 +88,50 @@ public static class LintRules
     }
 
     /// <summary>
+    /// Keep the findings in <paramref name="model"/> and on <paramref name="objects"/> (each
+    /// filter applies when given). A finding's object is its target up to <c>::</c> or the first
+    /// dot: <c>ConClass::run</c> and <c>ConTable.Field</c> belong to ConClass and ConTable.
+    /// </summary>
+    public static Dictionary<string, IReadOnlyList<LintHit>> Filter(
+        Dictionary<string, IReadOnlyList<LintHit>> hits, string? model, IReadOnlyCollection<string>? objects)
+    {
+        var wanted = objects is { Count: > 0 } ? objects.ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+        if (string.IsNullOrWhiteSpace(model) && wanted is null) return hits;
+        return hits.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<LintHit>)kv.Value
+            .Where(h => string.IsNullOrWhiteSpace(model) || string.Equals(h.Model, model, StringComparison.OrdinalIgnoreCase))
+            .Where(h => wanted is null || wanted.Contains(ObjectOf(h.TargetName)))
+            .ToList());
+    }
+
+    /// <summary>The object a finding's target names.</summary>
+    public static string ObjectOf(string target)
+    {
+        var at = target.IndexOf("::", StringComparison.Ordinal);
+        if (at > 0) return target[..at];
+        at = target.IndexOf('.');
+        return at > 0 ? target[..at] : target;
+    }
+
+    /// <summary>
+    /// The objects of <paramref name="model"/> changed against HEAD or untracked, per git, named
+    /// as their files are (<c>AxTable\ConTable.xml</c> → ConTable); null with the reason when the
+    /// model folder or git cannot say.
+    /// </summary>
+    public static (IReadOnlyList<string>? Objects, string? Error) ChangedObjects(MetadataRepository repo, string model)
+    {
+        var dir = IndexSync.FindModelDir(IndexAutoRefresh.ConfiguredRoots(repo.DatabasePath), model);
+        if (dir is null) return (null, $"model '{model}' has no folder under the configured packages roots");
+        var (files, error) = WorkspaceReview.ChangedFiles(dir);
+        if (files is null) return (null, error);
+        return (files
+            .Where(f => f.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
+                        && Path.GetFileName(Path.GetDirectoryName(f))?.StartsWith("Ax", StringComparison.Ordinal) == true)
+            .Select(f => Path.GetFileNameWithoutExtension(f))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList(), null);
+    }
+
+    /// <summary>
     /// The folder of each indexed model in scope, under the configured packages roots. A model
     /// with no folder there comes back in <paramref name="missing"/>.
     /// </summary>

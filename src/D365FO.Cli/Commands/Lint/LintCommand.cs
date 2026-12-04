@@ -24,6 +24,18 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         [System.ComponentModel.Description("Include platform/ISV models. By default only IsCustom models are linted.")]
         public bool AllModels { get; init; }
 
+        [CommandOption("--model <MODEL>")]
+        [System.ComponentModel.Description("Only findings in this model.")]
+        public string? Model { get; init; }
+
+        [CommandOption("--object <NAME>")]
+        [System.ComponentModel.Description("Repeatable. Only findings on these objects (a method finding Class::method belongs to Class).")]
+        public string[] Objects { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--changed")]
+        [System.ComponentModel.Description("Only findings on objects of --model changed against HEAD or untracked, per git.")]
+        public bool Changed { get; init; }
+
         [CommandOption("--format <FMT>")]
         [System.ComponentModel.Description("Output shape: default envelope (json|table|raw) or 'sarif' for SARIF 2.1.0 (CI-friendly).")]
         public string? Format { get; init; }
@@ -39,8 +51,33 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         // An unknown category used to run nothing and report zero findings for it.
         if (unknown.Count > 0) return RenderHelpers.Render(kind, LintRules.Unknown(unknown));
 
+        if (settings.Changed && string.IsNullOrWhiteSpace(settings.Model))
+        {
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "--changed needs --model: it reads the changed files of that model's folder."));
+        }
+
+        var objects = settings.Objects.ToList();
+        if (settings.Changed)
+        {
+            var (changed, error) = LintRules.ChangedObjects(repo, settings.Model!);
+            if (changed is null)
+            {
+                return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.GitFailed,
+                    $"--changed could not list the changed objects: {error}."));
+            }
+            if (changed.Count == 0)
+            {
+                return RenderHelpers.Render(kind, ToolResult<object>.Success(new
+                {
+                    onlyCustomModels = onlyCustom, categories = run, totalFindings = 0, sections = Array.Empty<object>(),
+                }, new[] { $"No changed objects in {settings.Model}; nothing to lint." }));
+            }
+            objects.AddRange(changed);
+        }
+
         var warnings = new List<string>();
-        var hitsByCat = LintRules.Run(repo, run, onlyCustom, warnings);
+        var hitsByCat = LintRules.Filter(LintRules.Run(repo, run, onlyCustom, warnings), settings.Model, objects);
 
         // SARIF 2.1.0 short-circuits the normal envelope: tooling (e.g. GitHub Code Scanning,
         // VS Code SARIF viewer) expects a raw SARIF document on stdout.
@@ -70,6 +107,8 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         var result = ToolResult<object>.Success(new
         {
             onlyCustomModels = onlyCustom,
+            model = settings.Model,
+            objects = objects.Count > 0 ? objects : null,
             categories = run,
             totalFindings = total,
             sections,

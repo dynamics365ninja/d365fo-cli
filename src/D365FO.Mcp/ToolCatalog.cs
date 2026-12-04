@@ -910,9 +910,11 @@ public static class ToolCatalog
             "In-process Best-Practice gate, the same as `d365fo lint`. `categories` (default: all): table-no-index, " +
             "ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, " +
             "insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, " +
-            "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body. An unknown category is refused.",
-            Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false)),
-            (h, p) => h.Lint(StrArray(p, "categories"), Bool(p, "onlyCustomModels", true))),
+            "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body. An unknown category is refused. " +
+            "`model` and `objects` keep only the findings in that model / on those objects.",
+            Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false),
+                   ("model", "string", false), ("objects", "array", false)),
+            (h, p) => h.Lint(StrArray(p, "categories"), Bool(p, "onlyCustomModels", true), StrOrNull(p, "model"), StrArray(p, "objects"))),
 
         new Descriptor("stats", ToolEffect.Read,
             "Aggregate counters over the index: totals + top-N tables (by fields), top-N classes (by methods), top-N CoC targets, and per-model counts.",

@@ -1066,6 +1066,31 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("Make", control.Elements().First(e => e.Name.LocalName == "DataField").Value);
     }
 
+    [Fact]
+    public void Add_field_on_a_data_entity_says_where_the_field_goes_instead_of_table_not_found()
+    {
+        _repo.ApplyExtract(ExtractBatch.Empty("ApplicationSuiteEntities") with
+        {
+            DataEntities = new[]
+            {
+                new ExtractedDataEntity("ForecastModelEntity", null, null, "ForecastModelStaging", null, null, "x",
+                    Array.Empty<ExtractedDataEntityField>()),
+            },
+        });
+        var capture = new BridgeCapture(null);
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddField, Kind = "table", ObjectName = "ForecastModelEntity",
+            Member = "FABX", Type = "Name", ExtensionSuffix = "FAB",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.Equal(D365FoErrorCodes.NotSupportedForEntity, result.Error?.Code);
+        Assert.Contains("ForecastModelStaging", result.Error!.Hint);
+        Assert.Equal(0, capture.WriteCount);
+    }
+
     // ---- control properties and the form-pattern check (C1/C2) ------------------
 
     private ToolResult<object> RunOnForm(BridgeCapture capture, ObjectModifyEngine.ModifyRequest request)

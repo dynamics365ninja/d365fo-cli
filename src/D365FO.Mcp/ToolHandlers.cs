@@ -599,14 +599,15 @@ public sealed partial class ToolHandlers
         return ToolResult<object>.Success(new { count = results.Count, kinds = kinds ?? ["all"], results });
     }
 
-    public ToolResult<object> Lint(string[]? categories = null, bool onlyCustomModels = true)
+    public ToolResult<object> Lint(string[]? categories = null, bool onlyCustomModels = true, string? model = null, string[]? objects = null)
     {
         // Same categories and queries as `d365fo lint`. This tool used to know three of them and
         // answer an empty section for the rest, which read like a clean result.
         var run = D365FO.Core.Analysis.LintRules.Resolve(categories, out var unknown);
         if (unknown.Count > 0) return D365FO.Core.Analysis.LintRules.Unknown(unknown);
         var warnings = new List<string>();
-        var hits = D365FO.Core.Analysis.LintRules.Run(_repo, run, onlyCustomModels, warnings);
+        var hits = D365FO.Core.Analysis.LintRules.Filter(
+            D365FO.Core.Analysis.LintRules.Run(_repo, run, onlyCustomModels, warnings), model, objects);
         return ToolResult<object>.Success(new
         {
             onlyCustomModels,

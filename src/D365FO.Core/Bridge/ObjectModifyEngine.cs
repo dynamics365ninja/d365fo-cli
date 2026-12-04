@@ -369,6 +369,8 @@ public static partial class ObjectModifyEngine
 
         // ---- 1. Resolve the owning model, then decide base-vs-extension ----
         var baseModel = request.Model ?? ResolveModel(kind, request.ObjectName, repo);
+        if (kind == "table" && EntityInsteadOfTable(request, repo) is { } entityRefusal)
+            return entityRefusal;
         if (string.IsNullOrWhiteSpace(baseModel))
         {
             return ToolResult<object>.Fail(NotFoundCodeFor(kind),
@@ -2252,6 +2254,32 @@ public static partial class ObjectModifyEngine
             dataMethod = binding!.GetValueOrDefault("DataMethod"),
             properties = setProperties.Count > 0 ? setProperties : null,
         }, null);
+    }
+
+    /// <summary>
+    /// A table operation on a name that is a data entity, not a table: an entity's fields map
+    /// datasource fields, so the field belongs on the table behind it (and on the staging table),
+    /// not on the entity. Said plainly instead of TABLE_NOT_FOUND.
+    /// </summary>
+    private static ToolResult<object>? EntityInsteadOfTable(ModifyRequest request, MetadataRepository? repo)
+    {
+        if (repo is null) return null;
+        try
+        {
+            if (repo.GetTableDetails(request.ObjectName) is not null) return null;
+            if (repo.GetDataEntity(request.ObjectName) is not { } entity) return null;
+            var staging = entity.Entity.StagingTable;
+            return ToolResult<object>.Fail(D365FoErrorCodes.NotSupportedForEntity,
+                $"'{request.ObjectName}' is a data entity, not a table: `modify {CommandNameFor(request.Operation)}` cannot add to it.",
+                "Add the field to the table the entity reads (`d365fo modify add-field <Table> <Field> --edt <EDT> --extension <Suffix>`)" +
+                (string.IsNullOrWhiteSpace(staging) ? "" : $" and to its staging table {staging} the same way") +
+                $", then map it in a data entity extension (`d365fo generate extension DataEntityView {request.ObjectName}` creates one; " +
+                "the mapped field is added in Visual Studio).");
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>The setting that turns the form-pattern warnings of a form write into a refusal.</summary>

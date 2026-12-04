@@ -59,7 +59,7 @@ public static class SdlcRunner
     public static ToolResult<object> Build(
         string? msbuildPath, string? projectPath, string configuration = "Debug", string? xppcLogPath = null,
         string? model = null, string engine = "auto", bool incremental = false, string? packagesPath = null,
-        bool xref = false)
+        bool xref = false, bool formPatternCheck = true)
     {
         engine = string.IsNullOrWhiteSpace(engine) ? "auto" : engine.Trim().ToLowerInvariant();
         if (engine is not ("auto" or "xppc" or "msbuild"))
@@ -95,7 +95,7 @@ public static class SdlcRunner
             {
                 var settings = D365FoSettings.FromEnvironment();
                 var root = packagesPath ?? settings.PackagesPath!;
-                return XppModelBuild.Build(targets, root, incremental, reason, xrefTarget, settings.CustomPackagesPaths);
+                return XppModelBuild.Build(targets, root, incremental, reason, xrefTarget, settings.CustomPackagesPaths, formPatternCheck);
             }
             if (engine == "xppc" || xref)
             {

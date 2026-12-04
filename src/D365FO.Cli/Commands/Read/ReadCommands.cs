@@ -61,10 +61,18 @@ public abstract class ReadBaseCommand<TSettings> : Command<TSettings>
             var m = XppSourceReader.FindMember(src, settings.Method!);
             if (m is null)
             {
+                // A method callers use on a table is often not in the table's file at all: an
+                // [ExtensionOf] class in another model adds it.
+                IReadOnlyList<string> extensions = Array.Empty<string>();
+                try { extensions = repo.GetExtensionClassesDeclaring(settings.Name, settings.Method!); }
+                catch { /* the hint below still lists the object's own methods */ }
                 return RenderHelpers.Render(kind,
                     ToolResult<object>.Fail("METHOD_NOT_FOUND",
-                        $"Method '{settings.Method}' not found on {objKind} '{settings.Name}'.",
-                        $"Available methods: {string.Join(", ", src.Methods.Select(x => x.Name).Take(20))}"));
+                        $"Method '{settings.Method}' not found in the file of {objKind} '{settings.Name}' ({path})." +
+                        (extensions.Count > 0 ? $" It is added by extension class(es): {string.Join(", ", extensions)}." : ""),
+                        extensions.Count > 0
+                            ? $"Read it there: `d365fo read class {extensions[0]} --method {settings.Method}`."
+                            : $"Available methods: {string.Join(", ", src.Methods.Select(x => x.Name).Take(20))}"));
             }
 
             return RenderMethod(kind, objKind, settings.Name, src, m, settings.Lines, settings.Around);
