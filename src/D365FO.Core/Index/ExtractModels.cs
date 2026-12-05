@@ -76,7 +76,7 @@ public sealed record ExtractedTable(string Name, string? Label, string? SourcePa
     public string? TableGroup { get; init; }
     public string? ClusteredIndex { get; init; }
 }
-/// <param name="EnumType">The enum of an <c>AxTableFieldEnum</c>. The AOT writes it whether or not the field also has an EDT.</param>
+// EnumType: the enum of an AxTableFieldEnum. The AOT writes it whether or not the field also has an EDT.
 public sealed record ExtractedTableField(string Name, string? Type, string? EdtName, string? Label, bool Mandatory, string? EnumType = null);
 public sealed record ExtractedTableRelation(string? Name, string RelatedTable, string? Cardinality, string? RelationshipType);
 public sealed record ExtractedTableIndex(string Name, bool AllowDuplicates, bool AlternateKey, IReadOnlyList<string> Fields);
