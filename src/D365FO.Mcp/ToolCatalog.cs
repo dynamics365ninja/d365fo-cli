@@ -60,7 +60,15 @@ public static class ToolCatalog
     /// object. The result carries <c>data.indexRefreshed</c>. Both transports call this, so stdio and
     /// HTTP behave the same. Turned off by <c>D365FO_AUTO_REFRESH=0</c>.
     /// </summary>
-    public static object InvokeWithIndexRefresh(in Descriptor descriptor, ToolHandlers handlers, JsonElement args)
+    /// <param name="descriptor">The tool to run.</param>
+    /// <param name="handlers">Handlers bound to the index.</param>
+    /// <param name="args">The call's arguments.</param>
+    /// <param name="freshness">
+    /// What <see cref="EnsureFreshBeforeRead"/> did before this call, folded into the result as
+    /// <c>freshness</c> and warnings. Null when it did nothing.
+    /// </param>
+    public static object InvokeWithIndexRefresh(in Descriptor descriptor, ToolHandlers handlers, JsonElement args,
+        D365FO.Core.Index.IndexReadFreshness.Outcome? freshness = null)
     {
         using var scope = D365FO.Core.Index.IndexAutoRefresh.BeginScope();
         object raw;
@@ -74,9 +82,45 @@ public static class ToolCatalog
             scope.Flush();
             throw;
         }
+        if (raw is ToolResult<object> read)
+            raw = D365FO.Core.Index.IndexReadFreshness.Attach(read, freshness);
         return scope.Flush() is { } refreshed && raw is ToolResult<object> result
             ? D365FO.Core.Index.IndexAutoRefresh.Attach(result, refreshed)
             : raw;
+    }
+
+    /// <summary>
+    /// Read tools that answer about the index, the configuration or bundled knowledge rather than
+    /// about AOT objects. They skip the read-through check: <c>index_status</c> must report the
+    /// staleness it finds, not hide it behind a sync it triggered itself.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ReadFreshnessExempt = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "index_status", "index_history", "get_workspace_info", "get_knowledge",
+        "explain_build_error", "journal_list",
+    };
+
+    /// <summary>
+    /// Before a read tool runs, re-sync the custom models that changed on disk since their last
+    /// sync (at most once per <c>D365FO_READ_FRESHNESS_TTL</c>, see
+    /// <see cref="D365FO.Core.Index.IndexReadFreshness"/>). When a model was synced, the
+    /// duplicate-call cache is emptied, since its answers were read from the old rows.
+    /// </summary>
+    /// <returns>What the check did, for <see cref="InvokeWithIndexRefresh"/> to report, or null for a write tool, an exempt tool, or a check that did not run.</returns>
+    public static D365FO.Core.Index.IndexReadFreshness.Outcome? EnsureFreshBeforeRead(in Descriptor descriptor, ToolHandlers handlers)
+    {
+        if (descriptor.Effect != ToolEffect.Read || ReadFreshnessExempt.Contains(descriptor.Name)) return null;
+        D365FO.Core.Index.IndexReadFreshness.Outcome? outcome;
+        try
+        {
+            outcome = D365FO.Core.Index.IndexReadFreshness.EnsureFresh(handlers.DatabasePath);
+        }
+        catch (Exception ex)
+        {
+            return D365FO.Core.Index.IndexReadFreshness.Failed(ex);
+        }
+        if (outcome is { Synced.Count: > 0 }) CallDedup.InvalidateAll();
+        return outcome;
     }
 
     /// <summary>

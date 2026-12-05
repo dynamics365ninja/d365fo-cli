@@ -54,7 +54,9 @@ zero for the honest reason: nothing has run.
 **The index is a mirror.** Everything read out of it is as current as the last `index extract` /
 `index refresh` / `index sync`. `get method` and the `analyze` modes read X++ from the
 `SourcePath` the index remembers; an external edit that was not synced is answered confidently
-with yesterday's file.
+with yesterday's file. The MCP server narrows this for custom models: a read re-syncs a custom
+model whose folder changed (read-through freshness, at most once per 10 s). Standard models, and
+one-shot CLI reads without `D365FO_READ_FRESHNESS_CLI=1`, still answer from the last sync.
 
 **The bridge needs Windows and the metadata assemblies.** `modify`, `generate --install-to` and
 `find refs --xref` are the commands that cannot be offline, and they say so rather than degrading.
