@@ -822,7 +822,12 @@ public static class ToolCatalog
         new Descriptor("analyze", ToolEffect.Read,
             "Cross-index analysis via `mode`: integration (OData/DMF readiness of data entities — duplicate PublicEntityName, " +
             "missing staging table, zero-field entities) · impact (downstream consumers of `object`: CoC wrappers, event " +
-            "handlers, extensions, form datasources, data entities, queries) · report (aggregated integration surface: OData " +
+            "handlers, extensions, form datasources, data entities, queries. With `gitBase` instead of `object`: classify a " +
+            "change set from the merge base of `gitBase` and `gitHead` (no `gitHead`: the working tree, untracked files " +
+            "included; `gitBase` may also be `base..head`) in the git work tree `repo` — changed AOT objects by kind and " +
+            "model, the database sync level (None, Module, Full) with the reason per object, structural dependents from " +
+            "the index, added menu items and public entities without a privilege, added BP suppressions, and the SysTest " +
+            "classes that name a changed object; `limit` caps the lists) · report (aggregated integration surface: OData " +
             "entities, custom services, business events, workflow types, batch jobs) · completeness (walk `path` — a model " +
             "folder, a PackagesLocalDirectory or one AOT XML file — and report references that resolve to nothing: " +
             "MISSING_DUTY, MISSING_PRIVILEGE, MISSING_EDT, MISSING_LABEL; narrow with `skipLabels`/`skipEdts`/" +
@@ -841,10 +846,14 @@ public static class ToolCatalog
                    ("path", "string", false), ("skipLabels", "boolean", false),
                    ("skipEdts", "boolean", false), ("skipSecurity", "boolean", false),
                    ("scenario", "string", false), ("method", "string", false), ("api", "string", false),
-                   ("limit", "integer", false)),
+                   ("limit", "integer", false), ("gitBase", "string", false), ("gitHead", "string", false),
+                   ("repo", "string", false)),
             (h, p) => StrOr(p, "mode", "integration").ToLowerInvariant() switch
             {
-                "impact" => h.AnalyzeImpact(Str(p, "object")),
+                "impact" => StrOrNull(p, "gitBase") is { } gitBase
+                    ? h.AnalyzeChangeSet(StrOrNull(p, "object"), gitBase, StrOrNull(p, "gitHead"),
+                                         StrOrNull(p, "repo"), Int(p, "limit", 50))
+                    : h.AnalyzeImpact(Str(p, "object")),
                 "report" => h.ReportIntegrations(StrOrNull(p, "model")),
                 "completeness" => h.AnalyzeCompleteness(Str(p, "path"), Bool(p, "skipLabels"),
                                     Bool(p, "skipEdts"), Bool(p, "skipSecurity")),

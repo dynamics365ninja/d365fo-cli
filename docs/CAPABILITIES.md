@@ -507,6 +507,28 @@ Change-impact graph for a named object: CoC wrappers, event handlers, object ext
 d365fo analyze impact CustTable --output json
 ```
 
+With `--git` it classifies a change set instead of one object. The diff starts at the merge base of
+the base and the head, as a pull request's does. Without a head it is the working tree, with
+uncommitted and untracked files.
+
+```sh
+d365fo analyze impact --git origin/main --output json            # this branch, working tree included
+d365fo analyze impact --git HEAD~5..HEAD --repo ../Fleet --output json
+```
+
+| Section | Answers |
+|---|---|
+| `objects`, `byKind`, `byModel`, `byChange` | The AOT XML files the diff touches (`<Model>/Ax<Kind>/<Name>.xml`, and model descriptors), with added, modified, deleted or renamed. Other files are counted in `counts.otherFiles`. |
+| `dbSync` | `None`, `Module` or `Full`, and the reason per object. Module: tables, table extensions, table collections, views, data entities, EDTs, enums, configuration keys, security objects, and queries a view or entity in the index is built on. Full: a model descriptor added or removed. None: everything else. |
+| `dependents` | The structural where-used of every modified, deleted or renamed object, from the index (`find where-used`). References from objects the change also touches are counted in `inChangeSet`, not listed. X++ code references are not in it (`notCovered`). |
+| `newEntryPoints` | Added menu items and added data entities with `IsPublic` Yes that no privilege grants, in the repository or in the index. A privilege grants an entity through `DataEntityPermissions`, which the index does not record, so privilege XML in the repository is read too. Service operations and the duty and role chain are not checked. |
+| `newSuppressions` | `<Diagnostic>` entries added to an `AxIgnoreDiagnosticList` file, and `SuppressBPWarning` attributes on added lines. |
+| `tests` | Classes that extend `SysTestCase` and name a changed object in a method body (source index, or the class XML of a custom model without one), plus test classes the change touches. |
+
+`--limit` (default 50) caps `dependents.items` and `tests.items`. The counts stay complete. Without
+an index only the diff and the sync level are answered, and `warnings` says so. MCP: `analyze`
+with `mode=impact` and `gitBase` (and `gitHead`, `repo`, `limit`).
+
 ### `report-integrations`
 
 Aggregated integration surface for a model: OData entities, custom services, business events, workflow types, and batch jobs — all in one call.
