@@ -18,6 +18,44 @@ was ported from.
 
 ## [Unreleased]
 
+### Compatibility
+
+- **`verify` matches the item shape Visual Studio writes.** A project beside the model that lists
+  `<Content Include="AxClass\Name">` (no `.xml`) used to report every object twice, as
+  `MISSING_FILE` and as `UNREGISTERED`. `<Folder>` entries no longer count as items, so
+  `registeredItems` can be lower than before.
+- `verify` lists `issues` sorted by finding, folder and name.
+
+### Added — `verify --projects` for projects kept apart from the model folder
+
+`verify` looked for one `.rnrproj` beside the model. A repository that keeps its projects in
+`Projects\X\*.rnrproj` and its metadata in `Metadata\X\X` got `registeredItems: 0` and a warning,
+so an object in no project went unreported.
+
+- **`--projects <dir|sln>`** reads every `.rnrproj` under the folder (or the `.sln` folder plus
+  what the solution lists) whose `<Model>` is this model. `bin`, `obj`, `.git`, `.vs` and
+  `node_modules` are skipped.
+- **New findings**: `IN_SEVERAL_PROJECTS` (an object listed by more than one project) and
+  `NOT_IN_SOLUTION` (a project of the model the `.sln` does not list). `UNREGISTERED` and
+  `MISSING_FILE` work across all the projects. Each issue names the projects concerned.
+- A `<Reference>` counts as listing the model's `AxReference` object. Label resource files and
+  folders are not objects.
+- **Refused, not answered with zero**: a path that is neither a folder nor a `.sln`, and a folder
+  where no project builds the model (the hint names the models it found). Without a `.sln` the
+  answer says the solution was not checked.
+- **`--fix --project <p>`** adds every `UNREGISTERED` object to `p` and checks again. It changes
+  nothing else: a missing file or a double listing is left for a person. The project must be one
+  of those found. `fixed.added` lists what was added. `undo` does not revert it (the project file
+  is in source control).
+- MCP `verify_project` takes `projects`. It stays read-only, so `--fix` is CLI only.
+
+### Changed — project registration keeps the file's layout
+
+`generate --project` and `verify --fix` write a new project item with the file's own indentation
+(tabs or spaces), self-closing style and line endings, and put it in sorted position when the
+group is already sorted. A new `<Folder>` entry copies the existing ones, with or without a
+trailing backslash. Taking the added lines out gives the original file back.
+
 ## [0.4.0] - 2026-11-30
 
 Shorter CoC and event-handler lists, the whole of `lint` over MCP, `index refresh` that says why
