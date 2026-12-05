@@ -33,6 +33,7 @@ internal static class ConfigCommandSupport
         "D365FO_BIN_PATH",
         "D365FO_MSBUILD_PATH",
         "D365FO_XREF_CONNECTIONSTRING",
+        "D365FO_XREF_LOCALDB_RECOVER",
         "D365FO_FORCE_JSON",
         "D365FO_HOME",
         "D365FO_GROUNDING_ENFORCE",

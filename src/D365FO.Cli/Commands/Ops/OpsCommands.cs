@@ -267,6 +267,26 @@ public sealed class DoctorCommand : Command<DoctorCommand.Settings>
             }
         }
 
+        // The cross-reference database behind `find refs --xref`: whether the configured
+        // connection opens, and whether it holds rows for the custom models. Warnings only, since
+        // the xref is optional. A stopped LocalDB instance is reported, not started.
+        var customModels = new List<D365FO.Core.Xref.XrefDoctor.CustomModel>();
+        if (File.Exists(cfg.DatabasePath))
+        {
+            try
+            {
+                customModels.AddRange(RepoFactory.Create().GetModelLocations()
+                    .Where(m => m.IsCustom)
+                    .Select(m => new D365FO.Core.Xref.XrefDoctor.CustomModel(m.Model, XrefCoverage.PackageOf(m.SamplePath))));
+            }
+            catch { /* no custom model known: xref.populated says so */ }
+        }
+        foreach (var c in D365FO.Core.Xref.XrefDoctor.Run(
+                     D365FoSettings.Resolve("D365FO_XREF_CONNECTIONSTRING"), customModels,
+                     D365FO.Core.Xref.XrefDoctor.SqlProbe, D365FO.Core.Xref.LocalDbControl.RunProcess,
+                     D365FO.Core.Xref.XrefDoctor.DefaultTimeout))
+            Add(c.Name, c.Warn ? DoctorSeverity.Warn : DoctorSeverity.Ok, c.Detail);
+
         var allOk = checks.All(c => c.Ok);
         var hasWarnings = checks.Any(c => c.Severity == "warn");
         var payload = allOk
