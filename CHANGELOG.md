@@ -18,6 +18,30 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `platform status` and `platform bind` for a UDE's platform updates
+
+- **`d365fo platform status`** compares the newest XPP config of the unified developer environment
+  (`%LOCALAPPDATA%\Microsoft\Dynamics365\XPPConfig\<environment>___<version>.json`, or
+  `D365FO_XPP_CONFIG_DIR`) with the platform the active profile points at, and names the XRef
+  database. It reads only.
+- **`d365fo platform bind [--xpp-config <name>] [--dry-run]`** writes `D365FO_PACKAGES_PATH`,
+  `D365FO_BIN_PATH`, the model store (custom packages and workspace path) and
+  `D365FO_XREF_CONNECTIONSTRING` of that config into the active profile, plus the stamp
+  `D365FO_PLATFORM_VERSION` / `D365FO_PLATFORM_XPP_CONFIG`. It shows the diff, keeps every other key,
+  writes only into a named profile, and refuses when the config cannot be read.
+- **`doctor`** warns `profile on 10.0.x, newer config 10.0.y exists`. No row on a machine without XPP configs.
+- **`index refresh`** warns `platform-changed` when the standard models in the index came from another
+  platform version than the one it reads, and names `index refresh --force --prune`. It does not
+  rebuild by itself.
+- Not in this tool: downloading a platform and creating its cross-reference database.
+
+### Compatibility
+
+- No index change.
+- `doctor` gains one row, `platform.xppConfig`, on a machine that has XPP configs. On this kind of
+  machine a profile on an older platform now reports a warning where it reported none.
+- `index refresh` answers can carry a `warnings` array (`platform-changed: ...`).
+
 ## [0.4.0] - 2026-11-30
 
 Shorter CoC and event-handler lists, the whole of `lint` over MCP, `index refresh` that says why

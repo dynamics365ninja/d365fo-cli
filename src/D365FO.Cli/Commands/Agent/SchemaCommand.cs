@@ -254,6 +254,8 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("config show", "Every resolved setting with its source (env, profile:<name>, settings, default).", ["[NAME]"], ["--output"], []),
         C("config use", "Persist the default profile in settings.json.", ["[NAME]"], ["--clear", "--create", "--output"], []),
         C("config current", "The active profile, where it came from, and its index DB.", [], ["--output"], []),
+        C("platform status", "UDE: the newest XPP config (<environment>___<version>.json) against the platform the active profile points at, and the XRef database name. Reads only.", [], ["--output"], []),
+        C("platform bind", "UDE: write D365FO_PACKAGES_PATH, D365FO_BIN_PATH, the model store (custom packages / workspace) and D365FO_XREF_CONNECTIONSTRING of an XPP config into the active profile, plus a version stamp. Keeps every other key. Then run `index refresh --force --prune`.", [], ["--xpp-config", "--dry-run", "--output"], []),
         C("version", "Print version information.", [], ["--output"], []),
         C("update", "Update this installation (npm), or report the step that updates it.", [], ["--check", "--to", "--output"], []),
         C("skills install", "Write this build's agent skills into an X++ repository.", ["<REPOSITORY>"], ["--for", "--dry-run", "--force", "--output"], []),
