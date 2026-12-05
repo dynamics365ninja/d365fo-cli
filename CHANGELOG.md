@@ -18,6 +18,26 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `find where-used` sees table extension relations, entity data sources and enum fields
+
+`find where-used <NAME>` (also `find refs --structural` and MCP `find_references` with
+`structural=true`) missed three kinds of metadata reference, because extraction never stored
+them:
+
+- **A relation declared in a table extension.** Only an `AxTable`'s own relations were indexed,
+  so a table related to only through an extension did not list that extension. It is now
+  `TableExtension <Name> Relations/<Relation>` with via `RelatedTable`.
+- **A data entity's data sources.** An entity whose `ViewMetadata` data source is table X did not
+  show up for X. Every data source is indexed now, nested ones too, as
+  `DataEntityView <Name> DataSources/<DataSource>` with via `Table`.
+- **A field typed on an enum.** An `AxTableFieldEnum` with `EnumType` E did not show up for E. It
+  is now `Table` or `TableExtension <Name> Fields/<Field>` with via `EnumType`. The AOT writes
+  `EnumType` on an enum field that also has an EDT, so those fields are listed too.
+
+`notCovered` no longer names entity data sources and enum fields. Index schema v25: the next
+`d365fo index refresh` re-extracts every model that has tables, table extensions or data
+entities. Until then those rows are missing, as before.
+
 ## [0.4.0] - 2026-11-30
 
 Shorter CoC and event-handler lists, the whole of `lint` over MCP, `index refresh` that says why
