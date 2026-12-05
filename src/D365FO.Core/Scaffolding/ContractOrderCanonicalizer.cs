@@ -40,6 +40,12 @@ namespace D365FO.Core.Scaffolding;
 /// something the evidence on this machine supports, and a rule that fails on Microsoft's own
 /// files is worse than no rule. <c>MetadataContractsAotTests</c> is what caught it.
 /// </para>
+/// <para>
+/// Later measurement settled part of this. For <c>AxTable</c> and <c>AxFormControl</c> the
+/// provider is not tolerant: a late member is dropped, in shipped files as well. The narrow
+/// rule that came out of it is XML015 in <see cref="D365FO.Core.Validation.ContractShapeRules"/>, which
+/// reports only members no shipped file writes late.
+/// </para>
 /// </remarks>
 public static class ContractOrderCanonicalizer
 {

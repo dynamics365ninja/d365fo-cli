@@ -419,6 +419,7 @@ order, which is what keeps a table's field groups from being dropped.
 | `XML012` | Document not in the XML namespace its contract declares | every family |
 | `XML013` | File sitting in an AOT folder another family owns | every family (path-aware) |
 | `XML014` | `<Method>` whose source does not declare exactly one method named like its `<Name>` | `AxClass` only |
+| `XML015` | `<OperationalDomain>` written after a member the reader reads later — silently dropped on read | `AxTable` only |
 
 XML001–XML005 are AxTable-only by nature: they are property-presence rules mined from standard
 tables, and there is no equivalent evidence for other families. Everything from XML007 down is
@@ -435,11 +436,21 @@ method and for a second method pasted into the same `<Method>` node. Only method
 names compare case-insensitively (as xppc does), and a method written as a macro invocation
 (`#ParmMethod(JobId)`) is skipped. It flags none of the 67,403 shipped `AxClass` files.
 
-There is deliberately **no member-order lint**. Order matters and generated files are written in
-contract order, but shipped Microsoft files deviate from it in places and the provider reads them
-back with no loss — so flagging deviation in other people's files would assert a defect the
-evidence does not support. The ordering knowledge is applied where it is proven (canonical
-output), not asserted as a rule.
+XML015 is a narrow member-order rule. The reader walks a type's members forward and does not go
+back, so an `AxTable` property written after one the contract reads later is skipped. The file
+parses, builds and passes best-practice checks, and the value is gone. `<OperationalDomain>` after
+`</CacheLookup>` is the case that started it: `validate metadata` answers
+`OperationalDomain = Company (object has NotSpecified)`. The rule names only members that are
+proven dropped and that no shipped file writes late, which today is `OperationalDomain`. It flags
+none of the 18,858 `AxTable` files on platform 10.0.2919.
+
+What it does not cover, and why. Other `AxTable` members and `AxFormControl` members are dropped
+the same way when written late. But 38 shipped tables and 38 shipped forms already write some of
+them late, and the provider drops those values too. A rule for them would flag Microsoft's own
+files, so they are left to `validate metadata`. Empty and `i:nil` elements carry no value and are
+never reported. Privilege `<Grant>` flags out of order are read in full and are not a finding.
+`validate metadata` does not see a late `<SubscriberAccessLevel>` either: its comparison cannot
+look inside that member, although the value is dropped.
 
 ### `validate metadata` — the provider's own verdict
 
