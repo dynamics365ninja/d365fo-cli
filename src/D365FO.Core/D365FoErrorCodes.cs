@@ -54,6 +54,12 @@ public static class D365FoErrorCodes
     public const string InvalidProfileName = "INVALID_PROFILE_NAME";
     public const string ConfigUnreadable = "CONFIG_UNREADABLE";
 
+    // UDE platform binding (`platform status`, `platform bind`)
+    public const string XppConfigNotFound = "XPP_CONFIG_NOT_FOUND";
+    public const string XppConfigUnreadable = "XPP_CONFIG_UNREADABLE";
+    public const string XppConfigAmbiguous = "XPP_CONFIG_AMBIGUOUS";
+    public const string ProfileRequired = "PROFILE_REQUIRED";
+
     // Build / SDLC
     public const string BuildFailed = "BUILD_FAILED";
     public const string SyncFailed = "SYNC_FAILED";
