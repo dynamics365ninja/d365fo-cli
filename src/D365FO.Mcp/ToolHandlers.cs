@@ -207,6 +207,14 @@ public sealed partial class ToolHandlers
     public ToolResult<object> GetSecurity(string obj, string type)
         => ToolResult<object>.Success(_repo.GetSecurityCoverage(obj, type));
 
+    /// <summary>
+    /// <c>security_info(mode=coverage)</c> with no object: the menu items, data entities and
+    /// service operations of a model, or of a git diff, that no role reaches. CLI
+    /// <c>security coverage --model</c> / <c>--changed</c>.
+    /// </summary>
+    public ToolResult<object> CheckSecurityCoverage(string? model, bool changed, string? baseRev, string? repoPath, int limit)
+        => D365FO.Core.Analysis.SecurityCoverageCheck.Run(_repo, model, changed, baseRev, repoPath, limit);
+
     public ToolResult<object> GetTableRelations(string table)
     {
         var items = _repo.GetTableRelations(table);

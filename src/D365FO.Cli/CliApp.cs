@@ -139,7 +139,7 @@ public static class CliApp
                 b.AddCommand<GetRoleCommand>("role").WithDescription("Security role: duties + privileges.");
                 b.AddCommand<GetDutyCommand>("duty").WithDescription("Security duty: privileges.");
                 b.AddCommand<GetPrivilegeCommand>("privilege").WithDescription("Security privilege: entry points.");
-                b.AddCommand<GetSecurityCommand>("coverage").WithDescription("Role→Duty→Privilege routes that grant access to an object.");
+                b.AddCommand<SecurityCoverageCommand>("coverage").WithDescription("Role→Duty→Privilege routes that grant access to an object. With --model or --changed: the menu items, data entities and service operations no role reaches.");
                 b.AddCommand<SecurityAnyCommand>("any").WithDescription("Any security name: a role, duty or privilege, else the coverage of the object it names. Bare `security <NAME>` runs this.");
             });
 

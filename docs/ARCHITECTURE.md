@@ -75,7 +75,8 @@ since it cannot reference the net10 Core). Folder names are ground-truthed again
 | Map | `AxMap` | Fields, mapped tables |
 | SecurityRole | `AxSecurityRole` | Duties, privileges |
 | SecurityDuty | `AxSecurityDuty` | Privileges |
-| SecurityPrivilege | `AxSecurityPrivilege` | Entry points |
+| SecurityPrivilege | `AxSecurityPrivilege` | Entry points, and data entity grants as entry points of type `DataEntity` |
+| SecurityRoleExtension, SecurityDutyExtension | `AxSecurityRoleExtension`, `AxSecurityDutyExtension` | Duties and privileges added to the target (`SecurityExtensionGrants`, owned by the extending model) |
 | SecurityPolicy | `AxSecurityPolicy` | ConstrainedTable, PolicyQuery, OperationType, ContextType |
 | ConfigurationKey | `AxConfigurationKey` | ParentKey, LicenseCode, IsEnabled |
 | BusinessEvent | detected in `AxClass` | Category, ContractClass, `[BusinessEvents(...)]` attribute |
