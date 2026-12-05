@@ -82,13 +82,16 @@ public static class XrefDoctor
             stateNote = state is null ? $"LocalDB instance '{instance}': state unknown ({problem})" : $"LocalDB instance '{instance}': {state}";
             if (state is not null && !string.Equals(state, "Running", StringComparison.OrdinalIgnoreCase))
             {
+                // Stopped is LocalDB's normal idle state: it stops itself after a few idle minutes
+                // and the next connection starts it. Any other state is worth a look.
+                var idle = string.Equals(state, "Stopped", StringComparison.OrdinalIgnoreCase);
                 return
                 [
-                    new(Reachable, true, $"{target}. {stateNote}. Not opened: a connection starts the instance, which can " +
+                    new(Reachable, !idle, $"{target}. {stateNote}. Not opened: a connection starts the instance, which can " +
                         "take up to a minute. The next `find refs --xref` starts it. If that fails with \"SQL Server process " +
                         "failed to start\", add --repair-localdb to it (stops and starts the instance) or run " +
                         $"`SqlLocalDB stop {instance}` and ask again."),
-                    new(Populated, true, $"not checked: the LocalDB instance '{instance}' is not running."),
+                    new(Populated, !idle, $"not checked: the LocalDB instance '{instance}' is not running."),
                 ];
             }
         }

@@ -26,12 +26,12 @@ failed every query with nothing to warn ahead: a LocalDB instance wedged after a
 update attaches until the custom models are built with `--xref`.
 
 - **`xref.reachable`**: whether `D365FO_XREF_CONNECTIONSTRING` opens, with the LocalDB state from
-  `SqlLocalDB info`. A stopped LocalDB instance is reported and not opened, since a connection
-  would start it. Unset, the check says "not configured" and probes nothing.
+  `SqlLocalDB info`. A stopped LocalDB instance is reported as ok and not opened, since a
+  connection would start it. Another state that is not Running warns. Unset, the check says "not configured" and probes nothing.
 - **`xref.populated`**: whether the database has rows for each custom model's module, with
   `d365fo build --model <Model> --xref` for each model that has none. A model the index records no
   package folder for is named as not checked.
-- Both warn and never fail `doctor`. The probe has an 8 s ceiling and a connect timeout of at
+- Both warn at most and never fail `doctor`. The probe has an 8 s ceiling and a connect timeout of at
   most 5 s. Measured: `SqlLocalDB info` 0.2 s, an unreachable server 5.2 s.
 - **`find refs --xref --repair-localdb`**: when the connection fails with "LocalDB instance
   startup", run `SqlLocalDB stop` and `SqlLocalDB start` on the instance and ask once more. The
@@ -42,8 +42,8 @@ update attaches until the custom models are built with `--xref`.
 
 ### Compatibility
 
-- `doctor` has two more checks. On a UDE whose LocalDB instance is idle, `xref.reachable` and
-  `xref.populated` warn, so `hasWarnings` is true where it was false.
+- `doctor` has two more checks. A stopped LocalDB instance is LocalDB's normal idle state, so it
+  is reported as ok ("not opened", "not checked") and does not add a warning.
 - The `XREF_UNAVAILABLE` hint for a LocalDB startup failure now names `--repair-localdb`.
 
 ## [0.4.0] - 2026-11-30

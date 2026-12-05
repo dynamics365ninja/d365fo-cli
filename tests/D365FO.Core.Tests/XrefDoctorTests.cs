@@ -52,7 +52,7 @@ public sealed class XrefDoctorTests
     }
 
     [Fact]
-    public void A_stopped_LocalDB_instance_is_reported_and_not_opened()
+    public void A_stopped_LocalDB_instance_is_idle_reported_and_not_opened()
     {
         var calls = new List<string>();
 
@@ -60,13 +60,25 @@ public sealed class XrefDoctorTests
 
         Assert.Equal(["SqlLocalDB info MSSQLLocalDB"], calls);
         var reachable = Get(checks, XrefDoctor.Reachable);
-        Assert.True(reachable.Warn);
+        Assert.False(reachable.Warn);
         Assert.Contains("Stopped", reachable.Detail);
         Assert.Contains("Not opened", reachable.Detail);
         Assert.Contains("--repair-localdb", reachable.Detail);
         var populated = Get(checks, XrefDoctor.Populated);
-        Assert.True(populated.Warn);
+        Assert.False(populated.Warn);
         Assert.StartsWith("not checked", populated.Detail);
+    }
+
+    [Fact]
+    public void A_LocalDB_state_other_than_running_or_stopped_warns_and_is_not_opened()
+    {
+        var checks = Run(LocalDb, NoProbe, State("Starting"));
+
+        var reachable = Get(checks, XrefDoctor.Reachable);
+        Assert.True(reachable.Warn);
+        Assert.Contains("Starting", reachable.Detail);
+        Assert.Contains("Not opened", reachable.Detail);
+        Assert.True(Get(checks, XrefDoctor.Populated).Warn);
     }
 
     [Fact]
