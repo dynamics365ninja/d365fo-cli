@@ -314,6 +314,12 @@ public static class ProjectVerifier
             .ThenBy(i => i.AxFolder, StringComparer.OrdinalIgnoreCase)
             .ThenBy(i => i.Object, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        // The folder walk follows the file system's order (by name on NTFS, not on ext4), so --fix
+        // adds the objects in this fixed order and every OS answers the same.
+        unregistered = unregistered
+            .OrderBy(i => i.AxFolder, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(i => i.Object, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
         object data = projectsPath is null
             ? new
