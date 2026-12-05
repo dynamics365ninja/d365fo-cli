@@ -18,6 +18,47 @@ was ported from.
 
 ## [Unreleased]
 
+### Compatibility
+
+- No index change: schema v24, no re-extract.
+- **`lint` without `--category` (and the MCP `lint` tool without `categories`) runs three more
+  categories** and reads the model's `AxDataEntityView` files to do so.
+- **`validate xpp` on a data entity can report `ENT001` and `ENT002`**, which it did not before.
+- The `warnings` line for models whose folder cannot be found now names every file-based category
+  that ran, not only the first.
+- **`generate entity` (and the MCP entity generator) now writes `<SourceCode>` with a
+  `<Declaration>`.** It wrote none, which is the `ENT001` shape. The `L2-virtual-entity-basic`
+  golden carries it.
+
+### Added — data entity and DMF staging rules in `validate` and `lint`
+
+Three data entity mistakes build clean and show only when data is written. Each rule was swept over
+the standard models of a UDE (6,064 `AxDataEntityView` files) and kept only where every remaining
+hit is explained.
+
+- **`ENT001` / `entity-no-declaration`** (error): an entity whose `<SourceCode>` has no
+  `<Declaration>`. Reads work, but the compiled insert, update and delete never persist, so every
+  DMF row fails with "Error(s) occurred while writing entity record". No shipped entity has it.
+- **`ENT002` / `entity-relation-not-written`** (warning): a joined data source with
+  `UseRelations=Yes` and an empty `<Relations/>` on an entity that writes it. The generated
+  persister leaves it out of `saveDataSources()`, so an import reports success and writes only the
+  other tables. It fires only when the entity and the data source are writable and a field mapped
+  to it can be edited. Six shipped data sources match, and the shipped generated persister of each
+  one maps the data source but never saves it.
+- **`staging-index-shape`** (lint only, warning): the staging table of a DMF-enabled entity has no
+  index that starts with `DefinitionGroup, ExecutionId`, so the rows of one execution collide
+  ("The record already exists"). It does not ask that the index also carries the entity key, since
+  146 shipped staging indexes leave a key field out. One shipped staging table matches
+  (`ElectronicTaxDeclarationServerStaging`, indexed only on `InternetAddress`). A staging table
+  that the index does not have is named in `warnings`, not counted as clean.
+- The three lint categories share one read of the entity files: 12 s over the 186 models of a UDE.
+- **`generate entity` wrote an entity with no `<SourceCode>`**, so every generated entity had the
+  `ENT001` shape. It now writes `public class <Entity> extends common { }` and an empty `<Methods />`.
+- Not added, because shipped code does them on purpose or the rule could not be made exact: a
+  set-based entity whose joined table's unique index is not fully mapped (338 shipped hits), a public
+  entity over a per-company root with an empty `PrimaryCompanyContext` (144, a documented design),
+  and `postLoad` with `AllowRowVersionChangeTracking=Yes` (a shipped entity has both).
+
 ## [0.4.0] - 2026-11-30
 
 Shorter CoC and event-handler lists, the whole of `lint` over MCP, `index refresh` that says why

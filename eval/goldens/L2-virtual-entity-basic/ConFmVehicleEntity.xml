@@ -1,6 +1,12 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <AxDataEntityView xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
   <Name>ConFmVehicleEntity</Name>
+  <SourceCode>
+    <Declaration><![CDATA[public class ConFmVehicleEntity extends common
+{
+}]]></Declaration>
+    <Methods />
+  </SourceCode>
   <DataManagementEnabled>No</DataManagementEnabled>
   <DataManagementStagingTable />
   <IsPublic>Yes</IsPublic>

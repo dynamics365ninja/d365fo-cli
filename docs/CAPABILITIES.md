@@ -251,6 +251,9 @@ d365fo lint --format sarif > lint.sarif             # SARIF 2.1.0 for CI
 | `missing-delete-action` | Table relation without `DeleteAction` or `OnDelete` | warning |
 | `no-alternate-key` | Tables with unique indexes but no `AlternateKey` | warning |
 | `interface-method-no-body` | Interface method declared with `;` instead of `{ }` | error |
+| `entity-no-declaration` | Data entity without `<Declaration>`: it builds and reads but never writes a row | error |
+| `entity-relation-not-written` | Written joined data source with `UseRelations=Yes` and no `<Relations>`: imports skip it | warning |
+| `staging-index-shape` | DMF staging table with no index led by `DefinitionGroup, ExecutionId` | warning |
 
 ---
 
@@ -419,6 +422,8 @@ order, which is what keeps a table's field groups from being dropped.
 | `XML012` | Document not in the XML namespace its contract declares | every family |
 | `XML013` | File sitting in an AOT folder another family owns | every family (path-aware) |
 | `XML014` | `<Method>` whose source does not declare exactly one method named like its `<Name>` | `AxClass` only |
+| `ENT001` | Data entity without `<Declaration>`: builds, reads, never writes a row | `AxDataEntityView` only |
+| `ENT002` | Written joined data source with `UseRelations=Yes` and empty `<Relations/>`: the persister skips it | `AxDataEntityView` only |
 
 XML001–XML005 are AxTable-only by nature: they are property-presence rules mined from standard
 tables, and there is no equivalent evidence for other families. Everything from XML007 down is
@@ -434,6 +439,17 @@ XML014 (#213) is the offline form of the metadata provider's "The method name in
 method and for a second method pasted into the same `<Method>` node. Only method headers are read,
 names compare case-insensitively (as xppc does), and a method written as a macro invocation
 (`#ParmMethod(JobId)`) is skipped. It flags none of the 67,403 shipped `AxClass` files.
+
+ENT001 and ENT002 are data entity mistakes that build clean and show only when data is written.
+An entity without `<Declaration>` compiles an insert, update and delete that never persist, so
+every DMF row fails with "Error(s) occurred while writing entity record". A joined data source
+with `UseRelations=Yes` and no relation of its own is left out of the generated persister's
+`saveDataSources()`, so an import reports success and writes only the other tables. ENT002 fires
+only when the entity and the data source are writable and some field mapped to it can be edited.
+Over the 6,064 shipped `AxDataEntityView` files ENT001 finds none. ENT002 finds six data sources,
+and the shipped generated persister of each one maps the data source but never saves it. The lint
+categories `entity-no-declaration` and `entity-relation-not-written` run the same checks over
+model folders. `staging-index-shape` adds the staging side, which needs the index.
 
 There is deliberately **no member-order lint**. Order matters and generated files are written in
 contract order, but shipped Microsoft files deviate from it in places and the provider reads them

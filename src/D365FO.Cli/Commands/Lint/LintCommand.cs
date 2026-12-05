@@ -17,7 +17,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandOption("--category <NAMES>")]
-        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body.")]
+        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, entity-no-declaration, entity-relation-not-written, staging-index-shape.")]
         public string? Category { get; init; }
 
         [CommandOption("--all-models")]
@@ -124,6 +124,12 @@ public sealed class LintCommand : Command<LintCommand.Settings>
             "Table has a unique index but no AlternateKey index. AlternateKey enables the framework to use the index as a surrogate key."),
         ["interface-method-no-body"] = ("error", "InterfaceMethodWithoutBody",
             "An X++ interface method needs an empty body ({ }), not a semicolon. xppc stops with \"'{' expected\"."),
+        ["entity-no-declaration"] = ("error", "DataEntityWithoutDeclaration",
+            "A data entity without <Declaration> builds and reads, but never writes a row. DMF reports \"Error(s) occurred while writing entity record\"."),
+        ["entity-relation-not-written"] = ("warning", "DataEntityDynamicRelationNotWritten",
+            "A joined data source with UseRelations=Yes and no <Relations> is left out of the generated persister, so imports silently skip it."),
+        ["staging-index-shape"] = ("warning", "StagingIndexWithoutExecution",
+            "A DMF staging table needs an index that starts with DefinitionGroup, ExecutionId, or imports collide on \"The record already exists\"."),
     };
 
     private static object BuildSarif(Dictionary<string, IReadOnlyList<LintHit>> hitsByCat)
