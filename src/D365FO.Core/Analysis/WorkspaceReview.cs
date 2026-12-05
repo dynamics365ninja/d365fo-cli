@@ -76,7 +76,7 @@ public static class WorkspaceReview
         });
     }
 
-    private static ToolResult<object> NotAGitRepo(string path) =>
+    internal static ToolResult<object> NotAGitRepo(string path) =>
         ToolResult<object>.Fail("NOT_A_GIT_REPO", $"{path} is not inside a git work tree.",
             "Pass a repository path (the root, a subfolder or a linked worktree), or run this from inside a git work tree.");
 
@@ -140,7 +140,7 @@ public static class WorkspaceReview
         }
     }
 
-    private static (int Exit, string StdOut, string StdErr) RunGit(IEnumerable<string> args)
+    internal static (int Exit, string StdOut, string StdErr) RunGit(IEnumerable<string> args)
     {
         var psi = new ProcessStartInfo
         {

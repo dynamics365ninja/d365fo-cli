@@ -1130,6 +1130,24 @@ public sealed partial class ToolHandlers
 
     // ---- developer experience handlers ----
 
+    /// <summary>
+    /// <c>analyze mode=impact</c> with <c>gitBase</c>: the change-set impact of a git diff, the same
+    /// answer as <c>analyze impact --git</c>. <paramref name="gitBase"/> may carry the head itself
+    /// (<c>base..head</c>), in which case <paramref name="gitHead"/> must be empty.
+    /// </summary>
+    public ToolResult<object> AnalyzeChangeSet(string? objectName, string gitBase, string? gitHead, string? repoPath, int limit)
+    {
+        if (!string.IsNullOrWhiteSpace(objectName))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "Pass object or gitBase, not both.",
+                "object lists one object's consumers. gitBase classifies a change set.");
+        if (!D365FO.Core.Analysis.ChangeSetImpact.TryParseRange(gitBase, out var baseRev, out var headRev)
+            || (headRev is not null && !string.IsNullOrWhiteSpace(gitHead)))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"'{gitBase}' is not a revision range.",
+                "Use gitBase=<base> (with gitHead=<head>, or neither for the working tree), or gitBase=<base>..<head>.");
+        return D365FO.Core.Analysis.ChangeSetImpact.Run(_repo, repoPath, baseRev,
+            string.IsNullOrWhiteSpace(gitHead) ? headRev : gitHead.Trim(), limit);
+    }
+
     public ToolResult<object> AnalyzeImpact(string objectName)
     {
         var r = _repo.AnalyzeImpact(objectName);
