@@ -140,7 +140,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("security role", "Security role: duties + privileges.", ["<NAME>"], ["--output"], ["security_info (mode=artifact,type=role)"], true),
         C("security duty", "Security duty: privileges.", ["<NAME>"], ["--output"], ["security_info (mode=artifact,type=duty)"], true),
         C("security privilege", "Security privilege: entry points.", ["<NAME>"], ["--output"], ["security_info (mode=artifact,type=privilege)"], true),
-        C("security coverage", "Role→Duty→Privilege routes that grant access to an object.", ["<OBJECT>"], ["--type", "--output"], ["security_info (mode=coverage)"], true),
+        C("security coverage", "Role→Duty→Privilege routes that grant access to an object. With --model or --changed: the menu items, data entities and service operations no role reaches, and the missing link.", ["[OBJECT]"], ["--type", "--model", "--changed", "--base", "--repo", "--limit", "--output"], ["security_info (mode=coverage)"], true),
         C("security any", "Any security name: a role, duty or privilege, else the coverage of the object it names. Bare `security <NAME>` runs this.", ["<NAME>"], ["--output"], ["security_info (mode=any)"], true),
         C("labels search", "Search label keys/values; FTS5 is preferred automatically.", ["<QUERY>"], ["--lang", "--limit", "--fts", "--raw-text", "--output"], ["labels (action=search/fts)"], true),
         C("labels resolve", "Resolve @SYS12345-style label tokens across languages; several tokens give one result each.", ["<TOKEN>..."], ["--lang", "--raw-text", "--output"], ["labels (action=resolve)"], true),

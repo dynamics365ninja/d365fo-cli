@@ -18,6 +18,52 @@ was ported from.
 
 ## [Unreleased]
 
+### Compatibility
+
+- **Index schema v25.** The next `d365fo index refresh` reads again every model that owns a role,
+  duty, privilege or service (127 of 186 models on a UDE). Until then `security coverage
+  --model` leaves data entities out and says so.
+- **`security privilege` and `security <name>` now list data entity grants** as entry points of
+  type `DataEntity`. They were not indexed before, so an entity read as granted by nothing.
+- **`get service` and MCP `get_object_info` for a service now list its operations.** The
+  extractor read `<Operations>`, which no AxService file has, so no operation was ever indexed.
+- **MCP `security_info(mode=coverage)` with no `object`** runs the new check, and fails with
+  `BAD_INPUT` when it names no `model` and no `changed` either. It used to answer an empty route
+  list.
+
+### Added — `security coverage --model` and `--changed`: entry points no role reaches
+
+A new menu item, data entity or service operation that no role reaches is a bug a build does not
+catch. Finding it took one `security coverage` call per object and a walk up the hierarchy by
+hand.
+
+- `d365fo security coverage --model <M>` checks every menu item, data entity and service
+  operation of a model. Each must sit in a privilege, the privilege in a duty or directly in a
+  role, and the duty in a role.
+- Each gap names `missingLink`, the first link the index cannot prove: `privilege`, `duty` or
+  `role`, with the privileges and duties it did find. Counts per link cover every gap. `--limit`
+  (default 100, `0` for all) caps the list and sets `truncated`.
+- `--changed [--base <REV>] [--repo <PATH>]` checks only the menu items, data entities and
+  services changed in git, untracked files included. Every operation of a changed service is
+  checked. `--model` with `--changed` keeps one model's changes.
+- Role and duty extensions count. The index now holds what each `AxSecurityRoleExtension` and
+  `AxSecurityDutyExtension` adds (`SecurityExtensionGrants`), and a privilege's data entity
+  grants.
+- `warnings` says what is not seen: roles and assignments made in the database, licence and
+  configuration keys, changed objects of a model that is not indexed, and an index built before
+  v25.
+- An unknown `--model` fails with `MODEL_NOT_FOUND`. An object together with `--model` or
+  `--changed`, or `--type` without an object, fails with `BAD_INPUT`.
+- MCP: `security_info(mode=coverage)` with `model`, or `changed` with `base` and `repo`, and no
+  `object`. Same answer as the CLI.
+
+Measured on a UDE index (186 models): CCTPM 235 entry points, no gap. Foundation 15,594 entry
+points, 811 gaps (609 with no privilege, 77 with no duty, 125 with no role).
+ApplicationFoundation 970, 256 gaps. Each run takes about a second. Three gaps checked against the
+files were real.
+
+Not done: the `routes[]` of `security coverage <OBJECT>` still leave out role and duty extensions.
+
 ## [0.4.0] - 2026-11-30
 
 Shorter CoC and event-handler lists, the whole of `lint` over MCP, `index refresh` that says why

@@ -306,12 +306,20 @@ public static class ToolCatalog
         new Descriptor("security_info", ToolEffect.Read,
             "Security lookup. `mode=artifact` returns a named role/duty/privilege (set `type` = role | duty | privilege, and `name`). " +
             "`mode=coverage` returns which roles → duties → privileges grant access to `object` (set `objectKind`, default Menuitem). " +
+            "`mode=coverage` with no `object` and a `model` (or `changed=true`, with `base` and `repo`) checks that every menu item, " +
+            "data entity and service operation in scope is reachable from a role (role and duty extensions count), and lists " +
+            "each one that is not with `missingLink`: privilege, duty or role. `limit` caps the gaps listed (default 100, 0 = all). " +
             "`mode=any` takes just `name` when you do not know its kind: a role, duty or privilege (in that order), else the coverage " +
             "of the object it names under every entry-point type, menu item and table that secures it.",
             Schema(("mode", "string", true), ("type", "string", false), ("name", "string", false),
-                   ("object", "string", false), ("objectKind", "string", false)),
+                   ("object", "string", false), ("objectKind", "string", false),
+                   ("model", "string", false), ("changed", "boolean", false), ("base", "string", false),
+                   ("repo", "string", false), ("limit", "integer", false)),
             (h, p) => StrOr(p, "mode", "artifact").ToLowerInvariant() switch
             {
+                "coverage" when string.IsNullOrWhiteSpace(StrOrNull(p, "object"))
+                    => h.CheckSecurityCoverage(StrOrNull(p, "model"), Bool(p, "changed"), StrOrNull(p, "base"),
+                                               StrOrNull(p, "repo"), Int(p, "limit", 100)),
                 "coverage" => h.GetSecurity(Str(p, "object"), StrOr(p, "objectKind", "Menuitem")),
                 "any"      => h.ResolveSecurityName(StrOr(p, "name", StrOr(p, "object", ""))),
                 _ => StrOr(p, "type", "role").ToLowerInvariant() switch
