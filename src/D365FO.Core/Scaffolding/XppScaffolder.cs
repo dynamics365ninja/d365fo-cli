@@ -483,6 +483,11 @@ public static class XppScaffolder
                 // its own (XML011, issue #163).
                 new XAttribute(XNamespace.Xmlns + "i", Xsi.NamespaceName),
                 new XElement("Name", entityName),
+                // Without a declaration the entity builds and reads, but its compiled insert,
+                // update and delete never persist a row (ENT001), so every DMF import fails.
+                new XElement("SourceCode",
+                    new XElement("Declaration", new XCData($"public class {entityName} extends common\n{{\n}}")),
+                    new XElement("Methods")),
                 string.IsNullOrEmpty(entityCategory) ? null : new XElement("EntityCategory", entityCategory),
                 new XElement("PublicEntityName", pubEntity),
                 new XElement("PublicCollectionName", pubColl),

@@ -18,6 +18,14 @@ public static class LintRules
         "batch-no-cango", "force-literals", "public-instance-field",
         "cache-lookup-mismatch", "missing-delete-action", "no-alternate-key",
         "interface-method-no-body",
+        AotFileLint.EntityNoDeclaration, AotFileLint.EntityRelationNotWritten, AotFileLint.StagingIndexShape,
+    ];
+
+    /// <summary>The categories that read the AOT files of the models rather than the index.</summary>
+    private static readonly HashSet<string> FileBased =
+    [
+        "interface-method-no-body",
+        AotFileLint.EntityNoDeclaration, AotFileLint.EntityRelationNotWritten, AotFileLint.StagingIndexShape,
     ];
 
     /// <summary>
@@ -51,12 +59,25 @@ public static class LintRules
         MetadataRepository repo, IReadOnlyList<string> categories, bool onlyCustom, ICollection<string>? warnings = null)
     {
         IReadOnlyList<(string Model, string ModelDir)>? modelDirs = null;
-        IReadOnlyList<(string Model, string ModelDir)> ModelDirs(string category)
+        IReadOnlyList<(string Model, string ModelDir)> ModelDirs()
         {
             if (modelDirs is not null) return modelDirs;
             modelDirs = ModelFolders(repo, onlyCustom, out var missing);
-            if (missing.Count > 0) warnings?.Add(NotChecked(category, missing));
+            if (missing.Count > 0) warnings?.Add(NotChecked(categories.Where(FileBased.Contains).ToList(), missing));
             return modelDirs;
+        }
+
+        // The three entity categories share one read of the AxDataEntityView files.
+        AotFileLint.EntityLintResult? entities = null;
+        IReadOnlyList<LintHit> Entities(string category)
+        {
+            if (entities is null)
+            {
+                entities = AotFileLint.DataEntities(ModelDirs(), repo.GetIndexFieldLists);
+                if (entities.StagingNotChecked.Count > 0 && categories.Contains(AotFileLint.StagingIndexShape))
+                    warnings?.Add(StagingNotChecked(entities.StagingNotChecked));
+            }
+            return entities.Hits[category];
         }
 
         var hits = new Dictionary<string, IReadOnlyList<LintHit>>();
@@ -80,7 +101,9 @@ public static class LintRules
                 "cache-lookup-mismatch"    => repo.FindCacheLookupMismatches(onlyCustom),
                 "missing-delete-action"    => repo.FindMissingDeleteActions(onlyCustom),
                 "no-alternate-key"         => repo.FindTablesWithoutAlternateKey(onlyCustom),
-                "interface-method-no-body" => AotFileLint.InterfaceMethodsWithoutBody(ModelDirs(cat)),
+                "interface-method-no-body" => AotFileLint.InterfaceMethodsWithoutBody(ModelDirs()),
+                AotFileLint.EntityNoDeclaration or AotFileLint.EntityRelationNotWritten or AotFileLint.StagingIndexShape
+                    => Entities(cat),
                 _ => throw new ArgumentException($"Unknown lint category '{cat}'.", nameof(categories)),
             };
         }
@@ -107,11 +130,20 @@ public static class LintRules
         return dirs;
     }
 
-    private static string NotChecked(string category, IReadOnlyList<string> models)
+    private static string NotChecked(IReadOnlyList<string> categories, IReadOnlyList<string> models)
+    {
+        var what = categories.Count == 1 ? $"{categories[0]} reads" : $"{string.Join(", ", categories)} read";
+        return $"{what} the AOT files: {models.Count} model(s) have no folder under the configured "
+            + $"packages roots and were not checked ({Sample(models)}). Set D365FO_PACKAGES_PATH or D365FO_CUSTOM_PACKAGES_PATH.";
+    }
+
+    private static string StagingNotChecked(IReadOnlyList<string> pairs)
+        => $"{AotFileLint.StagingIndexShape}: {pairs.Count} staging table(s) named by an entity are not in the index and "
+            + $"were not checked ({Sample(pairs)}). Index the model that holds them.";
+
+    private static string Sample(IReadOnlyList<string> items)
     {
         const int shown = 5;
-        var names = string.Join(", ", models.Take(shown)) + (models.Count > shown ? ", …" : "");
-        return $"{category} reads the AOT files: {models.Count} model(s) have no folder under the configured "
-            + $"packages roots and were not checked ({names}). Set D365FO_PACKAGES_PATH or D365FO_CUSTOM_PACKAGES_PATH.";
+        return string.Join(", ", items.Take(shown)) + (items.Count > shown ? ", …" : "");
     }
 }

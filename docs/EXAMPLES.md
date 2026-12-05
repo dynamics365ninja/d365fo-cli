@@ -191,7 +191,7 @@ d365fo lint --category today-usage,do-insert-update,doc-comment-missing
 d365fo lint --format sarif > lint.sarif
 ```
 
-17 rule categories (see [ARCHITECTURE.md](ARCHITECTURE.md) for the full list):
+20 rule categories (see [ARCHITECTURE.md](ARCHITECTURE.md) for the full list):
 
 | Category | What it finds |
 |---|---|
