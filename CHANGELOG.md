@@ -108,6 +108,9 @@ extension classes) hit the same walls over and over. Each item below is one of t
   `<SourceCode>` right after `<Name>`; only parameter tables had one. Without it the table compiles
   and syncs, but a form using it as a data source could not save. `generate entity` writes the
   same declaration on the `AxDataEntityView`, which had no `<SourceCode>` at all.
+- `generate entity` writes `<Entity>View` (read) and `<Entity>Maintain` (full) privileges beside a
+  public entity (one with a key), as Visual Studio's wizard does: the build failed on a public
+  entity no privilege grants. `--no-privileges` skips them.
 - `modify add-method` on a table without `<SourceCode>` wrote `<Methods>` at the root, which is not
   part of `AxTable`, so Visual Studio dropped the method. Every method edit of a table (`modify
   method`, `add-method`, `remove-method`, `declaration`) now puts a missing declaration and stray
