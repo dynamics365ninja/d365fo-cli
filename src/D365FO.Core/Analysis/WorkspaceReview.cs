@@ -38,9 +38,17 @@ public static class WorkspaceReview
             return NotAGitRepo(start);
         repo = Path.GetFullPath(repo);
 
+        // git reads a revision that starts with '-' as an option (--output=<file> writes a file),
+        // and both revisions come from an MCP caller too.
+        foreach (var rev in new[] { baseRev, headRev })
+            if (rev is not null && rev.StartsWith('-'))
+                return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"'{rev}' is not a revision.",
+                    "Pass a branch, tag or commit.");
+
         var args = new List<string> { "-C", repo, "--no-pager", "diff", "--name-only" };
         args.Add(string.IsNullOrWhiteSpace(baseRev) ? "HEAD" : baseRev);
         if (!string.IsNullOrEmpty(headRev)) args.Add(headRev!);
+        args.Add("--");
 
         var (exit, stdout, stderr) = RunGit(args);
         if (exit != 0)
@@ -76,7 +84,7 @@ public static class WorkspaceReview
         });
     }
 
-    private static ToolResult<object> NotAGitRepo(string path) =>
+    internal static ToolResult<object> NotAGitRepo(string path) =>
         ToolResult<object>.Fail("NOT_A_GIT_REPO", $"{path} is not inside a git work tree.",
             "Pass a repository path (the root, a subfolder or a linked worktree), or run this from inside a git work tree.");
 
@@ -140,21 +148,26 @@ public static class WorkspaceReview
         }
     }
 
-    private static (int Exit, string StdOut, string StdErr) RunGit(IEnumerable<string> args)
+    internal static (int Exit, string StdOut, string StdErr) RunGit(IEnumerable<string> args)
     {
         var psi = new ProcessStartInfo
         {
             FileName = "git",
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            // git writes file content and paths as UTF-8, not in the console code page.
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch git");
+        // Both pipes at once: a warning per file on stderr fills its buffer and blocks git
+        // while stdout is still being read.
+        var se = p.StandardError.ReadToEndAsync();
         var so = p.StandardOutput.ReadToEnd();
-        var se = p.StandardError.ReadToEnd();
         p.WaitForExit();
-        return (p.ExitCode, so, se);
+        return (p.ExitCode, so, se.GetAwaiter().GetResult());
     }
 }

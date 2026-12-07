@@ -231,7 +231,7 @@ public sealed class FindRefsCommand : Command<FindRefsCommand.Settings>
         public bool AllModels { get; init; }
 
         [CommandOption("--structural")]
-        [System.ComponentModel.Description("Where the object is referenced in metadata, from the index with no build: form and query data sources, table relations, field EDTs, EDT and class extends, menu item objects, privilege entry points and grants, extensions, CoC, event handlers, services, reports. --kind filters the referencing kind (Form, Query, MenuItem, Security…), --model the referencing model. Not with --xref, --lines or --all-models. `find where-used` is the same.")]
+        [System.ComponentModel.Description("Where the object is referenced in metadata, from the index with no build: form, query and data entity data sources, table relations (table extensions too), field EDTs and enums, EDT and class extends, menu item objects, privilege entry points and grants, extensions, CoC, event handlers, services, reports. --kind filters the referencing kind (Form, Query, MenuItem, Security…), --model the referencing model. Not with --xref, --lines or --all-models. `find where-used` is the same.")]
         public bool Structural { get; init; }
 
         [CommandOption("--xref")]

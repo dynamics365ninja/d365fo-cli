@@ -10,6 +10,10 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         [CommandOption("--full")]
         [System.ComponentModel.Description("Emit every CLI command. Default emits the compact agent-first surface.")]
         public bool Full { get; init; }
+
+        [CommandOption("-o|--output <FORMAT>")]
+        [System.ComponentModel.Description("Accepted like on every other command; schema output is always JSON.")]
+        public string? Output { get; init; }
     }
 
     /// <summary>
@@ -132,8 +136,8 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("suggest extension", "Recommend CoC/event-handler/AOT-extension strategy.", ["<TARGET>"], ["--kind", "--output"], ["extension_info (mode=strategy)"], true),
         C("validate name", "Check object name against naming conventions.", ["<KIND>", "<NAME>"], ["--prefix", "--output"], ["validate_object_naming"], true),
         C("stats", "Aggregate counters over the index.", [], ["--top", "--output"], ["stats"], true),
-        C("lint", "In-process best-practice gate over the index.", [], ["--category", "--all-models", "--format", "--output"], ["lint"], true),
-        C("schema", "Emit this JSON command manifest.", [], ["--full"], [], true),
+        C("lint", "In-process best-practice gate over the index.", [], ["--category", "--all-models", "--model", "--limit", "--format", "--output"], ["lint"], true),
+        C("schema", "Emit this JSON command manifest.", [], ["--full", "--output"], [], true),
         C("agent-prompt", "Emit the CLI-first LLM system prompt.", [], ["--out"], [], true),
 
         // Unified parity branches (mirror the consolidated MCP tools).
@@ -145,7 +149,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("labels search", "Search label keys/values; FTS5 is preferred automatically.", ["<QUERY>"], ["--lang", "--limit", "--fts", "--raw-text", "--output"], ["labels (action=search/fts)"], true),
         C("labels resolve", "Resolve @SYS12345-style label tokens across languages; several tokens give one result each.", ["<TOKEN>..."], ["--lang", "--raw-text", "--output"], ["labels (action=resolve)"], true),
         C("labels info", "Fetch one label entry by (file, language, key).", ["<FILE_OR_KEY>", "[KEY]"], ["--lang", "--raw-text", "--output"], ["labels (action=info)"], true),
-        C("labels audit", "Audit a model's labels: used but defined nowhere, missing in some of their file's languages, used by nothing.", [], ["--model", "--path", "--check", "--all-models", "--limit", "--output"], ["labels (action=audit)"]),
+        C("labels audit", "Audit a model's labels: used but defined nowhere, missing in some of their file's languages, used by nothing.", [], ["--model", "--path", "--check", "--all-models", "--limit", "--base", "--output"], ["labels (action=audit)"]),
         C("labels create", "Create or update a label entry.", ["<KEY>", "<VALUE>"], ["--file", "--overwrite", "--output"], ["labels (action=create)"], true),
         C("labels update", "Correct the text of a label that already exists — never creates, so a mistyped key is refused rather than added.", ["<KEY>", "<VALUE>"], ["--file", "--install-to", "--lang", "--label-file", "--output"], ["labels (action=update)"], true),
         C("labels rename", "Rename a label key.", ["<OLD>", "<NEW>"], ["--file", "--overwrite", "--output"], ["labels (action=rename)"], true),
@@ -234,7 +238,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
 
         C("analyze completeness", "Cross-check a workspace folder's AOT XML against the index: broken EDT, label and security-role references.", ["<PATH>"], ["--skip-labels", "--skip-edts", "--skip-security", "--output"], ["analyze (mode=completeness)"]),
         C("analyze integration", "Cross-check data entities for OData/DMF readiness.", [], ["--model", "--output"], ["analyze (mode=integration)"]),
-        C("analyze impact", "List downstream consumers of an AOT object.", ["<OBJECT>"], ["--output"], ["analyze (mode=impact)"]),
+        C("analyze impact", "List downstream consumers of an AOT object, or with --git classify a change set: objects, DB sync level, dependents, new entry points without a privilege, new BP suppressions, tests.", ["[OBJECT]"], ["--git", "--repo", "--limit", "--output"], ["analyze (mode=impact)"]),
         C("analyze patterns", "How a scenario is usually done HERE: the APIs that code reaches for, ranked by how many objects use each.", ["<SCENARIO>"], ["--model", "--limit", "--output"], ["analyze (mode=patterns)"]),
         C("analyze implementations", "Who else implements this method, with the signature each declared.", ["<METHOD>"], ["--model", "--limit", "--output"], ["analyze (mode=implementations)"]),
         C("analyze api-usage", "How an API is really reached: constructed, called statically, or declared.", ["<API>"], ["--model", "--limit", "--output"], ["analyze (mode=api-usage)"]),
@@ -254,6 +258,8 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("config show", "Every resolved setting with its source (env, profile:<name>, settings, default).", ["[NAME]"], ["--output"], []),
         C("config use", "Persist the default profile in settings.json.", ["[NAME]"], ["--clear", "--create", "--output"], []),
         C("config current", "The active profile, where it came from, and its index DB.", [], ["--output"], []),
+        C("platform status", "UDE: the newest XPP config (<environment>___<version>.json) against the platform the active profile points at, and the XRef database name. Reads only.", [], ["--output"], []),
+        C("platform bind", "UDE: write D365FO_PACKAGES_PATH, D365FO_BIN_PATH, the model store (custom packages / workspace) and D365FO_XREF_CONNECTIONSTRING of an XPP config into the active profile, plus a version stamp. Keeps every other key. Then run `index refresh --force --prune`.", [], ["--xpp-config", "--dry-run", "--output"], []),
         C("version", "Print version information.", [], ["--output"], []),
         C("update", "Update this installation (npm), or report the step that updates it.", [], ["--check", "--to", "--output"], []),
         C("skills install", "Write this build's agent skills into an X++ repository.", ["<REPOSITORY>"], ["--for", "--dry-run", "--force", "--output"], []),

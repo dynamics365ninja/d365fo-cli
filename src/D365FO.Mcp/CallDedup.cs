@@ -101,6 +101,16 @@ public static class CallDedup
         return true;
     }
 
+    /// <summary>
+    /// Drop every cached answer because the index changed under them: the read-through check
+    /// re-synced a model that was edited outside this server.
+    /// </summary>
+    public static void InvalidateAll()
+    {
+        Interlocked.Increment(ref s_generation);
+        Cache.Clear();
+    }
+
     /// <summary>Test hook.</summary>
     public static void Clear() => Cache.Clear();
 }

@@ -95,6 +95,13 @@ public sealed class DoctorCommand : Command<DoctorCommand.Settings>
             DoctorSeverity.Ok,
             cfg.WorkspacePath ?? "not set (optional — only needed for `generate --out <PATH>` outside Packages).");
 
+        // A UDE moves to a new platform about every two weeks, and a profile still pointing at the old
+        // one reads packages that are gone or soon will be. No row on a machine without XPP configs.
+        if (PlatformCommandSupport.CurrentStatus().DoctorLine() is { } platformLine)
+            Add("platform.xppConfig (UDE platform version)",
+                platformLine.Warn ? DoctorSeverity.Warn : DoctorSeverity.Ok,
+                platformLine.Detail);
+
         Add("index db exists",
             File.Exists(cfg.DatabasePath) ? DoctorSeverity.Ok : DoctorSeverity.Fail,
             File.Exists(cfg.DatabasePath) ? null : "Run 'd365fo index build'.");

@@ -54,7 +54,9 @@ zero for the honest reason: nothing has run.
 **The index is a mirror.** Everything read out of it is as current as the last `index extract` /
 `index refresh` / `index sync`. `get method` and the `analyze` modes read X++ from the
 `SourcePath` the index remembers; an external edit that was not synced is answered confidently
-with yesterday's file.
+with yesterday's file. The MCP server narrows this for custom models: a read re-syncs a custom
+model whose folder changed (read-through freshness, at most once per 10 s). Standard models, and
+one-shot CLI reads without `D365FO_READ_FRESHNESS_CLI=1`, still answer from the last sync.
 
 **The bridge needs Windows and the metadata assemblies.** `modify`, `generate --install-to` and
 `find refs --xref` are the commands that cannot be offline, and they say so rather than degrading.
@@ -73,7 +75,7 @@ read that number as 41 473 problems, and nothing gates on it.
 | | Why |
 |---|---|
 | Entra ID / OAuth for the HTTP transport | An API key matches the deployment this is for — one shared team instance — and an app registration is real operational cost for a shared secret. See [MIGRATION_FROM_MCP.md](MIGRATION_FROM_MCP.md#http-transport--shared-deployment-azure-app-service). |
-| A member-order lint rule | Written, then withdrawn: Microsoft's own shipped files deviate from contract order and the provider reads them back without loss. The reasoning is recorded on `ContractOrderCanonicalizer` so it is not rediscovered and re-added. |
+| A general member-order lint rule | The reader is forward-only, so a late member is dropped, in shipped files too: 38 shipped tables and 38 shipped forms lose a value this way. A rule for every member would flag Microsoft's own files. XML015 covers the one member proven dropped that no shipped file writes late (`AxTable` `OperationalDomain`). The rest is left to `validate metadata`. The reasoning is recorded on `ContractShapeRules` and `ContractOrderCanonicalizer`. |
 | A generics rule in the C#-ism validator | ApplicationSuite ships `private List<str> …;`. A rule here would flag compiling platform code. |
 | Session/SSE MCP transport | `POST /mcp` is one JSON-RPC request per call, which is what the clients this targets use. |
 
