@@ -109,6 +109,9 @@ public static partial class ObjectModifyEngine
 
         /// <summary>Add a datasource to a form.</summary>
         AddDataSource,
+
+        /// <summary>Set a property (Caption, Style, MenuItemName, …) on one control of a form.</summary>
+        SetControlProperty,
     }
 
     /// <summary>
@@ -169,6 +172,13 @@ public static partial class ObjectModifyEngine
 
         /// <summary>Field property to set for <see cref="Operation.SetFieldProperty"/>; the field is <see cref="Member"/>.</summary>
         public string? Property { get; init; }
+
+        /// <summary>
+        /// <see cref="Operation.AddControl"/>: properties written on the new control (Caption, Style,
+        /// Pattern, …), each checked against the control type's AOT contract like
+        /// <see cref="Operation.SetControlProperty"/>.
+        /// </summary>
+        public IReadOnlyDictionary<string, string>? Properties { get; init; }
 
         /// <summary><see cref="Operation.AddControl"/>: name of the container to add into. Defaults to the Design root.</summary>
         public string? Parent { get; init; }
@@ -385,6 +395,8 @@ public static partial class ObjectModifyEngine
 
         // ---- 1. Resolve the owning model, then decide base-vs-extension ----
         var baseModel = request.Model ?? ResolveModel(kind, request.ObjectName, repo);
+        if (kind == "table" && EntityInsteadOfTable(request, repo) is { } entityRefusal)
+            return entityRefusal;
         if (string.IsNullOrWhiteSpace(baseModel))
         {
             return ToolResult<object>.Fail(NotFoundCodeFor(kind),
@@ -447,6 +459,12 @@ public static partial class ObjectModifyEngine
         // instead of reported as applied. A dry run is asked the same question.
         if (LostByTheEdit(client, target!, Canonical(baseline, target!), newXml, warnings) is { } lost)
             return lost;
+
+        // xppc does not run the Visual Studio pattern check, so a form write is the last place a
+        // pattern violation can be seen before the VS build rejects it.
+        if (kind == "form" && !target!.IsExtension
+            && FormPatternRegression(Canonical(baseline, target), newXml, warnings) is { } patternFailure)
+            return patternFailure;
 
         // A dry run stops here: every step has been applied to the in-memory document and
         // validated, and nothing is journaled or written.
@@ -726,6 +744,10 @@ public static partial class ObjectModifyEngine
 
         return request.Operation switch
         {
+            not Operation.AddControl when request.Properties is { Count: > 0 } =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"`properties` only applies to add-control, not {CommandNameFor(request.Operation)}.",
+                    "Set a property of an existing control with control-property."),
             Operation.SetProperty when request.Value is null =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify property`."),
             Operation.AddField when kind != "table" && kind != "dataentityview" =>
@@ -811,6 +833,13 @@ public static partial class ObjectModifyEngine
                     "The property name is required for `modify field-property` (AllowEdit, AllowEditOnCreate, Mandatory, HelpText, …)."),
             Operation.SetFieldProperty when request.Value is null =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify field-property`."),
+            Operation.SetControlProperty when kind != "form" =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify control-property` applies to forms, not {kind}."),
+            Operation.SetControlProperty when string.IsNullOrWhiteSpace(request.Property) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "The property name is required for `modify control-property` (Caption, Style, MenuItemName, …)."),
+            Operation.SetControlProperty when request.Value is null =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify control-property`."),
 
             Operation.RemoveEnumValue when kind != "enum" =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
@@ -930,6 +959,7 @@ public static partial class ObjectModifyEngine
         Operation.RemoveEntryPoint => "remove-entry-point",
         Operation.SetFieldProperty => "field-property",
         Operation.AddDataSource => "add-data-source",
+        Operation.SetControlProperty => "control-property",
         _ => op.ToString(),
     };
 
@@ -1192,6 +1222,7 @@ public static partial class ObjectModifyEngine
             Operation.AddField => AddField(doc, request, repo, warnings),
             Operation.AddEnumValue => AddEnumValue(doc, request),
             Operation.AddControl => AddControl(doc, request, target, repo, warnings, client),
+            Operation.SetControlProperty => SetControlProperty(doc, request, target),
             Operation.AddDataSource => AddDataSource(doc, request, target, repo, warnings, client),
             Operation.AddIndex => AddIndex(doc, request, target, repo),
             Operation.AddRelation => AddRelation(doc, request),
@@ -2461,6 +2492,19 @@ public static partial class ObjectModifyEngine
         if (ControlPlacement(request, parentName, parentType) is { } refusal) return (null, refusal);
 
         var control = FormControlFactory.Create(request.Type!, request.Member, binding);
+        var setProperties = new List<object>();
+        var properties = new Dictionary<string, string>(request.Properties ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+        // A sub-pattern given here brings the properties it requires (FieldsFieldGroups: ColumnsMode=Fill)
+        // unless the caller set them.
+        if (properties.TryGetValue("Pattern", out var subPattern) && FormPatternCatalog.ResolveSubPattern(subPattern)?.RequiredProperties is { } required)
+            foreach (var (property, value) in required)
+                properties.TryAdd(property, value);
+        foreach (var (property, value) in properties)
+        {
+            var (set, failure) = SetControlMember(control, request.Member, property, value);
+            if (failure is not null) return (null, failure);
+            setProperties.Add(set!);
+        }
 
         controls.Attribute(FormControlFactory.Xsi + "nil")?.Remove();
         if (isExtension && container == root)
@@ -2487,7 +2531,141 @@ public static partial class ObjectModifyEngine
             bound = !string.IsNullOrWhiteSpace(request.DataField) || !string.IsNullOrWhiteSpace(request.DataMethod),
             dataSource = binding!.GetValueOrDefault("DataSource"),
             dataMethod = binding!.GetValueOrDefault("DataMethod"),
+            properties = setProperties.Count > 0 ? setProperties : null,
         }, null);
+    }
+
+    /// <summary>
+    /// A table operation on a name that is a data entity, not a table: an entity's fields map
+    /// datasource fields, so the field belongs on the table behind it (and on the staging table),
+    /// not on the entity. Said plainly instead of TABLE_NOT_FOUND.
+    /// </summary>
+    private static ToolResult<object>? EntityInsteadOfTable(ModifyRequest request, MetadataRepository? repo)
+    {
+        if (repo is null) return null;
+        try
+        {
+            if (repo.GetTableDetails(request.ObjectName) is not null) return null;
+            if (repo.GetDataEntity(request.ObjectName) is not { } entity) return null;
+            var staging = entity.Entity.StagingTable;
+            return ToolResult<object>.Fail(D365FoErrorCodes.NotSupportedForEntity,
+                $"'{request.ObjectName}' is a data entity, not a table: `modify {CommandNameFor(request.Operation)}` cannot add to it.",
+                "Add the field to the table the entity reads (`d365fo modify add-field <Table> <Field> --edt <EDT> --extension <Suffix>`)" +
+                (string.IsNullOrWhiteSpace(staging) ? "" : $" and to its staging table {staging} the same way") +
+                $", then map it in a data entity extension (`d365fo generate extension DataEntityView {request.ObjectName}` creates one; " +
+                "the mapped field is added in Visual Studio).");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The setting that turns the form-pattern warnings of a form write into a refusal.</summary>
+    public const string FormPatternEnforceKey = "D365FO_FORM_PATTERN_ENFORCE";
+
+    /// <summary>
+    /// The form-pattern violations <paramref name="after"/> has and <paramref name="before"/> did not,
+    /// as warnings — a form that was already off-pattern is not blamed on this edit. They refuse the
+    /// write only when <see cref="FormPatternEnforceKey"/> is set to <c>true</c> explicitly: a
+    /// pattern is often completed over several calls, and a half-built tab page is a step, not a fault.
+    /// </summary>
+    internal static ToolResult<object>? FormPatternRegression(string before, string after, List<string> warnings)
+    {
+        FormPatternReport old, now;
+        try
+        {
+            old = FormPatternValidator.ValidateXml(before);
+            now = FormPatternValidator.ValidateXml(after);
+        }
+        catch
+        {
+            return null;
+        }
+
+        static string Key(FormPatternViolation v) => $"{v.Rule}|{v.Path}|{v.Excerpt}";
+        var known = old.Violations.Select(Key).ToHashSet(StringComparer.Ordinal);
+        var introduced = now.Violations.Where(v => !known.Contains(Key(v))).ToList();
+        if (introduced.Count == 0) return null;
+
+        var lines = introduced.Select(v => $"form-pattern {v.Rule} ({v.Severity}) at {v.Path}: {v.Excerpt} — {v.Fix}").ToList();
+        var spec = string.IsNullOrWhiteSpace(now.Pattern) ? null
+            : $"`d365fo form-pattern spec {now.Pattern}` shows the structure the pattern expects under each container; " +
+              "`d365fo form-pattern repair <file> --control <name>` fixes one subtree.";
+        string? enforce;
+        try { enforce = D365FoSettings.Resolve(FormPatternEnforceKey); }
+        catch { enforce = null; }
+        if (introduced.Any(v => v.Severity == "error") && string.Equals(enforce?.Trim(), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return ToolResult<object>.Fail("FORM_PATTERN_VIOLATION",
+                $"The edit breaks the form's pattern ({now.Pattern}); nothing was written:\n" + string.Join("\n", lines),
+                spec ?? "Unset D365FO_FORM_PATTERN_ENFORCE to write it anyway and finish the structure in later calls.");
+        }
+
+        warnings.AddRange(lines);
+        if (spec is not null) warnings.Add(spec);
+        return null;
+    }
+
+    /// <summary>Set one property on an existing control of the form (or of the form extension's own controls).</summary>
+    private static (object?, ToolResult<object>?) SetControlProperty(XDocument doc, ModifyRequest request, WriteTarget target)
+    {
+        var control = FindFormControl(doc.Root!, request.Member);
+        if (control is null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.ControlNotFound,
+                $"Control '{request.Member}' was not found on {target.Name}.",
+                target.IsExtension
+                    ? "Only controls the extension adds can be changed here; a base control's property is changed in Visual Studio."
+                    : $"`d365fo get form {request.ObjectName}` lists the form's controls."));
+        }
+        return SetControlMember(control, request.Member, request.Property!, request.Value!);
+    }
+
+    /// <summary>
+    /// Set <paramref name="property"/> on <paramref name="control"/>, checked against the AOT contract
+    /// of the control's type (an AxFormButtonControl has Text and no DataField), with enum values
+    /// checked and normalised.
+    /// </summary>
+    private static (object?, ToolResult<object>?) SetControlMember(XElement control, string controlName, string property, string value)
+    {
+        var axType = control.Attribute(FormControlFactory.Xsi + "type")?.Value;
+        var contract = MetadataContracts.ForElement(control.Name.LocalName, axType);
+        if (contract is null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"Control '{controlName}' ({axType ?? control.Name.LocalName}) has no known AOT contract, so '{property}' cannot be checked."));
+        }
+
+        var member = contract.Members.FirstOrDefault(m => string.Equals(m, property, StringComparison.OrdinalIgnoreCase));
+        if (member is null || member is "Name" or "Controls" or "Methods")
+            return (null, UnknownProperty(new[] { contract }, new[] { $"{controlName} ({contract.Name})" }, property));
+        if (MetadataContracts.MemberContract(contract, member) is not null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"{contract.Name}.{member} holds child elements, not a value."));
+        }
+
+        if (MetadataContracts.EnumForMember(contract, member) is { } enumName
+            && MetadataContracts.EnumValues(enumName) is { Count: > 0 } allowed)
+        {
+            var trimmed = value.Trim();
+            if (enumName == "NoYes" && bool.TryParse(trimmed, out var flag)) trimmed = flag ? "Yes" : "No";
+            var match = allowed.FirstOrDefault(v => string.Equals(v, trimmed, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"'{value}' is not a value of {enumName}, which {contract.Name}.{member} takes.",
+                    $"Use one of: {string.Join(", ", allowed)}."));
+            }
+            value = match;
+        }
+
+        var existing = control.Elements().FirstOrDefault(e => e.Name.LocalName == member);
+        var oldValue = existing?.Value;
+        if (existing is not null) existing.SetValue(value);
+        else control.Add(new XElement(control.Name.Namespace + member, value));
+        return (new { control = controlName, property = member, oldValue, newValue = value }, null);
     }
 
     /// <summary>
@@ -2568,6 +2746,7 @@ public static partial class ObjectModifyEngine
         Operation.AddControl => $"modify add-control {request.ObjectName} {request.Member}",
         Operation.SetFieldProperty => $"modify field-property {request.ObjectName} {request.Member} {request.Property}",
         Operation.AddDataSource => $"modify add-data-source {request.ObjectName} {request.Member}",
+        Operation.SetControlProperty => $"modify control-property {request.ObjectName} {request.Member} {request.Property}",
         _ => $"modify {kind} {request.ObjectName}",
     };
 

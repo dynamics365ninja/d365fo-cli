@@ -28,6 +28,10 @@ public sealed class RepairFormPatternCommand : Command<RepairFormPatternCommand.
         [System.ComponentModel.Description("Pattern to repair against. Required to adopt a form that declares none; overrides the declared pattern otherwise.")]
         public string? Pattern { get; init; }
 
+        [CommandOption("--control <NAME>")]
+        [System.ComponentModel.Description("Repair only the subtree of this control (e.g. one TabPage); nothing outside it, Design properties included, is changed.")]
+        public string? Control { get; init; }
+
         [CommandOption("--apply")]
         [System.ComponentModel.Description("Write the repaired XML back over FILE (a .bak copy is kept). Default: dry-run.")]
         public bool Apply { get; init; }
@@ -46,7 +50,7 @@ public sealed class RepairFormPatternCommand : Command<RepairFormPatternCommand.
             return RenderHelpers.Render(kind, ToolResult<object>.Fail("INPUT_NOT_FOUND", error,
                 "Pass a file path or pipe XML via stdin: `cat MyForm.xml | d365fo form-pattern repair`."));
 
-        var result = FormPatternRepairer.Repair(xml!, settings.Pattern);
+        var result = FormPatternRepairer.Repair(xml!, settings.Pattern, settings.Control);
 
         // --apply needs a real file to overwrite; stdin has nowhere to write back to.
         string? written = null;

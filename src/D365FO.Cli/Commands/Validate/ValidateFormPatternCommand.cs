@@ -8,7 +8,7 @@ namespace D365FO.Cli.Commands.Validate;
 /// <summary>
 /// Structural form-pattern validator over AxForm XML — the unified MCP
 /// <c>object_patterns</c> tool's <c>domain=form, action=validate</c>. Checks the Design tree against the
-/// curated pattern catalog (FP001-FP010); requires no index and no VM.
+/// curated pattern catalog (FP001-FP011); requires no index and no VM.
 /// Exit codes: 0 = clean (or warnings only), 1 = command failure, 2 = errors found.
 /// </summary>
 public sealed class ValidateFormPatternCommand : Command<ValidateFormPatternCommand.Settings>

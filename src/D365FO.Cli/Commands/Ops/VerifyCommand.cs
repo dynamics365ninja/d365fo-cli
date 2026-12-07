@@ -33,6 +33,10 @@ public sealed class VerifyCommand : Command<VerifyCommand.Settings>
         [System.ComponentModel.Description("Folder (searched recursively) or .sln holding the model's .rnrproj files, for projects kept apart from the model folder. Every project whose <Model> is this model is read, so objects in no project, in several, and projects missing from the solution are reported.")]
         public string? Projects { get; init; }
 
+        [CommandOption("--changed")]
+        [System.ComponentModel.Description("Judge only the model's objects changed against HEAD or untracked (git): with one project per ticket, does the ticket's project (--projects <its folder>) list everything the ticket changed? Entries whose file is gone are still reported.")]
+        public bool Changed { get; init; }
+
         [CommandOption("--fix")]
         [System.ComponentModel.Description("Add every UNREGISTERED object to the project named by --project, keeping the file's own layout, then check again. Nothing else is changed.")]
         public bool Fix { get; init; }
@@ -74,7 +78,7 @@ public sealed class VerifyCommand : Command<VerifyCommand.Settings>
 
         var result = ProjectVerifier.Verify(folder!, settings.Expect,
             string.IsNullOrWhiteSpace(settings.Projects) ? null : settings.Projects,
-            settings.Fix ? settings.Project : null);
+            settings.Fix ? settings.Project : null, settings.Changed);
         var rc = RenderHelpers.Render(kind, result);
 
         // A disagreement is a finding, not a failure of the command — but it must not read as

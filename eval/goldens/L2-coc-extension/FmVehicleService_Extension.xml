@@ -2,18 +2,21 @@
 <AxClass>
   <Name>FmVehicleService_Extension</Name>
   <SourceCode>
-    <Declaration><![CDATA[[ExtensionOf(classStr(FmVehicleService))]
+    <Declaration><![CDATA[/// <summary>
+/// Chain of Command extension of FmVehicleService.
+/// </summary>
+[ExtensionOf(classStr(FmVehicleService))]
 final class FmVehicleService_Extension
 {
 }]]></Declaration>
     <Methods>
       <Method>
         <Name>run</Name>
-        <Source><![CDATA[public void run()
-{
-    next run();
-    // extension logic here
-}
+        <Source><![CDATA[    public void run()
+    {
+        next run();
+        // extension logic here
+    }
 ]]></Source>
       </Method>
     </Methods>

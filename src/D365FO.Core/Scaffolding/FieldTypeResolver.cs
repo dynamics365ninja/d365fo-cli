@@ -70,6 +70,18 @@ public sealed class FieldTypeResolver
         return resolved;
     }
 
+    /// <summary>
+    /// The base enum behind the enum EDT <paramref name="edt"/> (NoYesId → NoYes), or null. Visual
+    /// Studio writes it as the field's <c>EnumType</c> next to the EDT; without it the field is
+    /// BPErrorTableFieldNotDefinedUsingType.
+    /// </summary>
+    public string? EnumType(string edt)
+    {
+        if (string.IsNullOrWhiteSpace(edt) || _repo is null) return null;
+        try { return _repo.GetEdtEnumType(edt); }
+        catch { return null; }
+    }
+
     /// <summary>The names <see cref="Resolve"/> could not type from the index, in first-seen order.</summary>
     public IReadOnlyList<string> Unresolved => _unresolved;
 

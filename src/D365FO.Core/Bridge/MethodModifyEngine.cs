@@ -31,7 +31,7 @@ namespace D365FO.Core.Bridge;
 /// rather than falling back to CDATA string-replacement, which is exactly the failure mode
 /// this command replaces (see docs/MIGRATION_FROM_MCP.md).
 /// </summary>
-public static class MethodModifyEngine
+public static partial class MethodModifyEngine
 {
     private static readonly IReadOnlyDictionary<string, string> SupportedKinds =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -135,6 +135,7 @@ public static class MethodModifyEngine
         // ---- 2-3. Read the live object via the bridge, then locate the target method ----
         var (xml, doc, readFailure) = ReadLive(client, kind, request.ObjectName);
         if (readFailure is not null) return readFailure;
+        var shapeRepair = RepairTableSourceCode(kind, doc!.Root!, request.ObjectName);
 
         var methodsContainer = LocateMethodsContainer(doc!.Root);
         if (methodsContainer is null)
@@ -182,12 +183,17 @@ public static class MethodModifyEngine
         }
         else
         {
-            newSource = request.NewSource!;
+            newSource = IndentForStorage(request.NewSource!);
         }
 
         // ---- 4. Grounding + fail-closed validation gate ----
         var warnings = new List<string>();
-        var (grounding, gateFailure) = CheckGrounding(request, repo, warnings);
+        if (shapeRepair is not null) warnings.Add(shapeRepair);
+        var siblings = methodsContainer.Elements()
+            .Where(e => e.Name.LocalName == "Method")
+            .Select(e => Local(e, "Name") ?? string.Empty)
+            .ToList();
+        var (grounding, gateFailure) = CheckGrounding(request, repo, warnings, oldBody, siblings);
         if (gateFailure is not null) return gateFailure;
 
         // ---- 5. Structured replace: only the <Source> CDATA of the matched <Method> ----
@@ -309,6 +315,7 @@ public static class MethodModifyEngine
         if (readFailure is not null) return readFailure;
 
         var root = doc!.Root!;
+        var shapeRepair = RepairTableSourceCode(kind, root, request.ObjectName);
         var container = LocateMethodsContainer(root);
         var existing = container?.Elements()
             .Where(e => e.Name.LocalName == "Method")
@@ -323,26 +330,30 @@ public static class MethodModifyEngine
 
         // ---- 3. Grounding + fail-closed validation gate (the same one `modify method` runs) ----
         var warnings = new List<string>();
+        if (shapeRepair is not null) warnings.Add(shapeRepair);
         var (grounding, gateFailure) = CheckGrounding(
             new ModifyRequest(kind, request.ObjectName, request.MethodName, null, model, request.GroundingToken, request.Source),
-            repo, warnings);
+            repo, warnings, oldCode: null,
+            ownMembers: (container?.Elements()
+                    .Where(e => e.Name.LocalName == "Method")
+                    .Select(e => Local(e, "Name") ?? string.Empty) ?? Enumerable.Empty<string>())
+                .Append(request.MethodName).ToList());
         if (gateFailure is not null) return gateFailure;
 
         // ---- 4. Append one <Method>; create <Methods> only when the object has none ----
         var createdContainer = false;
         if (container is null)
         {
-            var parent = kind == "table"
-                ? root
-                : root.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode")
-                  ?? AddChild(root, "SourceCode");
+            var parent = root.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode")
+                         ?? AddChild(root, "SourceCode");
             container = AddChild(parent, "Methods");
             createdContainer = true;
         }
         var ns = container.Name.Namespace;
+        var storedSource = IndentForStorage(request.Source);
         container.Add(new XElement(ns + "Method",
             new XElement(ns + "Name", request.MethodName),
-            new XElement(ns + "Source", new XCData(request.Source))));
+            new XElement(ns + "Source", new XCData(storedSource))));
 
         // A container appended after a later-ordered sibling is dropped by the AOT reader;
         // ObjectModifyEngine canonicalises for the same reason.
@@ -370,7 +381,7 @@ public static class MethodModifyEngine
             source = "bridge",
             mode = "add",
             isStatic = AotMethodSourceRules.DeclaresStatic(request.Source),
-            newBody = request.Source,
+            newBody = storedSource,
             grounding,
         }, warnings);
     }
@@ -491,6 +502,43 @@ public static class MethodModifyEngine
         }
     }
 
+    /// <summary>
+    /// Give a table the <c>SourceCode</c> block Visual Studio writes on every table: right after
+    /// <c>Name</c>, its class declaration first and its methods inside. A table without the
+    /// declaration compiles but its own methods misbehave at runtime (a form cannot save it), and
+    /// a <c>Methods</c> element at the root is not part of <c>AxTable</c>, so the AOT reader drops it.
+    /// Returns a warning naming what was repaired, or null when the table already had both.
+    /// </summary>
+    /// <param name="kind">The object kind; only <c>table</c> is touched.</param>
+    /// <param name="root">The object's root element.</param>
+    /// <param name="tableName">The table's name, for the declaration.</param>
+    internal static string? RepairTableSourceCode(string kind, XElement root, string tableName)
+    {
+        if (kind != "table") return null;
+        var ns = root.Name.Namespace;
+        var repaired = new List<string>();
+        var sourceCode = root.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode");
+        if (sourceCode is null)
+        {
+            sourceCode = new XElement(ns + "SourceCode");
+            if (root.Elements().FirstOrDefault(e => e.Name.LocalName == "Name") is { } name) name.AddAfterSelf(sourceCode);
+            else root.AddFirst(sourceCode);
+        }
+        if (!sourceCode.Elements().Any(e => e.Name.LocalName == "Declaration"))
+        {
+            sourceCode.AddFirst(new XElement(ns + "Declaration", new XCData($"public class {tableName} extends common\n{{\n}}\n")));
+            repaired.Add($"added its class declaration `public class {tableName} extends common`");
+        }
+        if (root.Elements().FirstOrDefault(e => e.Name.LocalName == "Methods") is { } stray)
+        {
+            stray.Remove();
+            if (sourceCode.Elements().FirstOrDefault(e => e.Name.LocalName == "Methods") is { } inner) inner.Add(stray.Elements());
+            else sourceCode.Add(stray);
+            repaired.Add("moved its methods into <SourceCode>, where Visual Studio reads them");
+        }
+        return repaired.Count == 0 ? null : $"Table '{tableName}' was not in Visual Studio's shape; " + string.Join(" and ", repaired) + ".";
+    }
+
     /// <summary>Write the edited object back through the bridge's <c>updateObject</c>; null on success.</summary>
     private static ToolResult<object>? WriteBack(BridgeClient client, string kind, string objectName, string model, string newXml)
     {
@@ -528,14 +576,39 @@ public static class MethodModifyEngine
     }
 
     /// <summary>
+    /// A method as Visual Studio stores it: declaration in column 5, body in column 9. A source
+    /// written flush left (every line starting in column 1 at its outermost level) is shifted by
+    /// four spaces; one that is already indented, or holds a verbatim string that a shift would
+    /// change, is kept as given. Otherwise the written method fails BPIndentationError.
+    /// </summary>
+    /// <param name="source">The method source as the caller gave it.</param>
+    internal static string IndentForStorage(string source)
+    {
+        if (source.Contains("@\"", StringComparison.Ordinal)) return source;
+        // Each line keeps its own ending, so a source mixing LF and CRLF is shifted on every line.
+        var lines = System.Text.RegularExpressions.Regex.Split(source, "(?<=\n)");
+        var code = lines.Where(l => l.Trim().Length > 0).ToList();
+        if (code.Count == 0 || code.All(l => l[0] is ' ' or '\t')) return source;
+        return string.Concat(lines.Select(l => l.Trim().Length == 0 ? l : "    " + l));
+    }
+
+    /// <summary>
     /// Grounding token (opt-in enforcement, same convention as
     /// <c>D365FO.Cli.Commands.Generate.GroundingGate</c>) plus an <b>unconditional</b>
     /// reference/BP validation gate — acceptance criteria for #112 requires the write
     /// to be blocked on validation failure regardless of D365FO_GROUNDING_ENFORCE,
     /// since this mutates a live, already-shipped object rather than a scaffold file.
     /// </summary>
+    /// <param name="request">The edit: object, method, and the new body or source.</param>
+    /// <param name="repo">Index the references are resolved against; null skips the self-check.</param>
+    /// <param name="warnings">Receives every non-blocking finding.</param>
+    /// <param name="oldCode">The method's source before the edit: a reference it already made is
+    /// reported as a warning, not a block, because the edit did not introduce it.</param>
+    /// <param name="ownMembers">Methods the object has, plus the one being added, so a call to
+    /// itself or to a sibling added since the last index refresh is not "unknown".</param>
     private static (object Grounding, ToolResult<object>? Failure) CheckGrounding(
-        ModifyRequest request, MetadataRepository? repo, List<string> warnings)
+        ModifyRequest request, MetadataRepository? repo, List<string> warnings,
+        string? oldCode = null, IReadOnlyCollection<string>? ownMembers = null)
     {
         int refErrors = 0, refWarnings = 0, bpErrors = 0, bpWarnings = 0, verified = 0;
         var violationDetails = new List<string>();
@@ -545,12 +618,18 @@ public static class MethodModifyEngine
             try
             {
                 var code = (string.IsNullOrWhiteSpace(request.NewBody) ? request.NewSource : request.NewBody) ?? string.Empty;
-                var resolved = ReferenceResolver.Resolve(code, repo);
+                var resolved = ReferenceResolver.Resolve(code, repo, request.ObjectName, ownMembers);
                 verified = resolved.VerifiedCount;
+                var inherited = string.IsNullOrWhiteSpace(oldCode)
+                    ? new HashSet<(string, string)>()
+                    : ReferenceResolver.Resolve(oldCode, repo, request.ObjectName, ownMembers).Violations
+                        .Select(v => (v.Kind, v.Identifier.ToLowerInvariant())).ToHashSet();
                 foreach (var v in resolved.Violations)
                 {
-                    if (v.Severity == "error") refErrors++; else refWarnings++;
-                    violationDetails.Add($"[{v.Kind}] line {v.Line}: {v.Identifier} — {v.Detail}");
+                    var preExisting = inherited.Contains((v.Kind, v.Identifier.ToLowerInvariant()));
+                    if (v.Severity == "error" && !preExisting) refErrors++; else refWarnings++;
+                    violationDetails.Add($"[{v.Kind}] line {v.Line}: {v.Identifier} — {v.Detail}"
+                        + (preExisting ? " (already in the old source, not introduced by this edit)" : string.Empty));
                 }
 
                 var stats = repo.HasPropertyStats() ? repo : (IPropertyStatsProvider?)null;

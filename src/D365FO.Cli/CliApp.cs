@@ -293,10 +293,14 @@ public static class CliApp
                 b.SetDescription("Structured, live edits to existing AOT objects via D365FO.Bridge (Windows VM). No on-disk fallback. Writes outside D365FO_CUSTOM_MODELS are redirected to an extension. Every edit is journaled for `d365fo undo`.");
                 b.AddCommand<ModifyMethodCommand>("method").WithDescription("Replace the body of an existing method on a class/table/edt/form/data entity.");
                 b.AddCommand<ModifyAddMethodCommand>("add-method").WithDescription("Add a new instance or static method to a class/table/form/data entity in a custom model.");
+                b.AddCommand<ModifyDeclarationCommand>("declaration").WithDescription("Replace the declaration (doc comment, attributes, header, member variables) of a class/table/form, validated like a method edit.");
+                b.AddCommand<ModifyRemoveMethodCommand>("remove-method").WithDescription("Remove a method from a class/table/form in a custom model.");
+                b.AddCommand<ModifyRenameCommand>("rename").WithDescription("Rename a class in a custom model (file, name and self-references); lists the objects that still use the old name.");
                 b.AddCommand<ModifyPropertyCommand>("property").WithDescription("Set a property (Label, ConfigurationKey, TableGroup, …) on a live object.");
                 b.AddCommand<ModifyAddFieldCommand>("add-field").WithDescription("Add a field to a live table — concrete AxTableField subtype resolved from the EDT — or a mapped or virtual field to a live data entity.");
                 b.AddCommand<ModifyAddEnumValueCommand>("add-enum-value").WithDescription("Add a value to a live base enum; numbered after the highest value unless the enum is positional (UseEnumValue=No).");
                 b.AddCommand<ModifyAddControlCommand>("add-control").WithDescription("Add a control to a live form's design, optionally bound to a datasource field or display method.");
+                b.AddCommand<ModifyControlPropertyCommand>("control-property").WithDescription("Set a property (Caption, Style, Pattern, MenuItemName, …) on one control of a live form, checked against the control type's AOT contract.");
                 b.AddCommand<ModifyAddDataSourceCommand>("add-data-source").WithDescription("Add a datasource to a live form, optionally joined to an existing one.");
                 b.AddCommand<ModifyAddIndexCommand>("add-index").WithDescription("Add an index to a live table; unique unless --allow-duplicates.");
                 b.AddCommand<ModifyAddRelationCommand>("add-relation").WithDescription("Add a foreign-key relation to a live table.");
@@ -356,6 +360,13 @@ public static class CliApp
                 b.AddCommand<DaemonStopCommand>("stop").WithDescription("Stop the running daemon.");
                 b.AddCommand<DaemonStatusCommand>("status").WithDescription("Report daemon status.");
                 b.AddCommand<DaemonWarmupCommand>("warmup").WithDescription("Pre-warm the SQLite page cache for faster first queries.");
+            });
+
+            cfg.AddBranch("project", b =>
+            {
+                b.SetDescription("Visual Studio project (.rnrproj) items.");
+                b.AddCommand<D365FO.Cli.Commands.Ops.ProjectAddCommand>("add").WithDescription("List an existing object in a project (Content + Link + Folder entries), once.");
+                b.AddCommand<D365FO.Cli.Commands.Ops.ProjectRemoveCommand>("remove").WithDescription("Take an object out of a project; its file is not touched.");
             });
 
             cfg.AddCommand<D365FO.Cli.Commands.Journal.UndoCommand>("undo").WithDescription("Revert the last N modification-journal entries (create removed, update/delete restored to their exact pre-image).");

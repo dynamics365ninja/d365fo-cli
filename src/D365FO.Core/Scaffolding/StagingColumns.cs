@@ -45,6 +45,24 @@ public static class StagingColumns
         return columns;
     }
 
+    /// <summary>
+    /// The table's <c>TitleField1</c> / <c>TitleField2</c>, which the VS entity wizard gives the
+    /// staging table through the entity fields that map them; nulls when unset or unreadable.
+    /// </summary>
+    public static string?[] TitleFieldsFromTableFile(string? tablePath)
+    {
+        if (string.IsNullOrWhiteSpace(tablePath) || !File.Exists(tablePath)) return [null, null];
+        try
+        {
+            var root = XDocument.Load(tablePath).Root;
+            return root is null ? [null, null] : [Child(root, "TitleField1"), Child(root, "TitleField2")];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            return [null, null];
+        }
+    }
+
     private static string? Child(XElement parent, string name)
         => parent.Elements().FirstOrDefault(e => e.Name.LocalName == name)?.Value is { Length: > 0 } value ? value : null;
 }

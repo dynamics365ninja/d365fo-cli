@@ -1,4 +1,4 @@
-using D365FO.Core.Index;
+﻿using D365FO.Core.Index;
 using Xunit;
 
 namespace D365FO.Core.Tests;
@@ -44,6 +44,66 @@ public class LintRuleTests : IDisposable
             MenuItems: Array.Empty<D365FO.Core.Index.ExtractedMenuItem>(),
             CocExtensions: Array.Empty<D365FO.Core.Index.ExtractedCoc>(),
             Labels: Array.Empty<D365FO.Core.Index.ExtractedLabel>());
+
+    // ---- --model / --object filters ----
+
+    [Fact]
+    public void Lint_findings_are_filtered_by_model_and_object()
+    {
+        var hits = new Dictionary<string, IReadOnlyList<LintHit>>
+        {
+            ["today-usage"] = new[]
+            {
+                new LintHit("FABHelper::run", "FAB", null),
+                new LintHit("FABOther::run", "FAB", null),
+                new LintHit("ContosoHelper::run", "Contoso", null),
+            },
+            ["string-without-edt"] = new[] { new LintHit("FABTable.Note", "FAB", null) },
+        };
+
+        var byModel = D365FO.Core.Analysis.LintRules.Filter(hits, "FAB", null);
+        var byObject = D365FO.Core.Analysis.LintRules.Filter(hits, null, new[] { "fabhelper", "FABTable" });
+
+        Assert.Equal(2, byModel["today-usage"].Count);
+        Assert.Equal(new[] { "FABHelper::run" }, byObject["today-usage"].Select(h => h.TargetName));
+        Assert.Single(byObject["string-without-edt"]);
+    }
+
+    // ---- cache-lookup-mismatch ----
+
+    [Fact]
+    public void CacheLookup_is_judged_against_the_table_group()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"d365fo-lint-tables-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string Table(string name, string group)
+            {
+                var path = Path.Combine(dir, name + ".xml");
+                File.WriteAllText(path, $"<AxTable><Name>{name}</Name><TableGroup>{group}</TableGroup><Fields /></AxTable>");
+                return path;
+            }
+
+            ApplyBatch(MinimalBatch("ModelA", Array.Empty<D365FO.Core.Index.ExtractedClass>(), new[]
+            {
+                new D365FO.Core.Index.ExtractedTable("ConParameters", null, Table("ConParameters", "Parameter"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()) { CacheLookup = "Found" },
+                new D365FO.Core.Index.ExtractedTable("ConGroup", null, Table("ConGroup", "Group"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()) { CacheLookup = "EntireTable" },
+                new D365FO.Core.Index.ExtractedTable("ConTrans", null, Table("ConTrans", "Transaction"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()) { CacheLookup = "EntireTable" },
+                new D365FO.Core.Index.ExtractedTable("ConTransFound", null, Table("ConTransFound", "Transaction"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()) { CacheLookup = "Found" },
+            }));
+
+            var hits = _repo.FindCacheLookupMismatches();
+
+            var hit = Assert.Single(hits);
+            Assert.Equal("ConTrans", hit.TargetName);
+            Assert.Contains("TableGroup Transaction", hit.Detail);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
 
     // ---- 4.1 insert-in-loop ----
 

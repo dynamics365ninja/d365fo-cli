@@ -1,6 +1,12 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
   <Name>ConFmVehicleSummaryDPTmp</Name>
+  <SourceCode>
+    <Declaration><![CDATA[public class ConFmVehicleSummaryDPTmp extends common
+{
+}
+]]></Declaration>
+  </SourceCode>
   <ClusteredIndex>PrimaryIdx</ClusteredIndex>
   <TableType>TempDB</TableType>
   <FieldGroups>

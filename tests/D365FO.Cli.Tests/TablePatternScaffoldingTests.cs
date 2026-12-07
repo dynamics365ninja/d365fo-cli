@@ -1,4 +1,4 @@
-using System.Linq;
+﻿using System.Linq;
 using D365FO.Core.Scaffolding;
 
 namespace D365FO.Cli.Tests;
@@ -54,6 +54,34 @@ public class TablePatternScaffoldingTests
     {
         Assert.True(TablePatternNormalizer.TryNormalizeStorage(input, out var actual, out _));
         Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void A_group_table_key_is_not_editable_after_create()
+    {
+        var doc = XppScaffolder.Table("FmVehicleGroup", fields: new[]
+        {
+            new TableFieldSpec("VehicleGroupId", "SysGroup", null, true),
+            new TableFieldSpec("Description", "Description", null, false),
+        }, pattern: TablePattern.Group);
+
+        string? AllowEdit(string field) => (string?)doc.Root!.Element("Fields")!.Elements("AxTableField")
+            .Single(f => (string?)f.Element("Name") == field).Element("AllowEdit");
+        Assert.Equal("No", AllowEdit("VehicleGroupId"));
+        Assert.Null(AllowEdit("Description"));
+    }
+
+    [Theory]
+    [InlineData("FABActive", "NoYesId", null, "NoYes")]        // known without an index
+    [InlineData("FABStatus", "FABStatusId", "FABStatus", "FABStatus")] // read from the index
+    public void An_enum_edt_field_names_its_enum(string field, string edt, string? indexed, string expected)
+    {
+        var doc = XppScaffolder.Table("FmVehicle", fields: new[] { new TableFieldSpec(field, edt, null, false) },
+            edtBaseTypeResolver: _ => "Enum", edtEnumTypeResolver: _ => indexed);
+
+        var el = doc.Root!.Element("Fields")!.Elements("AxTableField").Single();
+        Assert.Equal(edt, (string?)el.Element("ExtendedDataType"));
+        Assert.Equal(expected, (string?)el.Element("EnumType"));
     }
 
     [Fact]
@@ -379,5 +407,67 @@ public class TablePatternScaffoldingTests
         var doc = XppScaffolder.Table("FmThing", pattern: TablePattern.Main);
         Assert.Null(doc.Root!.Element("ConfigurationKey"));
         Assert.Null(doc.Root!.Element("FormRef"));
+    }
+    // ---- parameter and group tables (D1/D2) -------------------------------------
+
+    private static string? Prop(System.Xml.Linq.XDocument doc, string name) => doc.Root!.Element(name)?.Value;
+
+    [Fact]
+    public void Parameter_table_is_cached_keyed_and_finds_its_row()
+    {
+        var doc = D365FO.Core.Scaffolding.XppScaffolder.Table("ConParameters", "@Con:Params",
+            new[] { new D365FO.Core.Scaffolding.TableFieldSpec("ConvertToShipDate", "NoYesId", null, false) },
+            D365FO.Core.Scaffolding.TablePattern.Parameter);
+
+        Assert.Equal("Found", Prop(doc, "CacheLookup"));
+        Assert.Equal("PrimaryIdx", Prop(doc, "PrimaryIndex"));
+        Assert.Equal("PrimaryIdx", Prop(doc, "ReplacementKey"));
+
+        var key = doc.Descendants("AxTableField").First();
+        Assert.Equal("Key", key.Element("Name")!.Value);
+        Assert.Equal("No", key.Element("AllowEdit")!.Value);
+        Assert.Equal("No", key.Element("AllowEditOnCreate")!.Value);
+        Assert.Equal("No", key.Element("Visible")!.Value);
+        Assert.Null(key.Element("Mandatory"));
+        Assert.Equal("Key", doc.Descendants("AxTableIndex").Single().Descendants("DataField").Single().Value);
+
+        foreach (var group in new[] { "General", "Overview" })
+        {
+            var fields = doc.Descendants("AxTableFieldGroup").Single(g => g.Element("Name")!.Value == group)
+                .Descendants("DataField").Select(f => f.Value).ToList();
+            Assert.Equal(new[] { "ConvertToShipDate" }, fields);
+        }
+
+        var find = doc.Descendants("Method").Single(m => m.Element("Name")!.Value == "find").Element("Source")!.Value;
+        Assert.Contains("public static ConParameters find(boolean _forupdate = false)", find);
+        Assert.Contains("Company::createParameter(parameter);", find);
+    }
+
+    [Fact]
+    public void Group_table_is_cached_titled_and_keyed()
+    {
+        var doc = D365FO.Core.Scaffolding.XppScaffolder.Table("ConGroup", null, null, D365FO.Core.Scaffolding.TablePattern.Group);
+
+        Assert.Equal("Found", Prop(doc, "CacheLookup"));
+        Assert.Equal("GroupId", Prop(doc, "TitleField1"));
+        Assert.Equal("Description", Prop(doc, "TitleField2"));
+        Assert.Equal("PrimaryIdx", Prop(doc, "PrimaryIndex"));
+        Assert.Equal("PrimaryIdx", Prop(doc, "ReplacementKey"));
+    }
+
+    [Fact]
+    public void A_caller_group_named_General_replaces_the_built_in_one()
+    {
+        var doc = D365FO.Core.Scaffolding.XppScaffolder.Table("ConVehicle", null,
+            new[]
+            {
+                new D365FO.Core.Scaffolding.TableFieldSpec("Plate", "Name", null, true),
+                new D365FO.Core.Scaffolding.TableFieldSpec("Notes", "Notes", null, false),
+            },
+            D365FO.Core.Scaffolding.TablePattern.Main,
+            fieldGroups: new[] { new D365FO.Core.Scaffolding.TableFieldGroupSpec("General", new[] { "Notes" }) });
+
+        var general = Assert.Single(doc.Descendants("AxTableFieldGroup"), g => g.Element("Name")!.Value == "General");
+        Assert.Equal(new[] { "Notes" }, general.Descendants("DataField").Select(f => f.Value));
     }
 }

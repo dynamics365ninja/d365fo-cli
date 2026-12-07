@@ -249,6 +249,15 @@ public sealed class ModifyBatchCommand : Command<ModifyBatchCommand.Settings>
         // Steps that name their objects: one process and one bridge for all of them (#268).
         MetadataRepository? repo = null;
         try { repo = RepoFactory.Create(); } catch { /* engine surfaces the degraded-mode warning */ }
-        return RenderHelpers.Render(outputKind, ObjectModifyEngine.ModifyMany(steps, header, repo));
+        var many = ObjectModifyEngine.ModifyMany(steps, header, repo);
+        if (!string.IsNullOrWhiteSpace(settings.Project) && many.Ok)
+        {
+            many = many with
+            {
+                Warnings = (many.Warnings ?? Array.Empty<string>())
+                    .Append("project: a batch over several objects does not register them; use `d365fo project add` for each.").ToList(),
+            };
+        }
+        return RenderHelpers.Render(outputKind, many);
     }
 }

@@ -48,7 +48,7 @@ public sealed record RegisteredFormPattern(
 /// <remarks>
 /// <para>
 /// This is <em>not</em> the same thing as <see cref="FormPatternCatalog"/>. That is
-/// this repo's own model of the patterns, used by FP001–FP010 to check a form before
+/// this repo's own model of the patterns, used by FP001–FP011 to check a form before
 /// it is written. This is the list the AOS itself validates against, and the two do
 /// not currently agree — a disagreement only <c>eval verify-build</c> could see,
 /// because the AOS reports it as <c>FormPatternValidation Error</c> at compile time:

@@ -43,8 +43,9 @@ public sealed class FormPatternReport
 ///   FP008 (warning) datasource expectation unmet (count / TitleDataSource)
 ///   FP009 (warning) Design/control property differs from the pattern default
 ///   FP010 (warning) no &lt;Pattern&gt; declared on Design at all
+///   FP011 (error)   a property the sub-pattern requires is unset or different (FieldsFieldGroups: ColumnsMode=Fill)
 ///
-/// Severity policy: only structural rules (FP001-FP005, FP007) are errors and
+/// Severity policy: only structural rules (FP001-FP005, FP007, FP011) are errors and
 /// may block writes; the rest are recommendations.
 /// </summary>
 public static class FormPatternValidator
@@ -71,6 +72,19 @@ public static class FormPatternValidator
         }
         return 0;
     }
+
+    /// <summary>
+    /// "Custom" is the platform's escape hatch, not a misspelling: Visual Studio builds it and
+    /// reports only a best-practice warning, so the validator must not make it an error.
+    /// </summary>
+    private static bool IsCustom(string? pattern) => string.Equals(pattern?.Trim(), "Custom", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A pattern Visual Studio's registry has and this catalog does not model
+    /// (SimpleDetails-FastTabsContainer): Visual Studio accepts it, so it is no error here.
+    /// </summary>
+    private static bool InRegistryOnly(string? pattern)
+        => !string.IsNullOrWhiteSpace(pattern) && FormPatternRegistry.VersionsOf(pattern.Trim()).Count > 0;
 
     private static void CheckVersion(
         string? declared,
@@ -149,15 +163,19 @@ public static class FormPatternValidator
         // first actual index matched by each spec, in spec order (for FP005)
         var orderProbe = new List<(string SpecId, int FirstIndex)>();
 
-        foreach (var spec in specs)
+        for (var s = 0; s < specs.Count; s++)
         {
+            var spec = specs[s];
             var indices = new List<int>();
-            for (var i = 0; i < actual.Count; i++)
+            if (spec.Occurrence is Occurrence.Required or Occurrence.Optional)
             {
-                if (consumed[i]) continue;
-                if (!TypeMatches(actual[i], spec.ControlTypes)) continue;
-                indices.Add(i);
-                if (spec.Occurrence is Occurrence.Required or Occurrence.Optional) break;
+                if (PickSingle(actual, i => consumed[i], specs, s, TypeMatches, n => n.Properties.GetValueOrDefault("Style")) is { } pick)
+                    indices.Add(pick);
+            }
+            else
+            {
+                for (var i = 0; i < actual.Count; i++)
+                    if (!consumed[i] && TypeMatches(actual[i], spec.ControlTypes)) indices.Add(i);
             }
 
             if (indices.Count == 0)
@@ -195,6 +213,18 @@ public static class FormPatternValidator
         {
             if (consumed[i]) continue;
             var child = actual[i];
+            // The filled slot nearest before the child names it best (a TOC page's body, not its title group).
+            var full = matched
+                .Where(m => m.Spec.Bounded && !m.Spec.ControlTypes.Contains("*") && TypeMatches(child, m.Spec.ControlTypes))
+                .OrderBy(m => m.ActualIndex < i ? 0 : 1).ThenByDescending(m => m.ActualIndex)
+                .FirstOrDefault();
+            if (full is not null)
+            {
+                violations.Add(new("FP004", "error", NodePath(parentPath, child),
+                    $"{patternLabel}: \"{full.Spec.Id}\" takes one {string.Join("/", full.Spec.ControlTypes)} here (\"{full.Node.Name}\"); \"{child.Name}\" is a second",
+                    $"Put \"{child.Name}\" inside \"{full.Node.Name}\" or remove it."));
+                continue;
+            }
             if (!extra.Allows(child.Type))
             {
                 var fix = extra.IsNone
@@ -206,6 +236,33 @@ public static class FormPatternValidator
         }
 
         return matched;
+    }
+
+    /// <summary>
+    /// The child a single slot takes: one carrying the slot's required Style (a TOC page's title
+    /// group is the TOCTitleContainer one) when there is such a child, else the first of its type,
+    /// unless that is the only child a later required slot could take — a page whose title group
+    /// is missing has its body group reported as the body, not as a malformed title group.
+    /// </summary>
+    internal static int? PickSingle<T>(
+        IReadOnlyList<T> actual, Func<int, bool> consumed, IReadOnlyList<NodeSpec> specs, int at,
+        Func<T, IReadOnlyList<string>, bool> typeMatches, Func<T, string?> styleOf)
+    {
+        var spec = specs[at];
+        var candidates = Enumerable.Range(0, actual.Count)
+            .Where(i => !consumed(i) && typeMatches(actual[i], spec.ControlTypes)).ToList();
+        if (candidates.Count == 0) return null;
+        if (spec.Properties?.GetValueOrDefault("Style") is { } style
+            && candidates.FirstOrDefault(i => styleOf(actual[i]) == style, -1) is var styled and >= 0)
+            return styled;
+
+        var first = candidates[0];
+        var starves = specs.Skip(at + 1).Any(later =>
+            later.Occurrence is Occurrence.Required or Occurrence.OneOrMore
+            && !later.ControlTypes.Contains("*")
+            && typeMatches(actual[first], later.ControlTypes)
+            && !Enumerable.Range(0, actual.Count).Any(i => i != first && !consumed(i) && typeMatches(actual[i], later.ControlTypes)));
+        return starves ? null : first;
     }
 
     /// <summary>Recursively apply a matched spec node to its actual control.</summary>
@@ -237,7 +294,8 @@ public static class FormPatternValidator
             if (spec.AllowedSubPatterns is { Count: > 0 })
             {
                 var declared = FormPatternCatalog.ResolveSubPattern(node.Pattern);
-                var allowed = spec.AllowedSubPatterns.Any(name =>
+                // The registry lists Custom on nearly every slot; it is reported as FP001 (warning) instead.
+                var allowed = IsCustom(node.Pattern) || spec.AllowedSubPatterns.Any(name =>
                     string.Equals(name, node.Pattern, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(declared?.Id, name, StringComparison.OrdinalIgnoreCase));
                 if (!allowed)
@@ -292,7 +350,19 @@ public static class FormPatternValidator
             if (node.Pattern is not null)
             {
                 var sp = FormPatternCatalog.ResolveSubPattern(node.Pattern);
-                if (sp is null)
+                if (sp is null && IsCustom(node.Pattern))
+                {
+                    violations.Add(new("FP001", "warning", path,
+                        $"Custom sub-pattern on {node.Type} \"{node.Name}\" (Visual Studio: BPWarningFormDesignOrControlsWithCustomPattern)",
+                        "Apply a container sub-pattern when one fits; Custom builds, but nothing checks the container's structure."));
+                }
+                else if (sp is null && InRegistryOnly(node.Pattern))
+                {
+                    violations.Add(new("FP001", "warning", path,
+                        $"Sub-pattern \"{node.Pattern}\" on {node.Type} \"{node.Name}\" is in Visual Studio's pattern registry but not modelled here; its structure was not checked",
+                        "Visual Studio's build checks it."));
+                }
+                else if (sp is null)
                 {
                     violations.Add(new("FP001", "error", path,
                         $"Unknown sub-pattern \"{node.Pattern}\" on {node.Type} \"{node.Name}\"",
@@ -311,6 +381,15 @@ public static class FormPatternValidator
                             "Choose a sub-pattern supported by this form pattern."));
 
                     CheckVersion(node.PatternVersion, sp.Versions, $"sub-pattern {sp.XmlName}", path, violations, sp.XmlName);
+
+                    foreach (var (prop, expected) in sp.RequiredProperties ?? new Dictionary<string, string>())
+                    {
+                        if (!string.Equals(node.Properties.GetValueOrDefault(prop), expected, StringComparison.OrdinalIgnoreCase))
+                            violations.Add(new("FP011", "error", path,
+                                $"Property '{prop}' on {node.Type} \"{node.Name}\" must have value '{expected}' per sub-pattern {sp.XmlName} " +
+                                $"(it is {(node.Properties.TryGetValue(prop, out var actual) ? $"'{actual}'" : "unset")})",
+                                $"Set {prop} to {expected} (`d365fo modify control-property <Form> {node.Name} {prop} --value {expected}`)."));
+                    }
 
                     var matched = MatchChildren(
                         node.Children, sp.Root, sp.ExtraRoot, ordered: true, path,
@@ -359,7 +438,15 @@ public static class FormPatternValidator
         else
         {
             spec = FormPatternCatalog.ResolveExact(design.Pattern);
-            if (spec is null)
+            if (spec is null && IsCustom(design.Pattern))
+                violations.Add(new("FP001", "warning", "Design",
+                    "Custom pattern on Design (Visual Studio: BPWarningFormDesignOrControlsWithCustomPattern)",
+                    $"Apply a form pattern when one fits: {string.Join(", ", FormPatternCatalog.KnownPatternNames())}."));
+            else if (spec is null && InRegistryOnly(design.Pattern))
+                violations.Add(new("FP001", "warning", "Design",
+                    $"Form pattern \"{design.Pattern}\" is in Visual Studio's pattern registry but not modelled here; the form's structure was not checked",
+                    "Visual Studio's build checks it."));
+            else if (spec is null)
                 violations.Add(new("FP001", "error", "Design",
                     $"Unknown form pattern \"{design.Pattern}\"",
                     $"Use one of the known patterns: {string.Join(", ", FormPatternCatalog.KnownPatternNames())}."));

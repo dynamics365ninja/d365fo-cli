@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using D365FO.Cli.Commands.Index;
 using D365FO.Core;
 using D365FO.Core.Index;
@@ -149,7 +149,20 @@ public sealed class GuessedCommandsTests : IDisposable
                 new ExtractedLabel("ContosoExt", "en-US", "DealName", "Deal name"),
             },
             MenuItems = new[] { new ExtractedMenuItem("ContosoDealTable", "Display", "ContosoDealTable", "Form", null) },
+            CocExtensions = new[] { new ExtractedCoc("ContosoDealTable", "dealRate", "ContosoDealTable_FAB_Extension") },
         });
+    }
+
+    [Fact]
+    public void Read_table_method_an_extension_class_adds_names_that_class()
+    {
+        var (exit, output) = Capture(() => new D365FO.Cli.Commands.Read.ReadTableCommand().Execute(null!,
+            new D365FO.Cli.Commands.Read.ReadTableCommand.Settings { Name = "ContosoDealTable", Method = "dealRate", Output = "json" }));
+
+        Assert.Equal(1, exit);
+        Assert.Contains("METHOD_NOT_FOUND", output);
+        Assert.Contains("ContosoDealTable_FAB_Extension", output);
+        Assert.Contains("read class ContosoDealTable_FAB_Extension --method dealRate", output);
     }
 
     public void Dispose()

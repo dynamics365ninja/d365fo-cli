@@ -77,8 +77,13 @@ public static class ProjectVerifier
     /// again. Nothing else is changed: entries pointing at missing files and objects listed twice
     /// are left for a person to decide.
     /// </param>
+    /// <param name="changedOnly">
+    /// Judge only the model's objects changed against HEAD or untracked, per git: a repository that
+    /// keeps one project per ticket asks whether the ticket's projects list what the ticket changed,
+    /// not the whole model. Entries whose file is gone are still reported.
+    /// </param>
     public static ToolResult<object> Verify(string modelFolder, IReadOnlyList<string>? expected = null,
-        string? projects = null, string? fixProject = null)
+        string? projects = null, string? fixProject = null, bool changedOnly = false)
     {
         if (string.IsNullOrWhiteSpace(modelFolder) || !Directory.Exists(modelFolder))
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
@@ -109,7 +114,23 @@ public static class ProjectVerifier
             }
         }
 
-        var first = Check(modelFolder, model, expected, projects, fixProject);
+        HashSet<string>? changed = null;
+        if (changedOnly)
+        {
+            var (files, error) = D365FO.Core.Analysis.WorkspaceReview.ChangedFiles(modelFolder);
+            if (files is null)
+                return ToolResult<object>.Fail(D365FoErrorCodes.GitFailed,
+                    $"--changed could not list the model's changed files: {error}.",
+                    "The model folder must be inside a git work tree.");
+            // AxTable\ConTable.xml → AxTable\ConTable, the key the check uses.
+            changed = files
+                .Where(f => f.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
+                            && Path.GetFileName(Path.GetDirectoryName(f))?.StartsWith("Ax", StringComparison.Ordinal) == true)
+                .Select(f => Path.GetFileName(Path.GetDirectoryName(f)) + "\\" + Path.GetFileNameWithoutExtension(f))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
+        var first = Check(modelFolder, model, expected, projects, fixProject, changed: changed);
         if (fixProject is null || !first.Ok || first.Unregistered.Count == 0)
             return first.Result;
 
@@ -131,13 +152,13 @@ public static class ProjectVerifier
                 added.Count > 0 ? $"{added.Count} entries were added before the failure: {string.Join(", ", added)}." : null);
         }
 
-        return Check(modelFolder, model, expected, projects, fixProject, added).Result;
+        return Check(modelFolder, model, expected, projects, fixProject, added, changed).Result;
     }
 
     private sealed record Outcome(bool Ok, ToolResult<object> Result, IReadOnlyList<Issue> Unregistered);
 
     private static Outcome Check(string modelFolder, string model, IReadOnlyList<string>? expected,
-        string? projectsPath, string? fixProject, IReadOnlyList<string>? added = null)
+        string? projectsPath, string? fixProject, IReadOnlyList<string>? added = null, HashSet<string>? changed = null)
     {
         // Key: AxFolder\Name (no .xml). Value: the file as the model holds it.
         var onDisk = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -251,6 +272,7 @@ public static class ProjectVerifier
         {
             foreach (var (key, file) in onDisk)
             {
+                if (changed is not null && !changed.Contains(key)) continue;
                 var parts = key.Split('\\');
                 if (!listedBy.TryGetValue(key, out var by))
                 {
@@ -264,7 +286,8 @@ public static class ProjectVerifier
                     unregistered.Add(issue);
                     issues.Add(issue);
                 }
-                else if (by.Count > 1)
+                // Visual Studio adds the model's label file to every project that edits labels.
+                else if (by.Count > 1 && !string.Equals(parts[0], "AxLabelFile", StringComparison.OrdinalIgnoreCase))
                 {
                     issues.Add(new Issue(parts[1], parts[0], "IN_SEVERAL_PROJECTS",
                         $"{file} is listed by {by.Count} projects. Each object belongs to one project. Removing it from one "
@@ -338,6 +361,7 @@ public static class ProjectVerifier
                 projectFile = singleProject,
                 projectHasItemList = hasItemList,
                 filesOnDisk = onDisk.Count,
+                changedObjects = changed?.Count,
                 registeredItems = listedBy.Count,
                 issueCount = issues.Count,
                 issues,
@@ -360,6 +384,7 @@ public static class ProjectVerifier
                 }).ToList(),
                 otherModelProjects,
                 filesOnDisk = onDisk.Count,
+                changedObjects = changed?.Count,
                 registeredItems = listedBy.Count,
                 counts = new
                 {

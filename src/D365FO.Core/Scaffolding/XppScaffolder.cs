@@ -60,9 +60,9 @@ public static class XppScaffolder
     /// is the last resort, defaulting to <c>AxTableFieldString</c>.
     /// </param>
     /// <param name="fieldGroups">
-    /// Caller-defined field groups, appended after the scaffold's built-ins. A group whose
-    /// name collides with a built-in (Auto*, Overview, General) is skipped rather than
-    /// duplicated — upstream measured that a silently dropped caller group surfaces later as
+    /// Caller-defined field groups, appended after the scaffold's built-ins. A group named
+    /// Overview or General replaces the built-in one; one named like an Auto* group is skipped
+    /// rather than duplicated — upstream measured that a silently dropped caller group surfaces later as
     /// "Field group 'X' does not exist" on the FORM, pointing away from the table that lost it.
     /// </param>
     /// <param name="indexes">
@@ -71,6 +71,7 @@ public static class XppScaffolder
     /// an index; <c>NoGap</c> is the SDK default the serializer omits, so only <c>Gap</c> is
     /// written explicitly.
     /// </param>
+    /// <param name="edtEnumTypeResolver">The base enum behind an enum EDT (NoYesId → NoYes), written as the field's EnumType.</param>
     public static XDocument Table(
         string name,
         string? label = null,
@@ -82,7 +83,8 @@ public static class XppScaffolder
         string? formRef = null,
         Func<string, string?>? edtBaseTypeResolver = null,
         IEnumerable<TableFieldGroupSpec>? fieldGroups = null,
-        IEnumerable<TableIndexSpec>? indexes = null)
+        IEnumerable<TableIndexSpec>? indexes = null,
+        Func<string, string?>? edtEnumTypeResolver = null)
     {
         // Resolve effective field list: caller-supplied wins; otherwise use the
         // pattern preset (if any). When neither is supplied, emit nothing —
@@ -93,11 +95,31 @@ public static class XppScaffolder
             ? supplied
             : TablePatternPresets.DefaultFieldsFor(pattern).ToList();
 
+        // A parameter table is one row per company, found by its Key field; find() depends on it,
+        // so caller fields add to it rather than replace it.
+        var isParameter = pattern == TablePattern.Parameter;
+        if (isParameter && !effectiveFields.Any(f => string.Equals(f.Name, ParameterKeyField, StringComparison.OrdinalIgnoreCase)))
+            effectiveFields.Insert(0, new TableFieldSpec(ParameterKeyField, "ParametersKey", null, false));
+        if (isParameter && (primaryKeyFields is null || !primaryKeyFields.Any()))
+            primaryKeyFields = new[] { ParameterKeyField };
+
         // Microsoft's metadata reader requires the XMLSchema-instance namespace
         // and a concrete i:type on every polymorphic AxTableField (abstract base).
         XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
 
-        var fieldEls = effectiveFields.Select(f => TableFieldElement(f, edtBaseTypeResolver));
+        var fieldEls = effectiveFields.Select(f =>
+        {
+            var el = TableFieldElement(f, edtBaseTypeResolver, edtEnumTypeResolver);
+            // The Key field is the platform's; nobody types into it or sees it.
+            if (isParameter && string.Equals(f.Name, ParameterKeyField, StringComparison.OrdinalIgnoreCase))
+            {
+                // Always 0: Mandatory would make validateWrite refuse the row createParameter inserts.
+                el.Element("Mandatory")?.Remove();
+                el.Element("Name")!.AddAfterSelf(new XElement("AllowEdit", "No"), new XElement("AllowEditOnCreate", "No"));
+                el.Add(new XElement("Visible", "No"));
+            }
+            return el;
+        });
 
         // Pick the primary-key / alternate-key index. Order of preference:
         //   1. caller-supplied --primary-key list (must reference real fields).
@@ -114,6 +136,19 @@ public static class XppScaffolder
         if (pkNames.Count == 0 && effectiveFields.Count > 0)
         {
             pkNames = new List<string> { effectiveFields[0].Name };
+        }
+
+        // A group table's key is typed once, on create (CustGroup.CustGroup): editable afterwards
+        // it is BPErrorTablePrimaryKeyEditable.
+        if (pattern == TablePattern.Group)
+        {
+            var keyFields = pkNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            fieldEls = fieldEls.Select(el =>
+            {
+                if (keyFields.Contains((string?)el.Element("Name") ?? "") && el.Element("AllowEdit") is null)
+                    el.Element("Name")!.AddAfterSelf(new XElement("AllowEdit", "No"));
+                return el;
+            }).ToList();
         }
 
         var indexEls = new List<XElement>();
@@ -153,12 +188,36 @@ public static class XppScaffolder
         var tableGroup = TablePatternPresets.TableGroupFor(pattern);
         var tableType  = storage == TableStorage.RegularTable ? null : TablePatternPresets.TableTypeFor(storage);
 
+        // Parameter and group tables are read far more than written and keyed by their
+        // alternate key: cache found records, and make that key the primary index and the
+        // replacement key, as the shipped ones do (CustParameters, CustGroup).
+        var keyed = (pattern is TablePattern.Parameter or TablePattern.Group) && indexesEl is not null;
+        var visibleFields = isParameter
+            ? effectiveFields.Where(f => !string.Equals(f.Name, ParameterKeyField, StringComparison.OrdinalIgnoreCase)).ToList()
+            : effectiveFields;
+        var callerGroups = (fieldGroups ?? Enumerable.Empty<TableFieldGroupSpec>())
+            .Where(g => !string.IsNullOrWhiteSpace(g.Name))
+            .ToList();
+        XElement BuiltInGroup(string groupName)
+        {
+            // A caller group named like a built-in one replaces it instead of being dropped.
+            var own = callerGroups.FirstOrDefault(g => string.Equals(g.Name, groupName, StringComparison.OrdinalIgnoreCase));
+            return own is null
+                ? BuildFieldGroup(groupName, visibleFields)
+                : new XElement("AxTableFieldGroup",
+                    new XElement("Name", groupName),
+                    new XElement("Fields", own.Fields.Select(f => new XElement("AxTableFieldGroupField", new XElement("DataField", f)))));
+        }
+
         return new XDocument(
             new XElement("AxTable",
                 // Declare the i: prefix once on the root so every field's
                 // i:type discriminator resolves without re-declaring per element.
                 new XAttribute(XNamespace.Xmlns + "i", xsi.NamespaceName),
                 new XElement("Name", name),
+                // Every table Visual Studio writes carries its class declaration, right after Name;
+                // without it the table's own methods misbehave at runtime (e.g. saving from a form).
+                TableSourceCode(name, isParameter),
                 string.IsNullOrEmpty(label) ? null : new XElement("Label", label),
                 // ConfigurationKey / FormRef join the same scalar-property block as
                 // Label/TableGroup/TableType — omitted entirely when not supplied so
@@ -166,6 +225,11 @@ public static class XppScaffolder
                 string.IsNullOrEmpty(configurationKey) ? null : new XElement("ConfigurationKey", configurationKey),
                 string.IsNullOrEmpty(formRef) ? null : new XElement("FormRef", formRef),
                 tableGroup is null ? null : new XElement("TableGroup", tableGroup),
+                pattern == TablePattern.Group && effectiveFields.Count > 0 ? new XElement("TitleField1", effectiveFields[0].Name) : null,
+                pattern == TablePattern.Group && effectiveFields.Count > 1 ? new XElement("TitleField2", effectiveFields[1].Name) : null,
+                keyed ? new XElement("CacheLookup", "Found") : null,
+                keyed ? new XElement("PrimaryIndex", "PrimaryIdx") : null,
+                keyed ? new XElement("ReplacementKey", "PrimaryIdx") : null,
                 tableType  is null ? null : new XElement("TableType",  tableType),
                 // Standard models pin the clustered index to the PK index for
                 // predictable physical ordering (validate xpp XML005).
@@ -197,10 +261,9 @@ public static class XppScaffolder
                     BuildEmptyFieldGroup("AutoIdentification", autoPopulate: true),
                     BuildEmptyFieldGroup("AutoSummary"),
                     BuildEmptyFieldGroup("AutoBrowse"),
-                    BuildFieldGroup("Overview", effectiveFields),
-                    BuildFieldGroup("General", effectiveFields),
-                    (fieldGroups ?? Enumerable.Empty<TableFieldGroupSpec>())
-                        .Where(g => !string.IsNullOrWhiteSpace(g.Name))
+                    BuiltInGroup("Overview"),
+                    BuiltInGroup("General"),
+                    callerGroups
                         .Where(g => !ReservedFieldGroupNames.Contains(g.Name))
                         .Select(g => new XElement("AxTableFieldGroup",
                             new XElement("Name", g.Name),
@@ -220,7 +283,8 @@ public static class XppScaffolder
     /// table extension has exactly the shape it would have on the table itself, and two
     /// copies of that rule is one copy too many.
     /// </remarks>
-    private static XElement TableFieldElement(TableFieldSpec spec, Func<string, string?>? edtBaseTypeResolver)
+    private static XElement TableFieldElement(
+        TableFieldSpec spec, Func<string, string?>? edtBaseTypeResolver, Func<string, string?>? edtEnumTypeResolver)
     {
         var edtName = spec.Edt ?? "Name";
         var suffix = TableFieldConcreteSuffix(edtName, edtBaseTypeResolver);
@@ -235,6 +299,9 @@ public static class XppScaffolder
         if (!string.IsNullOrEmpty(spec.Label)) el.Add(new XElement("Label", spec.Label));
         if (spec.Mandatory) el.Add(new XElement("Mandatory", "Yes"));
         if (isBaseEnum) el.Add(new XElement("EnumType", edtName));
+        // An enum EDT names its enum too, as Visual Studio writes it (BPErrorTableFieldNotDefinedUsingType).
+        else if (suffix == "Enum" && (edtEnumTypeResolver?.Invoke(edtName) ?? InferEnumTypeFromExtends(edtName)) is { } enumType)
+            el.Add(new XElement("EnumType", enumType));
         return el;
     }
 
@@ -250,6 +317,39 @@ public static class XppScaffolder
             autoPopulate ? new XElement("AutoPopulate", "Yes") : null,
             new XElement("Fields"));
 
+    /// <summary>The field that keys a parameter table's one row per company.</summary>
+    private const string ParameterKeyField = "Key";
+
+    /// <summary>
+    /// The table's class declaration, and for a parameter table its <c>find()</c>: the
+    /// company's one row, created on first use by <c>Company::createParameter</c>, as every
+    /// shipped parameter table does.
+    /// </summary>
+    private static XElement TableSourceCode(string table, bool isParameter) =>
+        new XElement("SourceCode",
+            new XElement("Declaration", new XCData($"public class {table} extends common\n{{\n}}\n")),
+            !isParameter ? null : new XElement("Methods",
+                new XElement("Method",
+                    new XElement("Name", "find"),
+                    new XElement("Source", new XCData(
+                        "    /// <summary>\n" +
+                        "    /// Finds the parameter record of the current company, creating it on first use.\n" +
+                        "    /// </summary>\n" +
+                        "    /// <param name=\"_forupdate\">True to select the record for update.</param>\n" +
+                        $"    /// <returns>The {table} record.</returns>\n" +
+                        $"    public static {table} find(boolean _forupdate = false)\n" +
+                        "    {\n" +
+                        $"        {table} parameter;\n\n" +
+                        "        parameter.selectForUpdate(_forupdate);\n\n" +
+                        "        select firstonly parameter\n" +
+                        "            where parameter.Key == 0;\n\n" +
+                        "        if (!parameter && !parameter.isTmp())\n" +
+                        "        {\n" +
+                        "            Company::createParameter(parameter);\n" +
+                        "        }\n\n" +
+                        "        return parameter;\n" +
+                        "    }\n")))));
+
     /// <summary>Group names the scaffold always emits itself — a caller group by one of these names would be a duplicate.</summary>
     private static readonly HashSet<string> ReservedFieldGroupNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -264,15 +364,38 @@ public static class XppScaffolder
                     new XElement("DataField", f.Name)))));
 
     public static XDocument Class(string name, string? extends = null, bool isFinal = true)
+        => Class(name, extends, isFinal, summary: null, attributes: null, members: null);
+
+    /// <param name="name">Class name.</param>
+    /// <param name="extends">Base class, or null.</param>
+    /// <param name="isFinal">Declare the class <c>final</c>.</param>
+    /// <param name="summary">Text of a <c>/// &lt;summary&gt;</c> doc comment over the declaration.</param>
+    /// <param name="attributes">Attributes as written between the brackets, e.g. <c>ExportMetadata("x", "y")</c>.</param>
+    /// <param name="members">Member variable declarations, e.g. <c>CustAccount custAccount</c>; a trailing semicolon is added.</param>
+    public static XDocument Class(
+        string name, string? extends, bool isFinal, string? summary,
+        IReadOnlyList<string>? attributes, IReadOnlyList<string>? members)
     {
         var decl = isFinal ? "public final class" : "public class";
         var extendsClause = string.IsNullOrEmpty(extends) ? string.Empty : $" extends {extends}";
+        var text = new System.Text.StringBuilder();
+        if (!string.IsNullOrWhiteSpace(summary))
+        {
+            text.Append("/// <summary>\n");
+            foreach (var line in summary.Trim().Split('\n')) text.Append("/// ").Append(line.TrimEnd('\r')).Append('\n');
+            text.Append("/// </summary>\n");
+        }
+        foreach (var attribute in attributes ?? Array.Empty<string>())
+            text.Append('[').Append(attribute.Trim().TrimStart('[').TrimEnd(']')).Append("]\n");
+        text.Append($"{decl} {name}{extendsClause}\n{{\n");
+        foreach (var member in members ?? Array.Empty<string>())
+            text.Append("    ").Append(member.Trim().TrimEnd(';')).Append(";\n");
+        text.Append('}');
         return new XDocument(
             new XElement("AxClass",
                 new XElement("Name", name),
                 new XElement("SourceCode",
-                    new XElement("Declaration",
-                        new XCData($"{decl} {name}{extendsClause}\n{{\n}}")))));
+                    new XElement("Declaration", new XCData(text.ToString())))));
     }
 
     public static XDocument CocExtension(string targetClass, params string[] wrappedMethods)
@@ -284,8 +407,14 @@ public static class XppScaffolder
     /// X++ compiler verifies at compile time.</param>
     /// <param name="wrappedMethods">Methods that get a `next` wrapper.</param>
     public static XDocument CocExtension(string targetClass, string targetKind, params string[] wrappedMethods)
+        => CocExtension(targetClass, targetKind, targetClass + "_Extension",
+            wrappedMethods.Select(m => new CocPlanner.Wrapper(
+                m, CocPlanner.MethodSource($"public void {m}()", $"next {m}();\n// extension logic here\n"), $"public void {m}()")).ToList());
+
+    /// <summary>A CoC extension class named <paramref name="name"/> with the given wrappers (see <see cref="CocPlanner"/>).</summary>
+    public static XDocument CocExtension(
+        string targetClass, string targetKind, string name, IReadOnlyList<CocPlanner.Wrapper> wrappers)
     {
-        var name = targetClass + "_Extension";
         var intrinsic = targetKind.ToLowerInvariant() switch
         {
             // Data entities are table-like — their CoC uses tableStr too.
@@ -294,10 +423,9 @@ public static class XppScaffolder
             "map" => "mapStr",
             _ => "classStr",
         };
-        var methodEls = wrappedMethods.Select(m => new XElement("Method",
-            new XElement("Name", m),
-            new XElement("Source",
-                new XCData($"public void {m}()\n{{\n    next {m}();\n    // extension logic here\n}}\n"))));
+        var methodEls = wrappers.Select(w => new XElement("Method",
+            new XElement("Name", w.Method),
+            new XElement("Source", new XCData(w.Source))));
 
         // <Methods> MUST be nested inside <SourceCode> (after <Declaration>) —
         // this is the canonical AxClass shape the metadata deserializer expects.
@@ -308,7 +436,9 @@ public static class XppScaffolder
                 new XElement("Name", name),
                 new XElement("SourceCode",
                     new XElement("Declaration",
-                        new XCData($"[ExtensionOf({intrinsic}({targetClass}))]\nfinal class {name}\n{{\n}}")),
+                        // The summary keeps Visual Studio's BPXmlDocNoDocumentationComments quiet.
+                        new XCData($"/// <summary>\n/// Chain of Command extension of {targetClass}.\n/// </summary>\n" +
+                                   $"[ExtensionOf({intrinsic}({targetClass}))]\nfinal class {name}\n{{\n}}")),
                     new XElement("Methods", methodEls))));
     }
 
@@ -595,10 +725,12 @@ public static class XppScaffolder
     /// The type of the column a field maps. A field it answers null for is left out: a guessed
     /// type compiles and then fails the import. Without a resolver every field is a string.
     /// </param>
+    /// <param name="rootTitleFields">The root table's TitleField1 / TitleField2; the entity fields mapping them title the staging table.</param>
     public static XDocument EntityStagingTable(
         string stagingTableName, IEnumerable<EntityFieldSpec>? fields = null, string? label = null,
         string? entityName = null, IReadOnlyList<string>? keyFields = null,
-        Func<EntityFieldSpec, StagingColumnType?>? columnType = null)
+        Func<EntityFieldSpec, StagingColumnType?>? columnType = null,
+        IReadOnlyList<string?>? rootTitleFields = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(stagingTableName);
 
@@ -623,8 +755,10 @@ public static class XppScaffolder
 
         var framework = new List<TableFieldSpec>
         {
-            new("DefinitionGroup", "DMFDefinitionGroupName", null, false),
-            new("ExecutionId", "DMFExecutionId", null, false),
+            // The run key of StagingIdx: mandatory and read-only, as the VS entity wizard writes it
+            // (BPErrorTablePrimaryKeyNotMandatory / BPErrorTablePrimaryKeyEditable otherwise).
+            new("DefinitionGroup", "DMFDefinitionGroupName", null, true),
+            new("ExecutionId", "DMFExecutionId", null, true),
             new("IsSelected", "DMFIsSelected", null, false),
             new("TransferStatus", "DMFTransferStatus", null, false),
         };
@@ -651,6 +785,9 @@ public static class XppScaffolder
             Retype(el, new StagingColumnType("Enum", edt, enumName));
         }
 
+        foreach (var el in fieldEls.Where(f => f.Element("Name")?.Value is "DefinitionGroup" or "ExecutionId"))
+            el.Add(new XElement("AllowEdit", "No"));
+
         foreach (var (fieldName, type) in types ?? [])
         {
             var el = fieldEls.FirstOrDefault(f => f.Element("Name")?.Value == fieldName);
@@ -667,10 +804,22 @@ public static class XppScaffolder
         var indexFields = new List<string> { "DefinitionGroup", "ExecutionId" };
         indexFields.AddRange(businessKey);
 
+        // As the VS wizard titles it: the entity fields that map the root table's own TitleField1/2
+        // (BPErrorTableTitleField1NotDeclared); none when the root's title fields are not mapped.
+        var titles = (rootTitleFields ?? [])
+            .Select(t => t is null ? null : declared.FirstOrDefault(f =>
+                string.Equals(f.DataField ?? f.Name, t, StringComparison.OrdinalIgnoreCase)
+                && entityFields.Any(e => e.Name == f.Name))?.Name)
+            .TakeWhile(n => n is not null)
+            .Select(n => n!)
+            .ToList();
+
         root.Element("Indexes")?.Remove();
         root.Element("ClusteredIndex")?.Remove();
         root.Add(
             new XElement("TableGroup", "Staging"),
+            titles.Count > 0 ? new XElement("TitleField1", titles[0]) : null,
+            titles.Count > 1 ? new XElement("TitleField2", titles[1]) : null,
             new XElement("SaveDataPerCompany", "No"),
             new XElement("PrimaryIndex", "StagingIdx"),
             new XElement("ReplacementKey", "StagingIdx"),
@@ -739,9 +888,10 @@ public static class XppScaffolder
     /// than dropping them silently — an <c>AxFormExtension</c> has no <c>Fields</c> member,
     /// so anything written there vanishes on read. Omit for the bare skeleton.
     /// </param>
+    /// <param name="edtEnumTypeResolver">The base enum behind an enum EDT, for the table fields' EnumType.</param>
     public static XDocument Extension(
         string kind, string targetName, string suffix, Func<string, string?>? edtBaseTypeResolver = null,
-        IEnumerable<TableFieldSpec>? tableFields = null)
+        IEnumerable<TableFieldSpec>? tableFields = null, Func<string, string?>? edtEnumTypeResolver = null)
     {
         // The type name is not derivable from the kind: a query's extension is
         // AxQuerySimpleExtension, not AxQueryExtension — there is no type or AOT folder of the
@@ -802,7 +952,7 @@ public static class XppScaffolder
         if (fields.Count > 0)
         {
             root.Add(new XElement("Fields",
-                fields.Select(f => TableFieldElement(f, edtBaseTypeResolver))));
+                fields.Select(f => TableFieldElement(f, edtBaseTypeResolver, edtEnumTypeResolver))));
         }
 
         return new XDocument(root);

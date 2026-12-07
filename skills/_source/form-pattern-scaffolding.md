@@ -132,6 +132,34 @@ d365fo generate form FmFleetWorkspace \
 `--field <F>` is repeatable — these become grid / detail columns. The
 section template is `--section Name:Caption` (split on the first `:`).
 
+## Changing an existing form
+
+```sh
+# Control with its properties in one call; --project lists the form (or its extension) in the VS project
+d365fo modify add-control ForecastParameters TransportDaysGroup --type Group --parent TabPageTransport \
+    --caption "@FAB:TransportDays" --pattern FieldsFieldGroups --pattern-version 1.1 --project FAB.rnrproj
+# Any property of an existing control, checked against its control type
+d365fo modify control-property ForecastParameters NewButton NeedsRecord --value No
+# Repair only the subtree you changed, never the whole form
+d365fo form-pattern repair ForecastParameters.xml --control TabPageTransport --apply
+```
+
+- Every `modify` form write returns the pattern rules it newly breaks in `warnings`
+  (FP003 "missing a child required by pattern …"). xppc does not check patterns —
+  Visual Studio does — so treat those warnings as build errors. `d365fo build`
+  reports them as `FormPattern` warnings (errors with `D365FO_FORM_PATTERN_ENFORCE=true`,
+  which also refuses the write).
+- A TabPage of a TableOfContents form holds a title group and one body (a Group or a
+  Tab) and nothing else: put new controls — a Grid included — inside the body, never
+  beside it; anything beside it is FP004 in xppc and Visual Studio. A Group with
+  sub-pattern FieldsFieldGroups needs `ColumnsMode=Fill` (FP011). Read `d365fo form-pattern spec TableOfContents` first.
+- `modify batch` steps refuse unknown keys; an `add-control` step takes
+  `"properties": {"Caption": "@X"}`, and `control-property` is a step operation.
+- A datasource for a parameter table does not create its record: the form's `init`
+  (or the table's `find()`, which `generate table --pattern parameter` writes) must
+  call `<Table>::find()`, which creates the row on first use.
+- `Custom` as a pattern or sub-pattern is a warning (VS: `BPWarningFormDesignOrControlsWithCustomPattern`), not an error.
+
 ## The deprecated alias
 
 `d365fo generate simple-list <Name> --table <T>` still exists and produces exactly
@@ -144,7 +172,7 @@ out to want SimpleListDetails or ListPage.
 ## Hard rules
 
 - Never hand-roll AxForm XML — always use `--pattern`.
-- `generate form` runs a structural pattern self-test (FP001–FP010) before
+- `generate form` runs a structural pattern self-test (FP001–FP011) before
   writing; structural violations (unknown pattern, missing required controls,
   wrong order, disallowed children, misapplied sub-patterns) **block the write**
   while `D365FO_FORM_PATTERN_ENFORCE=true` (the default). Don't bypass the gate —

@@ -614,7 +614,7 @@ public sealed partial class ToolHandlers
     public const int DefaultLintLimit = 20;
 
     public ToolResult<object> Lint(string[]? categories = null, bool onlyCustomModels = true,
-        string? model = null, int limit = DefaultLintLimit)
+        string? model = null, int limit = DefaultLintLimit, string[]? objects = null)
     {
         // Same categories and queries as `d365fo lint`. This tool used to know three of them and
         // answer an empty section for the rest, which read like a clean result. Since it runs
@@ -632,12 +632,14 @@ public sealed partial class ToolHandlers
         }
 
         var warnings = new List<string>();
-        var hits = D365FO.Core.Analysis.LintRules.Run(_repo, run, onlyCustomModels, warnings, resolvedModel);
+        var hits = D365FO.Core.Analysis.LintRules.Filter(
+            D365FO.Core.Analysis.LintRules.Run(_repo, run, onlyCustomModels, warnings, resolvedModel), null, objects);
         var cut = limit > 0 && run.Any(cat => hits[cat].Count > limit);
         return ToolResult<object>.Success(new
         {
             onlyCustomModels,
             model = resolvedModel,
+            objects = objects is { Length: > 0 } ? objects : null,
             categories = run,
             totalFindings = hits.Values.Sum(h => h.Count),
             sections = run.Select(cat => D365FO.Core.Analysis.LintRules.Section(cat, hits[cat], limit)).ToList(),
@@ -1116,7 +1118,7 @@ public sealed partial class ToolHandlers
     /// Cross-check a model folder against its <c>.rnrproj</c>: present on disk, and listed by the
     /// project that compiles it.
     /// </summary>
-    public ToolResult<object> VerifyProject(string? model, string? path, string[]? expect, string? projects = null)
+    public ToolResult<object> VerifyProject(string? model, string? path, string[]? expect, string? projects = null, bool changed = false)
     {
         var folder = path;
         if (string.IsNullOrWhiteSpace(folder))
@@ -1134,7 +1136,7 @@ public sealed partial class ToolHandlers
         }
 
         return D365FO.Core.Journal.ProjectVerifier.Verify(folder!, expect,
-            string.IsNullOrWhiteSpace(projects) ? null : projects);
+            string.IsNullOrWhiteSpace(projects) ? null : projects, changedOnly: changed);
     }
 
     public ToolResult<object> AnalyzeIntegration(string? model)
@@ -1605,12 +1607,28 @@ public sealed partial class ToolHandlers
         // reduced subset of generate table's options (no tableType, no primaryKey) and
         // every added property widens the shared generate_object schema for all types.
         var doc = D365FO.Core.Scaffolding.XppScaffolder.Table(name, label, fieldSpecs, pat,
-            D365FO.Core.Scaffolding.TableStorage.RegularTable, null, edtBaseTypeResolver: edtResolver.Resolve);
+            D365FO.Core.Scaffolding.TableStorage.RegularTable, null, edtBaseTypeResolver: edtResolver.Resolve,
+            edtEnumTypeResolver: edtResolver.EnumType);
         if (edtResolver.Warning() is { } typeWarning) warnings.Add(typeWarning);
         var extra = new { fieldCount = fieldSpecs.Count > 0 ? fieldSpecs.Count : (int?)null, pattern = pat == D365FO.Core.Scaffolding.TablePattern.None ? null : pat.ToString() };
         return WriteScaffold(doc, name, "AxTable", "AxTable", installTo, outPath, overwrite, extra,
             groundingToken, warnings: warnings);
     }
+
+    /// <summary><c>d365fo modify declaration</c>: replace a class/table/form declaration.</summary>
+    public ToolResult<object> ModifyDeclaration(string kind, string name, string? source, string? model, string? groundingToken)
+        => D365FO.Core.Bridge.MethodModifyEngine.SetDeclaration(
+            new D365FO.Core.Bridge.MethodModifyEngine.DeclarationRequest(kind, name, source ?? string.Empty, model, groundingToken), _repo);
+
+    /// <summary><c>d365fo modify remove-method</c>.</summary>
+    public ToolResult<object> RemoveMethod(string kind, string name, string method, string? model)
+        => D365FO.Core.Bridge.MethodModifyEngine.RemoveMethod(kind, name, method, model, _repo);
+
+    /// <summary><c>d365fo modify rename class</c>.</summary>
+    public ToolResult<object> RenameObject(string kind, string name, string newName, string? model)
+        => string.Equals(kind, "class", StringComparison.OrdinalIgnoreCase)
+            ? D365FO.Core.Bridge.MethodModifyEngine.RenameClass(name, newName, model, _repo)
+            : ToolResult<object>.Fail(D365FO.Core.D365FoErrorCodes.BadInput, $"Only classes can be renamed (got '{kind}').");
 
     /// <summary>
     /// Structured method-level modify via D365FO.Bridge (issue #112) — parity with
@@ -1671,18 +1689,20 @@ public sealed partial class ToolHandlers
 
     public ToolResult<object> GenerateClass(
         string name, string? extends, bool nonFinal,
-        string? installTo, string? outPath, bool overwrite, string? groundingToken = null)
+        string? installTo, string? outPath, bool overwrite, string? groundingToken = null,
+        string? summary = null, string[]? attributes = null, string[]? members = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             return ToolResult<object>.Fail("BAD_INPUT", "name is required.");
-        var doc = D365FO.Core.Scaffolding.XppScaffolder.Class(name, extends, !nonFinal);
+        var doc = D365FO.Core.Scaffolding.XppScaffolder.Class(name, extends, !nonFinal, summary, attributes, members);
         return WriteScaffold(doc, name, "AxClass", "AxClass", installTo, outPath, overwrite, new { extends },
             groundingToken);
     }
 
     public ToolResult<object> GenerateCoc(
         string target, string[] methods,
-        string? installTo, string? outPath, bool overwrite, string? groundingToken = null)
+        string? installTo, string? outPath, bool overwrite, string? groundingToken = null,
+        string? name = null, string? suffix = null, bool allowStub = false, string? targetKind = null)
     {
         if (string.IsNullOrWhiteSpace(target))
             return ToolResult<object>.Fail("BAD_INPUT", "target is required.");
@@ -1703,11 +1723,28 @@ public sealed partial class ToolHandlers
                 warnings.Add($"There are already {existing.Count} CoC extension(s) of '{target}'. Consider extending an existing one instead.");
         }
         catch { /* not fatal */ }
+        if (!string.IsNullOrWhiteSpace(targetKind))
+        {
+            targetKind = targetKind.Trim().ToLowerInvariant();
+            if (!D365FO.Core.Scaffolding.CocPlanner.TargetKinds.Contains(targetKind))
+                return ToolResult<object>.Fail("BAD_INPUT",
+                    $"targetKind must be one of {string.Join(", ", D365FO.Core.Scaffolding.CocPlanner.TargetKinds)}.");
+        }
+        else
+        {
+            targetKind = D365FO.Core.Scaffolding.CocPlanner.DetectKind(_repo, target, methods, out var others);
+            if (others.Count > 0)
+                warnings.Add($"'{target}' is also a {string.Join(", ", others)}; extending the {targetKind}. Pass targetKind to extend another.");
+        }
 
-        var extensionName = target + "_Extension";
-        var doc = D365FO.Core.Scaffolding.XppScaffolder.CocExtension(target, methods);
+        var plan = D365FO.Core.Scaffolding.CocPlanner.Build(_repo, target, targetKind, methods, installTo, allowStub);
+        if (plan.ErrorCode is not null) return ToolResult<object>.Fail(plan.ErrorCode, plan.Error!, plan.Hint);
+        warnings.AddRange(plan.Warnings);
+
+        var extensionName = D365FO.Core.Scaffolding.CocPlanner.ExtensionName(target, targetKind, name, suffix);
+        var doc = D365FO.Core.Scaffolding.XppScaffolder.CocExtension(target, targetKind, extensionName, plan.Wrappers);
         var result = WriteScaffold(doc, extensionName, "AxClass", "AxClass", installTo, outPath, overwrite,
-            new { target, methodCount = methods.Length },
+            new { target, methodCount = methods.Length, wrappers = plan.Wrappers.Select(w => w.Declaration).ToArray() },
             groundingToken: groundingToken, targetObject: target, requiredSymbols: [target]);
 
         // Attach warnings to a successful result envelope.
@@ -2096,12 +2133,12 @@ public sealed partial class ToolHandlers
     /// <see cref="ValidateFormPattern"/>. Returns the repaired XML plus what it changed
     /// and what it refused to change; the caller decides whether to persist it.
     /// </summary>
-    public ToolResult<object> RepairFormPattern(string xml, string? pattern)
+    public ToolResult<object> RepairFormPattern(string xml, string? pattern, string? control = null)
     {
         if (string.IsNullOrWhiteSpace(xml))
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "xml is required: complete AxForm XML.");
 
-        var result = D365FO.Core.FormPatterns.FormPatternRepairer.Repair(xml, pattern);
+        var result = D365FO.Core.FormPatterns.FormPatternRepairer.Repair(xml, pattern, control);
         return ToolResult<object>.Success(new
         {
             formName = result.Before.FormName,

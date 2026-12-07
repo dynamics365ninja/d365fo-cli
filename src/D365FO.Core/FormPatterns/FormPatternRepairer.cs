@@ -230,6 +230,8 @@ public static class FormPatternRepairer
                             $"Set PatternVersion to {sub.Versions[0]} for sub-pattern {sub.XmlName}."));
                     }
 
+                    SetRequiredProperties(el, sub, childPath, changes);
+
                     if (sub.Root.Count > 0)
                     {
                         if (childControls is null)
@@ -267,15 +269,20 @@ public static class FormPatternRepairer
         var consumed = new HashSet<XElement>();
         var matches = new List<(NodeSpec Spec, List<XElement> Elements)>();
 
-        foreach (var spec in specs)
+        for (var s = 0; s < specs.Count; s++)
         {
+            var spec = specs[s];
             var hits = new List<XElement>();
-            foreach (var el in actual)
+            if (spec.Occurrence is Occurrence.Required or Occurrence.Optional)
             {
-                if (consumed.Contains(el)) continue;
-                if (!TypeMatches(el, spec.ControlTypes)) continue;
-                hits.Add(el);
-                if (spec.Occurrence is Occurrence.Required or Occurrence.Optional) break;
+                // The validator's choice, so a repair fills the slot the validator reports empty.
+                if (FormPatternValidator.PickSingle(actual, i => consumed.Contains(actual[i]), specs, s, TypeMatches,
+                        el => FormDesignWalker.Child(el, "Style")?.Value.Trim()) is { } pick)
+                    hits.Add(actual[pick]);
+            }
+            else
+            {
+                hits.AddRange(actual.Where(el => !consumed.Contains(el) && TypeMatches(el, spec.ControlTypes)));
             }
 
             if (hits.Count == 0)
@@ -368,6 +375,7 @@ public static class FormPatternRepairer
                 SetChild(el, "Pattern", sub?.XmlName ?? allowed[0]);
                 SetChild(el, "PatternVersion", sub?.Versions.FirstOrDefault() ?? "1.0");
                 changes.Add(new("FP006", path, "set-sub-pattern", $"Applied sub-pattern {allowed[0]}."));
+                if (sub is not null) SetRequiredProperties(el, sub, path, changes);
             }
             else
             {
@@ -392,6 +400,51 @@ public static class FormPatternRepairer
         }
 
         RepairContainer(childControls, spec.Children, spec.Extra, path, parentPatternId, changes, skipped);
+    }
+
+    /// <summary>
+    /// <see cref="Repair(string, string?)"/> limited to the subtree of control <paramref name="control"/>:
+    /// the form is repaired whole, then only that control's repaired subtree is taken over, so
+    /// nothing outside it — Design properties, sibling controls, other tab pages — changes.
+    /// </summary>
+    public static FormRepairResult Repair(string xml, string? pattern, string? control)
+    {
+        var full = Repair(xml, pattern);
+        if (string.IsNullOrWhiteSpace(control)) return full;
+
+        XDocument original, repaired;
+        try
+        {
+            original = XDocument.Parse(xml);
+            repaired = XDocument.Parse(full.Xml);
+        }
+        catch
+        {
+            return full;
+        }
+
+        var target = FindControl(original, control);
+        var replacement = FindControl(repaired, control);
+        if (target is null || replacement is null)
+        {
+            var skipped = new List<FormRepairChange> { new("FP000", control, "skipped", $"Control '{control}' is not on the form; nothing was repaired.") };
+            return new FormRepairResult { Xml = xml, Changes = Array.Empty<FormRepairChange>(), Skipped = skipped, Before = full.Before, After = full.Before };
+        }
+
+        target.ReplaceWith(new XElement(replacement));
+        var inside = $"[{control}]";
+        return Finish(original,
+            full.Changes.Where(c => c.Path.Contains(inside, StringComparison.OrdinalIgnoreCase)).ToList(),
+            full.Skipped.Where(c => c.Path.Contains(inside, StringComparison.OrdinalIgnoreCase)).ToList(),
+            full.Before);
+    }
+
+    private static XElement? FindControl(XDocument doc, string name)
+    {
+        var design = doc.Root is null ? null : FormDesignWalker.Child(doc.Root, "Design");
+        return design?.Descendants()
+            .Where(e => e.Name.LocalName.StartsWith("AxFormControl", StringComparison.Ordinal) && e.Parent?.Name.LocalName == "Controls")
+            .FirstOrDefault(e => string.Equals(FormDesignWalker.Child(e, "Name")?.Value.Trim(), name, StringComparison.OrdinalIgnoreCase));
     }
 
     private static FormRepairResult Finish(
@@ -420,6 +473,17 @@ public static class FormPatternRepairer
             if (!string.IsNullOrEmpty(extName)) return extName;
         }
         return "Control";
+    }
+
+    /// <summary>FP011: give a container the properties its sub-pattern requires.</summary>
+    private static void SetRequiredProperties(XElement el, SubPatternSpec sub, string path, List<FormRepairChange> changes)
+    {
+        foreach (var (prop, value) in sub.RequiredProperties ?? new Dictionary<string, string>())
+        {
+            if (string.Equals(FormDesignWalker.Child(el, prop)?.Value.Trim(), value, StringComparison.OrdinalIgnoreCase)) continue;
+            SetChild(el, prop, value);
+            changes.Add(new("FP011", path, "set-property", $"Set {prop} to \"{value}\" (required by sub-pattern {sub.XmlName})."));
+        }
     }
 
     private static string NameOf(XElement el) => FormDesignWalker.Child(el, "Name")?.Value.Trim() ?? "Unknown";

@@ -57,6 +57,17 @@ public static class PropertyHonesty
         "standard", "display",
     };
 
+    /// <summary>
+    /// Values the scaffolders write under another spelling: <c>--base-type Integer</c> becomes
+    /// <c>i:type="AxEdtInt"</c>, and a Boolean EDT is an <c>AxEdtEnum</c> over NoYes.
+    /// </summary>
+    private static readonly Dictionary<string, string> Spellings = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["integer"] = "Int",
+        ["boolean"] = "Enum",
+        ["bool"] = "Enum",
+    };
+
     private static readonly char[] CompositeSeparators = [':', ',', ';', '|', '=', '/'];
 
     /// <summary>
@@ -92,6 +103,8 @@ public static class PropertyHonesty
             foreach (var part in Parts(value))
             {
                 if (haystack.Contains(part, StringComparison.OrdinalIgnoreCase)) continue;
+                if (Spellings.TryGetValue(part, out var written)
+                    && haystack.Contains(written, StringComparison.OrdinalIgnoreCase)) continue;
                 gaps.Add(new PropertyGap(option, value, part));
             }
         }

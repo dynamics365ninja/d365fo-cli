@@ -34,8 +34,11 @@ public sealed class LabelCreateCommand : Command<LabelCreateCommand.Settings>
         public string? InstallTo { get; init; }
 
         [CommandOption("--lang <LANG>")]
-        [System.ComponentModel.Description("Language code(s) for --install-to path resolution; comma-separated for multiple locales (default: en-us). Existing on-disk folder casing (en-US vs en-us) is reused to avoid duplicate locale folders on case-sensitive file systems.")]
-        public string? Lang { get; init; }
+        [System.ComponentModel.Description("Language code(s) for --install-to path resolution; comma-separated or repeated for multiple locales (default: en-us). Existing on-disk folder casing (en-US vs en-us) is reused to avoid duplicate locale folders on case-sensitive file systems.")]
+        public string[]? Lang { get; init; }
+
+        /// <summary><c>--lang</c> as one comma-separated list: repeated and comma-separated forms both count.</summary>
+        internal string? LangList => Lang is { Length: > 0 } ? string.Join(",", Lang) : null;
 
         [CommandOption("--label-file <NAME>")]
         [System.ComponentModel.Description("Label file name (without extension) used with --install-to (default: model name).")]
@@ -96,7 +99,7 @@ public sealed class LabelCreateCommand : Command<LabelCreateCommand.Settings>
                 hint: "Use --file for an explicit absolute path, or --install-to <MODEL> to resolve the path automatically from D365FO_CUSTOM_PACKAGES_PATH or D365FO_PACKAGES_PATH."));
 
         var targets = LabelTargets.Resolve(
-            settings.File, settings.InstallTo, settings.Lang, settings.LabelFile,
+            settings.File, settings.InstallTo, settings.LangList, settings.LabelFile,
             settings.AllowExtensionLabelFile);
         if (targets.Failure is not null) return RenderHelpers.Render(kind, targets.Failure);
         var resolvedFiles = targets.Files;
@@ -285,8 +288,11 @@ public sealed class LabelDeleteCommand : Command<LabelDeleteCommand.Settings>
         public string? InstallTo { get; init; }
 
         [CommandOption("--lang <LANG>")]
-        [System.ComponentModel.Description("With --install-to: only these languages, comma-separated.")]
-        public string? Lang { get; init; }
+        [System.ComponentModel.Description("With --install-to: only these languages, comma-separated or repeated.")]
+        public string[]? Lang { get; init; }
+
+        /// <summary><c>--lang</c> as one comma-separated list: repeated and comma-separated forms both count.</summary>
+        internal string? LangList => Lang is { Length: > 0 } ? string.Join(",", Lang) : null;
 
         [CommandOption("--label-file <NAME>")]
         [System.ComponentModel.Description("Label file name used with --install-to (default: model name).")]
@@ -322,7 +328,7 @@ public sealed class LabelDeleteCommand : Command<LabelDeleteCommand.Settings>
             if (modelDir is null)
                 return RenderHelpers.Render(kind, Generate.GenerateInstaller.ModelFolderNotFound(settings.InstallTo!));
             var labelFile = string.IsNullOrWhiteSpace(settings.LabelFile) ? settings.InstallTo! : settings.LabelFile!;
-            var languages = settings.Lang?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var languages = settings.LangList?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             files = LabelDeletion.FilesOf(modelDir, labelFile, languages);
             if (files.Count == 0)
                 return RenderHelpers.Render(kind, ToolResult<object>.Fail("FILE_NOT_FOUND",
@@ -446,8 +452,11 @@ public sealed class LabelUpdateCommand : Command<LabelUpdateCommand.Settings>
         public string? InstallTo { get; init; }
 
         [CommandOption("--lang <LANG>")]
-        [System.ComponentModel.Description("Language code(s), comma-separated (default: en-us). Each is updated independently.")]
-        public string? Lang { get; init; }
+        [System.ComponentModel.Description("Language code(s), comma-separated or repeated (--lang en-US --lang nl; default: en-us). Each is updated independently.")]
+        public string[]? Lang { get; init; }
+
+        /// <summary><c>--lang</c> as one comma-separated list: repeated and comma-separated forms both count.</summary>
+        internal string? LangList => Lang is { Length: > 0 } ? string.Join(",", Lang) : null;
 
         [CommandOption("--label-file <NAME>")]
         [System.ComponentModel.Description("Label file name (without extension) used with --install-to (default: model name).")]
@@ -481,7 +490,7 @@ public sealed class LabelUpdateCommand : Command<LabelUpdateCommand.Settings>
             byLang[raw[..eq].Trim()] = raw[(eq + 1)..];
         }
 
-        var langs = (string.IsNullOrWhiteSpace(settings.Lang) ? "en-us" : settings.Lang!)
+        var langs = (settings.LangList ?? "en-us")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var multiLingual = string.IsNullOrWhiteSpace(settings.File) && langs.Length > 1;
 
@@ -511,7 +520,7 @@ public sealed class LabelUpdateCommand : Command<LabelUpdateCommand.Settings>
                 $"--lang covers: {string.Join(", ", langs)}. Add the language there, or drop the --text."));
 
         var targets = LabelTargets.Resolve(
-            settings.File, settings.InstallTo, settings.Lang, settings.LabelFile,
+            settings.File, settings.InstallTo, settings.LangList, settings.LabelFile,
             settings.AllowExtensionLabelFile);
         if (targets.Failure is not null) return RenderHelpers.Render(kind, targets.Failure);
 

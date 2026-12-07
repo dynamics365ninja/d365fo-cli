@@ -40,6 +40,29 @@ public class ObjectTypeRegistryTests
         Assert.Null(ObjectTypeRegistry.Find("AxNonsense"));
     }
 
+    /// <summary>
+    /// The CLI calls an entity <c>data-entity</c> / <c>entity</c>; <c>delete --kind data-entity</c>
+    /// reached the bridge as an unknown kind and failed "Could not read … via the bridge".
+    /// </summary>
+    [Theory]
+    [InlineData("data-entity", "dataentityview")]
+    [InlineData("entity", "dataentityview")]
+    [InlineData("DataEntityView", "dataentityview")]
+    [InlineData("composite-entity", "compositedataentityview")]
+    [InlineData("aggregate-entity", "aggregatedataentity")]
+    public void Lookup_accepts_the_cli_names_of_the_entity_kinds(string given, string kind)
+        => Assert.Equal(kind, ObjectTypeRegistry.Find(given)!.Kind);
+
+    [Fact]
+    public void Delete_of_an_unknown_kind_is_refused_before_the_bridge()
+    {
+        var result = D365FO.Core.Journal.AotObjectDeleter.Delete("dataentities2", "X", "SomeModel", null, null);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FO.Core.D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Contains("dataentityview", result.Error.Hint);
+    }
+
     /// <summary>The name at the heart of G1 must resolve to the folder that exists, not the two that never did.</summary>
     [Fact]
     public void Workflow_type_resolves_to_AxWorkflowTemplate()

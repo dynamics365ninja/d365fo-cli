@@ -196,7 +196,7 @@ Security hierarchy, mirroring the MCP `security_info` tool. (`get role|duty|priv
 security role <Name>           — Role: duties + privileges
 security duty <Name>           — Duty: privileges
 security privilege <Name>      — Privilege: entry points
-security coverage <Object>     — Role → Duty → Privilege routes that reach an object
+security coverage <Object>     — Role → Duty → Privilege routes that reach an object, extensions included
 security coverage --model <M>  — menu items, data entities and service operations of a model that no role reaches
 security coverage --changed [--base <REV>] [--repo <PATH>]
                                — the same check over the objects changed in git (untracked files included)
@@ -204,7 +204,7 @@ security any <Name>            — role, duty or privilege by that name, else th
 security <Name>                — the same as `security any`
 ```
 
-`security coverage --model` and `--changed` check that each menu item, data entity and service operation in scope sits in a privilege, the privilege in a duty or directly in a role, and the duty in a role. Role and duty extensions count. Each gap names `missingLink`, the first link the index cannot prove: `privilege` (no privilege grants it), `duty` (its privileges are in no duty and no role) or `role` (their duties are in no role), with the privileges and duties it did find. `--changed` reads the menu items, data entities and services that `git diff --name-only <base>` lists or that are untracked, and checks every operation of a changed service. `--model` with `--changed` keeps the changed objects of that model. `--limit` caps the gaps listed (default 100, `0` lists all). The counts always cover every gap. The MCP form is `security_info(mode=coverage)` with `model`, or `changed` with `base` and `repo`, and no `object`.
+`security coverage --model` and `--changed` check that each menu item, data entity and service operation in scope sits in a privilege, the privilege in a duty or directly in a role, and the duty in a role. Role and duty extensions count. Each gap names `missingLink`, the first link the index cannot prove: `privilege` (no privilege grants it), `duty` (its privileges are in no duty and no role) or `role` (their duties are in no role), with the privileges and duties it did find. `--changed` reads the menu items, data entities and services that changed since the merge base of `<base>` and `HEAD` (committed or not) or that are untracked, and checks every operation of a changed service. `--model` with `--changed` keeps the changed objects of that model. `--limit` caps the gaps listed (default 100, `0` lists all). The counts always cover every gap. The MCP form is `security_info(mode=coverage)` with `model`, or `changed` with `base` and `repo`, and no `object`.
 
 What it does not see is in `warnings`: roles and assignments made in the database, licence and configuration keys, and whether anyone holds the role. An index built before schema v26 has no role or duty extensions and no data entity grants. On such an index the data entities are left out and counted in `dataEntitiesNotChecked`, and `warnings` asks for `d365fo index refresh`.
 
@@ -217,9 +217,14 @@ Form-pattern advisor, spec catalog, and structural validator (mirrors the MCP `o
 ```
 form-pattern analyze [--pattern P|--table T|--similar-to Form]  — pattern histogram / advisor
 form-pattern spec [Name]        — required structure tree, versions, reference forms
-form-pattern validate [File]    — FP001–FP010 structural validation of AxForm XML
+form-pattern validate [File]    — FP001–FP011 structural validation of AxForm XML
 form-pattern repair [File]      — auto-fix the deterministic violations; dry-run unless --apply/--out
+                                  --control <Name> repairs one subtree (a TabPage) and nothing else
 ```
+
+A `Custom` pattern or sub-pattern is reported as FP001 **warning**, as Visual Studio does
+(`BPWarningFormDesignOrControlsWithCustomPattern`): it builds, but nothing checks the
+container's structure.
 
 `repair` applies the fixes the validator already describes, and only those with a
 single correct outcome: insert a missing required control (FP003), reorder the
@@ -230,6 +235,10 @@ a disallowed child (FP004), a sub-pattern on the wrong control type (FP007), a
 datasource gap (FP008), or a container with several candidate sub-patterns are
 reported under `skipped` with the reason, for a human to resolve. Exit code 2 when
 violations remain.
+
+On a large existing form a whole-form repair proposes changes to controls nobody touched;
+`--control <Name>` (MCP: `control`) repairs that control's subtree only and leaves everything
+outside it — Design properties included — as it was.
 
 ### `find`
 
@@ -297,13 +306,17 @@ d365fo lint --model ContosoExt                      # one model, custom or not
 d365fo lint --limit 20                              # list 20 findings per rule, count them all
 d365fo lint --category insert-in-loop,force-literals  # specific rules
 d365fo lint --format sarif > lint.sarif             # SARIF 2.1.0 for CI
+d365fo lint --model FAB --object ForecastParameters   # findings on one object (repeat --object)
+d365fo lint --model FAB --changed                   # objects changed against HEAD or untracked
 ```
 
 Each section counts every finding. With `--limit`, it lists the first N and adds `shown` and
 `truncated: true`. The CLI lists everything by default. The MCP `lint` tool lists 20 per category
 (`limit: 0` for all), because it runs every category when none is named. `--model` (MCP `model`)
 takes a model name in any case and refuses an unknown one with `MODEL_NOT_FOUND`. SARIF output is
-never cut.
+never cut. `--object` (MCP `objects[]`) keeps the findings on those objects (a method finding
+`Class::method` belongs to `Class`); `--changed` takes the objects from git — the `--model` folder's
+files changed against HEAD plus the untracked ones.
 
 ### Rule catalogue
 
@@ -322,7 +335,7 @@ never cut.
 | `batch-no-cango` | `RunBaseBatch` subclass without `canGoBatch() { return true; }` | warning |
 | `force-literals` | `forceLiterals` in a select — SQL injection risk | error |
 | `public-instance-field` | Public instance fields on a class — violates encapsulation | warning |
-| `cache-lookup-mismatch` | `CacheLookup` inconsistent with `TableGroup` | warning |
+| `cache-lookup-mismatch` | `CacheLookup` inconsistent with `TableGroup`: `EntireTable` on a table that is not a parameter, group, reference or framework table. `TableGroup` is read from the table's file | note |
 | `missing-delete-action` | Table relation without `DeleteAction` or `OnDelete` | warning |
 | `no-alternate-key` | Tables with unique indexes but no `AlternateKey` | warning |
 | `interface-method-no-body` | Interface method declared with `;` instead of `{ }` | error |
@@ -345,12 +358,12 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | Command | Emits |
 |---------|-------|
 | `generate table` | `AxTable` XML with fields, indexes, relations (9 patterns) |
-| `generate class` | `AxClass` skeleton |
-| `generate coc` | Chain-of-Command extension class |
+| `generate class` | `AxClass` skeleton; `--summary` writes a `/// <summary>` doc comment, `--attribute` and `--member` (repeatable) attributes and member variables into the declaration |
+| `generate coc` | Chain-of-Command extension class. Each `--method` wrapper repeats the target's access modifier, `static`, return type and parameters (defaults dropped) read from the indexed AOT file, and a non-void wrapper returns what `next` returns. Refused with `COC_TARGET_NOT_EXTENSIBLE`: an `internal` class of another model, a private/internal method, a final one without `[Wrappable(true)]`, `[Hookable(false)]`, `[Wrappable(false)]`, `[InternalUseOnly]`. A declaration the index cannot read fails `COC_SIGNATURE_UNRESOLVED` (`--allow-stub` writes an unchecked `public void m()` stub instead). `--name <Class>` or `--suffix <S>` (→ `<Target>_<S>_Class_Extension`, `_Table_`/`_Form_` for those targets) name the class; with `--install-to` and neither, a warning names the suffix most extension classes in that model use |
 | `generate form` | `AxForm` XML (9 patterns: SimpleList, DetailsMaster, Workspace …) |
 | `generate datasource-method` | Add/override a method on a form datasource (form-level `SourceCode`); `--list` shows overridable methods |
 | `generate control-method` | Add/override a method on a form control (form-level `SourceCode`); `--list` shows overridable methods |
-| `generate entity` | `AxDataEntityView` — fields, keys, `--relation` (constraint-joined), `--computed-field` (unmapped, method-backed). `--data-management` also emits the DMF staging table |
+| `generate entity` | `AxDataEntityView` — fields, keys, `--relation` (constraint-joined), `--computed-field` (unmapped, method-backed). `--data-management` also emits the DMF staging table. A public entity (one with a key) also gets `<Entity>View` / `<Entity>Maintain` privileges, as VS's wizard writes them (`--no-privileges` skips) |
 | `generate extension` | `AxTableExtension` / `AxFormExtension` / `AxEdtExtension` / `AxEnumExtension` / `AxViewExtension` / `AxQuerySimpleExtension` / `AxDataEntityViewExtension` / `AxMapExtension` / `AxMenuExtension` (`--submenu`, `--item <Parent>/<MenuItem>`, `--after`) / `AxSecurityDutyExtension` / `AxSecurityRoleExtension` |
 | `generate event-handler` | X++ event subscriber class with correct attribute |
 | `generate privilege` | `AxSecurityPrivilege` (entry point and/or `--data-entity` OData/DMF grant) |
@@ -383,15 +396,19 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `generate migration-script` | Data-fix `Runnable` class with `ttsbegin`/`ttscommit` batching |
 | `generate form-clone` | Copy of an existing `AxForm` under a new name, datasources optionally re-bound |
 | `generate simple-list` | Alias for `generate form --pattern SimpleList` |
-| `modify method` | Replace an existing method's body on a live class/table/edt/form/data entity via D365FO.Bridge (`IMetadataProvider`, structured `XDocument` replace — no CDATA string surgery, no on-disk fallback). `--body` is statements only: they replace what sits between the method's outer braces, and the doc comment, attributes and signature are kept. A full declaration passed as `--body` is refused, and so is a method with no body (abstract, delegate, interface). `--source` replaces the whole method instead and must declare exactly that one method; `--source-file` reads the same from a file, which keeps the double quotes Windows PowerShell 5.1 strips from an inline argument. Reference/BP validation always blocks on error-severity findings. |
+| `modify method` | Replace an existing method's body on a live class/table/edt/form/data entity via D365FO.Bridge (`IMetadataProvider`, structured `XDocument` replace — no CDATA string surgery, no on-disk fallback). `--body` is statements only: they replace what sits between the method's outer braces, and the doc comment, attributes and signature are kept. A full declaration passed as `--body` is refused, and so is a method with no body (abstract, delegate, interface). `--source` replaces the whole method instead and must declare exactly that one method. Reference/BP validation always blocks on error-severity findings. `--source-file` reads the same from a file, which keeps the double quotes Windows PowerShell 5.1 strips from an inline argument. |
 | `modify add-method` | Add a new method to a live class/table/form/data entity of a configured custom model via D365FO.Bridge (#256). On an entity the method goes into the entity's own `SourceCode`, never the embedded query's under `ViewMetadata`. `--source` (or `--source-file`) is the whole method and is stored as given, so `static` in its signature makes a class method; the result reports `isStatic`. The source must declare exactly the named method with balanced braces; a name the object already has fails `ALREADY_EXISTS`, and an object of a model outside `D365FO_CUSTOM_MODELS` is refused (add the method to your extension class). Same validation gate, journal (`undo`) and index refresh as `modify method`. MCP: `modify_method` with `add=true`. |
+| `modify declaration` | Replace the declaration of a live class/table/form — doc comment, attributes, header, member variables — with `--source` / `--source-file`. Same reference/BP gate and journal as `modify method`; a source that declares another class or contains methods is refused. A table without a declaration gets this one (method edits of such a table add the default `extends common` one and warn). MCP: `modify_method` `action=declaration`. |
+| `modify remove-method` | Remove one method from a class/table/form of a custom model; journaled. Callers are not checked (`find refs`). MCP: `modify_method` `action=remove`. |
+| `modify rename class <Old> <New>` | Rename a class of a custom model: creates it under the new name with its own self-references rewritten (not inside strings), deletes the old one, journals both (`undo --steps 2`), and lists the metadata references that still name the old class. MCP: `modify_method` `action=rename` + `newName`. |
+| `modify control-property` | Set a property of one form control (`Caption`, `Text`, `Style`, `Pattern`, `PatternVersion`, `Command`, `NormalImage`, `ButtonDisplay`, `MultiSelect`, `NeedsRecord`, `Skip`, `WidthMode`, `FrameType`, `AllowUserSetup`, `ColumnsMode`, `DataGroup`, `MenuItemName`/`MenuItemType`, …), checked against the control type's AOT contract and its enum values. A batch operation too; MCP: `modify_object` `action=control-property`. |
 | `modify property` | Set a property (`Label`, `ConfigurationKey`, `TableGroup`, …) on a live object. The name, and an enum-typed value, are checked against the object's AOT contract, so a misspelled property is refused rather than written. A property with child elements is set one child at a time with a dotted name (`SubscriberAccessLevel.Read --value Allow`), and the parent is created in contract order when missing. A plain value for such a property is refused with the child names. |
 | `modify add-field` | Add a field to a live table; the concrete `AxTableField*` subtype is resolved from the EDT's indexed base type, and a base enum becomes `AxTableFieldEnum` with `EnumType`. A type the index cannot resolve is guessed from its name and reported as `EDT_BASETYPE_UNRESOLVED`. On a data entity (`--kind entity`, implied by `--data-source` or `--virtual`) it adds an `AxDataEntityViewMappedField` mapped to `--data-source` and `--data-field` (default: the field's name), or with `--virtual` an `AxDataEntityViewUnmappedField*` typed by `--edt`. A data source the entity's query lacks fails `DATA_SOURCE_NOT_FOUND` and a field its indexed table lacks fails `FIELD_NOT_FOUND`; `--edt` on a mapped field, or entity options on a table, are refused. An entity with a DMF staging table warns `STAGING_FIELD_MISSING`. |
 | `modify add-enum-value` | Add a value to a live base enum. It is numbered one past the highest value; an enum with `UseEnumValue=No` and an enum extension get no number, because the platform assigns it. |
 | `modify add-field-group` | Add a field group to a live table, or the missing fields to a group it already has. In a table extension a group of the base table (the `Auto*` groups, `Overview`, your own) is extended through `FieldGroupExtensions`; `--label` is not written there. `remove-field-group` removes either form. |
-| `modify add-control` | Add a control to a live form's Design (or its extension), optionally inside `--parent` and bound to `--datasource` with `--datafield` or `--data-method`; `--datasource` alone binds a container such as a Grid. The datasource must exist on the form (base form, the extension written, or another indexed extension of it). `--data-method` takes a `display`/`edit` method declared on the form datasource or its table, or `<Class>.<method>` / `<Class>::<method>` for one an extension class adds; the control type must have a `DataMethod` property. Unknown names fail `DATA_SOURCE_NOT_FOUND` / `METHOD_NOT_FOUND`; what the index cannot see (methods of a view or data entity) is accepted with a warning. A control its direct parent cannot take (a RadioButton under a Grid, a TabPage at the Design root, anything under a field control) fails `CONTROL_NOT_ALLOWED` and writes nothing; the pairings are the compiler's own table. |
+| `modify add-control` | Add a control to a live form's Design (or its extension), optionally inside `--parent` and bound to `--datasource` with `--datafield` or `--data-method`; `--datasource` alone binds a container such as a Grid. The datasource must exist on the form (base form, the extension written, or another indexed extension of it). `--data-method` takes a `display`/`edit` method declared on the form datasource or its table, or `<Class>.<method>` / `<Class>::<method>` for one an extension class adds; the control type must have a `DataMethod` property. Unknown names fail `DATA_SOURCE_NOT_FOUND` / `METHOD_NOT_FOUND`; what the index cannot see (methods of a view or data entity) is accepted with a warning. A control its direct parent cannot take (a RadioButton under a Grid, a TabPage at the Design root, anything under a field control) fails `CONTROL_NOT_ALLOWED` and writes nothing; the pairings are the compiler's own table. `--caption`, `--text`, `--style`, `--pattern`/`--pattern-version`, `--command`, `--data-group` and `--property NAME=VALUE` (repeatable) are written on the new control, each checked like `control-property`. |
 | `modify add-data-source` | Add a datasource to a live form, or to its extension, without touching anything already there: `--table` (a table, view, data entity or map in the index), optionally `--join-source` with `--link-type`. A name the form or any indexed extension of it already uses fails `ALREADY_EXISTS`; the parent must be a datasource the written object can see. |
-| `modify batch` | Several steps in one read-edit-write: `modify batch <KIND> <OBJECT> --operations <JSON>` (or `--operations-file <PATH>`, `-` for stdin) applies them to one object, and a refused step discards the batch. When the steps name their own objects (`{"kind":"table","object":"MyTable","op":"property",…}`) the kind and object arguments become optional defaults, and one process with one bridge applies every object (#268): steps are grouped by object, each object is all-or-nothing, the others still run, and `data.results` reports each object. `BATCH_PARTIAL` when some were written and some refused; `data.undo` is the `d365fo undo --steps N` that reverts the batch. `--dry-run` applies the steps in memory and reports them without journaling or writing. MCP: `modify_object` `operations` (+ `dryRun`). |
+| `modify batch` | Several steps in one read-edit-write: `modify batch <KIND> <OBJECT> --operations <JSON>` (or `--operations-file <PATH>`, `-` for stdin) applies them to one object, and a refused step discards the batch. When the steps name their own objects (`{"kind":"table","object":"MyTable","op":"property",…}`) the kind and object arguments become optional defaults, and one process with one bridge applies every object (#268): steps are grouped by object, each object is all-or-nothing, the others still run, and `data.results` reports each object. `BATCH_PARTIAL` when some were written and some refused; `data.undo` is the `d365fo undo --steps N` that reverts the batch. `--dry-run` applies the steps in memory and reports them without journaling or writing. A step key nothing reads is refused, not dropped; an `add-control` step takes a `properties` object. MCP: `modify_object` `operations` (+ `dryRun`). |
 
 #### Extension fallback
 
@@ -677,13 +694,14 @@ d365fo verify ConFleet --output json
 d365fo verify --path /repo/PackagesLocalDirectory/ConFleet/ConFleet --expect ConFleetVehicle
 d365fo verify ConFleet --projects Projects/ConFleet/ConFleet.sln
 d365fo verify ConFleet --projects Projects/ConFleet --fix --project Projects/ConFleet/ConFleetCore/ConFleetCore.rnrproj
+d365fo verify ConFleet --projects Projects/TICKET-123 --changed   # one project per ticket: does it list what the ticket changed?
 ```
 
 | Finding | What it means |
 |---|---|
 | `UNREGISTERED` | The XML is in the model folder and no project lists it, so it is **not compiled** — the AOT never sees the object and nothing anywhere reports that. |
 | `MISSING_FILE` | A project references a file that is gone. The build fails on a path rather than a reason. |
-| `IN_SEVERAL_PROJECTS` | With `--projects`: more than one project lists the object. Each issue names them. |
+| `IN_SEVERAL_PROJECTS` | With `--projects`: more than one project lists the object. Each issue names them. Not reported for a label file (`AxLabelFile`): Visual Studio adds it to every project that edits labels. |
 | `NOT_IN_SOLUTION` | With `--projects <sln>`: a project builds the model, and the solution does not list it. |
 
 Without `--projects` the project is looked for beside the model folder (the classic
@@ -693,6 +711,11 @@ against `Metadata\X\X`) passes `--projects` with a folder (searched recursively,
 Projects of other models are counted in `otherModelProjects`. A folder with no project of the model
 is refused, and so is a path that is neither a folder nor a `.sln`. Without a `.sln`, the answer
 says the solution was not checked.
+
+`--changed` (MCP `changed`) judges only the model's objects changed against HEAD or untracked, per git.
+A repository that keeps one project per ticket points `--projects` at the ticket's folder: an object the
+ticket changed that its project does not list is `UNREGISTERED`, the rest of the model is not judged.
+Entries whose file is gone are still reported, and `--fix --project` then adds only changed objects.
 
 Visual Studio lists objects as `<Content Include="AxClass\Name">` and older tools as
 `<Compile Include="AxClass\Name.xml" />`. Both match. A `<Reference>` counts as listing the model's
@@ -712,6 +735,19 @@ that are all wrong — the result says so instead. The exit code is 2 when there
 MCP parity: `verify_project` (`model` / `path`, `expect[]`, `projects`). The MCP tool is read-only, so
 `--fix` is CLI only.
 
+### `project add` / `project remove` — the project side of a change
+
+```sh
+d365fo project add C:\repo\Projects\FAB\FAB.rnrproj tableextension ForecastSales.FAB --model FAB
+d365fo project remove C:\repo\Projects\FAB\FAB.rnrproj class FABOldHelper
+```
+
+`add` lists an existing object as Visual Studio does (`Content` + `Link` + the display `Folder`
+entries), once; `remove` takes it out and leaves the rest of the file byte-for-byte as it was.
+Every `modify` command takes `--project <rnrproj>` to list the object it wrote (the extension it
+created, for a redirected edit), and `delete --project` takes a deleted object out. CLI-only: no
+MCP write takes a project.
+
 ### `labels update` — correct a label that already exists
 
 ```sh
@@ -726,6 +762,10 @@ d365fo labels update ConVehicle --install-to ConFleet --lang en-us,cs \
 Deliberately **not** `labels create --overwrite`: create writes a *new* entry when the key is
 absent, so a mistyped key in a correction produces a second label and reports success. `update`
 refuses a key that is not there and leaves the file untouched.
+
+`--lang` takes a comma-separated list or the option repeated (`--lang en-US --lang nl`) on
+`create`, `update` and `delete` alike. Label writes leave no `*.label.txt.bak` beside the file:
+the modification journal holds what `undo` needs.
 
 Targeting several languages with a single text is refused rather than applied — writing one
 language's string into every file silently replaces the other translations. The refusal names the
@@ -787,6 +827,7 @@ d365fo undo --steps 3 --output json                 # revert the last 3 writes
 # Delete an AOT object (journaled, so it can be undone)
 d365fo delete --kind table --name OldTable --path C:\pkg\MyModel\MyModel\AxTable\OldTable.xml
 d365fo delete --kind class --name OldClass --install-to MyModel   # via the metadata bridge
+d365fo delete --kind data-entity --name OldEntity --install-to MyModel   # + its own staging table (--keep-staging keeps it)
 ```
 
 - **create → undo** removes the file (and its `.rnrproj` entry, when the model has one with an explicit item list).
@@ -849,6 +890,10 @@ d365fo review diff --base main --head feature/my-branch
 
 Rules: `FIELD_WITHOUT_EDT`, `FIELD_WITHOUT_LABEL`, `HARDCODED_STRING`, `DYNAMIC_QUERY`.
 
+Against the working tree (no `--head`) untracked files are reviewed too — new objects an agent
+created are usually not `git add`ed yet — and `untrackedFiles` counts them. `notInspected` lists
+the changed files the rules do not read (only `AxTable` and `AxClass` XML are inspected).
+
 ---
 
 ## Developer Experience
@@ -904,6 +949,15 @@ d365fo bp check --model MyModel
 ```
 
 Returns `UNSUPPORTED_PLATFORM` on non-Windows.
+
+`build` on the xppc route validates the forms it built — those the project lists, else every form
+of the model — against their patterns, because Visual Studio fails such a build and xppc never
+checks it. The findings are warnings, since the catalog only approximates Visual Studio's pattern
+registry; `D365FO_FORM_PATTERN_ENFORCE=true` makes them build errors, and `--no-pattern-check`
+skips the check. The payload's
+`checksNotRun` says what still differs from a Visual Studio build (BP, DB sync, other build
+tasks). When xppc cannot write `BuildModelResult.log` because another build holds it, the answer
+is `BUILD_LOG_LOCKED`, not `buildSucceeded:false` with 0 errors.
 
 ---
 

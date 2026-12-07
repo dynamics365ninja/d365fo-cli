@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -451,14 +451,17 @@ public sealed class MethodModifyEngineTests : IDisposable
     [InlineData("public static ContosoHelper construct()\n{\n    return new ContosoHelper();\n}\n")]
     [InlineData("/// <summary>static in a comment is not the modifier</summary>\nstatic ContosoHelper construct()\n{\n    return new ContosoHelper();\n}\n")]
     [InlineData("[Hookable(false)]\nSTATIC ContosoHelper construct()\n{\n    return new ContosoHelper();\n}\n")]
-    public void Add_static_method_is_written_as_given_and_reported_static(string source)
+    public void Add_static_method_is_written_in_visual_studio_columns_and_reported_static(string source)
     {
         var (result, xml, _) = RunAdd(CustomClassXml,
             new MethodModifyEngine.AddRequest("class", "ContosoHelper", "construct", source));
 
         Assert.True(result.Ok, result.Error?.Message);
         Assert.True(ResultIsStatic(result));
-        Assert.Equal(source, WrittenSource(xml!, "construct"));
+        // Flush-left source is shifted to column 5 / 9, as Visual Studio stores it (BPIndentationError).
+        var stored = string.Join("\n", source.Split('\n').Select(l => l.Length == 0 ? l : "    " + l));
+        Assert.Equal(stored, WrittenSource(xml!, "construct"));
+        Assert.Equal(stored, System.Text.Json.JsonSerializer.SerializeToElement(result.Data).GetProperty("newBody").GetString());
     }
 
     /// <summary>
@@ -514,6 +517,15 @@ public sealed class MethodModifyEngineTests : IDisposable
         Assert.Null(xml);
     }
 
+    [Theory]
+    [InlineData("public void m()\n{\n    info(\"x\");\n}", "    public void m()\n    {\n        info(\"x\");\n    }")]
+    [InlineData("    public void m()\n    {\n    }", "    public void m()\n    {\n    }")]          // already indented
+    [InlineData("public void m()\r\n{\r\n}", "    public void m()\r\n    {\r\n    }")]          // line endings kept
+    [InlineData("public void m()\n{\n}\r\n", "    public void m()\n    {\n    }\r\n")]           // mixed endings: every line shifted
+    [InlineData("public str m()\n{\n    return @\"a\nb\";\n}", "public str m()\n{\n    return @\"a\nb\";\n}")] // verbatim string: untouched
+    public void A_method_source_is_stored_in_visual_studio_columns(string given, string stored)
+        => Assert.Equal(stored, MethodModifyEngine.IndentForStorage(given));
+
     [Fact]
     public void Add_to_a_table_without_methods_creates_the_container()
     {
@@ -525,8 +537,36 @@ public sealed class MethodModifyEngineTests : IDisposable
         var (result, xml, _) = RunAdd(tableXml, new MethodModifyEngine.AddRequest("table", "ContosoTable", "find", source));
 
         Assert.True(result.Ok, result.Error?.Message);
-        var methods = System.Xml.Linq.XDocument.Parse(xml!).Root!.Elements("Methods").Single();
+        var root = System.Xml.Linq.XDocument.Parse(xml!).Root!;
+        Assert.Empty(root.Elements("Methods"));   // not an AxTable member: the AOT reader drops it
+        var methods = root.Element("SourceCode")!.Elements("Methods").Single();
         Assert.Equal("find", (string?)methods.Element("Method")!.Element("Name"));
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.Contains("Visual Studio's shape"));
+    }
+
+    /// <summary>
+    /// A table an older CLI wrote has no class declaration (forms cannot save it) and may carry
+    /// its methods at the root, where Visual Studio does not read them. Any method edit puts it
+    /// back in Visual Studio's shape and says so.
+    /// </summary>
+    [Theory]
+    [InlineData("", "added its class declaration")]
+    [InlineData("<Methods><Method><Name>old</Name><Source><![CDATA[\n    public void old()\n    {\n    }\n]]></Source></Method></Methods>", "moved its methods")]
+    public void Add_to_a_table_without_a_declaration_repairs_its_source_code(string rootMethods, string repair)
+    {
+        var tableXml = "<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoTable</Name>" +
+                       "<Label>x</Label><Fields />" + rootMethods + "</AxTable>";
+
+        var (result, xml, _) = RunAdd(tableXml, new MethodModifyEngine.AddRequest("table", "ContosoTable", "m", "public void m()\n{\n}\n"));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var root = System.Xml.Linq.XDocument.Parse(xml!).Root!;
+        Assert.Equal(new[] { "Name", "SourceCode", "Label" }, root.Elements().Take(3).Select(e => e.Name.LocalName));
+        Assert.Empty(root.Elements("Methods"));
+        var sourceCode = root.Element("SourceCode")!;
+        Assert.Equal("public class ContosoTable extends common\n{\n}\n", sourceCode.Element("Declaration")!.Value);
+        Assert.Contains("m", sourceCode.Element("Methods")!.Elements("Method").Select(e => e.Element("Name")!.Value));
+        Assert.Contains(result.Warnings ?? [], w => w.Contains(repair));
     }
 
     [Fact]
@@ -607,6 +647,179 @@ public sealed class MethodModifyEngineTests : IDisposable
         Assert.Equal(D365FoErrorCodes.ValidationFailed, result.Error!.Code);
         Assert.Null(xml);
     }
+
+    [Fact]
+    public void Add_of_a_recursive_static_method_is_not_blocked_by_its_own_name()
+    {
+        var (result, xml, _) = RunAdd(CustomClassXml,
+            new MethodModifyEngine.AddRequest("class", "ContosoHelper", "depth",
+                "public static int depth(int _n)\n{\n    return _n <= 0 ? 0 : ContosoHelper::depth(_n - 1) + 1;\n}\n"));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.NotNull(xml);
+    }
+
+    [Fact]
+    public void A_reference_the_old_body_already_made_does_not_block_the_edit()
+    {
+        SeedCustomModel();
+        const string xmlWithLegacyCall =
+            "<AxClass xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoHelper</Name><SourceCode>" +
+            "<Declaration><![CDATA[\npublic class ContosoHelper\n{\n}\n]]></Declaration>" +
+            "<Methods><Method><Name>run</Name><Source><![CDATA[\n    public void run()\n    {\n        CustBalance::legacyNotIndexed();\n    }\n]]></Source></Method></Methods>" +
+            "</SourceCode></AxClass>";
+
+        var (kept, _, _) = RunModify(xmlWithLegacyCall, new MethodModifyEngine.ModifyRequest(
+            "class", "ContosoHelper", "run", "    CustBalance::legacyNotIndexed();\n    info(\"x\");", "ContosoCustom", null));
+        var (added, _, addedWrite) = RunModify(xmlWithLegacyCall, new MethodModifyEngine.ModifyRequest(
+            "class", "ContosoHelper", "run", "    CustBalance::legacyNotIndexed();\n    CustBalance::anotherInvention();", "ContosoCustom", null));
+
+        Assert.True(kept.Ok, kept.Error?.Message);
+        Assert.False(added.Ok);
+        Assert.Contains("anotherInvention", added.Error!.Message);
+        Assert.Contains(added.Error.Message.Split('\n'),
+            l => l.Contains("legacyNotIndexed", StringComparison.Ordinal) && l.Contains("already in the old source", StringComparison.Ordinal));
+        Assert.False(addedWrite);
+    }
+
+    // ---- declaration, remove-method, rename (A4/A5) ----------------------------
+
+    private (ToolResult<object> Result, List<(string Verb, JsonObject Params)> Calls) RunMembers(
+        string objectXml, Func<BridgeClient, string, ToolResult<object>> run)
+    {
+        SeedCustomModel();
+        var calls = new List<(string, JsonObject)>();
+        using var harness = FakeBridge.Create(r =>
+        {
+            var verb = (string?)r["method"] ?? "";
+            var args = (JsonObject?)r["params"]?.DeepClone() ?? new JsonObject();
+            calls.Add((verb, args));
+            if (verb != "readObjectXml") return Response(r, new JsonObject { ["ok"] = true });
+            // Only the object under test exists.
+            return objectXml.Contains($"<Name>{(string?)args["name"]}</Name>", StringComparison.Ordinal)
+                ? Response(r, new JsonObject { ["ok"] = true, ["xml"] = objectXml })
+                : Response(r, new JsonObject { ["ok"] = false, ["error"] = "NOT_FOUND" });
+        });
+        var journal = Path.Combine(Path.GetTempPath(), $"methodmembers-{Guid.NewGuid():N}", "index.sqlite");
+        return (run(harness.Client, journal), calls);
+    }
+
+    [Fact]
+    public void Declaration_is_replaced_with_doc_comment_attribute_and_members()
+    {
+        const string declaration = "/// <summary>\n/// Helper for Contoso.\n/// </summary>\n[SysObsolete('x', false)]\npublic class ContosoHelper\n{\n    int counter;\n    CustAccount account;\n}\n";
+
+        var (result, calls) = RunMembers(CustomClassXml, (client, journal) =>
+            MethodModifyEngine.SetDeclarationCore(
+                new MethodModifyEngine.DeclarationRequest("class", "ContosoHelper", declaration), _repo, client, journal));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var written = System.Xml.Linq.XDocument.Parse((string)calls.Single(c => c.Verb == "updateObject").Params["xml"]!);
+        Assert.Equal(declaration, written.Descendants("Declaration").Single().Value);
+        Assert.Equal("calc", written.Descendants("Method").Single().Element("Name")!.Value);
+    }
+
+    [Fact]
+    public void Declaration_is_set_on_a_table_that_has_none()
+    {
+        const string tableXml = "<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoTable</Name><Fields /></AxTable>";
+        const string declaration = "/// <summary>\n/// Contoso data.\n/// </summary>\npublic class ContosoTable extends common\n{\n}\n";
+
+        var (result, calls) = RunMembers(tableXml, (client, journal) =>
+            MethodModifyEngine.SetDeclarationCore(
+                new MethodModifyEngine.DeclarationRequest("table", "ContosoTable", declaration), _repo, client, journal));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var written = System.Xml.Linq.XDocument.Parse((string)calls.Single(c => c.Verb == "updateObject").Params["xml"]!);
+        Assert.Equal(declaration, written.Root!.Element("SourceCode")!.Element("Declaration")!.Value);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, System.Text.Json.JsonSerializer.SerializeToElement(result.Data).GetProperty("oldDeclaration").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("public class SomethingElse\n{\n}", "does not declare class ContosoHelper")]
+    [InlineData("public class ContosoHelper\n{\n    public void run() { }\n}", "declares method")]
+    public void A_declaration_that_is_not_this_class_s_declaration_is_refused(string source, string message)
+    {
+        var failure = MethodModifyEngine.CheckDeclarationInput(new MethodModifyEngine.DeclarationRequest("class", "ContosoHelper", source));
+
+        Assert.NotNull(failure);
+        Assert.Contains(message, failure!.Error!.Message);
+    }
+
+    [Fact]
+    public void Remove_method_takes_one_method_out_and_journals_it()
+    {
+        var (result, calls) = RunMembers(CustomClassXml, (client, journal) =>
+            MethodModifyEngine.RemoveMethodCore("class", "ContosoHelper", "calc", null, _repo, client, journal));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var written = System.Xml.Linq.XDocument.Parse((string)calls.Single(c => c.Verb == "updateObject").Params["xml"]!);
+        Assert.Empty(written.Descendants("Method"));
+        Assert.NotNull(written.Descendants("Declaration").SingleOrDefault());
+    }
+
+    [Fact]
+    public void Remove_of_a_method_the_object_does_not_have_writes_nothing()
+    {
+        var (result, calls) = RunMembers(CustomClassXml, (client, journal) =>
+            MethodModifyEngine.RemoveMethodCore("class", "ContosoHelper", "nope", null, _repo, client, journal));
+
+        Assert.Equal(D365FoErrorCodes.MethodNotFound, result.Error!.Code);
+        Assert.DoesNotContain(calls, c => c.Verb == "updateObject");
+    }
+
+    [Fact]
+    public void Rename_creates_the_new_class_with_its_self_references_then_deletes_the_old_one()
+    {
+        const string xml =
+            "<AxClass><Name>ContosoHelper</Name><SourceCode>" +
+            "<Declaration><![CDATA[\npublic class ContosoHelper\n{\n}\n]]></Declaration>" +
+            "<Methods><Method><Name>construct</Name><Source><![CDATA[\n    public static ContosoHelper construct()\n    {\n        info(\"ContosoHelper\");\n        return new ContosoHelper();\n    }\n]]></Source></Method></Methods>" +
+            "</SourceCode></AxClass>";
+
+        var (result, calls) = RunMembers(xml, (client, journal) =>
+            MethodModifyEngine.RenameClassCore("ContosoHelper", "ContosoHelper_FAB", null, _repo, client, journal));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(new[] { "readObjectXml", "readObjectXml", "createObject", "deleteObject" }, calls.Select(c => c.Verb));
+        var create = calls.Single(c => c.Verb == "createObject").Params;
+        Assert.Equal("ContosoHelper_FAB", (string)create["name"]!);
+        var source = (string)create["xml"]!;
+        Assert.Contains("public class ContosoHelper_FAB", source);
+        Assert.Contains("public static ContosoHelper_FAB construct()", source);
+        Assert.Contains("new ContosoHelper_FAB()", source);
+        Assert.Contains("info(\"ContosoHelper\")", source); // a string literal is not a reference
+        Assert.Equal("ContosoHelper", (string)calls.Single(c => c.Verb == "deleteObject").Params["name"]!);
+    }
+
+    [Fact]
+    public void Rename_to_a_name_the_index_already_has_is_refused()
+    {
+        var (result, calls) = RunMembers(CustomClassXml, (client, journal) =>
+            MethodModifyEngine.RenameClassCore("ContosoHelper", "ContosoTable", null, _repo, client, journal));
+
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, result.Error!.Code);
+        Assert.Empty(calls);
+    }
+
+    [Fact]
+    public void Rename_over_a_class_the_index_has_not_seen_writes_and_journals_nothing()
+    {
+        const string both = "<AxClass><Name>ContosoHelper</Name><!-- <Name>ContosoFresh</Name> --></AxClass>";
+        string? journalDb = null;
+
+        var (result, calls) = RunMembers(both, (client, journal) =>
+            MethodModifyEngine.RenameClassCore("ContosoHelper", "ContosoFresh", null, _repo, client, journalDb = journal));
+
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, result.Error!.Code);
+        Assert.DoesNotContain(calls, c => c.Verb is "createObject" or "deleteObject");
+        Assert.Empty(D365FO.Core.Journal.ModificationJournal.ForIndex(journalDb).List());
+    }
+
+    [Fact]
+    public void Rename_that_only_changes_case_is_refused()
+        => Assert.Equal(D365FoErrorCodes.BadInput,
+            MethodModifyEngine.CheckRenameInput("ContosoHelper", "contosoHelper")!.Error!.Code);
 
     [Theory]
     [InlineData("public static void main(Args _args) { }", true)]

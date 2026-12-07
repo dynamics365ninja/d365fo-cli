@@ -5,7 +5,7 @@
 
 Every tool the bundled `d365fo-cli-mcp` adapter advertises, and the `d365fo` commands that reach the same handler. Both columns are read from the running code — the command manifest (`d365fo schema --full`) and the adapter's own `tools/list` — so a tool that stops matching a command fails the generator rather than quietly outliving the mapping.
 
-**32 tools · 199 command routes · 19 commands with no MCP route.**
+**32 tools · 203 command routes · 21 commands with no MCP route.**
 
 The adapter is consolidated on purpose: one tool dispatches on a `type` / `objectType` / `mode` / `action` discriminator instead of shipping one tool per object kind. That keeps the schema payload a host injects every turn from growing with the object model — see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md) for what that payload actually measures.
 
@@ -267,11 +267,14 @@ Replace the body of an EXISTING method on a live class/table/edt/form, or add a 
 | CLI command | Discriminator |
 |---|---|
 | `d365fo modify add-method` | `add=true` |
+| `d365fo modify declaration` | `action=declaration` |
 | `d365fo modify method` | — |
+| `d365fo modify remove-method` | `action=remove` |
+| `d365fo modify rename` | `action=rename` |
 
 ### `modify_object`
 
-Structured edits to an EXISTING object beyond its method bodies, via D365FO.Bridge (Windows VM, requires D365FO_BRIDGE_ENABLED=1). `action` names the edit — the same twenty-one the CLI's `d365fo modify` sub-commands carry:
+Structured edits to an EXISTING object beyond its method bodies, via D365FO.Bridge (Windows VM, requires D365FO_BRIDGE_ENABLED=1). `action` names the edit — the same twenty-three the CLI's `d365fo modify` sub-commands carry:
 
 | CLI command | Discriminator |
 |---|---|
@@ -286,6 +289,7 @@ Structured edits to an EXISTING object beyond its method bodies, via D365FO.Brid
 | `d365fo modify add-query-range` | `action=add-query-range` |
 | `d365fo modify add-relation` | `action=add-relation` |
 | `d365fo modify batch` | `operations[]` |
+| `d365fo modify control-property` | `action=control-property` |
 | `d365fo modify field-property` | `action=field-property` |
 | `d365fo modify property` | `action=property` |
 | `d365fo modify remove-control` | `action=remove-control` |
@@ -369,7 +373,7 @@ Unified metadata search across the index. `type` selects the kind: class | table
 
 ### `security_info`
 
-Security lookup. `mode=artifact` returns a named role/duty/privilege (set `type` = role | duty | privilege, and `name`). `mode=coverage` returns which roles → duties → privileges grant access to `object` (set `objectKind`, default Menuit…
+Security lookup. `mode=artifact` returns a named role/duty/privilege (set `type` = role | duty | privilege, and `name`). `mode=coverage` returns which roles → duties → privileges grant access to `object`, extensions included (set `object…
 
 | CLI command | Discriminator |
 |---|---|
@@ -457,6 +461,8 @@ Not an oversight, and not a gap in the adapter: these are operator and introspec
 | `d365fo init` | Quickstart index/profile setup. With the global --profile <name>, writes that named profile instead of settings.json. |
 | `d365fo platform bind` | UDE: write D365FO_PACKAGES_PATH, D365FO_BIN_PATH, the model store (custom packages / workspace) and D365FO_XREF_CONNECTIONSTRING of an XPP config into the active profile, plus a version stamp. Keeps every other key. Then run `index refresh --force --prune`. |
 | `d365fo platform status` | UDE: the newest XPP config (<environment>___<version>.json) against the platform the active profile points at, and the XRef database name. Reads only. |
+| `d365fo project add` | List an existing object in a Visual Studio project (Content + Link + Folder entries), once. |
+| `d365fo project remove` | Take an object out of a Visual Studio project; its file is not touched. |
 | `d365fo schema` | Emit this JSON command manifest. |
 | `d365fo skills install` | Write this build's agent skills into an X++ repository. |
 | `d365fo update` | Update this installation (npm), or report the step that updates it. |

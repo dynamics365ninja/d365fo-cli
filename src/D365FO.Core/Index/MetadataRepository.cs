@@ -1051,13 +1051,46 @@ public sealed partial class MetadataRepository
             new { n = table }).ToList();
     }
 
+    /// <summary>
+    /// The routes that reach an object, read from the same grants as
+    /// <see cref="LoadSecurityGrantGraph"/>, role and duty extensions included, so that
+    /// <c>security coverage &lt;object&gt;</c> and the <c>--model</c> check agree. The flattened
+    /// SecurityMap is not read: it holds no extension, and a model's rows are built before the
+    /// duties of a model indexed later are there.
+    /// </summary>
     public SecurityCoverage GetSecurityCoverage(string objectName, string objectType)
     {
         using var conn = OpenReadOnly();
         var routes = conn.Query<SecurityRoute>(@"
-            SELECT Role, Duty, Privilege, EntryPoint
-            FROM SecurityMap
-            WHERE ObjectName = @n AND ObjectType = @t
+            WITH Granting AS (
+                SELECT Privilege, ObjectName FROM SecurityPrivilegeEntryPoints
+                WHERE ObjectName = @n AND ObjectType = @t),
+            DutyPrivilege(Duty, Privilege) AS (
+                SELECT Duty, Privilege FROM SecurityDutyPrivileges
+                WHERE Privilege COLLATE NOCASE IN (SELECT Privilege FROM Granting)
+                UNION SELECT Target, GrantName FROM SecurityExtensionGrants
+                      WHERE TargetKind = 'Duty' AND GrantKind = 'Privilege'
+                        AND GrantName COLLATE NOCASE IN (SELECT Privilege FROM Granting)),
+            RoleDuty(Role, Duty) AS (
+                SELECT Role, Duty FROM SecurityRoleDuties
+                WHERE Duty COLLATE NOCASE IN (SELECT Duty FROM DutyPrivilege)
+                UNION SELECT Target, GrantName FROM SecurityExtensionGrants
+                      WHERE TargetKind = 'Role' AND GrantKind = 'Duty'
+                        AND GrantName COLLATE NOCASE IN (SELECT Duty FROM DutyPrivilege)),
+            RolePrivilege(Role, Privilege) AS (
+                SELECT Role, Privilege FROM SecurityRolePrivileges
+                WHERE Privilege COLLATE NOCASE IN (SELECT Privilege FROM Granting)
+                UNION SELECT Target, GrantName FROM SecurityExtensionGrants
+                      WHERE TargetKind = 'Role' AND GrantKind = 'Privilege'
+                        AND GrantName COLLATE NOCASE IN (SELECT Privilege FROM Granting))
+            SELECT rd.Role AS Role, dp.Duty AS Duty, g.Privilege AS Privilege, g.ObjectName AS EntryPoint
+            FROM Granting g
+            JOIN DutyPrivilege dp ON dp.Privilege = g.Privilege COLLATE NOCASE
+            JOIN RoleDuty rd ON rd.Duty = dp.Duty COLLATE NOCASE
+            UNION
+            SELECT rp.Role, NULL, g.Privilege, g.ObjectName
+            FROM Granting g
+            JOIN RolePrivilege rp ON rp.Privilege = g.Privilege COLLATE NOCASE
             ORDER BY Role, Duty, Privilege",
             new { n = objectName, t = objectType }).ToList();
         return new SecurityCoverage(objectName, objectType, routes,
@@ -1377,6 +1410,18 @@ public sealed partial class MetadataRepository
             .Select(r => new LintHit((string)r.TargetName, (string)r.Model, null)).ToList();
     }
 
+    /// <summary>Names of the <c>[ExtensionOf]</c> classes in <paramref name="model"/>, for its naming convention.</summary>
+    public IReadOnlyList<string> ExtensionClassNamesInModel(string model)
+    {
+        using var conn = OpenReadOnly();
+        return conn.Query<string>(@"
+            SELECT DISTINCT c.Name
+            FROM Classes c
+            JOIN Models m ON m.ModelId = c.ModelId
+            JOIN ClassAttributes a ON a.ClassId = c.ClassId AND a.AttributeName = 'ExtensionOf'
+            WHERE m.Name = @model COLLATE NOCASE", new { model }).ToList();
+    }
+
     /// <summary>
     /// Classes whose name ends with <c>_Extension</c> but where no method
     /// carries an <c>ExtensionOf</c> attribute — typical false extension
@@ -1663,23 +1708,62 @@ public sealed partial class MetadataRepository
     }
 
     /// <summary>
-    /// Tables where CacheLookup is set but the value may not be appropriate
-    /// (e.g. EntireTable on a frequently-updated table). Flags tables with
-    /// CacheLookup = 'EntireTable' as a simple conservative heuristic.
+    /// Tables whose <c>CacheLookup</c> does not fit their <c>TableGroup</c>
+    /// (<c>BPCheckTablePropertyMismatch</c>): a whole-table cache on a transaction or worksheet
+    /// table, which is written all the time, or on a table of no declared group.
     /// </summary>
+    /// <remarks>
+    /// This used to flag every table with any cache at all, so a parameter table with
+    /// <c>Found</c> — what the platform's own parameter tables carry — was reported. The index
+    /// keeps no TableGroup, so it is read from the table's file for the few tables that set a
+    /// cache; a table whose file cannot be read is judged on CacheLookup alone.
+    /// </remarks>
     public IReadOnlyList<LintHit> FindCacheLookupMismatches(bool onlyCustom = true)
     {
         using var conn = OpenReadOnly();
-        return conn.Query(@"
-            SELECT t.Name AS TargetName, m.Name AS Model, ('CacheLookup=' || t.CacheLookup) AS Detail
+        var rows = conn.Query<(string Name, string Model, string CacheLookup, string? SourcePath)>(@"
+            SELECT t.Name, m.Name, t.CacheLookup, t.SourcePath
             FROM Tables t
             JOIN Models m ON m.ModelId = t.ModelId
             WHERE t.CacheLookup IS NOT NULL
               AND t.CacheLookup <> ''
               AND t.CacheLookup <> 'None'
               AND (@only = 0 OR m.IsCustom = 1)
-            ORDER BY t.Name", new { only = onlyCustom ? 1 : 0 })
-            .Select(r => new LintHit((string)r.TargetName, (string)r.Model, (string?)r.Detail)).ToList();
+            ORDER BY t.Name", new { only = onlyCustom ? 1 : 0 });
+
+        var hits = new List<LintHit>();
+        foreach (var (name, model, cache, path) in rows)
+        {
+            var group = ReadTableGroup(path) ?? "Miscellaneous";
+            if (CacheLookupFits(group, cache)) continue;
+            hits.Add(new LintHit(name, model, $"CacheLookup={cache} on TableGroup {group}"));
+        }
+        return hits;
+    }
+
+    /// <summary>Whether <paramref name="cacheLookup"/> suits a table of <paramref name="tableGroup"/>.</summary>
+    /// <remarks>Small, rarely written tables may cache whole; anything else may cache found records only.</remarks>
+    internal static bool CacheLookupFits(string tableGroup, string cacheLookup)
+        => tableGroup.ToLowerInvariant() is "parameter" or "group" or "reference" or "framework"
+           || !string.Equals(cacheLookup, "EntireTable", StringComparison.OrdinalIgnoreCase);
+
+    private static string? ReadTableGroup(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+        try
+        {
+            using var reader = System.Xml.XmlReader.Create(path, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit });
+            while (reader.Read())
+            {
+                if (reader.NodeType != System.Xml.XmlNodeType.Element) continue;
+                if (reader.LocalName == "TableGroup" && reader.Depth == 1) return reader.ReadElementContentAsString().Trim();
+                if (reader.LocalName is "Fields" or "FieldGroups" && reader.Depth == 1) return null;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+        }
+        return null;
     }
 
     /// <summary>

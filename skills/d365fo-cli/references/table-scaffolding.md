@@ -83,6 +83,19 @@ d365fo generate table FmVehicle \
 `--primary-key <Field>` is repeatable. Falls back to "all mandatory fields",
 then "first field" so `BPCheckAlternateKeyAbsent` never trips.
 
+What the patterns add on top of the fields:
+
+- **parameter** — always a `Key` field (`ParametersKey`; `AllowEdit`/`AllowEditOnCreate`/`Visible`
+  = No, not mandatory) that keys `PrimaryIdx`, kept out of `General`/`Overview`; `CacheLookup=Found`,
+  `PrimaryIndex` and `ReplacementKey` = `PrimaryIdx`; and a `find(boolean _forupdate = false)` that
+  creates the company's row on first use, as the shipped parameter tables' `find()` does. Caller fields are added
+  next to `Key`, never instead of it.
+- **group** — `CacheLookup=Found`, `TitleField1`/`TitleField2` from the first two fields,
+  `PrimaryIndex` and `ReplacementKey` = `PrimaryIdx`.
+- `--field-group General:<fields>` (or `Overview:`) **replaces** the built-in group of that name.
+- `d365fo lint` (`cache-lookup-mismatch`) flags only `EntireTable` on a table that is not a
+  parameter, group, reference or framework table.
+
 Each field's concrete type (`AxTableFieldReal`, `AxTableFieldInt64`, …) comes from
 the indexed base type of its EDT, so `--field Amt:AmountCur` is a Real field. A
 `<type>` that is a base enum rather than an EDT (`--field Status:SalesStatus`)
@@ -118,14 +131,14 @@ needs a different caption.
 |---|---|
 | `main`            | `AccountNum`(mandatory), `Name`, `Description` |
 | `transaction`     | `AccountNum`(mandatory), `TransDate`(mandatory), `Voucher`, `Amount` |
-| `parameter`       | `Key`(mandatory), `Enabled` |
+| `parameter`       | `Key` (always present, see above), `Enabled` |
 | `group`           | `GroupId`(mandatory), `Description` |
 | `worksheetheader` | `HeaderId`(mandatory), `DocDate`(mandatory), `AccountNum` |
 | `worksheetline`   | `HeaderId`(mandatory), `LineNum`(mandatory), `Quantity`, `Amount` |
 | `reference`       | `Code`(mandatory), `Description` |
 
 Treat the defaults as a *starting point* — always replace placeholder fields
-(e.g. `Key`, `Code`) with names that fit the domain.
+(e.g. `Code`) with names that fit the domain. A parameter table's `Key` is not a placeholder.
 
 ## Augmenting an existing table
 
