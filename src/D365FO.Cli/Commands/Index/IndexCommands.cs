@@ -196,7 +196,8 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
         IReadOnlyList<string>? extraPackagesPaths = null,
         bool? indexSource = null,
         bool prune = false,
-        bool forced = false)
+        bool forced = false,
+        IReadOnlyList<string>? warnings = null)
     {
         var cfg = D365FoSettings.FromEnvironment(databaseOverride);
         var root = packagesOverride ?? cfg.PackagesPath;
@@ -473,7 +474,7 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
                 : null,
             missingRoots = pruneReport is { MissingRoots.Count: > 0 } ? pruneReport.MissingRoots : null,
             totals,
-        });
+        }, warnings is { Count: > 0 } ? warnings : null);
 
         return RenderHelpers.Render(kind, result, _ =>
         {
@@ -485,6 +486,8 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
                     reasonCounts.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value}"))));
             if (RefreshReason.Note(reasonCounts) is { } reasonNote)
                 AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(reasonNote)}[/]");
+            foreach (var w in warnings ?? Array.Empty<string>())
+                AnsiConsole.MarkupLine($"[yellow]! {Markup.Escape(w)}[/]");
             if (pruned is not null)
                 AnsiConsole.MarkupLine(pruned.Count == 0
                     ? "pruned: [bold]0[/] (no indexed model has left the configured roots)"
@@ -639,6 +642,7 @@ public sealed class IndexRefreshCommand : Command<IndexRefreshCommand.Settings>
         }
         var cfg2 = D365FoSettings.FromEnvironment(settings.DatabasePath);
         var extraPaths = IndexExtractCommand.MergeExtraPaths(settings.ExtraPackagesPaths, cfg2.CustomPackagesPaths);
+        var platformWarning = PlatformChangeWarning(settings, settings.PackagesPath ?? cfg2.PackagesPath);
         return IndexExtractCommand.ExtractCore(
             kind,
             settings.PackagesPath,
@@ -650,7 +654,31 @@ public sealed class IndexRefreshCommand : Command<IndexRefreshCommand.Settings>
             extraPackagesPaths: extraPaths,
             indexSource: IndexSync.SourceChoice(settings.IndexSource, settings.NoIndexSource),
             prune: settings.Prune,
-            forced: settings.Force);
+            forced: settings.Force,
+            warnings: platformWarning is null ? null : new[] { platformWarning });
+    }
+
+    /// <summary>
+    /// The refresh reads another platform than the standard models in the index came from, after a
+    /// <c>platform bind</c> or a hand edit of the packages path. Reported, not acted on: reading every
+    /// standard model again takes many minutes, so the caller chooses when.
+    /// </summary>
+    internal static string? PlatformChangeWarning(Settings settings, string? packagesRoot)
+    {
+        if (settings.Force && settings.Prune) return null;     // already the full run the warning would ask for
+        try
+        {
+            var repo = RepoFactory.Create(settings.DatabasePath);
+            var bound = D365FO.Core.Platform.UdePlatform.VersionFromPath(packagesRoot)
+                        ?? D365FO.Core.Platform.UdePlatform.StampVersion();
+            if (bound is null) return null;
+            return D365FO.Core.Platform.UdePlatform.RefreshWarning(
+                D365FO.Core.Platform.UdePlatform.IndexPlatform(repo), bound, settings.Force, settings.Prune);
+        }
+        catch
+        {
+            return null;    // no index yet, or a pre-v7 one: nothing to compare
+        }
     }
 }
 

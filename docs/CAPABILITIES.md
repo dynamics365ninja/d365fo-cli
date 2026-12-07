@@ -31,6 +31,8 @@ By default the index stores object/method *metadata* only — method bodies (the
 | `index cross-check` | Report where this tool's catalogs are narrower than the installation |
 | `index optimize` | Checkpoint the WAL, then `VACUUM` + `ANALYZE` to compact and re-plan |
 | `doctor` | End-to-end health check: active profile, paths, schema version, object counts |
+| `platform status` | UDE only: the newest XPP config (`XPPConfig\<environment>___<version>.json`) against the platform the active profile points at, and the XRef database name. Reads only |
+| `platform bind [--xpp-config <name>] [--dry-run]` | UDE only: write the packages, bin, model store and XRef paths of an XPP config into the active profile, plus a version stamp (see below) |
 | `config list` / `show` / `use` / `current` | Named configuration profiles, one per environment/UDE; select per call with the global `--profile <name>` (see [CONFIGURATION.md](CONFIGURATION.md#named-profiles)) |
 
 `index sync <TARGET>` re-reads a single model — pass the model name, or a path to any file
@@ -106,6 +108,41 @@ The fix for a gap is to regenerate the named catalog on the installation that pr
 (`scripts/emit-form-patterns.ps1`, `scripts/emit-metadata-contracts.ps1`), not to hand-add an entry.
 
 ---
+
+### `platform` — follow a UDE to its next platform version
+
+A unified developer environment (UDE) moves to a new platform version about every two weeks. Each
+version brings a new `PackagesLocalDirectory` under `%LOCALAPPDATA%\Microsoft\Dynamics365\<version>`,
+a new cross-reference database and a new XPP config that names both. A profile written for the old
+version keeps pointing at it.
+
+```sh
+d365fo platform status                 # newest config against the profile, and the XRef database
+d365fo platform bind --dry-run         # the diff, nothing written
+d365fo platform bind                   # write it into the active profile
+d365fo index refresh --force --prune   # read every model of the new platform, drop the old rows
+```
+
+`platform bind` writes `D365FO_PACKAGES_PATH` and `D365FO_BIN_PATH` (the config's `FrameworkDirectory`),
+`D365FO_XREF_CONNECTIONSTRING` (from `CrossReferencesDbServerName` and `CrossReferencesDatabaseName`,
+integrated security), and the stamp `D365FO_PLATFORM_VERSION` / `D365FO_PLATFORM_XPP_CONFIG`. The
+config's `ModelStoreFolder` is added in front of `D365FO_CUSTOM_PACKAGES_PATH` when it is not there
+yet (other roots stay), and becomes `D365FO_WORKSPACE_PATH` only when that is unset. Every other key
+of the profile is kept. It writes only into a named profile, never into the global `settings.json`,
+and refuses (writing nothing) when the config cannot be read or names a folder that does not exist.
+By default it takes the newest config of the profile's environment: the stamp names it, or the
+packages path, or there is only one. With configs of several environments and nothing to tell them
+apart, it asks for `--xpp-config <name>`.
+
+`doctor` warns `profile on 10.0.x, newer config 10.0.y exists` (no row on a machine without XPP
+configs). `index refresh` warns `platform-changed` when the standard models in the index were read
+from another version folder than the one it reads now, and names `index refresh --force --prune`.
+It does not rebuild by itself: reading every standard model again takes many minutes.
+
+Not done by this tool: downloading a platform (`pac tool xpp install`, or Visual Studio) and
+creating or restoring its cross-reference database. `platform bind` only points the profile at what
+is already on disk. An empty cross-reference database for a custom model is filled by
+`d365fo build --model <Model> --xref`.
 
 ## Search & Discovery
 
