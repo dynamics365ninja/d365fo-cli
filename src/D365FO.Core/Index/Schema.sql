@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS TableFields (
     EdtName     TEXT,
     Label       TEXT,
     Mandatory   INTEGER NOT NULL DEFAULT 0,
+    EnumType    TEXT,      -- v25: AxTableFieldEnum's enum
     FOREIGN KEY (TableId) REFERENCES Tables(TableId) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS IX_TableFields_TableId ON TableFields(TableId);
@@ -423,6 +424,17 @@ CREATE TABLE IF NOT EXISTS DataEntityFields (
     FOREIGN KEY (EntityId) REFERENCES DataEntities(EntityId) ON DELETE CASCADE
 );
 
+-- v25: An entity's own data sources (ViewMetadata/DataSources), nested ones with their parent.
+CREATE TABLE IF NOT EXISTS DataEntityDataSources (
+    Id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    EntityId        INTEGER NOT NULL,
+    Name            TEXT NOT NULL,
+    TableName       TEXT,
+    ParentDs        TEXT,
+    FOREIGN KEY (EntityId) REFERENCES DataEntities(EntityId) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS IX_DataEntityDataSources_EntityId ON DataEntityDataSources(EntityId);
+
 CREATE TABLE IF NOT EXISTS Reports (
     ReportId    INTEGER PRIMARY KEY AUTOINCREMENT,
     Name        TEXT NOT NULL,
@@ -677,9 +689,24 @@ CREATE TABLE IF NOT EXISTS ExtensionFields (
     EdtName         TEXT,
     ExtensionName   TEXT NOT NULL,
     ModelId         INTEGER NOT NULL,
+    EnumType        TEXT,      -- v25: AxTableFieldEnum's enum
     FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
 );
 CREATE INDEX IF NOT EXISTS IX_ExtFields_Target ON ExtensionFields(TargetTable, Name);
+
+-- v25: Relations added by table extensions. Kept apart from Relations, which is keyed by the
+-- table's own name and cleared when the model that owns the table is re-extracted.
+CREATE TABLE IF NOT EXISTS ExtensionRelations (
+    Id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    TargetTable     TEXT NOT NULL,
+    ToTable         TEXT NOT NULL,
+    Cardinality     TEXT,
+    RelationName    TEXT,
+    ExtensionName   TEXT NOT NULL,
+    ModelId         INTEGER NOT NULL,
+    FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
+);
+CREATE INDEX IF NOT EXISTS IX_ExtRelations_ModelId ON ExtensionRelations(ModelId);
 
 -- v14: Property statistics mined from STANDARD (non-custom) models during
 -- extract. Answers "what does the standard platform set on this node type"

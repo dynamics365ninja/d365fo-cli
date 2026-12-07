@@ -45,16 +45,24 @@ public static class LintRules
     /// Run the categories. The file-based rules read the folders of the models in scope, found
     /// under the configured packages roots, once per run. <paramref name="warnings"/> receives a
     /// line when such a rule could not read some models, so that its empty section is not taken
-    /// for a clean result.
+    /// for a clean result. <paramref name="model"/> (the indexed name, see <see cref="FindModel"/>)
+    /// limits the run to one model, custom or not, and then <paramref name="onlyCustom"/> does not apply.
     /// </summary>
     public static Dictionary<string, IReadOnlyList<LintHit>> Run(
-        MetadataRepository repo, IReadOnlyList<string> categories, bool onlyCustom, ICollection<string>? warnings = null)
+        MetadataRepository repo, IReadOnlyList<string> categories, bool onlyCustom,
+        ICollection<string>? warnings = null, string? model = null)
     {
+        // The index queries filter on custom or all models only. For one model they run over the
+        // smallest of those that holds it, and only that model's hits are kept.
+        var models = repo.GetModelSourceStates();
+        if (model is not null)
+            onlyCustom = models.Any(m => m.IsCustom && string.Equals(m.Name, model, StringComparison.OrdinalIgnoreCase));
+
         IReadOnlyList<(string Model, string ModelDir)>? modelDirs = null;
         IReadOnlyList<(string Model, string ModelDir)> ModelDirs(string category)
         {
             if (modelDirs is not null) return modelDirs;
-            modelDirs = ModelFolders(repo, onlyCustom, out var missing);
+            modelDirs = ModelFolders(repo, models, onlyCustom, model, out var missing);
             if (missing.Count > 0) warnings?.Add(NotChecked(category, missing));
             return modelDirs;
         }
@@ -62,7 +70,7 @@ public static class LintRules
         var hits = new Dictionary<string, IReadOnlyList<LintHit>>();
         foreach (var cat in categories)
         {
-            hits[cat] = cat switch
+            var found = cat switch
             {
                 "table-no-index"           => repo.FindTablesWithoutIndex(onlyCustom),
                 "ext-named-not-attributed" => repo.FindExtensionNamedButNotAttributed(onlyCustom),
@@ -83,23 +91,56 @@ public static class LintRules
                 "interface-method-no-body" => AotFileLint.InterfaceMethodsWithoutBody(ModelDirs(cat)),
                 _ => throw new ArgumentException($"Unknown lint category '{cat}'.", nameof(categories)),
             };
+            hits[cat] = model is null
+                ? found
+                : found.Where(h => string.Equals(h.Model, model, StringComparison.OrdinalIgnoreCase)).ToList();
         }
         return hits;
     }
+
+    /// <summary>
+    /// One category's section. <c>count</c> is every finding. With <paramref name="limit"/> above
+    /// zero, <c>items</c> holds the first <paramref name="limit"/> and the section says it was cut.
+    /// </summary>
+    public static object Section<T>(string category, IReadOnlyList<T> items, int limit)
+    {
+        if (limit <= 0 || items.Count <= limit) return new { category, count = items.Count, items };
+        return new
+        {
+            category,
+            count = items.Count,
+            shown = limit,
+            truncated = true,
+            items = items.Take(limit).ToList(),
+        };
+    }
+
+    /// <summary>The indexed name of <paramref name="name"/>, matched without case, or null when no model has it.</summary>
+    public static string? FindModel(MetadataRepository repo, string name)
+        => repo.GetModelSourceStates()
+            .FirstOrDefault(m => string.Equals(m.Name, name.Trim(), StringComparison.OrdinalIgnoreCase))?.Name;
+
+    /// <summary>The refusal for a model that is not in the index.</summary>
+    public static ToolResult<object> UnknownModel(string name)
+        => ToolResult<object>.Fail(D365FoErrorCodes.ModelNotFound,
+            $"No indexed model is named '{name}'.",
+            "List the models with `d365fo models list` (MCP `models`), or refresh the index if the model is new.");
 
     /// <summary>
     /// The folder of each indexed model in scope, under the configured packages roots. A model
     /// with no folder there comes back in <paramref name="missing"/>.
     /// </summary>
     private static IReadOnlyList<(string Model, string ModelDir)> ModelFolders(
-        MetadataRepository repo, bool onlyCustom, out IReadOnlyList<string> missing)
+        MetadataRepository repo, IReadOnlyList<ModelSourceState> models, bool onlyCustom, string? model,
+        out IReadOnlyList<string> missing)
     {
         var roots = IndexAutoRefresh.ConfiguredRoots(repo.DatabasePath);
         var dirs = new List<(string, string)>();
         var notFound = new List<string>();
-        foreach (var m in repo.GetModelSourceStates())
+        foreach (var m in models)
         {
             if (onlyCustom && !m.IsCustom) continue;
+            if (model is not null && !string.Equals(m.Name, model, StringComparison.OrdinalIgnoreCase)) continue;
             if (IndexSync.FindModelDir(roots, m.Name) is { } dir) dirs.Add((m.Name, dir));
             else notFound.Add(m.Name);
         }
