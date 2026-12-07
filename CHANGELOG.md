@@ -85,6 +85,10 @@ which drops what the generator does not know, or editing the XML by hand.
   in the embedded query's under `ViewMetadata` when the entity's had no `Methods` yet.
 - `--data-source`, `--data-field` or `--virtual` on a table field are refused rather than
   dropped, and so is `--edt` on a mapped entity field, which takes the mapped field's type.
+- **`modify method --source-file <PATH>`** reads the whole method from a file, as `add-method`
+  already could. Passed inline from Windows PowerShell 5.1, a method lost the double quotes
+  inside it on the way to the CLI: `str result = "";` arrived as `str result = ";`, and the
+  validation gate let it through.
 
 ### Added — `lint --model`, and a per-category limit
 

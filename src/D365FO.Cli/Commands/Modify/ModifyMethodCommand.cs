@@ -30,12 +30,16 @@ public sealed class ModifyMethodCommand : Command<ModifyMethodCommand.Settings>
         public string Method { get; init; } = "";
 
         [CommandOption("--body <XPP>")]
-        [System.ComponentModel.Description("New X++ method body (statements only — no signature/braces). Replaces what sits between the method's outer braces and keeps its doc comment, attributes and signature. A full declaration is refused. Exactly one of --body / --source.")]
+        [System.ComponentModel.Description("New X++ method body (statements only — no signature/braces). Replaces what sits between the method's outer braces and keeps its doc comment, attributes and signature. A full declaration is refused. Exactly one of --body / --source / --source-file.")]
         public string? Body { get; init; }
 
         [CommandOption("--source <XPP>")]
-        [System.ComponentModel.Description("The whole method instead: doc comment, attributes, signature and body. Replaces the method's source as given. It must declare exactly one method, named <METHOD>. Exactly one of --body / --source.")]
+        [System.ComponentModel.Description("The whole method instead: doc comment, attributes, signature and body. Replaces the method's source as given. It must declare exactly one method, named <METHOD>. Exactly one of --body / --source / --source-file.")]
         public string? Source { get; init; }
+
+        [CommandOption("--source-file <PATH>")]
+        [System.ComponentModel.Description("File holding the same whole-method source as --source. Avoids quoting a multi-line method on the command line, where Windows PowerShell 5.1 strips the double quotes inside an argument to a native program.")]
+        public string? SourceFile { get; init; }
 
         [CommandOption("--model <MODEL>")]
         [System.ComponentModel.Description("Owning model. Resolved via the index when omitted.")]
@@ -52,11 +56,27 @@ public sealed class ModifyMethodCommand : Command<ModifyMethodCommand.Settings>
 
         var hasBody = !string.IsNullOrWhiteSpace(settings.Body);
         var hasSource = !string.IsNullOrWhiteSpace(settings.Source);
-        if (hasBody == hasSource)
+        var hasFile = !string.IsNullOrWhiteSpace(settings.SourceFile);
+        var given = (hasBody ? 1 : 0) + (hasSource ? 1 : 0) + (hasFile ? 1 : 0);
+        if (given != 1)
         {
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                hasBody ? "Pass --body or --source, not both." : "--body <XPP> or --source <XPP> is required.",
-                "--body takes the statements between the braces and keeps the signature. --source replaces the whole method."));
+                given == 0
+                    ? "--body <XPP>, --source <XPP> or --source-file <PATH> is required."
+                    : "Pass one of --body, --source and --source-file, not several.",
+                "--body takes the statements between the braces and keeps the signature. --source replaces the whole method; " +
+                "--source-file reads the same from a file."));
+        }
+
+        var source = settings.Source;
+        if (hasFile)
+        {
+            if (!File.Exists(settings.SourceFile))
+            {
+                return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"No such file: {settings.SourceFile}"));
+            }
+            source = File.ReadAllText(settings.SourceFile!);
         }
 
         MetadataRepository? repo = null;
@@ -69,7 +89,7 @@ public sealed class ModifyMethodCommand : Command<ModifyMethodCommand.Settings>
             settings.Body,
             settings.Model,
             settings.GroundingToken,
-            settings.Source);
+            source);
 
         var result = MethodModifyEngine.Modify(request, repo);
         return RenderHelpers.Render(kind, result);
