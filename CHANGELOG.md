@@ -32,6 +32,8 @@ was ported from.
 - `doctor` gains one row, `platform.xppConfig`, on a machine that has XPP configs. On this kind of
   machine a profile on an older platform now reports a warning where it reported none.
 - `index refresh` answers can carry a `warnings` array (`platform-changed: ...`).
+- `validate xpp` and the MCP `validate` tool can report one new error, XML015, on an `AxTable`
+  file. Nothing else changes in their answers.
 
 ### Added — `lint --model`, and a per-category limit
 
@@ -101,6 +103,20 @@ into a standard model.
   platform version than the one it reads, and names `index refresh --force --prune`. It does not
   rebuild by itself.
 - Not in this tool: downloading a platform and creating its cross-reference database.
+
+### Added — `XML015`: a table property written where the reader no longer looks
+
+- **`validate xpp` and the MCP `validate` tool (`xpp` and `metadata-shape`) now report
+  `<OperationalDomain>` written after a member the `AxTable` contract reads later**, for example
+  after `</CacheLookup>`. The metadata reader walks the members forward and does not go back, so
+  the value is dropped while build and best-practice checks stay clean. `validate metadata`
+  confirms it (`OperationalDomain = Company (object has NotSpecified)`). XML015 is the offline
+  form, for machines and CI agents without the bridge.
+- **Narrow on purpose.** Other table and form-control members are dropped the same way, but
+  shipped Microsoft files already write some of them late. The rule names only members no shipped
+  file writes late, so it flags none of the 18,858 shipped `AxTable` files. Empty and `i:nil`
+  elements are not reported. Privilege `<Grant>` flags are not a finding: the reader keeps them in
+  any order.
 
 ### Fixed
 

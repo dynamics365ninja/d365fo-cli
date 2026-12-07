@@ -431,14 +431,15 @@ public static class ToolCatalog
         new Descriptor("validate", ToolEffect.Read,
             "Check an artifact before it is written. `mode`:\n" +
             "• xpp — the offline X++/XML best-practice validator (SEL/COC/BP/FN/TTS/CS/ATTR/EXT/KW/RPT + " +
-            "XML001-XML014), 40+ compiler-grounded rules. `codeType` " +
+            "XML001-XML015), 40+ compiler-grounded rules. `codeType` " +
             "xpp | xml-table | xml-report | xml-any, auto-detected when omitted.\n" +
             "• references — every identifier in the code must exist in the index; the anti-hallucination gate. " +
             "Requires an index.\n" +
             "• form-pattern — structural AxForm pattern rules FP001-FP010, the same gate generate_object(form) enforces.\n" +
             "• metadata-shape — judges AOT XML against the serialization contract the AOT reader is generated from. " +
-            "Inside the document: XML007 (a member the type does not declare, silently dropped on read) and XML008 " +
-            "(a value outside its enum, which stops the read outright). The root itself: XML009 (names no AOT type), " +
+            "Inside the document: XML007 (a member the type does not declare, silently dropped on read), XML008 " +
+            "(a value outside its enum, which stops the read outright) and XML015 (an AxTable OperationalDomain " +
+            "written after a member the reader reads later, also dropped on read). The root itself: XML009 (names no AOT type), " +
             "XML010 (abstract root with no concrete i:type), XML011 (missing xmlns:i), XML012 (wrong contract " +
             "namespace). Every AOT family, not just tables. Needs no bridge and no VM.\n" +
             "\u2022 metadata \u2014 the provider's own verdict: round-trips `code` through Microsoft's " +

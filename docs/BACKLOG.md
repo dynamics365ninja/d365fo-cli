@@ -75,7 +75,7 @@ read that number as 41 473 problems, and nothing gates on it.
 | | Why |
 |---|---|
 | Entra ID / OAuth for the HTTP transport | An API key matches the deployment this is for — one shared team instance — and an app registration is real operational cost for a shared secret. See [MIGRATION_FROM_MCP.md](MIGRATION_FROM_MCP.md#http-transport--shared-deployment-azure-app-service). |
-| A member-order lint rule | Written, then withdrawn: Microsoft's own shipped files deviate from contract order and the provider reads them back without loss. The reasoning is recorded on `ContractOrderCanonicalizer` so it is not rediscovered and re-added. |
+| A general member-order lint rule | The reader is forward-only, so a late member is dropped, in shipped files too: 38 shipped tables and 38 shipped forms lose a value this way. A rule for every member would flag Microsoft's own files. XML015 covers the one member proven dropped that no shipped file writes late (`AxTable` `OperationalDomain`). The rest is left to `validate metadata`. The reasoning is recorded on `ContractShapeRules` and `ContractOrderCanonicalizer`. |
 | A generics rule in the C#-ism validator | ApplicationSuite ships `private List<str> …;`. A rule here would flag compiling platform code. |
 | Session/SSE MCP transport | `POST /mcp` is one JSON-RPC request per call, which is what the clients this targets use. |
 
