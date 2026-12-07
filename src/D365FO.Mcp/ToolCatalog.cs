@@ -973,9 +973,12 @@ public static class ToolCatalog
             + "gone fails the build with a path rather than a reason. Name the `model` or pass a `path` to the "
             + "inner <Model>/<Model> folder; `expect` (array) answers by name for the objects you believe you "
             + "just created. A project with no explicit item list is not judged — some project shapes glob, and "
-            + "calling every file unregistered there would be a wall of false findings.",
-            Schema(("model", "string", false), ("path", "string", false), ("expect", "array", false)),
-            (h, p) => h.VerifyProject(StrOrNull(p, "model"), StrOrNull(p, "path"), StrArray(p, "expect"))),
+            + "calling every file unregistered there would be a wall of false findings. Projects kept apart from the "
+            + "model folder (`Projects/X/*.rnrproj` beside `Metadata/X/X`): pass `projects` (a folder or a `.sln`). "
+            + "Every project whose <Model> is this model is read, and objects in several projects and projects missing "
+            + "from the solution are reported too. Read-only: adding the unregistered objects is the CLI's `verify --fix --project`.",
+            Schema(("model", "string", false), ("path", "string", false), ("expect", "array", false), ("projects", "string", false)),
+            (h, p) => h.VerifyProject(StrOrNull(p, "model"), StrOrNull(p, "path"), StrArray(p, "expect"), StrOrNull(p, "projects"))),
 
         new Descriptor("index_sync", ToolEffect.Write,
             "Re-index ONE model after an edit made outside this server — in Visual Studio, by a git pull, by "

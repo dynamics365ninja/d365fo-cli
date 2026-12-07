@@ -28,11 +28,30 @@ public sealed class VerifyCommand : Command<VerifyCommand.Settings>
         [CommandOption("--expect <NAME>")]
         [System.ComponentModel.Description("Repeatable: an object you believe you created — AxTable/ConFleetVehicle or plain ConFleetVehicle. Each is answered by name.")]
         public string[] Expect { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--projects <PATH>")]
+        [System.ComponentModel.Description("Folder (searched recursively) or .sln holding the model's .rnrproj files, for projects kept apart from the model folder. Every project whose <Model> is this model is read, so objects in no project, in several, and projects missing from the solution are reported.")]
+        public string? Projects { get; init; }
+
+        [CommandOption("--fix")]
+        [System.ComponentModel.Description("Add every UNREGISTERED object to the project named by --project, keeping the file's own layout, then check again. Nothing else is changed.")]
+        public bool Fix { get; init; }
+
+        [CommandOption("--project <RNRPROJ>")]
+        [System.ComponentModel.Description("With --fix: the .rnrproj the unregistered objects are added to. With --projects it must be one of the projects found.")]
+        public string? Project { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
     {
         var kind = OutputMode.Resolve(settings.Output);
+
+        if (settings.Fix && string.IsNullOrWhiteSpace(settings.Project))
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "--fix needs --project <RNRPROJ>: the project the unregistered objects are added to."));
+        if (!settings.Fix && !string.IsNullOrWhiteSpace(settings.Project))
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "--project is only used with --fix.", "Add --fix to write, or drop --project to only check."));
 
         var folder = settings.Path;
         if (string.IsNullOrWhiteSpace(folder))
@@ -53,7 +72,9 @@ public sealed class VerifyCommand : Command<VerifyCommand.Settings>
                     "Set D365FO_PACKAGES_PATH (and D365FO_CUSTOM_PACKAGES_PATH for custom-model roots), or pass --path."));
         }
 
-        var result = ProjectVerifier.Verify(folder!, settings.Expect);
+        var result = ProjectVerifier.Verify(folder!, settings.Expect,
+            string.IsNullOrWhiteSpace(settings.Projects) ? null : settings.Projects,
+            settings.Fix ? settings.Project : null);
         var rc = RenderHelpers.Render(kind, result);
 
         // A disagreement is a finding, not a failure of the command — but it must not read as

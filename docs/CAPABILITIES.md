@@ -647,26 +647,47 @@ names the tokens that did not resolve in `notResolved` and a warning. It fails w
 
 ---
 
-### `verify` — does the model on disk match its project?
+### `verify` — does the model on disk match its projects?
 
 ```sh
 d365fo verify ConFleet --output json
 d365fo verify --path /repo/PackagesLocalDirectory/ConFleet/ConFleet --expect ConFleetVehicle
+d365fo verify ConFleet --projects Projects/ConFleet/ConFleet.sln
+d365fo verify ConFleet --projects Projects/ConFleet --fix --project Projects/ConFleet/ConFleetCore/ConFleetCore.rnrproj
 ```
-
-Two findings, both invisible otherwise:
 
 | Finding | What it means |
 |---|---|
-| `UNREGISTERED` | The XML is in the model folder and the `.rnrproj` does not list it, so it is **not compiled** — the AOT never sees the object and nothing anywhere reports that. |
-| `MISSING_FILE` | The project references a file that is gone; the build fails on a path rather than a reason. |
+| `UNREGISTERED` | The XML is in the model folder and no project lists it, so it is **not compiled** — the AOT never sees the object and nothing anywhere reports that. |
+| `MISSING_FILE` | A project references a file that is gone. The build fails on a path rather than a reason. |
+| `IN_SEVERAL_PROJECTS` | With `--projects`: more than one project lists the object. Each issue names them. |
+| `NOT_IN_SOLUTION` | With `--projects <sln>`: a project builds the model, and the solution does not list it. |
+
+Without `--projects` the project is looked for beside the model folder (the classic
+`PackagesLocalDirectory` layout). A repository that keeps projects apart (`Projects\X\*.rnrproj`
+against `Metadata\X\X`) passes `--projects` with a folder (searched recursively, skipping `bin`,
+`obj`, `.git`, `.vs`, `node_modules`) or a `.sln`. Every project whose `<Model>` is the model counts.
+Projects of other models are counted in `otherModelProjects`. A folder with no project of the model
+is refused, and so is a path that is neither a folder nor a `.sln`. Without a `.sln`, the answer
+says the solution was not checked.
+
+Visual Studio lists objects as `<Content Include="AxClass\Name">` and older tools as
+`<Compile Include="AxClass\Name.xml" />`. Both match. A `<Reference>` counts as listing the model's
+`AxReference` object.
+
+`--fix --project <rnrproj>` adds every `UNREGISTERED` object to that project and checks again. It
+changes nothing else. The project must be one of those `--projects` found (or, without
+`--projects`, the one beside the model). The new lines copy the file's indentation, tag style and
+line endings, and go in sorted position when the group is sorted, so the diff is only the added
+lines. `undo` does not revert this. Use source control.
 
 `--expect <NAME>` answers by name (`ConFleetVehicle` or `AxTable/ConFleetVehicle`) for the objects
 you believe you just created. A project with **no explicit item list** is not judged: some project
 shapes glob their content, and calling every file unregistered there would be a wall of findings
-that are all wrong — the result says so instead.
+that are all wrong — the result says so instead. The exit code is 2 when there is any finding.
 
-MCP parity: `verify_project` (`model` / `path`, `expect[]`).
+MCP parity: `verify_project` (`model` / `path`, `expect[]`, `projects`). The MCP tool is read-only, so
+`--fix` is CLI only.
 
 ### `labels update` — correct a label that already exists
 
