@@ -178,7 +178,7 @@ Form patterns: `SimpleList`, `SimpleListDetails`, `DetailsMaster`,
 `drop-dialog`, …) are normalised.
 
 Form writes are pattern-gated: `generate form` validates the result against
-the pattern catalog (FP001–FP010) and rejects structural violations while
+the pattern catalog (FP001–FP011) and rejects structural violations while
 `D365FO_FORM_PATTERN_ENFORCE=true` (default). `d365fo form-pattern spec <P>`
 shows the required tree; `d365fo form-pattern validate <file>` re-checks any
 hand-edited form XML (exit 2 = structural errors). (These map to the MCP

@@ -43,8 +43,9 @@ public sealed class FormPatternReport
 ///   FP008 (warning) datasource expectation unmet (count / TitleDataSource)
 ///   FP009 (warning) Design/control property differs from the pattern default
 ///   FP010 (warning) no &lt;Pattern&gt; declared on Design at all
+///   FP011 (error)   a property the sub-pattern requires is unset or different (FieldsFieldGroups: ColumnsMode=Fill)
 ///
-/// Severity policy: only structural rules (FP001-FP005, FP007) are errors and
+/// Severity policy: only structural rules (FP001-FP005, FP007, FP011) are errors and
 /// may block writes; the rest are recommendations.
 /// </summary>
 public static class FormPatternValidator
@@ -162,15 +163,19 @@ public static class FormPatternValidator
         // first actual index matched by each spec, in spec order (for FP005)
         var orderProbe = new List<(string SpecId, int FirstIndex)>();
 
-        foreach (var spec in specs)
+        for (var s = 0; s < specs.Count; s++)
         {
+            var spec = specs[s];
             var indices = new List<int>();
-            for (var i = 0; i < actual.Count; i++)
+            if (spec.Occurrence is Occurrence.Required or Occurrence.Optional)
             {
-                if (consumed[i]) continue;
-                if (!TypeMatches(actual[i], spec.ControlTypes)) continue;
-                indices.Add(i);
-                if (spec.Occurrence is Occurrence.Required or Occurrence.Optional) break;
+                if (PickSingle(actual, i => consumed[i], specs, s, TypeMatches, n => n.Properties.GetValueOrDefault("Style")) is { } pick)
+                    indices.Add(pick);
+            }
+            else
+            {
+                for (var i = 0; i < actual.Count; i++)
+                    if (!consumed[i] && TypeMatches(actual[i], spec.ControlTypes)) indices.Add(i);
             }
 
             if (indices.Count == 0)
@@ -231,6 +236,33 @@ public static class FormPatternValidator
         }
 
         return matched;
+    }
+
+    /// <summary>
+    /// The child a single slot takes: one carrying the slot's required Style (a TOC page's title
+    /// group is the TOCTitleContainer one) when there is such a child, else the first of its type,
+    /// unless that is the only child a later required slot could take — a page whose title group
+    /// is missing has its body group reported as the body, not as a malformed title group.
+    /// </summary>
+    internal static int? PickSingle<T>(
+        IReadOnlyList<T> actual, Func<int, bool> consumed, IReadOnlyList<NodeSpec> specs, int at,
+        Func<T, IReadOnlyList<string>, bool> typeMatches, Func<T, string?> styleOf)
+    {
+        var spec = specs[at];
+        var candidates = Enumerable.Range(0, actual.Count)
+            .Where(i => !consumed(i) && typeMatches(actual[i], spec.ControlTypes)).ToList();
+        if (candidates.Count == 0) return null;
+        if (spec.Properties?.GetValueOrDefault("Style") is { } style
+            && candidates.FirstOrDefault(i => styleOf(actual[i]) == style, -1) is var styled and >= 0)
+            return styled;
+
+        var first = candidates[0];
+        var starves = specs.Skip(at + 1).Any(later =>
+            later.Occurrence is Occurrence.Required or Occurrence.OneOrMore
+            && !later.ControlTypes.Contains("*")
+            && typeMatches(actual[first], later.ControlTypes)
+            && !Enumerable.Range(0, actual.Count).Any(i => i != first && !consumed(i) && typeMatches(actual[i], later.ControlTypes)));
+        return starves ? null : first;
     }
 
     /// <summary>Recursively apply a matched spec node to its actual control.</summary>
@@ -349,6 +381,15 @@ public static class FormPatternValidator
                             "Choose a sub-pattern supported by this form pattern."));
 
                     CheckVersion(node.PatternVersion, sp.Versions, $"sub-pattern {sp.XmlName}", path, violations, sp.XmlName);
+
+                    foreach (var (prop, expected) in sp.RequiredProperties ?? new Dictionary<string, string>())
+                    {
+                        if (!string.Equals(node.Properties.GetValueOrDefault(prop), expected, StringComparison.OrdinalIgnoreCase))
+                            violations.Add(new("FP011", "error", path,
+                                $"Property '{prop}' on {node.Type} \"{node.Name}\" must have value '{expected}' per sub-pattern {sp.XmlName} " +
+                                $"(it is {(node.Properties.TryGetValue(prop, out var actual) ? $"'{actual}'" : "unset")})",
+                                $"Set {prop} to {expected} (`d365fo modify control-property <Form> {node.Name} {prop} --value {expected}`)."));
+                    }
 
                     var matched = MatchChildren(
                         node.Children, sp.Root, sp.ExtraRoot, ordered: true, path,

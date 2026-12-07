@@ -981,6 +981,8 @@ public static class FormPatternCatalog
                 },
             },
             ExtraRoot = ExtraChildren.Of(InputControlTypes),
+            // Registry design property; the one Visual Studio reported on a group that lacked it.
+            RequiredProperties = new Dictionary<string, string> { ["ColumnsMode"] = "Fill" },
             Notes = new[]
             {
                 "Static text and images are NOT allowed (use HelpText or form-level help instead).",

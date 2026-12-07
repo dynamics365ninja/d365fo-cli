@@ -120,7 +120,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("prepare test", "Single-round SysTest context: methods worth covering, existing coverage, TestEssentials check, scaffold call, red-first cycle + grounding token.", ["<CLASS>"], ["--method", "--goal", "--model", "--output"], ["prepare (mode=test)"], true),
         C("validate xpp", "Offline X++/XML best-practice validator.", ["[FILE]"], ["--file", "--code-type", "--context", "--output"], ["validate (mode=xpp)"], true),
         C("validate references", "Verify every identifier in X++ code against the index.", ["[FILE]"], ["--file", "--context", "--output"], ["validate (mode=references)"], true),
-        C("form-pattern validate", "Structural form-pattern validator (FP001-FP010) over AxForm XML.", ["[FILE]"], ["--output"], ["object_patterns (domain=form, action=validate)"], true),
+        C("form-pattern validate", "Structural form-pattern validator (FP001-FP011) over AxForm XML.", ["[FILE]"], ["--output"], ["object_patterns (domain=form, action=validate)"], true),
         C("form-pattern spec", "Form pattern spec catalog (structure tree, versions, when-to-use).", ["[NAME]"], ["--output"], ["object_patterns (domain=form, action=spec)"], true),
         C("form-pattern analyze", "Analyse indexed forms by pattern / primary table / similarity.", [], ["--pattern", "--table", "--similar-to", "--output"], ["object_patterns (domain=form, action=analyze)"], true),
         C("find related", "Generic relation lookup by relation/name.", ["<RELATION>", "<NAME>"], ["--kind", "--method", "--limit", "--output"], ["search (type=any)"], true),
@@ -305,7 +305,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
 
         C("form-pattern repair", "Auto-repair the structural violations that have exactly one correct fix (missing controls, order, version, pattern defaults). Dry-run unless --apply/--out.", ["[FILE]"], ["--pattern", "--control", "--apply", "--out", "--output"], ["object_patterns (domain=form, action=repair)"]),
 
-        C("validate form-pattern", "Structural form-pattern validator (FP001-FP010) over AxForm XML — same gate `generate form` enforces.", ["[FILE]"], ["--output"], ["validate (mode=form-pattern)"]),
+        C("validate form-pattern", "Structural form-pattern validator (FP001-FP011) over AxForm XML — same gate `generate form` enforces.", ["[FILE]"], ["--output"], ["validate (mode=form-pattern)"]),
         C("validate metadata", "Round-trip AOT XML through Microsoft's IMetadataProvider serializer and report anything it drops. Nothing is written. Requires D365FO_BRIDGE_ENABLED=1.", ["[PATH]"], ["--kind", "--recursive", "--output"], ["validate (mode=metadata)"]),
 
         C("generate custom-service", "Scaffold an AxService class, XML, and service group.", ["<NAME>"], ["--class-name", "--external-name", "--group-name", "--operation", "--contract-param", "--out-class", "--out-service", "--out-group", "--out", "--overwrite", "--install-to", "--project", "--verify", "--output"], ["generate_object (objectType=custom-service)"]),

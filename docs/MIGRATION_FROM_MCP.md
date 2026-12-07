@@ -245,7 +245,7 @@ commands. Both surfaces use the same discriminator-based naming.
 | `prepare` (`mode=test`) | `d365fo prepare test <Class> --goal "…"` → SysTest context + grounding token |
 | `validate_xpp` | `d365fo validate xpp [FILE]` (offline BP rules, data-driven property stats) |
 | `validate_object_naming` | `d365fo validate name <KIND> <NAME>` |
-| `object_patterns` (`domain=form, action=validate`) | `d365fo form-pattern validate [FILE]` (FP001–FP010) |
+| `object_patterns` (`domain=form, action=validate`) | `d365fo form-pattern validate [FILE]` (FP001–FP011) |
 | `object_patterns` (`domain=form, action=analyze`) | `d365fo form-pattern analyze [--pattern\|--table\|--similar-to]` |
 | `object_patterns` (`domain=form, action=spec`) | `d365fo form-pattern spec [NAME]` |
 | `generate_object` (`objectType=table`, patterns) | `d365fo generate table --pattern <P>` (P1 patterns built in) |

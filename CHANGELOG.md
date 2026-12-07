@@ -76,9 +76,13 @@ extension classes) hit the same walls over and over. Each item below is one of t
   two apart: a pattern the registry has and the catalog does not model
   (`SimpleDetails-FastTabsContainer`) is an FP001 warning, not an error; Guid fields are allowed in
   Fields and Field Groups; a Dimension Entry Control container may hold groups; a Dialog may carry
-  an action pane and a `Custom` body; `TaskParentChild` in registry order is no FP005; and a second
-  control of a part the registry allows once (a second body group on a table-of-contents page) is
-  FP004, as Visual Studio reports it.
+  an action pane and a `Custom` body; `TaskParentChild` in registry order is no FP005. A
+  table-of-contents page takes its title group and one body (Tab or Group) and nothing else: a
+  Grid, a second Group or any other control beside them is FP004, as xppc and Visual Studio report
+  it ("has child 'X' which is not allowed at its current location").
+- New rule FP011: a Fields and Field Groups container needs `ColumnsMode=Fill` (Visual Studio:
+  "must have value 'Fill' per pattern 'Fields and Field Groups'"). `modify add-control --pattern
+  FieldsFieldGroups` sets it unless told otherwise, and `form-pattern repair` fixes it.
 - `form-pattern repair --control <Name>` repairs one subtree and nothing outside it.
 - `Custom` pattern/sub-pattern is an FP001 warning, as in Visual Studio; ToolbarList (and
   ToolbarListDouble) list version 1.2.

@@ -168,5 +168,11 @@ public sealed class SubPatternSpec
     /// <summary>Children allowed beyond Root (default Any).</summary>
     public ExtraChildren ExtraRoot { get; init; } = ExtraChildren.Any;
 
+    /// <summary>
+    /// Properties the container must carry, absent counting as wrong: Visual Studio's
+    /// "Property 'ColumnsMode' … must have value 'Fill' per pattern 'Fields and Field Groups'".
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? RequiredProperties { get; init; }
+
     public IReadOnlyList<string>? Notes { get; init; }
 }

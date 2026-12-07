@@ -353,7 +353,7 @@ d365fo generate form FmVehicleDetails \
 `--field` (repeatable) — grid/detail columns. `--section Name:Caption` — tabs / panorama sections. `--lines-table <TABLE>` — secondary datasource for `DetailsTransaction`.
 
 **Pattern gate:** before writing, `generate form` validates the generated XML
-against the form-pattern catalog (rules FP001–FP010). Structural violations
+against the form-pattern catalog (rules FP001–FP011). Structural violations
 block the write while `D365FO_FORM_PATTERN_ENFORCE=true` (default); the JSON
 summary carries a `patternCheck` block and any recommendations as `warnings`.
 

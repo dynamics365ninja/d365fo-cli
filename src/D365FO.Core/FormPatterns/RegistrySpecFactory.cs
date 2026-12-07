@@ -58,8 +58,18 @@ public static class RegistrySpecFactory
     {
         var design = Newest(patternName)?.Design;
         if (design is null) return null;
-        return design.Children.Select(ToNodeSpec).ToList();
+        var closed = ClosedParts.Contains(patternName);
+        return design.Children.Select(c => ToNodeSpec(c, closed)).ToList();
     }
+
+    /// <summary>
+    /// Patterns whose parts take only the children the registry declares, where it says so
+    /// (<c>extraChildrenAllowed=false</c>). Confirmed on a VM: xppc and Visual Studio reject a
+    /// Grid, a Group or any other extra child on a table-of-contents page ("has child 'X' which
+    /// is not allowed at its current location by pattern 'Table of Contents'"). The other patterns
+    /// stay permissive inside parts until a build confirms the same for them.
+    /// </summary>
+    private static readonly HashSet<string> ClosedParts = new(StringComparer.Ordinal) { "TableOfContents" };
 
     /// <summary>
     /// Whether anything beyond the declared parts may appear at the design root.
@@ -70,7 +80,7 @@ public static class RegistrySpecFactory
     public static ExtraChildren ExtraRoot(string patternName) =>
         Newest(patternName)?.Design?.ExtraChildrenAllowed == true ? ExtraChildren.Any : ExtraChildren.None;
 
-    private static NodeSpec ToNodeSpec(RegisteredPart part) => new()
+    private static NodeSpec ToNodeSpec(RegisteredPart part, bool closed) => new()
     {
         Id = string.IsNullOrEmpty(part.Part) ? (part.Alias ?? part.Type) : part.Part,
         // A choice slot lists its alternatives pipe-separated; NodeSpec already models
@@ -94,18 +104,17 @@ public static class RegistrySpecFactory
         // Property requirements belong to a specific alternative, so a choice slot
         // carries none: demanding the Grid's AllowEdit of a Tree would be nonsense.
         Properties = !part.IsChoice && part.Properties.Count > 0 ? part.Properties : null,
-        Children = part.Children.Count > 0 ? part.Children.Select(ToNodeSpec).ToList() : null,
+        Children = part.Children.Count > 0 ? part.Children.Select(c => ToNodeSpec(c, closed)).ToList() : null,
         // The registry lists parts in the order the AOS expects them, but it does not
         // say that order is enforced — and it demonstrably is not for optional parts.
         // Leaving order unchecked keeps FP005 from inventing violations the AOS does
         // not report; missing and disallowed children (FP003/FP004) still fire.
         ChildrenOrdered = false,
-        // Always permissive inside a part, and that is not a hedge — it is what the AOS
-        // does. TableOfContents never writes Children="*" anywhere, yet it accepts field
-        // controls on a TOC page while rejecting an ActionPane at the design root. So
-        // the closed set is the design root (see ExtraRoot); inside a part, the declared
-        // children are the ones that must be present, not the only ones that may be.
-        Extra = ExtraChildren.Any,
+        // Permissive inside a part except for the patterns in ClosedParts, where a build
+        // confirmed the registry's closed set (and only where every declared child type is
+        // concrete: "$Field" and friends cannot be matched against the walker's types).
+        Extra = closed && !part.ExtraChildrenAllowed && part.Children.Count > 0
+                && part.Children.All(c => !c.Type.StartsWith('$')) ? ExtraChildren.None : ExtraChildren.Any,
     };
 
     /// <summary>

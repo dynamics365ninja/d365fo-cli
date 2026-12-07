@@ -2220,7 +2220,13 @@ public static partial class ObjectModifyEngine
 
         var control = FormControlFactory.Create(request.Type!, request.Member, binding);
         var setProperties = new List<object>();
-        foreach (var (property, value) in request.Properties ?? new Dictionary<string, string>())
+        var properties = new Dictionary<string, string>(request.Properties ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+        // A sub-pattern given here brings the properties it requires (FieldsFieldGroups: ColumnsMode=Fill)
+        // unless the caller set them.
+        if (properties.TryGetValue("Pattern", out var subPattern) && FormPatternCatalog.ResolveSubPattern(subPattern)?.RequiredProperties is { } required)
+            foreach (var (property, value) in required)
+                properties.TryAdd(property, value);
+        foreach (var (property, value) in properties)
         {
             var (set, failure) = SetControlMember(control, request.Member, property, value);
             if (failure is not null) return (null, failure);

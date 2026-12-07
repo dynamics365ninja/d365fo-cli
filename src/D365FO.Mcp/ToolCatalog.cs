@@ -390,7 +390,7 @@ public static class ToolCatalog
             "xpp | xml-table | xml-report | xml-any, auto-detected when omitted.\n" +
             "• references — every identifier in the code must exist in the index; the anti-hallucination gate. " +
             "Requires an index.\n" +
-            "• form-pattern — structural AxForm pattern rules FP001-FP010, the same gate generate_object(form) enforces.\n" +
+            "• form-pattern — structural AxForm pattern rules FP001-FP011, the same gate generate_object(form) enforces.\n" +
             "• metadata-shape — judges AOT XML against the serialization contract the AOT reader is generated from. " +
             "Inside the document: XML007 (a member the type does not declare, silently dropped on read) and XML008 " +
             "(a value outside its enum, which stops the read outright). The root itself: XML009 (names no AOT type), " +
@@ -477,7 +477,7 @@ public static class ToolCatalog
         new Descriptor("object_patterns", ToolEffect.Read,
             "Pattern catalog + structural validator, selected by `domain` (default form). " +
             "`domain=form`: spec (catalog spec for a pattern/sub-pattern — versions, when-to-use, reference forms, " +
-            "lifecycle; omit `name` to list all) · validate (structural validator FP001-FP010 over complete AxForm " +
+            "lifecycle; omit `name` to list all) · validate (structural validator FP001-FP011 over complete AxForm " +
             "`xml` — the same gate `generate_object(objectType=form)` enforces before writing) · " +
             "repair (apply the deterministic fixes for those violations — missing required controls, control order, " +
             "PatternVersion, pattern-default properties, unambiguous sub-patterns — and return the repaired `xml` " +

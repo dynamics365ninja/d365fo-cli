@@ -1153,6 +1153,8 @@ public sealed class ObjectModifyEngineTests : IDisposable
         var group = Control(capture, "DetailsGroup");
         Assert.Equal("@Fleet:Details", group.Elements().Single(e => e.Name.LocalName == "Caption").Value);
         Assert.Equal("FieldsFieldGroups", group.Elements().Single(e => e.Name.LocalName == "Pattern").Value);
+        // The sub-pattern brings what it requires (VS: "ColumnsMode … must have value 'Fill'").
+        Assert.Equal("Fill", group.Elements().Single(e => e.Name.LocalName == "ColumnsMode").Value);
     }
 
     [Fact]

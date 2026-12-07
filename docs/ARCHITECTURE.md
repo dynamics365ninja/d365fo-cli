@@ -161,7 +161,7 @@ control types, applicable sub-patterns, expected properties, known
 `PatternVersion`s — as data, sourced from Microsoft Learn guideline docs and
 reference forms.
 
-**Validator** (`FormPatternValidator`, rules FP001–FP010):
+**Validator** (`FormPatternValidator`, rules FP001–FP011):
 
 | Rule | Severity | What it finds |
 |---|---|---|
@@ -175,8 +175,9 @@ reference forms.
 | `FP008` | warning | Datasource expectation unmet (count / header+lines) |
 | `FP009` | warning | Design/control property differs from the pattern default |
 | `FP010` | warning | No `<Pattern>` declared on Design at all |
+| `FP011` | error | A property the sub-pattern requires is unset or different (FieldsFieldGroups: `ColumnsMode=Fill`) |
 
-Only structural rules (FP001–FP005, FP007) are errors and may block writes;
+Only structural rules (FP001–FP005, FP007, FP011) are errors and may block writes;
 the rest are recommendations. The `Design` walker is namespace-agnostic
 (AxForm XML mixes the `Microsoft.Dynamics.AX.Metadata.V6` default namespace
 with `xmlns=""` resets) and resolves extension controls (QuickFilter) via

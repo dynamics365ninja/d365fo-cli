@@ -150,7 +150,7 @@ Form-pattern advisor, spec catalog, and structural validator (mirrors the MCP `o
 ```
 form-pattern analyze [--pattern P|--table T|--similar-to Form]  — pattern histogram / advisor
 form-pattern spec [Name]        — required structure tree, versions, reference forms
-form-pattern validate [File]    — FP001–FP010 structural validation of AxForm XML
+form-pattern validate [File]    — FP001–FP011 structural validation of AxForm XML
 form-pattern repair [File]      — auto-fix the deterministic violations; dry-run unless --apply/--out
                                   --control <Name> repairs one subtree (a TabPage) and nothing else
 ```

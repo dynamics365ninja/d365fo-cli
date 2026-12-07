@@ -150,8 +150,9 @@ d365fo form-pattern repair ForecastParameters.xml --control TabPageTransport --a
   reports them as `FormPattern` warnings (errors with `D365FO_FORM_PATTERN_ENFORCE=true`,
   which also refuses the write).
 - A TabPage of a TableOfContents form holds a title group and one body (a Group or a
-  Tab): put new controls inside the body, not beside it — a second body group is FP004
-  in Visual Studio. Read `d365fo form-pattern spec TableOfContents` first.
+  Tab) and nothing else: put new controls — a Grid included — inside the body, never
+  beside it; anything beside it is FP004 in xppc and Visual Studio. A Group with
+  sub-pattern FieldsFieldGroups needs `ColumnsMode=Fill` (FP011). Read `d365fo form-pattern spec TableOfContents` first.
 - `modify batch` steps refuse unknown keys; an `add-control` step takes
   `"properties": {"Caption": "@X"}`, and `control-property` is a step operation.
 - A datasource for a parameter table does not create its record: the form's `init`
@@ -171,7 +172,7 @@ out to want SimpleListDetails or ListPage.
 ## Hard rules
 
 - Never hand-roll AxForm XML — always use `--pattern`.
-- `generate form` runs a structural pattern self-test (FP001–FP010) before
+- `generate form` runs a structural pattern self-test (FP001–FP011) before
   writing; structural violations (unknown pattern, missing required controls,
   wrong order, disallowed children, misapplied sub-patterns) **block the write**
   while `D365FO_FORM_PATTERN_ENFORCE=true` (the default). Don't bypass the gate —

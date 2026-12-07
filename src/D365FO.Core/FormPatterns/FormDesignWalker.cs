@@ -58,7 +58,7 @@ public static class FormDesignWalker
         "Caption", "Visible", "Enabled", "AutoDeclaration", "DataSource", "DataField",
         "DataMethod", "HelpText", "Label", "Width", "Height", "AllowEdit", "Mandatory",
         "Style", "TitleDataSource", "ArrangeMethod", "MultiSelect", "ShowRowLabels",
-        "WidthMode", "HeightMode",
+        "WidthMode", "HeightMode", "ColumnsMode",
     };
 
     /// <summary>'AxFormGridControl' → 'Grid', 'AxFormActionPaneControl' → 'ActionPane', 'AxFormControl' → ''.</summary>

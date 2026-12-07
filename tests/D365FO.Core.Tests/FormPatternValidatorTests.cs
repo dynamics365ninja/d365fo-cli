@@ -159,26 +159,63 @@ public class FormPatternValidatorTests
     private static IReadOnlyList<FormPatternViolation> Errors(string design)
         => FormPatternValidator.ValidateXml(Form(design)).Violations.Where(v => v.Severity == "error").ToList();
 
-    [Fact]
-    public void A_toc_page_takes_one_body_group_and_tolerates_a_grid()
+    // VM, xppc / VS build of fresh TOC forms with one control added to the page each: every one
+    // failed with "Control '…/TabPageA' has child 'X' which is not allowed at its current location
+    // by pattern 'Table of Contents'", and the FieldsFieldGroups group also with "Property
+    // 'ColumnsMode' … must have value 'Fill' per pattern 'Fields and Field Groups'".
+    private static (System.Xml.Linq.XDocument Doc, System.Xml.Linq.XElement Page) TocPage()
     {
-        // VM, VS build of ZZTCheckToc: "TabPageA has child 'ZZTGroup' … not allowed by pattern
-        // 'Table of Contents'", while the Grids beside it passed.
-        var xml = XppScaffolder.Form("ZZTCheckToc", "CustTable", FormPattern.TableOfContents, "@X",
-            gridFields: new[] { "AccountNum" }, sections: new[] { new FormSectionSpec("TabPageA", "@SYS1") });
-        var doc = System.Xml.Linq.XDocument.Parse(xml);
-        var page = doc.Descendants("AxFormControl").First(e => (string?)e.Element("Name") == "TabPageA").Element("Controls")!;
-        System.Xml.Linq.XElement Control(string type, string name) => new("AxFormControl",
-            new System.Xml.Linq.XAttribute(System.Xml.Linq.XNamespace.Get("http://www.w3.org/2001/XMLSchema-instance") + "type", type),
-            new System.Xml.Linq.XElement("Name", name));
-        page.Add(Control("AxFormGridControl", "ZZTGrid"));
-        Assert.DoesNotContain(FormPatternValidator.ValidateXml(doc.ToString()).Violations, v => v.Severity == "error");
+        var doc = System.Xml.Linq.XDocument.Parse(XppScaffolder.Form("ZZTCheckToc", "CustTable", FormPattern.TableOfContents, "@X",
+            gridFields: new[] { "AccountNum" }, sections: new[] { new FormSectionSpec("TabPageA", "@SYS1") }));
+        return (doc, doc.Descendants("AxFormControl").First(e => (string?)e.Element("Name") == "TabPageA").Element("Controls")!);
+    }
 
-        page.Add(Control("AxFormGroupControl", "ZZTGroup"));
-        var second = Assert.Single(FormPatternValidator.ValidateXml(doc.ToString()).Violations, v => v.Severity == "error");
-        Assert.Equal("FP004", second.Rule);
-        Assert.Contains("ZZTGroup", second.Path);
-        Assert.Contains("\"TabPageAFieldsGroup\"", second.Excerpt);
+    private static System.Xml.Linq.XElement Control(string type, string name, params (string Name, string Value)[] props) => new("AxFormControl",
+        new System.Xml.Linq.XAttribute(System.Xml.Linq.XNamespace.Get("http://www.w3.org/2001/XMLSchema-instance") + "type", type),
+        new System.Xml.Linq.XElement("Name", name),
+        props.Select(p => new System.Xml.Linq.XElement(p.Name, p.Value)));
+
+    [Fact]
+    public void A_scaffolded_toc_page_is_clean()
+        => Assert.DoesNotContain(FormPatternValidator.ValidateXml(TocPage().Doc.ToString()).Violations, v => v.Severity == "error");
+
+    [Theory]
+    [InlineData("AxFormGridControl", "ZZTOnlyGrid")]
+    [InlineData("AxFormGroupControl", "ZZTOnlyGroup")]
+    public void A_toc_page_takes_its_title_group_and_one_body_and_nothing_else(string type, string name)
+    {
+        var (doc, page) = TocPage();
+        page.Add(Control(type, name));
+
+        var error = Assert.Single(FormPatternValidator.ValidateXml(doc.ToString()).Violations, v => v.Severity == "error");
+        Assert.Equal("FP004", error.Rule);
+        Assert.EndsWith($"[{name}]", error.Path);
+    }
+
+    [Fact]
+    public void A_fields_and_field_groups_container_needs_columns_mode_fill()
+    {
+        var (doc, page) = TocPage();
+        var body = page.Elements("AxFormControl").Single(e => (string?)e.Element("Name") == "TabPageAFieldsGroup");
+        body.Element("Name")!.AddAfterSelf(new System.Xml.Linq.XElement("Pattern", "FieldsFieldGroups"), new System.Xml.Linq.XElement("PatternVersion", "1.1"));
+
+        var fp011 = Assert.Single(FormPatternValidator.ValidateXml(doc.ToString()).Violations, v => v.Rule == "FP011");
+        Assert.Equal("error", fp011.Severity);
+        Assert.Contains("ColumnsMode", fp011.Excerpt);
+
+        var repaired = FormPatternRepairer.Repair(doc.ToString(), null);
+        Assert.DoesNotContain(repaired.After.Violations, v => v.Rule == "FP011");
+    }
+
+    [Fact]
+    public void A_toc_page_without_its_title_group_reports_the_title_missing_not_the_body_malformed()
+    {
+        var (doc, page) = TocPage();
+        page.Elements("AxFormControl").Single(e => (string?)e.Element("Name") == "TabPageATitleGroup").Remove();
+
+        var error = Assert.Single(FormPatternValidator.ValidateXml(doc.ToString()).Violations, v => v.Severity == "error");
+        Assert.Equal("FP003", error.Rule);
+        Assert.Contains("TOCPageTitleGroup", error.Excerpt);
     }
 
     [Fact]
@@ -198,7 +235,7 @@ public class FormPatternValidatorTests
     public void A_guid_field_is_allowed_in_fields_and_field_groups()
         => Assert.Empty(Errors("""
     <Controls>
-      <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>Body</Name><Pattern>FieldsFieldGroups</Pattern><PatternVersion>1.1</PatternVersion>
+      <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>Body</Name><Pattern>FieldsFieldGroups</Pattern><PatternVersion>1.1</PatternVersion><ColumnsMode>Fill</ColumnsMode>
         <Controls>
           <AxFormControl xmlns="" i:type="AxFormGuidControl"><Name>RecGuid</Name></AxFormControl>
         </Controls>
