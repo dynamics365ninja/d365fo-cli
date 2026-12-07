@@ -31,7 +31,7 @@ public sealed class SecurityCoverageCommand : Command<SecurityCoverageCommand.Se
         public bool Changed { get; init; }
 
         [CommandOption("--base <REV>")]
-        [System.ComponentModel.Description("With --changed: the revision to compare against. Default HEAD.")]
+        [System.ComponentModel.Description("With --changed: compare from the merge base of this revision and HEAD. Default HEAD.")]
         public string? BaseRev { get; init; }
 
         [CommandOption("--repo <PATH>")]

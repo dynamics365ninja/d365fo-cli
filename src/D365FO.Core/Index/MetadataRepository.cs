@@ -1051,13 +1051,46 @@ public sealed partial class MetadataRepository
             new { n = table }).ToList();
     }
 
+    /// <summary>
+    /// The routes that reach an object, read from the same grants as
+    /// <see cref="LoadSecurityGrantGraph"/>, role and duty extensions included, so that
+    /// <c>security coverage &lt;object&gt;</c> and the <c>--model</c> check agree. The flattened
+    /// SecurityMap is not read: it holds no extension, and a model's rows are built before the
+    /// duties of a model indexed later are there.
+    /// </summary>
     public SecurityCoverage GetSecurityCoverage(string objectName, string objectType)
     {
         using var conn = OpenReadOnly();
         var routes = conn.Query<SecurityRoute>(@"
-            SELECT Role, Duty, Privilege, EntryPoint
-            FROM SecurityMap
-            WHERE ObjectName = @n AND ObjectType = @t
+            WITH Granting AS (
+                SELECT Privilege, ObjectName FROM SecurityPrivilegeEntryPoints
+                WHERE ObjectName = @n AND ObjectType = @t),
+            DutyPrivilege(Duty, Privilege) AS (
+                SELECT Duty, Privilege FROM SecurityDutyPrivileges
+                WHERE Privilege COLLATE NOCASE IN (SELECT Privilege FROM Granting)
+                UNION SELECT Target, GrantName FROM SecurityExtensionGrants
+                      WHERE TargetKind = 'Duty' AND GrantKind = 'Privilege'
+                        AND GrantName COLLATE NOCASE IN (SELECT Privilege FROM Granting)),
+            RoleDuty(Role, Duty) AS (
+                SELECT Role, Duty FROM SecurityRoleDuties
+                WHERE Duty COLLATE NOCASE IN (SELECT Duty FROM DutyPrivilege)
+                UNION SELECT Target, GrantName FROM SecurityExtensionGrants
+                      WHERE TargetKind = 'Role' AND GrantKind = 'Duty'
+                        AND GrantName COLLATE NOCASE IN (SELECT Duty FROM DutyPrivilege)),
+            RolePrivilege(Role, Privilege) AS (
+                SELECT Role, Privilege FROM SecurityRolePrivileges
+                WHERE Privilege COLLATE NOCASE IN (SELECT Privilege FROM Granting)
+                UNION SELECT Target, GrantName FROM SecurityExtensionGrants
+                      WHERE TargetKind = 'Role' AND GrantKind = 'Privilege'
+                        AND GrantName COLLATE NOCASE IN (SELECT Privilege FROM Granting))
+            SELECT rd.Role AS Role, dp.Duty AS Duty, g.Privilege AS Privilege, g.ObjectName AS EntryPoint
+            FROM Granting g
+            JOIN DutyPrivilege dp ON dp.Privilege = g.Privilege COLLATE NOCASE
+            JOIN RoleDuty rd ON rd.Duty = dp.Duty COLLATE NOCASE
+            UNION
+            SELECT rp.Role, NULL, g.Privilege, g.ObjectName
+            FROM Granting g
+            JOIN RolePrivilege rp ON rp.Privilege = g.Privilege COLLATE NOCASE
             ORDER BY Role, Duty, Privilege",
             new { n = objectName, t = objectType }).ToList();
         return new SecurityCoverage(objectName, objectType, routes,

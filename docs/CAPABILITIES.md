@@ -196,7 +196,7 @@ Security hierarchy, mirroring the MCP `security_info` tool. (`get role|duty|priv
 security role <Name>           — Role: duties + privileges
 security duty <Name>           — Duty: privileges
 security privilege <Name>      — Privilege: entry points
-security coverage <Object>     — Role → Duty → Privilege routes that reach an object
+security coverage <Object>     — Role → Duty → Privilege routes that reach an object, extensions included
 security coverage --model <M>  — menu items, data entities and service operations of a model that no role reaches
 security coverage --changed [--base <REV>] [--repo <PATH>]
                                — the same check over the objects changed in git (untracked files included)
@@ -204,7 +204,7 @@ security any <Name>            — role, duty or privilege by that name, else th
 security <Name>                — the same as `security any`
 ```
 
-`security coverage --model` and `--changed` check that each menu item, data entity and service operation in scope sits in a privilege, the privilege in a duty or directly in a role, and the duty in a role. Role and duty extensions count. Each gap names `missingLink`, the first link the index cannot prove: `privilege` (no privilege grants it), `duty` (its privileges are in no duty and no role) or `role` (their duties are in no role), with the privileges and duties it did find. `--changed` reads the menu items, data entities and services that `git diff --name-only <base>` lists or that are untracked, and checks every operation of a changed service. `--model` with `--changed` keeps the changed objects of that model. `--limit` caps the gaps listed (default 100, `0` lists all). The counts always cover every gap. The MCP form is `security_info(mode=coverage)` with `model`, or `changed` with `base` and `repo`, and no `object`.
+`security coverage --model` and `--changed` check that each menu item, data entity and service operation in scope sits in a privilege, the privilege in a duty or directly in a role, and the duty in a role. Role and duty extensions count. Each gap names `missingLink`, the first link the index cannot prove: `privilege` (no privilege grants it), `duty` (its privileges are in no duty and no role) or `role` (their duties are in no role), with the privileges and duties it did find. `--changed` reads the menu items, data entities and services that changed since the merge base of `<base>` and `HEAD` (committed or not) or that are untracked, and checks every operation of a changed service. `--model` with `--changed` keeps the changed objects of that model. `--limit` caps the gaps listed (default 100, `0` lists all). The counts always cover every gap. The MCP form is `security_info(mode=coverage)` with `model`, or `changed` with `base` and `repo`, and no `object`.
 
 What it does not see is in `warnings`: roles and assignments made in the database, licence and configuration keys, and whether anyone holds the role. An index built before schema v26 has no role or duty extensions and no data entity grants. On such an index the data entities are left out and counted in `dataEntitiesNotChecked`, and `warnings` asks for `d365fo index refresh`.
 

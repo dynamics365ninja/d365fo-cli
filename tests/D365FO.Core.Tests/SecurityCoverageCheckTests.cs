@@ -294,7 +294,77 @@ public sealed class SecurityCoverageCheckTests : IDisposable
         Assert.Equal(0, upgraded.LoadSecurityGrantGraph().ExtensionGrantRows);
     }
 
+    // ---- routes of one object ----
+
+    [Fact]
+    public void The_routes_of_an_object_exist_exactly_when_the_model_check_calls_it_covered()
+    {
+        SeedFleet();
+        var gaps = GapsByName(Data(SecurityCoverageCheck.Run(_repo, "Fleet", changed: false, limit: 0)));
+
+        foreach (var ep in _repo.ListSecurityEntryPoints("Fleet").Where(e => e.Operation is null))
+        {
+            var routes = _repo.GetSecurityCoverage(ep.Name, ep.EntryPointType).Routes;
+            Assert.True(gaps.ContainsKey(ep.Name) == (routes.Count == 0), $"{ep.Name}: {routes.Count} routes");
+        }
+        Assert.NotEmpty(_repo.GetSecurityCoverage("FleetViaRoleExtension", "MenuItemOutput").Routes);
+        Assert.NotEmpty(_repo.GetSecurityCoverage("FleetViaDutyExtension", "MenuItemAction").Routes);
+    }
+
+    [Fact]
+    public void A_route_through_a_duty_of_a_model_indexed_after_the_role_is_listed()
+    {
+        _repo.ApplyExtract(ExtractBatch.Empty("RoleModel") with
+        {
+            Roles = new[] { new ExtractedSecurityRole("EarlyRole", null, new[] { "LateDuty" }, Array.Empty<string>()) },
+        });
+        _repo.ApplyExtract(ExtractBatch.Empty("DutyModel") with
+        {
+            Duties = new[] { new ExtractedSecurityDuty("LateDuty", null, new[] { "LatePrivilege" }) },
+            Privileges = new[] { Priv("LatePrivilege", "MenuItemDisplay", "LateItem") },
+        });
+
+        var route = Assert.Single(_repo.GetSecurityCoverage("LateItem", "MenuItemDisplay").Routes);
+
+        Assert.Equal(new SecurityRoute("EarlyRole", "LateDuty", "LatePrivilege", "LateItem"), route);
+    }
+
     // ---- --changed ----
+
+    [GitFact]
+    public void A_changed_check_against_a_branch_starts_at_the_merge_base()
+    {
+        SeedFleet();
+        var repo = Path.Combine(_root, "forked");
+        var model = Path.Combine(repo, "Metadata", "Fleet", "Fleet");
+        Directory.CreateDirectory(repo);
+        void Commit(string message)
+        {
+            Git(repo, "add", "-A");
+            Git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
+                "commit", "-q", "-m", message);
+        }
+        Git(repo, "init", "-q");
+        Write(model, "AxClass", "FleetClass", "<AxClass><Name>FleetClass</Name></AxClass>");
+        Commit("init");
+        Git(repo, "checkout", "-q", "-b", "trunk");
+        Git(repo, "checkout", "-q", "-b", "feature");
+        Write(model, "AxMenuItemDisplay", "FleetNoRole", "<AxMenuItemDisplay><Name>FleetNoRole</Name></AxMenuItemDisplay>");
+        Commit("on the feature branch");
+        Git(repo, "checkout", "-q", "trunk");
+        Write(model, "AxMenuItemDisplay", "FleetNoDuty", "<AxMenuItemDisplay><Name>FleetNoDuty</Name></AxMenuItemDisplay>");
+        Commit("on the base branch, after the fork");
+        Git(repo, "checkout", "-q", "feature");
+
+        var data = Data(SecurityCoverageCheck.Run(_repo, null, changed: true, baseRev: "trunk", repoPath: repo));
+
+        Assert.Equal(new[] { "FleetNoRole" }, GapsByName(data).Keys);
+        Assert.Equal(1, data.GetProperty("checked").GetInt32());
+        Assert.Equal(40, data.GetProperty("changes").GetProperty("mergeBase").GetString()!.Length);
+
+        var unknown = SecurityCoverageCheck.Run(_repo, null, changed: true, baseRev: "no-such-branch", repoPath: repo);
+        Assert.Equal(D365FoErrorCodes.BadInput, unknown.Error!.Code);
+    }
 
     [GitFact]
     public void A_changed_check_reads_the_changed_and_untracked_entry_points_only()

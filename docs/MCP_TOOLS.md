@@ -369,7 +369,7 @@ Unified metadata search across the index. `type` selects the kind: class | table
 
 ### `security_info`
 
-Security lookup. `mode=artifact` returns a named role/duty/privilege (set `type` = role | duty | privilege, and `name`). `mode=coverage` returns which roles → duties → privileges grant access to `object` (set `objectKind`, default Menuit…
+Security lookup. `mode=artifact` returns a named role/duty/privilege (set `type` = role | duty | privilege, and `name`). `mode=coverage` returns which roles → duties → privileges grant access to `object`, extensions included (set `object…
 
 | CLI command | Discriminator |
 |---|---|
