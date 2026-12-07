@@ -36,6 +36,9 @@ was ported from.
   file. Nothing else changes in their answers.
 - `analyze impact` takes its object as optional now. Without an object and without `--git` it is
   refused as before, now with a hint.
+- `doctor` has two more checks. A stopped LocalDB instance is LocalDB's normal idle state, so it
+  is reported as ok ("not opened", "not checked") and does not add a warning.
+- The `XREF_UNAVAILABLE` hint for a LocalDB startup failure now names `--repair-localdb`.
 
 ### Added — `lint --model`, and a per-category limit
 
@@ -142,6 +145,28 @@ answers in one call.
 Measured on a UDE index (186 models) over an ISV repository: the last 20 commits (128 objects)
 in 2.0 s, the last 150 commits (522 objects) in 4.2 s. Looking up the dependents name by name took
 14 s for the 20 commits, so they are read in one query.
+
+### Added — `doctor` checks the cross-reference database, and `find refs --xref` can restart a wedged LocalDB
+
+`find refs --xref` reads a cross-reference database that `doctor` never looked at. Two states
+failed every query with nothing to warn ahead: a LocalDB instance wedged after an idle stop
+("SQL Server process failed to start" after about 19 s), and the empty database a UDE platform
+update attaches until the custom models are built with `--xref`.
+
+- **`xref.reachable`**: whether `D365FO_XREF_CONNECTIONSTRING` opens, with the LocalDB state from
+  `SqlLocalDB info`. A stopped LocalDB instance is reported as ok and not opened, since a
+  connection would start it. Another state that is not Running warns. Unset, the check says "not configured" and probes nothing.
+- **`xref.populated`**: whether the database has rows for each custom model's module, with
+  `d365fo build --model <Model> --xref` for each model that has none. A model the index records no
+  package folder for is named as not checked.
+- Both warn at most and never fail `doctor`. The probe has an 8 s ceiling and a connect timeout of at
+  most 5 s. Measured: `SqlLocalDB info` 0.2 s, an unreachable server 5.2 s.
+- **`find refs --xref --repair-localdb`**: when the connection fails with "LocalDB instance
+  startup", run `SqlLocalDB stop` and `SqlLocalDB start` on the instance and ask once more. The
+  answer carries `recovered: true`, `recoveryMs` and a warning. A retry that fails too is reported
+  with what was tried. Off by default, because it stops the instance for every other tool on it.
+  `D365FO_XREF_LOCALDB_RECOVER=1` turns it on for every xref query, the MCP `find_references`
+  included. No other error and no other server is restarted.
 
 ### Fixed
 

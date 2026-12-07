@@ -36,6 +36,7 @@ internal static class ConfigCommandSupport
         "D365FO_XPP_CONFIG_DIR",
         "D365FO_PLATFORM_VERSION",
         "D365FO_PLATFORM_XPP_CONFIG",
+        "D365FO_XREF_LOCALDB_RECOVER",
         "D365FO_FORCE_JSON",
         "D365FO_HOME",
         "D365FO_GROUNDING_ENFORCE",
