@@ -282,20 +282,40 @@ public static class XppModelBuild
     /// <remarks>
     /// The exit code alone is not enough: given arguments it does not take, LabelC prints its
     /// usage, compiles nothing and exits 0. A run that compiled says so in its <c>-OutLog</c>.
+    /// Platform versions word that report differently: older LabelC writes
+    /// <c>Completed label compilation in 2 seconds with exit code 0.</c>, LabelC of 10.0.2919
+    /// writes <c>Completed with 0 error(s) and 0 warning(s).</c> followed by
+    /// <c>Total time: 00:00:01.26. Exit code: 0.</c> Either report counts.
     /// </remarks>
     /// <param name="exitCode">LabelC's exit code.</param>
     /// <param name="log">What this run wrote: standard output and the <c>-OutLog</c> file.</param>
     public static string? LabelcFailure(int exitCode, string log)
     {
         if (exitCode != 0) return $"LabelC exited with code {exitCode}.";
+        const System.Text.RegularExpressions.RegexOptions ic = System.Text.RegularExpressions.RegexOptions.IgnoreCase;
         var reported = System.Text.RegularExpressions.Regex.Match(
-            log, @"Completed label compilation in .* with exit code (-?\d+)",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        if (!reported.Success)
-            return "LabelC exited with code 0 without reporting that it completed label compilation, so no label assembly was built.";
-        return reported.Groups[1].Value == "0"
-            ? null
-            : $"LabelC reported exit code {reported.Groups[1].Value} for the label compilation.";
+            log, @"Completed label compilation in .* with exit code (-?\d+)", ic);
+        if (reported.Success)
+        {
+            return reported.Groups[1].Value == "0"
+                ? null
+                : $"LabelC reported exit code {reported.Groups[1].Value} for the label compilation.";
+        }
+
+        var summary = System.Text.RegularExpressions.Regex.Match(
+            log, @"Completed with (\d+) error\(s\) and \d+ warning\(s\)", ic);
+        if (summary.Success)
+        {
+            if (summary.Groups[1].Value != "0")
+                return $"LabelC reported {summary.Groups[1].Value} error(s) for the label compilation.";
+            var code = System.Text.RegularExpressions.Regex.Match(
+                log[summary.Index..], @"Exit code:\s*(-?\d+)", ic);
+            return !code.Success || code.Groups[1].Value == "0"
+                ? null
+                : $"LabelC reported exit code {code.Groups[1].Value} for the label compilation.";
+        }
+
+        return "LabelC exited with code 0 without reporting that it completed label compilation, so no label assembly was built.";
     }
 
     /// <summary>

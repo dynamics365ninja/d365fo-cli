@@ -55,6 +55,21 @@ public class EvalRunCommandTests
     }
 
     [Fact]
+    public async Task Replay_drains_output_larger_than_a_pipe_buffer()
+    {
+        // `schema` writes well over the few KB a redirected pipe holds; a replay that does not
+        // read the child's output blocks the child on that write and never returns.
+        var dll = Path.Combine(AppContext.BaseDirectory, "d365fo.dll");
+        var db = Path.Combine(Path.GetTempPath(), $"d365fo-replay-{Guid.NewGuid():N}.sqlite");
+
+        var replay = Task.Run(() => EvalRunCommand.RunReplay(dll, db, new[] { "schema" }, AppContext.BaseDirectory));
+        var (exitCode, error) = await replay.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Null(error);
+        Assert.Equal(0, exitCode);
+    }
+
+    [Fact]
     public void Unknown_case_id_fails_with_a_specific_error_code()
     {
         var exit = Run("L9-does-not-exist", out var stdout);

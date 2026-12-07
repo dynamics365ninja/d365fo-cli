@@ -17,16 +17,20 @@ public sealed class LintCommand : Command<LintCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandOption("--category <NAMES>")]
-        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body.")]
+        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, entity-no-declaration, entity-relation-not-written, staging-index-shape.")]
         public string? Category { get; init; }
 
         [CommandOption("--all-models")]
         [System.ComponentModel.Description("Include platform/ISV models. By default only IsCustom models are linted.")]
         public bool AllModels { get; init; }
 
-        [CommandOption("--model <MODEL>")]
-        [System.ComponentModel.Description("Only findings in this model.")]
+        [CommandOption("-m|--model <NAME>")]
+        [System.ComponentModel.Description("Lint one model, custom or not. --all-models then does not apply.")]
         public string? Model { get; init; }
+
+        [CommandOption("-l|--limit <N>")]
+        [System.ComponentModel.Description("Findings listed per category (0 = all, the default). Each section still counts every finding. SARIF output is never cut.")]
+        public int Limit { get; init; }
 
         [CommandOption("--object <NAME>")]
         [System.ComponentModel.Description("Repeatable. Only findings on these objects (a method finding Class::method belongs to Class).")]
@@ -51,7 +55,15 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         // An unknown category used to run nothing and report zero findings for it.
         if (unknown.Count > 0) return RenderHelpers.Render(kind, LintRules.Unknown(unknown));
 
-        if (settings.Changed && string.IsNullOrWhiteSpace(settings.Model))
+        string? model = null;
+        if (!string.IsNullOrWhiteSpace(settings.Model))
+        {
+            model = LintRules.FindModel(repo, settings.Model);
+            if (model is null) return RenderHelpers.Render(kind, LintRules.UnknownModel(settings.Model));
+            onlyCustom = false;
+        }
+
+        if (settings.Changed && model is null)
         {
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 "--changed needs --model: it reads the changed files of that model's folder."));
@@ -60,7 +72,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         var objects = settings.Objects.ToList();
         if (settings.Changed)
         {
-            var (changed, error) = LintRules.ChangedObjects(repo, settings.Model!);
+            var (changed, error) = LintRules.ChangedObjects(repo, model!);
             if (changed is null)
             {
                 return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.GitFailed,
@@ -70,14 +82,14 @@ public sealed class LintCommand : Command<LintCommand.Settings>
             {
                 return RenderHelpers.Render(kind, ToolResult<object>.Success(new
                 {
-                    onlyCustomModels = onlyCustom, categories = run, totalFindings = 0, sections = Array.Empty<object>(),
-                }, new[] { $"No changed objects in {settings.Model}; nothing to lint." }));
+                    onlyCustomModels = onlyCustom, model, categories = run, totalFindings = 0, sections = Array.Empty<object>(),
+                }, new[] { $"No changed objects in {model}; nothing to lint." }));
             }
             objects.AddRange(changed);
         }
 
         var warnings = new List<string>();
-        var hitsByCat = LintRules.Filter(LintRules.Run(repo, run, onlyCustom, warnings), settings.Model, objects);
+        var hitsByCat = LintRules.Filter(LintRules.Run(repo, run, onlyCustom, warnings, model), null, objects);
 
         // SARIF 2.1.0 short-circuits the normal envelope: tooling (e.g. GitHub Code Scanning,
         // VS Code SARIF viewer) expects a raw SARIF document on stdout.
@@ -96,18 +108,15 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         {
             var hits = hitsByCat[cat];
             total += hits.Count;
-            sections.Add(new
-            {
-                category = cat,
-                count = hits.Count,
-                items = hits.Select(h => new { target = h.TargetName, model = h.Model, detail = h.Detail }),
-            });
+            sections.Add(LintRules.Section(cat,
+                hits.Select(h => new { target = h.TargetName, model = h.Model, detail = h.Detail }).ToList(),
+                settings.Limit));
         }
 
         var result = ToolResult<object>.Success(new
         {
             onlyCustomModels = onlyCustom,
-            model = settings.Model,
+            model,
             objects = objects.Count > 0 ? objects : null,
             categories = run,
             totalFindings = total,
@@ -118,7 +127,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         {
             foreach (var s in run)
             {
-                var count = ((dynamic)sections.First(x => ((dynamic)x).category == s)).count;
+                var count = hitsByCat[s].Count;
                 var colour = count == 0 ? "green" : "yellow";
                 AnsiConsole.MarkupLine($"[{colour}]{count}[/] [bold]{s}[/]");
             }
@@ -163,6 +172,12 @@ public sealed class LintCommand : Command<LintCommand.Settings>
             "Table has a unique index but no AlternateKey index. AlternateKey enables the framework to use the index as a surrogate key."),
         ["interface-method-no-body"] = ("error", "InterfaceMethodWithoutBody",
             "An X++ interface method needs an empty body ({ }), not a semicolon. xppc stops with \"'{' expected\"."),
+        ["entity-no-declaration"] = ("error", "DataEntityWithoutDeclaration",
+            "A data entity without <Declaration> builds and reads, but never writes a row. DMF reports \"Error(s) occurred while writing entity record\"."),
+        ["entity-relation-not-written"] = ("warning", "DataEntityDynamicRelationNotWritten",
+            "A joined data source with UseRelations=Yes and no <Relations> is left out of the generated persister, so imports silently skip it."),
+        ["staging-index-shape"] = ("warning", "StagingIndexWithoutExecution",
+            "A DMF staging table needs an index that starts with DefinitionGroup, ExecutionId, or imports collide on \"The record already exists\"."),
     };
 
     private static object BuildSarif(Dictionary<string, IReadOnlyList<LintHit>> hitsByCat)

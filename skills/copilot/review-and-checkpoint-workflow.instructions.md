@@ -95,6 +95,7 @@ whole work tree.
 | `d365fo verify <Model> --project <rnrproj>` | Changed objects (git diff + untracked) missing from the Visual Studio project, and project items whose file is gone | Before a build: an object outside the project is never compiled. Fix with `d365fo project add <rnrproj> <kind> <name>` |
 | `d365fo lint --model <M> --changed` | The lint rules over just the objects you changed | A BP pass scoped to this change |
 | `d365fo review diff` | A handful of BP-style probes (missing EDT/Label, hard-coded strings, dynamic query) over changed AxTable/AxClass XML | A fast heuristic pass before `bp check` — not a substitute for reading the diff |
+| `d365fo analyze impact --git <base>` | The changed AOT objects by kind and model, the database sync level (None, Module, Full) with the reason per object, index dependents, added menu items and public entities without a privilege, added BP suppressions, and the test classes that name a changed object | Classifying a branch before the PR: which sync to deploy with, what else to retest |
 
 ## 4. Accept / reject
 

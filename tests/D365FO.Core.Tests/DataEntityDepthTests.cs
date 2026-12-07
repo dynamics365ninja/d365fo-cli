@@ -39,7 +39,7 @@ public class DataEntityDepthTests
         var root = Entity().Root!;
 
         Assert.Equal("SourceCode", root.Elements().ElementAt(1).Name.LocalName);
-        Assert.Equal("public class ConVehicleEntity extends common\n{\n}\n",
+        Assert.Equal("public class ConVehicleEntity extends common\n{\n}",
             root.Element("SourceCode")!.Element("Declaration")!.Value);
     }
 

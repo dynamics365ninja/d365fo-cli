@@ -24,6 +24,25 @@ public sealed class FindRefsAllModelsTests
         Assert.Contains("all-models", output, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// <c>--repair-localdb</c> stops and starts a machine-level instance, so it is refused where no
+    /// database is asked rather than accepted and ignored.
+    /// </summary>
+    [Theory]
+    [InlineData]
+    [InlineData("--structural")]
+    [InlineData("--structural", "--xref")]
+    public void Repair_localdb_is_refused_without_the_xref_query(params string[] extra)
+    {
+        var args = new[] { "find", "refs", "FmVehicleService", "--repair-localdb", "--output", "json" }.Concat(extra).ToArray();
+
+        var output = Run(args, out var code);
+
+        Assert.NotEqual(0, code);
+        Assert.Contains("BAD_INPUT", output, StringComparison.Ordinal);
+        Assert.Contains("repair-localdb", output, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static string Run(string[] args, out int code)
     {
         var app = CliApp.Build(AnsiConsole.Create(new AnsiConsoleSettings

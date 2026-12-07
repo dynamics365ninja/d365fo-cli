@@ -4,8 +4,8 @@
   <SourceCode>
     <Declaration><![CDATA[public class ConFmVehicleEntity extends common
 {
-}
-]]></Declaration>
+}]]></Declaration>
+    <Methods />
   </SourceCode>
   <DataManagementEnabled>No</DataManagementEnabled>
   <DataManagementStagingTable />

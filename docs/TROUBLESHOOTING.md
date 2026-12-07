@@ -371,6 +371,14 @@ seconds. Two states make `--xref` fail with `server was not found`:
 - **Wedged.** `SqlLocalDB info MSSQLLocalDB` says `Stopped` and `SqlLocalDB start MSSQLLocalDB`
   fails with *SQL Server process failed to start*, because a process of the previous run still
   holds the instance. `SqlLocalDB stop MSSQLLocalDB` clears it, and the next connection starts it.
+  `find refs --xref --repair-localdb` does that itself: on this error it runs `SqlLocalDB stop` and
+  `SqlLocalDB start`, asks once more and reports `recovered: true` with the time it took.
+  `D365FO_XREF_LOCALDB_RECOVER=1` turns it on for every query, MCP included. It is off by default
+  because stopping the instance affects every other tool that uses it.
+
+`d365fo doctor` shows the state ahead of a query: `xref.reachable` reads `SqlLocalDB info` and
+does not open a stopped instance, and `xref.populated` names each custom model the database has no
+rows for.
 
 A UDE platform update attaches a new, empty cross-reference database (`XRef_<env><version>`). Point
 `D365FO_XREF_CONNECTIONSTRING` at it and rebuild the custom models with `build --model <Model> --xref`.

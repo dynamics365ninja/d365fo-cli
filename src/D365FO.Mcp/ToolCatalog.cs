@@ -60,7 +60,15 @@ public static class ToolCatalog
     /// object. The result carries <c>data.indexRefreshed</c>. Both transports call this, so stdio and
     /// HTTP behave the same. Turned off by <c>D365FO_AUTO_REFRESH=0</c>.
     /// </summary>
-    public static object InvokeWithIndexRefresh(in Descriptor descriptor, ToolHandlers handlers, JsonElement args)
+    /// <param name="descriptor">The tool to run.</param>
+    /// <param name="handlers">Handlers bound to the index.</param>
+    /// <param name="args">The call's arguments.</param>
+    /// <param name="freshness">
+    /// What <see cref="EnsureFreshBeforeRead"/> did before this call, folded into the result as
+    /// <c>freshness</c> and warnings. Null when it did nothing.
+    /// </param>
+    public static object InvokeWithIndexRefresh(in Descriptor descriptor, ToolHandlers handlers, JsonElement args,
+        D365FO.Core.Index.IndexReadFreshness.Outcome? freshness = null)
     {
         using var scope = D365FO.Core.Index.IndexAutoRefresh.BeginScope();
         object raw;
@@ -74,9 +82,45 @@ public static class ToolCatalog
             scope.Flush();
             throw;
         }
+        if (raw is ToolResult<object> read)
+            raw = D365FO.Core.Index.IndexReadFreshness.Attach(read, freshness);
         return scope.Flush() is { } refreshed && raw is ToolResult<object> result
             ? D365FO.Core.Index.IndexAutoRefresh.Attach(result, refreshed)
             : raw;
+    }
+
+    /// <summary>
+    /// Read tools that answer about the index, the configuration or bundled knowledge rather than
+    /// about AOT objects. They skip the read-through check: <c>index_status</c> must report the
+    /// staleness it finds, not hide it behind a sync it triggered itself.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ReadFreshnessExempt = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "index_status", "index_history", "get_workspace_info", "get_knowledge",
+        "explain_build_error", "journal_list",
+    };
+
+    /// <summary>
+    /// Before a read tool runs, re-sync the custom models that changed on disk since their last
+    /// sync (at most once per <c>D365FO_READ_FRESHNESS_TTL</c>, see
+    /// <see cref="D365FO.Core.Index.IndexReadFreshness"/>). When a model was synced, the
+    /// duplicate-call cache is emptied, since its answers were read from the old rows.
+    /// </summary>
+    /// <returns>What the check did, for <see cref="InvokeWithIndexRefresh"/> to report, or null for a write tool, an exempt tool, or a check that did not run.</returns>
+    public static D365FO.Core.Index.IndexReadFreshness.Outcome? EnsureFreshBeforeRead(in Descriptor descriptor, ToolHandlers handlers)
+    {
+        if (descriptor.Effect != ToolEffect.Read || ReadFreshnessExempt.Contains(descriptor.Name)) return null;
+        D365FO.Core.Index.IndexReadFreshness.Outcome? outcome;
+        try
+        {
+            outcome = D365FO.Core.Index.IndexReadFreshness.EnsureFresh(handlers.DatabasePath);
+        }
+        catch (Exception ex)
+        {
+            return D365FO.Core.Index.IndexReadFreshness.Failed(ex);
+        }
+        if (outcome is { Synced.Count: > 0 }) CallDedup.InvalidateAll();
+        return outcome;
     }
 
     /// <summary>
@@ -255,7 +299,8 @@ public static class ToolCatalog
             + "success) · rename (rename a key in place) · delete (remove a key and its comment; `installTo` removes it from every language; refused while the model references it unless `force`; `dryRun` previews) · audit (`model`: labels the model uses in "
             + "metadata or X++ that no label file defines, keys missing in some of their file's languages, keys nothing "
             + "uses; `checks` narrows to undefined,untranslated,unused, `allModels` counts uses anywhere in the index, "
-            + "`limit` caps each list; counts come first). Values are sanitised unless raw=true.",
+            + "`limit` caps each list; counts come first; `base` (a git ref) adds `parity`: keys this branch added, changed "
+            + "or removed in some languages and not in the others, since the merge base). Values are sanitised unless raw=true.",
             Schema(("action", "string", true), ("query", "string", false), ("token", "string", false),
                    ("languages", "array", false), ("limit", "integer", false), ("raw", "boolean", false),
                    ("file", "string", false), ("language", "string", false), ("key", "string", false),
@@ -266,11 +311,11 @@ public static class ToolCatalog
                    ("labelId", "string", false), ("text", "string", false), ("label", "string", false),
                    ("model", "string", false), ("labelFileId", "string", false),
                    ("checks", "string", false), ("allModels", "boolean", false), ("path", "string", false),
-                   ("dryRun", "boolean", false), ("force", "boolean", false)),
+                   ("dryRun", "boolean", false), ("force", "boolean", false), ("base", "string", false)),
             (h, p) => StrOr(p, "action", "search").ToLowerInvariant() switch
             {
                 "audit"  => h.AuditLabels(StrOrNull(p, "model"), StrOrNull(p, "path"), StrOrNull(p, "checks"),
-                            Bool(p, "allModels"), Int(p, "limit", 50)),
+                            Bool(p, "allModels"), Int(p, "limit", 50), StrOrNull(p, "base")),
                 "fts"    => h.SearchLabelsFts(Str(p, "query"), StrArray(p, "languages"), Int(p, "limit", 100), Bool(p, "raw")),
                 "info" or "resolve" => StrOrNull(p, "file") is not null
                             ? h.GetLabel(Str(p, "file"), Str(p, "language"), Str(p, "key"), Bool(p, "raw"))
@@ -306,12 +351,20 @@ public static class ToolCatalog
         new Descriptor("security_info", ToolEffect.Read,
             "Security lookup. `mode=artifact` returns a named role/duty/privilege (set `type` = role | duty | privilege, and `name`). " +
             "`mode=coverage` returns which roles → duties → privileges grant access to `object` (set `objectKind`, default Menuitem). " +
+            "`mode=coverage` with no `object` and a `model` (or `changed=true`, with `base` and `repo`) checks that every menu item, " +
+            "data entity and service operation in scope is reachable from a role (role and duty extensions count), and lists " +
+            "each one that is not with `missingLink`: privilege, duty or role. `limit` caps the gaps listed (default 100, 0 = all). " +
             "`mode=any` takes just `name` when you do not know its kind: a role, duty or privilege (in that order), else the coverage " +
             "of the object it names under every entry-point type, menu item and table that secures it.",
             Schema(("mode", "string", true), ("type", "string", false), ("name", "string", false),
-                   ("object", "string", false), ("objectKind", "string", false)),
+                   ("object", "string", false), ("objectKind", "string", false),
+                   ("model", "string", false), ("changed", "boolean", false), ("base", "string", false),
+                   ("repo", "string", false), ("limit", "integer", false)),
             (h, p) => StrOr(p, "mode", "artifact").ToLowerInvariant() switch
             {
+                "coverage" when string.IsNullOrWhiteSpace(StrOrNull(p, "object"))
+                    => h.CheckSecurityCoverage(StrOrNull(p, "model"), Bool(p, "changed"), StrOrNull(p, "base"),
+                                               StrOrNull(p, "repo"), Int(p, "limit", 100)),
                 "coverage" => h.GetSecurity(Str(p, "object"), StrOr(p, "objectKind", "Menuitem")),
                 "any"      => h.ResolveSecurityName(StrOr(p, "name", StrOr(p, "object", ""))),
                 _ => StrOr(p, "type", "role").ToLowerInvariant() switch
@@ -386,14 +439,15 @@ public static class ToolCatalog
         new Descriptor("validate", ToolEffect.Read,
             "Check an artifact before it is written. `mode`:\n" +
             "• xpp — the offline X++/XML best-practice validator (SEL/COC/BP/FN/TTS/CS/ATTR/EXT/KW/RPT + " +
-            "XML001-XML014), 40+ compiler-grounded rules. `codeType` " +
+            "XML001-XML015), 40+ compiler-grounded rules. `codeType` " +
             "xpp | xml-table | xml-report | xml-any, auto-detected when omitted.\n" +
             "• references — every identifier in the code must exist in the index; the anti-hallucination gate. " +
             "Requires an index.\n" +
             "• form-pattern — structural AxForm pattern rules FP001-FP011, the same gate generate_object(form) enforces.\n" +
             "• metadata-shape — judges AOT XML against the serialization contract the AOT reader is generated from. " +
-            "Inside the document: XML007 (a member the type does not declare, silently dropped on read) and XML008 " +
-            "(a value outside its enum, which stops the read outright). The root itself: XML009 (names no AOT type), " +
+            "Inside the document: XML007 (a member the type does not declare, silently dropped on read), XML008 " +
+            "(a value outside its enum, which stops the read outright) and XML015 (an AxTable OperationalDomain " +
+            "written after a member the reader reads later, also dropped on read). The root itself: XML009 (names no AOT type), " +
             "XML010 (abstract root with no concrete i:type), XML011 (missing xmlns:i), XML012 (wrong contract " +
             "namespace). Every AOT family, not just tables. Needs no bridge and no VM.\n" +
             "\u2022 metadata \u2014 the provider's own verdict: round-trips `code` through Microsoft's " +
@@ -850,7 +904,12 @@ public static class ToolCatalog
         new Descriptor("analyze", ToolEffect.Read,
             "Cross-index analysis via `mode`: integration (OData/DMF readiness of data entities — duplicate PublicEntityName, " +
             "missing staging table, zero-field entities) · impact (downstream consumers of `object`: CoC wrappers, event " +
-            "handlers, extensions, form datasources, data entities, queries) · report (aggregated integration surface: OData " +
+            "handlers, extensions, form datasources, data entities, queries. With `gitBase` instead of `object`: classify a " +
+            "change set from the merge base of `gitBase` and `gitHead` (no `gitHead`: the working tree, untracked files " +
+            "included; `gitBase` may also be `base..head`) in the git work tree `repo` — changed AOT objects by kind and " +
+            "model, the database sync level (None, Module, Full) with the reason per object, structural dependents from " +
+            "the index, added menu items and public entities without a privilege, added BP suppressions, and the SysTest " +
+            "classes that name a changed object; `limit` caps the lists) · report (aggregated integration surface: OData " +
             "entities, custom services, business events, workflow types, batch jobs) · completeness (walk `path` — a model " +
             "folder, a PackagesLocalDirectory or one AOT XML file — and report references that resolve to nothing: " +
             "MISSING_DUTY, MISSING_PRIVILEGE, MISSING_EDT, MISSING_LABEL; narrow with `skipLabels`/`skipEdts`/" +
@@ -869,10 +928,14 @@ public static class ToolCatalog
                    ("path", "string", false), ("skipLabels", "boolean", false),
                    ("skipEdts", "boolean", false), ("skipSecurity", "boolean", false),
                    ("scenario", "string", false), ("method", "string", false), ("api", "string", false),
-                   ("limit", "integer", false)),
+                   ("limit", "integer", false), ("gitBase", "string", false), ("gitHead", "string", false),
+                   ("repo", "string", false)),
             (h, p) => StrOr(p, "mode", "integration").ToLowerInvariant() switch
             {
-                "impact" => h.AnalyzeImpact(Str(p, "object")),
+                "impact" => StrOrNull(p, "gitBase") is { } gitBase
+                    ? h.AnalyzeChangeSet(StrOrNull(p, "object"), gitBase, StrOrNull(p, "gitHead"),
+                                         StrOrNull(p, "repo"), Int(p, "limit", 50))
+                    : h.AnalyzeImpact(Str(p, "object")),
                 "report" => h.ReportIntegrations(StrOrNull(p, "model")),
                 "completeness" => h.AnalyzeCompleteness(Str(p, "path"), Bool(p, "skipLabels"),
                                     Bool(p, "skipEdts"), Bool(p, "skipSecurity")),
@@ -911,11 +974,14 @@ public static class ToolCatalog
             "In-process Best-Practice gate, the same as `d365fo lint`. `categories` (default: all): table-no-index, " +
             "ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, " +
             "insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, " +
-            "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body. An unknown category is refused. " +
-            "`model` and `objects` keep only the findings in that model / on those objects.",
-            Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false),
-                   ("model", "string", false), ("objects", "array", false)),
-            (h, p) => h.Lint(StrArray(p, "categories"), Bool(p, "onlyCustomModels", true), StrOrNull(p, "model"), StrArray(p, "objects"))),
+            "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, entity-no-declaration, " +
+            "entity-relation-not-written, staging-index-shape. An unknown category is refused. " +
+            "`model` lints one model, custom or not; `objects` keeps only the findings on those objects. " +
+            "Each section counts every finding and lists the first `limit` (default 20, 0 = all).",
+            Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false), ("model", "string", false),
+                   ("limit", "integer", false), ("objects", "array", false)),
+            (h, p) => h.Lint(StrArray(p, "categories"), Bool(p, "onlyCustomModels", true), StrOrNull(p, "model"),
+                Int(p, "limit", ToolHandlers.DefaultLintLimit), StrArray(p, "objects"))),
 
         new Descriptor("stats", ToolEffect.Read,
             "Aggregate counters over the index: totals + top-N tables (by fields), top-N classes (by methods), top-N CoC targets, and per-model counts.",
@@ -947,12 +1013,12 @@ public static class ToolCatalog
             + "gone fails the build with a path rather than a reason. Name the `model` or pass a `path` to the "
             + "inner <Model>/<Model> folder; `expect` (array) answers by name for the objects you believe you "
             + "just created. A project with no explicit item list is not judged — some project shapes glob, and "
-            + "calling every file unregistered there would be a wall of false findings. `project` names a .rnrproj kept "
-            + "apart from the model (Projects\\…): then only the model's changed files (git diff + untracked) are "
-            + "expected in it.",
-            Schema(("model", "string", false), ("path", "string", false), ("expect", "array", false),
-                   ("project", "string", false)),
-            (h, p) => h.VerifyProject(StrOrNull(p, "model"), StrOrNull(p, "path"), StrArray(p, "expect"), StrOrNull(p, "project"))),
+            + "calling every file unregistered there would be a wall of false findings. Projects kept apart from the "
+            + "model folder (`Projects/X/*.rnrproj` beside `Metadata/X/X`): pass `projects` (a folder or a `.sln`). "
+            + "Every project whose <Model> is this model is read, and objects in several projects and projects missing "
+            + "from the solution are reported too. Read-only: adding the unregistered objects is the CLI's `verify --fix --project`.",
+            Schema(("model", "string", false), ("path", "string", false), ("expect", "array", false), ("projects", "string", false)),
+            (h, p) => h.VerifyProject(StrOrNull(p, "model"), StrOrNull(p, "path"), StrArray(p, "expect"), StrOrNull(p, "projects"))),
 
         new Descriptor("index_sync", ToolEffect.Write,
             "Re-index ONE model after an edit made outside this server — in Visual Studio, by a git pull, by "

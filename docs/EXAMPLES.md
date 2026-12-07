@@ -193,7 +193,7 @@ d365fo lint --model FAB --changed                       # only the objects you c
 d365fo lint --model FAB --object ForecastShipDateParameters
 ```
 
-17 rule categories (see [ARCHITECTURE.md](ARCHITECTURE.md) for the full list):
+20 rule categories (see [ARCHITECTURE.md](ARCHITECTURE.md) for the full list):
 
 | Category | What it finds |
 |---|---|

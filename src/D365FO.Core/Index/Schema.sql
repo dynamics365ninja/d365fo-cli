@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS TableFields (
     EdtName     TEXT,
     Label       TEXT,
     Mandatory   INTEGER NOT NULL DEFAULT 0,
+    EnumType    TEXT,      -- v25: AxTableFieldEnum's enum
     FOREIGN KEY (TableId) REFERENCES Tables(TableId) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS IX_TableFields_TableId ON TableFields(TableId);
@@ -355,6 +356,23 @@ CREATE TABLE IF NOT EXISTS SecurityPrivilegeEntryPoints (
 CREATE INDEX IF NOT EXISTS IX_SecPrivEP_Priv ON SecurityPrivilegeEntryPoints(Privilege);
 CREATE INDEX IF NOT EXISTS IX_SecPrivEP_Obj  ON SecurityPrivilegeEntryPoints(ObjectName, ObjectType);
 
+-- v26: what an AxSecurityRoleExtension or AxSecurityDutyExtension adds. TargetKind is Role or
+-- Duty, GrantKind is Duty or Privilege. Kept apart from SecurityRoleDuties and
+-- SecurityDutyPrivileges because those rows are cleared with the model that owns the role or
+-- duty, while an extension belongs to the model that extends it.
+CREATE TABLE IF NOT EXISTS SecurityExtensionGrants (
+    Id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    ExtensionName   TEXT NOT NULL,
+    TargetKind      TEXT NOT NULL,
+    Target          TEXT NOT NULL,
+    GrantKind       TEXT NOT NULL,
+    GrantName       TEXT NOT NULL,
+    ModelId         INTEGER NOT NULL,
+    FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
+);
+CREATE INDEX IF NOT EXISTS IX_SecExtGrant_Grant   ON SecurityExtensionGrants(GrantKind, GrantName COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS IX_SecExtGrant_ModelId ON SecurityExtensionGrants(ModelId);
+
 -- v4 additions -----------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS Queries (
@@ -422,6 +440,17 @@ CREATE TABLE IF NOT EXISTS DataEntityFields (
     IsReadOnly      INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (EntityId) REFERENCES DataEntities(EntityId) ON DELETE CASCADE
 );
+
+-- v25: An entity's own data sources (ViewMetadata/DataSources), nested ones with their parent.
+CREATE TABLE IF NOT EXISTS DataEntityDataSources (
+    Id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    EntityId        INTEGER NOT NULL,
+    Name            TEXT NOT NULL,
+    TableName       TEXT,
+    ParentDs        TEXT,
+    FOREIGN KEY (EntityId) REFERENCES DataEntities(EntityId) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS IX_DataEntityDataSources_EntityId ON DataEntityDataSources(EntityId);
 
 CREATE TABLE IF NOT EXISTS Reports (
     ReportId    INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -677,9 +706,24 @@ CREATE TABLE IF NOT EXISTS ExtensionFields (
     EdtName         TEXT,
     ExtensionName   TEXT NOT NULL,
     ModelId         INTEGER NOT NULL,
+    EnumType        TEXT,      -- v25: AxTableFieldEnum's enum
     FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
 );
 CREATE INDEX IF NOT EXISTS IX_ExtFields_Target ON ExtensionFields(TargetTable, Name);
+
+-- v25: Relations added by table extensions. Kept apart from Relations, which is keyed by the
+-- table's own name and cleared when the model that owns the table is re-extracted.
+CREATE TABLE IF NOT EXISTS ExtensionRelations (
+    Id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    TargetTable     TEXT NOT NULL,
+    ToTable         TEXT NOT NULL,
+    Cardinality     TEXT,
+    RelationName    TEXT,
+    ExtensionName   TEXT NOT NULL,
+    ModelId         INTEGER NOT NULL,
+    FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
+);
+CREATE INDEX IF NOT EXISTS IX_ExtRelations_ModelId ON ExtensionRelations(ModelId);
 
 -- v14: Property statistics mined from STANDARD (non-custom) models during
 -- extract. Answers "what does the standard platform set on this node type"

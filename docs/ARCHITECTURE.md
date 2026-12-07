@@ -36,6 +36,7 @@ Every command returns the same shape:
 
 ```json
 { "ok": true,  "data": { /* ... */ }, "warnings": [] }
+{ "ok": true,  "data": { /* ... */ }, "freshness": { "synced": ["ContosoExt"], "ms": 1400 } }
 { "ok": false, "error": { "code": "UPPER_SNAKE", "message": "...", "hint": "..." } }
 ```
 
@@ -75,7 +76,8 @@ since it cannot reference the net10 Core). Folder names are ground-truthed again
 | Map | `AxMap` | Fields, mapped tables |
 | SecurityRole | `AxSecurityRole` | Duties, privileges |
 | SecurityDuty | `AxSecurityDuty` | Privileges |
-| SecurityPrivilege | `AxSecurityPrivilege` | Entry points |
+| SecurityPrivilege | `AxSecurityPrivilege` | Entry points, and data entity grants as entry points of type `DataEntity` |
+| SecurityRoleExtension, SecurityDutyExtension | `AxSecurityRoleExtension`, `AxSecurityDutyExtension` | Duties and privileges added to the target (`SecurityExtensionGrants`, owned by the extending model) |
 | SecurityPolicy | `AxSecurityPolicy` | ConstrainedTable, PolicyQuery, OperationType, ContextType |
 | ConfigurationKey | `AxConfigurationKey` | ParentKey, LicenseCode, IsEnabled |
 | BusinessEvent | detected in `AxClass` | Category, ContractClass, `[BusinessEvents(...)]` attribute |
@@ -117,9 +119,9 @@ Commands:
 
 ---
 
-## Lint rule categories (17 rules)
+## Lint rule categories (20 rules)
 
-`d365fo lint` runs in-process heuristics against the SQLite index, without touching the VM. One rule reads the model's AOT files as well, and the answer warns when it cannot find a model's folder.
+`d365fo lint` runs in-process heuristics against the SQLite index, without touching the VM. Four rules read the model's AOT files as well, and the answer warns when it cannot find a model's folder.
 
 | Category | What it finds | Severity |
 |----------|--------------|---------|
@@ -140,6 +142,9 @@ Commands:
 | `missing-delete-action` | Table relations without `DeleteAction` or `OnDelete` configured (`BPCheckMissingDeleteActions`) | warning |
 | `no-alternate-key` | Tables with unique indexes but no `AlternateKey = Yes` index (`BPCheckAlternateKeyAbsent`) | warning |
 | `interface-method-no-body` | Interface method declared with `;` instead of an empty `{ }` body. Read from the model's `AxClass` files, not the index | error |
+| `entity-no-declaration` | `AxDataEntityView` without a `<Declaration>`: builds and reads, never writes a row (ENT001). Read from the model's `AxDataEntityView` files | error |
+| `entity-relation-not-written` | Joined data source with `UseRelations=Yes` and no `<Relations>` on a writable entity: the generated persister never saves it (ENT002). Read from the files | warning |
+| `staging-index-shape` | DMF staging table with no index that starts with `DefinitionGroup, ExecutionId`. Entity read from the files, staging indexes from the index. A staging table the index lacks is named in `warnings` | warning |
 
 Use `--category <name>[,<name>…]` to run specific rules. `--format sarif` emits SARIF 2.1.0 for CI.
 
@@ -215,6 +220,8 @@ Adding or consolidating a tool: edit `ToolCatalog` (the discriminator binder) + 
 **Daemon mode** (`d365fo daemon start`) keeps the SQLite handle and read caches hot. Also starts one `FileSystemWatcher` per packages root (`D365FO_PACKAGES_PATH` and every `D365FO_CUSTOM_PACKAGES_PATH` root) that re-syncs the changed model when `*.xml` or `*.label.txt` files change, keeping its method-source index (debounce 3 s; disable with `--no-watch`).
 
 **Refresh after writes.** Every journaled write (`generate`, `modify`, `delete`, `undo`, label writes) tells `IndexAutoRefresh` which model it touched. The CLI process and each MCP tool call open a scope around the command, and the touched models are re-synced before the result is rendered, which then carries `data.indexRefreshed`. Opt out with `--no-refresh` or `D365FO_AUTO_REFRESH=0`.
+
+**Read-through freshness.** Before a read tool runs, both MCP transports call `IndexReadFreshness.EnsureFresh` (at most once per `D365FO_READ_FRESHNESS_TTL` seconds per index, default 10). It compares each custom model's on-disk fingerprint (`IndexSync.ScanModel`, the same one `index refresh` uses to skip a model) with the stored one and re-syncs the models that differ through `IndexAutoRefresh.RefreshModel`. Standard models are not scanned. It takes the index write lock with no wait: when another writer holds it, the read answers from the current rows with an `index-busy` warning. A sync empties the duplicate-call cache. The envelope gains `freshness: { synced, ms }` only when something was synced. One-shot CLI reads run the same check only with `D365FO_READ_FRESHNESS_CLI=1`.
 
 ## HTTP transport
 

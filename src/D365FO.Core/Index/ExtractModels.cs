@@ -24,6 +24,8 @@ public sealed record ExtractBatch(
     public IReadOnlyList<ExtractedSecurityRole> Roles { get; init; } = Array.Empty<ExtractedSecurityRole>();
     public IReadOnlyList<ExtractedSecurityDuty> Duties { get; init; } = Array.Empty<ExtractedSecurityDuty>();
     public IReadOnlyList<ExtractedSecurityPrivilege> Privileges { get; init; } = Array.Empty<ExtractedSecurityPrivilege>();
+    /// <summary>AxSecurityRoleExtension and AxSecurityDutyExtension objects of the model (v26).</summary>
+    public IReadOnlyList<ExtractedSecurityExtension> SecurityExtensions { get; init; } = Array.Empty<ExtractedSecurityExtension>();
     public IReadOnlyList<ExtractedQuery> Queries { get; init; } = Array.Empty<ExtractedQuery>();
     public IReadOnlyList<ExtractedView> Views { get; init; } = Array.Empty<ExtractedView>();
     public IReadOnlyList<ExtractedDataEntity> DataEntities { get; init; } = Array.Empty<ExtractedDataEntity>();
@@ -76,7 +78,8 @@ public sealed record ExtractedTable(string Name, string? Label, string? SourcePa
     public string? TableGroup { get; init; }
     public string? ClusteredIndex { get; init; }
 }
-public sealed record ExtractedTableField(string Name, string? Type, string? EdtName, string? Label, bool Mandatory);
+// EnumType: the enum of an AxTableFieldEnum. The AOT writes it whether or not the field also has an EDT.
+public sealed record ExtractedTableField(string Name, string? Type, string? EdtName, string? Label, bool Mandatory, string? EnumType = null);
 public sealed record ExtractedTableRelation(string? Name, string RelatedTable, string? Cardinality, string? RelationshipType);
 public sealed record ExtractedTableIndex(string Name, bool AllowDuplicates, bool AlternateKey, IReadOnlyList<string> Fields);
 public sealed record ExtractedTableDeleteAction(string? Name, string RelatedTable, string? DeleteAction);
@@ -167,6 +170,8 @@ public sealed record ExtractedObjectExtension(string Kind, string TargetName, st
 {
     /// <summary>Fields added by an AxTableExtension (empty for other kinds).</summary>
     public IReadOnlyList<ExtractedTableField> AddedFields { get; init; } = Array.Empty<ExtractedTableField>();
+    /// <summary>Relations added by an AxTableExtension (empty for other kinds).</summary>
+    public IReadOnlyList<ExtractedTableRelation> AddedRelations { get; init; } = Array.Empty<ExtractedTableRelation>();
 }
 
 public sealed record ExtractedSecurityRole(
@@ -184,6 +189,17 @@ public sealed record ExtractedSecurityPrivilege(
     string Name,
     string? Label,
     IReadOnlyList<ExtractedSecurityEntryPoint> EntryPoints);
+
+/// <summary>
+/// An AxSecurityRoleExtension (<paramref name="Kind"/> <c>Role</c>) or AxSecurityDutyExtension
+/// (<c>Duty</c>): the duties and privileges it adds to <paramref name="Target"/>.
+/// </summary>
+public sealed record ExtractedSecurityExtension(
+    string Kind,
+    string Name,
+    string Target,
+    IReadOnlyList<string> Duties,
+    IReadOnlyList<string> Privileges);
 
 public sealed record ExtractedSecurityEntryPoint(
     string ObjectName,
@@ -205,7 +221,11 @@ public sealed record ExtractedDataEntity(
     string? QueryName,
     string? Label,
     string? SourcePath,
-    IReadOnlyList<ExtractedDataEntityField> Fields);
+    IReadOnlyList<ExtractedDataEntityField> Fields)
+{
+    /// <summary>The data sources under <c>ViewMetadata</c>, a nested one with its parent.</summary>
+    public IReadOnlyList<ExtractedQueryDataSource> DataSources { get; init; } = Array.Empty<ExtractedQueryDataSource>();
+}
 public sealed record ExtractedDataEntityField(string Name, string? DataSource, string? DataField, bool IsMandatory, bool IsReadOnly);
 
 public sealed record ExtractedReport(string Name, string Kind, string? SourcePath, IReadOnlyList<ExtractedReportDataSet> DataSets);

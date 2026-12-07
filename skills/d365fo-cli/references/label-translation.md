@@ -118,6 +118,10 @@ d365fo labels audit --model FleetManagement --output json
   `labels audit --check unused --all-models`, or `find references` for that
   key, so a use in another model is not missed.
 - `counts` are complete; the lists stop at `--limit` (`truncated: true`).
+- Before a pull request, add `--base origin/main` (MCP `base`). `parity`
+  lists only what the branch did: keys added in some languages and missing in
+  others, texts changed in one language while the others kept the old text
+  (`unchangedIn`), and keys removed from some languages only.
 
 ## Hard rules
 

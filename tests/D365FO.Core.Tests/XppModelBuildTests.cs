@@ -334,15 +334,30 @@ public class XppModelBuildTests : IDisposable
         "Starting label compilation...\r\nDone compiling 1 label files!\r\n"
         + "Completed label compilation in 2 seconds with exit code 0.\r\n";
 
+    // What LabelC.exe of platform 10.0.2919.42 writes to standard output and to -OutLog: it never
+    // writes "Completed label compilation", it ends with its error summary.
+    private const string LabelcSummary =
+        "Generating primary resource assembly for DynTpm\r\n"
+        + "Generating satellite resource assembly for label file C:\\Metadata\\M\\M\\AxLabelFile\\DynTpm_en-US.xml\r\n"
+        + "Completed with 0 error(s) and 0 warning(s).\r\n"
+        + "Total time: 00:00:01.2677729. Exit code: 0.\r\n";
+
     [Fact]
     public void Labelc_that_reports_completion_succeeded()
         => Assert.Null(XppModelBuild.LabelcFailure(0, LabelcCompleted));
+
+    [Fact]
+    public void Labelc_that_reports_its_error_summary_succeeded()
+        => Assert.Null(XppModelBuild.LabelcFailure(0, LabelcSummary));
 
     [Theory]
     [InlineData(0, "")]                                          // printed its usage and compiled nothing
     [InlineData(0, "Starting label compilation...\r\n")]          // stopped before finishing
     [InlineData(0, "Completed label compilation in 1 seconds with exit code 5.\r\n")]
     [InlineData(1, "Completed label compilation in 1 seconds with exit code 0.\r\n")]
+    [InlineData(0, "Completed with 2 error(s) and 0 warning(s).\r\nTotal time: 00:00:01.2. Exit code: 0.\r\n")]
+    [InlineData(0, "Completed with 0 error(s) and 0 warning(s).\r\nTotal time: 00:00:01.2. Exit code: 3.\r\n")]
+    [InlineData(1, "Completed with 0 error(s) and 0 warning(s).\r\nTotal time: 00:00:01.2. Exit code: 0.\r\n")]
     public void Labelc_that_does_not_report_success_failed(int exitCode, string log)
         => Assert.NotNull(XppModelBuild.LabelcFailure(exitCode, log));
 }

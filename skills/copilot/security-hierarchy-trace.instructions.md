@@ -40,6 +40,17 @@ applyTo: '**/AxSecurityRole/**,**/AxSecurityDuty/**,**/AxSecurityPrivilege/**'
    `{ role, duty, privilege, entryPoint }`. Duplicate `role`s indicate multiple
    paths — all must be removed to revoke access.
 
+4. **Coverage of a model or a branch** — does a role reach every new menu item,
+   data entity and service operation?
+   ```sh
+   d365fo security coverage --model <Model> --output json
+   d365fo security coverage --changed --base origin/main --output json   # objects changed in git
+   ```
+   Each gap names `missingLink`: `privilege` (no privilege grants it), `duty`
+   (its privileges are in no duty and no role) or `role` (their duties are in no
+   role). Role and duty extensions count here, but not in the `routes[]` of the
+   object form. Read `warnings` before calling a scope clean.
+
 ## Hard rules
 
 - Do not recommend granting `-System Administrator` for troubleshooting.

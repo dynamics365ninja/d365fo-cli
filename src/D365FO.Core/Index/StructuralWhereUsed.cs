@@ -23,8 +23,7 @@ public static class StructuralWhereUsed
 
     /// <summary>What the answer cannot contain, so a short list is not read as complete.</summary>
     public const string NotCovered =
-        "X++ code (find_references without structural, or xref=true), form control data fields, data entity "
-        + "data sources, table fields typed directly on an enum, report RDP classes";
+        "X++ code (find_references without structural, or xref=true), form control data fields, report RDP classes";
 
     /// <param name="repo">The index.</param>
     /// <param name="name">The referenced object (table, EDT, enum, class, form, query, menu item, privilege, duty, service …).</param>

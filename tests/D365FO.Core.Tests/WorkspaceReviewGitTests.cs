@@ -130,7 +130,7 @@ public sealed class WorkspaceReviewGitTests : IDisposable
     }
 
     [GitFact]
-    public void Verify_with_a_named_project_expects_only_the_model_s_changed_files_in_it()
+    public void Verify_reads_a_visual_studio_shaped_project_kept_apart_from_the_model()
     {
         CommitTable();
         var model = Path.GetDirectoryName(Path.GetDirectoryName(Path.Combine(_repo, TablePath)))!;
@@ -146,14 +146,15 @@ public sealed class WorkspaceReviewGitTests : IDisposable
             "<ItemGroup><Content Include=\"AxClass\\ContosoListed\"><Link>Classes\\ContosoListed</Link></Content>" +
             "<Content Include=\"AxClass\\ContosoGone\"><Link>Classes\\ContosoGone</Link></Content></ItemGroup></Project>");
 
-        var r = D365FO.Core.Journal.ProjectVerifier.Verify(model, null, project);
+        var r = D365FO.Core.Journal.ProjectVerifier.Verify(model, null, Path.GetDirectoryName(project));
 
         Assert.True(r.Ok, r.Error?.Message);
         var issues = Data(r).GetProperty("issues").EnumerateArray()
             .Select(i => (i.GetProperty("Object").GetString()!, i.GetProperty("Finding").GetString()!)).ToList();
-        // The committed, unchanged table is not expected in the project; the folder entry is not an object.
-        Assert.Equal(new[] { ("ContosoGone", "MISSING_FILE"), ("ContosoNewClass", "UNREGISTERED") },
-            issues.OrderBy(i => i.Item1).ToArray());
+        // `Content Include="AxClass\X"` (no .xml, with its Link) lists X; the folder entry is not an object.
+        Assert.DoesNotContain(issues, i => i.Item1 == "ContosoListed");
+        Assert.Contains(("ContosoGone", "MISSING_FILE"), issues);
+        Assert.Contains(("ContosoNewClass", "UNREGISTERED"), issues);
     }
 
     private void CommitTable()

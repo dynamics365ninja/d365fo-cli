@@ -73,19 +73,31 @@ public static class XrefReferences
     /// The model and module that declare a symbol (<see cref="XrefCoverage.OwnerOf"/> over the
     /// local index), or null to skip the coverage check.
     /// </param>
+    /// <param name="repairLocalDb">
+    /// When the LocalDB instance fails to start, stop and start it and ask once more
+    /// (<c>--repair-localdb</c>). <see cref="LocalDbControl.RecoverSetting"/> turns it on as well.
+    /// </param>
     public static ToolResult<object> Find(
         string symbol, string? kind, string? model, int limit, int lines,
-        Func<string, XrefCoverage.Owner?>? ownerOf = null) =>
+        Func<string, XrefCoverage.Owner?>? ownerOf = null, bool repairLocalDb = false) =>
         Find(symbol, kind, model, limit, lines, QueryDirect,
             // The bridge speaks the per-reference shape only; Group folds either.
             BridgeGate.ShouldTry() ? (s, k, l, _, o, e) => BridgeGate.FindReferencesViaXref(s, k, l, o, e) : null,
-            ownerOf, CoverageDirectThenBridge);
+            ownerOf, CoverageDirectThenBridge,
+            new LocalDbRecoveryOptions(LocalDbControl.RecoverEnabled(repairLocalDb), ConnectionStringOrNull(), LocalDbControl.RunProcess));
+
+    /// <summary>Whether and how a failed LocalDB start is repaired before the query gives up.</summary>
+    /// <param name="Enabled">Opted in by the caller or the setting.</param>
+    /// <param name="ConnectionString">The connection string whose LocalDB instance is restarted.</param>
+    /// <param name="Runner">Runs <c>SqlLocalDB</c>.</param>
+    internal sealed record LocalDbRecoveryOptions(bool Enabled, string? ConnectionString, ProcessRunner Runner);
 
     internal static ToolResult<object> Find(
         string symbol, string? kind, string? model, int limit, int lines,
         XrefSource direct, XrefSource? bridge,
         Func<string, XrefCoverage.Owner?>? ownerOf = null,
-        Func<string, (bool? HasRows, string? Error)>? moduleHasRows = null)
+        Func<string, (bool? HasRows, string? Error)>? moduleHasRows = null,
+        LocalDbRecoveryOptions? localDb = null)
     {
         if (string.IsNullOrWhiteSpace(symbol))
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "A symbol is required.");
@@ -122,7 +134,13 @@ public static class XrefReferences
         var extensionClasses = owner?.ExtensionClasses is { Count: > 0 } x ? x : null;
 
         var aggregate = lines <= 0;
-        var (raw, directError) = direct(symbol, refKind, rowLimit, aggregate, objectKinds, extensionClasses);
+        // A wedged LocalDB fails every connection with "LocalDB instance startup". Opted in, the
+        // instance is stopped and started and the query asked once more.
+        var ((raw, directError), recovery) = LocalDbControl.WithRecovery(
+            () => direct(symbol, refKind, rowLimit, aggregate, objectKinds, extensionClasses),
+            r => r.Result is null ? r.Error ?? "" : null,
+            localDb?.Enabled == true, localDb?.ConnectionString,
+            localDb?.Runner ?? LocalDbControl.RunProcess);
         var source = "xrefdb";
         string? bridgeError = null;
 
@@ -145,13 +163,16 @@ public static class XrefReferences
         if (raw is null)
         {
             var queryError = Display(directError) + (bridgeError is null ? "" : " Bridge fallback: " + bridgeError)
-                + (unreachable && bridge is not null ? " (Bridge fallback skipped: it reads the same server.)" : "");
+                + (unreachable && bridge is not null ? " (Bridge fallback skipped: it reads the same server.)" : "")
+                + (recovery is null ? "" : $" LocalDB recovery: `SqlLocalDB stop` and `start` of '{recovery.Instance}' "
+                    + $"({recovery.ElapsedMs} ms) did not help: {recovery.Detail}");
             if (XrefCoverage.Assess(0, symbol, owner, hasRows).Failure is { Error: { } pe })
                 return ToolResult<object>.Fail(pe.Code, pe.Message + " (The reference query itself failed: " + queryError + ")", pe.Hint);
 
             return ToolResult<object>.Fail(D365FoErrorCodes.XrefUnavailable,
                 "DYNAMICSXREFDB could not be queried: " + queryError,
-                (unreachable ? LocalDbHint(ConnectionStringOrNull()) : null)
+                (unreachable ? LocalDbHint(localDb?.ConnectionString ?? ConnectionStringOrNull(),
+                    startupFailed: LocalDbControl.IsInstanceStartupFailure(directError), recoveryTried: recovery is not null) : null)
                 ?? "Check D365FO_XREF_CONNECTIONSTRING (default: local SQL, integrated auth) and that the "
                 + "database exists — it is filled by a build with cross-references enabled "
                 + "(`d365fo build --model <Model> --xref`). Or use the text "
@@ -175,12 +196,21 @@ public static class XrefReferences
         var matched = (string?)raw["matched"];
         if (matched is not null)
             found.Add($"'{symbol}' is no field, method or enum value: these are the references to the index or field group of that name.");
+        if (recovery is not null)
+            found.Add($"The LocalDB instance '{recovery.Instance}' failed to start, so it was stopped and started "
+                + $"(SqlLocalDB stop, start) and the query asked again: {recovery.ElapsedMs} ms. The first query after a "
+                + "cold start can take up to a minute.");
         IReadOnlyList<string>? warnings = found.Count == 0 ? null : found;
 
         raw.Remove("ok");
         raw.Remove("source");
         raw["_source"] = source;
-        if (lines <= 0) return ToolResult<object>.Success(Group(raw, limit), warnings);
+        if (lines <= 0)
+        {
+            var grouped = Group(raw, limit);
+            AddRecovery(grouped, recovery);
+            return ToolResult<object>.Success(grouped, warnings);
+        }
 
         // Provenance and shape ahead of the rows: a caller that reads the head of a long answer
         // must not miss which store answered.
@@ -191,7 +221,16 @@ public static class XrefReferences
             raw.Remove(key);
             rows[key] = value;
         }
+        AddRecovery(rows, recovery);
         return ToolResult<object>.Success(rows, warnings);
+    }
+
+    /// <summary>Put <c>recovered</c> and <c>recoveryMs</c> on an answer that needed a LocalDB restart.</summary>
+    private static void AddRecovery(JsonObject answer, LocalDbControl.Recovery? recovery)
+    {
+        if (recovery is not { Recovered: true }) return;
+        answer["recovered"] = true;
+        answer["recoveryMs"] = recovery.ElapsedMs;
     }
 
     private static XrefCoverage.Owner? SafeOwnerOf(Func<string, XrefCoverage.Owner?>? ownerOf, string symbol)
@@ -314,20 +353,20 @@ public static class XrefReferences
     /// process is left behind reports "Stopped" and refuses <c>SqlLocalDB start</c> until it is
     /// stopped explicitly.
     /// </summary>
-    internal static string? LocalDbHint(string? connectionString)
+    /// <param name="connectionString">The cross-reference connection string.</param>
+    /// <param name="startupFailed">The error was LocalDB failing to start the instance.</param>
+    /// <param name="recoveryTried">The opt-in stop and start already ran.</param>
+    internal static string? LocalDbHint(string? connectionString, bool startupFailed = false, bool recoveryTried = false)
     {
-        if (string.IsNullOrWhiteSpace(connectionString)) return null;
-        string dataSource;
-        try { dataSource = new SqlConnectionStringBuilder(connectionString).DataSource ?? ""; }
-        catch { return null; }
-
-        const string prefix = "(localdb)\\";
-        if (!dataSource.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
-        var instance = dataSource[prefix.Length..];
-        return $"The LocalDB instance '{instance}' did not answer. `SqlLocalDB info {instance}` shows its state; a "
+        if (LocalDbControl.InstanceOf(connectionString) is not { } instance) return null;
+        var hint = $"The LocalDB instance '{instance}' did not answer. `SqlLocalDB info {instance}` shows its state; a "
             + "stopped instance normally starts on the first connection. If it stays 'Stopped' and "
             + $"`SqlLocalDB start {instance}` fails with \"SQL Server process failed to start\", a process of the "
             + $"previous run is still holding it: `SqlLocalDB stop {instance}`, then ask again.";
+        if (startupFailed && !recoveryTried)
+            hint += " The CLI can do the stop and start itself and ask once more: add --repair-localdb, or set "
+                + $"{LocalDbControl.RecoverSetting}=1. That stops the instance for every other tool that uses it.";
+        return hint;
     }
 
     private static string? ConnectionStringOrNull()
