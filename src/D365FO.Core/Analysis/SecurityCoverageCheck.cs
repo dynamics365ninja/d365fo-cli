@@ -68,7 +68,7 @@ public static class SecurityCoverageCheck
 
         var graph = repo.LoadSecurityGrantGraph();
 
-        // An index built before schema v25 holds no data entity grant at all. Every entity would
+        // An index built before schema v26 holds no data entity grant at all. Every entity would
         // then read as ungranted, so entities are left out rather than reported as gaps.
         var entitiesNotChecked = 0;
         if (graph.DataEntityGrantRows == 0)
@@ -99,7 +99,7 @@ public static class SecurityCoverageCheck
 
         if (graph.ExtensionGrantRows == 0 && graph.DataEntityGrantRows == 0)
             warnings.Add("The index holds no role or duty extensions and no data entity grants. It was built before " +
-                         "schema v25 or not read again since. Run `d365fo index refresh`: until then an object granted " +
+                         "schema v26 or not read again since. Run `d365fo index refresh`: until then an object granted " +
                          "only through a role or duty extension shows as a gap.");
         if (entitiesNotChecked > 0)
             warnings.Add($"{entitiesNotChecked} data entities were not checked: the index holds no data entity grant. " +

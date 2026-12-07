@@ -28,10 +28,10 @@ public sealed class SecurityGrantGraph
     /// <summary>Duties a role (or a role extension) holds.</summary>
     public HashSet<string> DutiesInRole { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Rows in SecurityExtensionGrants. Zero on an index built before schema v25.</summary>
+    /// <summary>Rows in SecurityExtensionGrants. Zero on an index built before schema v26.</summary>
     public long ExtensionGrantRows { get; init; }
 
-    /// <summary>Data entity grants in the index. Zero on an index built before schema v25.</summary>
+    /// <summary>Data entity grants in the index. Zero on an index built before schema v26.</summary>
     public long DataEntityGrantRows { get; init; }
 
     public static string Key(string entryPointType, string name, string? operation) =>

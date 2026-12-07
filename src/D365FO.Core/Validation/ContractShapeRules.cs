@@ -5,8 +5,9 @@ using D365FO.Core.Metadata;
 namespace D365FO.Core.Validation;
 
 /// <summary>
-/// XML007 — a member the AOT type does not declare, which the reader silently discards — and
-/// XML008, an enum value the AOT does not define, which stops the read outright.
+/// XML007 — a member the AOT type does not declare, which the reader silently discards —
+/// XML008, an enum value the AOT does not define, which stops the read outright, and XML015,
+/// a member written after one the reader reads later, which the reader also discards.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -23,13 +24,14 @@ namespace D365FO.Core.Validation;
 /// so an unrecognised root or a hand-rolled fragment is left alone rather than guessed at.
 /// </para>
 /// <para>
-/// <b>Why there is no companion order rule.</b> Member order matters — the writer
-/// canonicalises it, and misordered collections really do get dropped (a table listing
-/// <c>Fields</c> before <c>FieldGroups</c> loses every field group). But a lint rule that
-/// flags any deviation is not justified by evidence: shipped Microsoft files deviate from the
-/// contract order in places, and the provider reads them back with no loss at all. Until the
-/// tolerance is understood well enough to describe, the ordering knowledge is applied where it
-/// is proven useful (canonical output) rather than asserted as a defect in other people's files.
+/// <b>Order, and why the order rule is narrow (XML015).</b> The reader is forward-only: it
+/// keeps an element only when the contract declares it after every member it has already
+/// kept. A member written too late is skipped like an unknown one, and the file still parses.
+/// That holds for shipped Microsoft files too. Run through the provider, a few of them lose
+/// values this way. A rule that flags every late member would therefore flag Microsoft's own
+/// files, so XML015 names only members that are proven dropped and that no shipped file writes
+/// late: today <c>OperationalDomain</c> on <c>AxTable</c>. Widening it is a change to
+/// <see cref="LateMembersReported"/>, with <c>oracle sweep</c> as the gate.
 /// </para>
 /// </remarks>
 public static class ContractShapeRules
@@ -41,6 +43,25 @@ public static class ContractShapeRules
 
     /// <summary>A value outside its enum — the whole document fails to deserialize.</summary>
     public const string RuleInvalidEnumValue = "XML008";
+
+    /// <summary>A member written after one the reader reads later — silently dropped on read.</summary>
+    public const string RuleMemberReadTooLate = "XML015";
+
+    /// <summary>
+    /// The root types and members XML015 reports. Each one is proven dropped by the metadata
+    /// provider when written late, and none is written late in any file Microsoft ships.
+    /// </summary>
+    /// <remarks>
+    /// Other <c>AxTable</c> members are dropped the same way (<c>Label</c>,
+    /// <c>SaveDataPerCompany</c>, <c>TitleField1</c> and <c>SubscriberAccessLevel</c> were all
+    /// checked), but shipped tables already write them late, so reporting them would flag
+    /// Microsoft's files. They are left out until that is settled.
+    /// </remarks>
+    public static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> LateMembersReported =
+        new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
+        {
+            ["AxTable"] = new HashSet<string>(StringComparer.Ordinal) { "OperationalDomain" },
+        };
 
 
     /// <summary>Appends any contract-shape violations found in <paramref name="xml"/>.</summary>
@@ -78,7 +99,59 @@ public static class ContractShapeRules
         if (string.Equals(doc.Root.Name.LocalName, "IgnoreDiagnostics", StringComparison.Ordinal)) return;
 
         CheckElement(doc.Root, doc.Root.Name.LocalName, rootContract, violations);
+        CheckReadOrder(doc.Root, rootContract, violations);
     }
+
+    /// <summary>
+    /// XML015: a reported member written after a member the contract declares later.
+    /// </summary>
+    /// <remarks>
+    /// Models the reader the way it behaves: it walks the contract forward, so an element is
+    /// kept only when its member comes after the last member kept. An unknown element and a
+    /// late one are skipped and do not move the reader. An empty or <c>i:nil</c> element carries
+    /// no value, so nothing is lost and nothing is reported.
+    /// </remarks>
+    private static void CheckReadOrder(XElement root, MetadataContract contract, List<XppViolation> violations)
+    {
+        if (!LateMembersReported.TryGetValue(contract.Name, out var reported)) return;
+
+        var lastIndex = -1;
+        XElement? lastKept = null;
+        foreach (var child in root.Elements())
+        {
+            var name = child.Name.LocalName;
+            var index = contract.IndexOf(name);
+            if (index < 0) continue; // XML007's business. The reader skips it without moving.
+
+            if (index > lastIndex)
+            {
+                lastIndex = index;
+                lastKept = child;
+                continue;
+            }
+
+            if (!reported.Contains(name) || !CarriesValue(child)) continue;
+
+            // The fix names the first kept member the late one must go before.
+            var before = root.Elements()
+                .TakeWhile(e => e != child)
+                .FirstOrDefault(e => contract.IndexOf(e.Name.LocalName) > index)?.Name.LocalName
+                ?? lastKept!.Name.LocalName;
+
+            violations.Add(new XppViolation(
+                RuleMemberReadTooLate,
+                "error",
+                (child as IXmlLineInfo)?.LineNumber,
+                $"{root.Name.LocalName}/{name}",
+                $"<{name}> is written after <{lastKept!.Name.LocalName}>, but {contract.Name} reads {name} first. " +
+                $"The reader does not go back, so this value is dropped on read while build and best-practice " +
+                $"checks stay clean. Move <{name}> above <{before}>."));
+        }
+    }
+
+    private static bool CarriesValue(XElement element)
+        => element.Attribute(Xsi + "nil")?.Value != "true"
+           && (element.HasElements || element.Value.Trim().Length > 0);
 
     private static void CheckElement(XElement element, string path, MetadataContract? contract, List<XppViolation> violations)
     {

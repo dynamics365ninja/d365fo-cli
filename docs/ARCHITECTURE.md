@@ -36,6 +36,7 @@ Every command returns the same shape:
 
 ```json
 { "ok": true,  "data": { /* ... */ }, "warnings": [] }
+{ "ok": true,  "data": { /* ... */ }, "freshness": { "synced": ["ContosoExt"], "ms": 1400 } }
 { "ok": false, "error": { "code": "UPPER_SNAKE", "message": "...", "hint": "..." } }
 ```
 
@@ -215,6 +216,8 @@ Adding or consolidating a tool: edit `ToolCatalog` (the discriminator binder) + 
 **Daemon mode** (`d365fo daemon start`) keeps the SQLite handle and read caches hot. Also starts one `FileSystemWatcher` per packages root (`D365FO_PACKAGES_PATH` and every `D365FO_CUSTOM_PACKAGES_PATH` root) that re-syncs the changed model when `*.xml` or `*.label.txt` files change, keeping its method-source index (debounce 3 s; disable with `--no-watch`).
 
 **Refresh after writes.** Every journaled write (`generate`, `modify`, `delete`, `undo`, label writes) tells `IndexAutoRefresh` which model it touched. The CLI process and each MCP tool call open a scope around the command, and the touched models are re-synced before the result is rendered, which then carries `data.indexRefreshed`. Opt out with `--no-refresh` or `D365FO_AUTO_REFRESH=0`.
+
+**Read-through freshness.** Before a read tool runs, both MCP transports call `IndexReadFreshness.EnsureFresh` (at most once per `D365FO_READ_FRESHNESS_TTL` seconds per index, default 10). It compares each custom model's on-disk fingerprint (`IndexSync.ScanModel`, the same one `index refresh` uses to skip a model) with the stored one and re-syncs the models that differ through `IndexAutoRefresh.RefreshModel`. Standard models are not scanned. It takes the index write lock with no wait: when another writer holds it, the read answers from the current rows with an `index-busy` warning. A sync empties the duplicate-call cache. The envelope gains `freshness: { synced, ms }` only when something was synced. One-shot CLI reads run the same check only with `D365FO_READ_FRESHNESS_CLI=1`.
 
 ## HTTP transport
 

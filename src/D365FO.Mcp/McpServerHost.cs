@@ -123,7 +123,8 @@ public static class McpServerHost
         object raw;
         try
         {
-            raw = ToolCatalog.InvokeWithIndexRefresh(descriptor, handlers, args);
+            var freshness = ToolCatalog.EnsureFreshBeforeRead(descriptor, handlers);
+            raw = ToolCatalog.InvokeWithIndexRefresh(descriptor, handlers, args, freshness);
         }
         catch (Exception ex)
         {
