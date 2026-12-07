@@ -31,6 +31,8 @@ By default the index stores object/method *metadata* only — method bodies (the
 | `index cross-check` | Report where this tool's catalogs are narrower than the installation |
 | `index optimize` | Checkpoint the WAL, then `VACUUM` + `ANALYZE` to compact and re-plan |
 | `doctor` | End-to-end health check: active profile, paths, schema version, object counts |
+| `platform status` | UDE only: the newest XPP config (`XPPConfig\<environment>___<version>.json`) against the platform the active profile points at, and the XRef database name. Reads only |
+| `platform bind [--xpp-config <name>] [--dry-run]` | UDE only: write the packages, bin, model store and XRef paths of an XPP config into the active profile, plus a version stamp (see below) |
 | `config list` / `show` / `use` / `current` | Named configuration profiles, one per environment/UDE; select per call with the global `--profile <name>` (see [CONFIGURATION.md](CONFIGURATION.md#named-profiles)) |
 
 `index sync <TARGET>` re-reads a single model — pass the model name, or a path to any file
@@ -48,6 +50,29 @@ or for a process with `D365FO_AUTO_REFRESH=0`. The MCP server does the same for 
 that writes (`generate_object`, `modify_object`, `modify_method`, `labels`, `delete_object`,
 `undo_last_modification`). A model is the unit because the writer replaces a model's
 rows atomically: a single-object write would delete the rest of that model.
+
+**Reads in the MCP server re-sync a custom model that changed on disk first** (read-through
+freshness). Before a read tool answers, the server compares each custom model's folder with the
+fingerprint its last sync stored (file count, newest file time, file names), and re-syncs the
+models that differ. An object saved in Visual Studio, written by another MCP server or brought in
+by `git checkout` is then found by the next read, without an `index sync`. The answer carries
+`freshness: { synced: [..], ms }` only when a model was synced, and nothing extra otherwise.
+
+- The check runs at most once every `D365FO_READ_FRESHNESS_TTL` seconds (default 10) per index.
+  A read inside that window answers from the index as it is. On a UDE with three custom models
+  (1,938 files) one check takes 50 to 120 ms, and re-syncing a model of 1,800 files 1.4 to 3.2 s.
+- Only models the index marks custom are compared. Standard models are never scanned.
+- A deleted or renamed file is noticed. A file copied in with an older timestamp, that replaced a
+  file of the same name, is not.
+- When another process is writing the index (`INDEX_BUSY`), or a sync fails, the read still
+  answers from the current index and says so in `warnings`. The next check after the TTL tries again.
+- `index_status`, `index_history`, `get_workspace_info`, `get_knowledge`, `explain_build_error`
+  and `journal_list` skip the check. `index_status` still reports the staleness it finds.
+- Turn it off with `D365FO_READ_FRESHNESS_TTL=0` or `D365FO_AUTO_REFRESH=0`.
+- One-shot CLI reads (`search`, `get`, `find`, `security`, `read`, `validate`, `analyze`, `lint`
+  and the other read commands) do the same check only with `D365FO_READ_FRESHNESS_CLI=1`. A CLI
+  process cannot share a TTL with the call before it, so each read would pay for the walk. The
+  answer then carries `freshness` the same way.
 
 A model whose folder leaves every configured root (a repository moved to a new clone, a model
 deleted, a root dropped from `D365FO_CUSTOM_PACKAGES_PATH`) is never visited by a refresh again, so
@@ -83,6 +108,41 @@ The fix for a gap is to regenerate the named catalog on the installation that pr
 (`scripts/emit-form-patterns.ps1`, `scripts/emit-metadata-contracts.ps1`), not to hand-add an entry.
 
 ---
+
+### `platform` — follow a UDE to its next platform version
+
+A unified developer environment (UDE) moves to a new platform version about every two weeks. Each
+version brings a new `PackagesLocalDirectory` under `%LOCALAPPDATA%\Microsoft\Dynamics365\<version>`,
+a new cross-reference database and a new XPP config that names both. A profile written for the old
+version keeps pointing at it.
+
+```sh
+d365fo platform status                 # newest config against the profile, and the XRef database
+d365fo platform bind --dry-run         # the diff, nothing written
+d365fo platform bind                   # write it into the active profile
+d365fo index refresh --force --prune   # read every model of the new platform, drop the old rows
+```
+
+`platform bind` writes `D365FO_PACKAGES_PATH` and `D365FO_BIN_PATH` (the config's `FrameworkDirectory`),
+`D365FO_XREF_CONNECTIONSTRING` (from `CrossReferencesDbServerName` and `CrossReferencesDatabaseName`,
+integrated security), and the stamp `D365FO_PLATFORM_VERSION` / `D365FO_PLATFORM_XPP_CONFIG`. The
+config's `ModelStoreFolder` is added in front of `D365FO_CUSTOM_PACKAGES_PATH` when it is not there
+yet (other roots stay), and becomes `D365FO_WORKSPACE_PATH` only when that is unset. Every other key
+of the profile is kept. It writes only into a named profile, never into the global `settings.json`,
+and refuses (writing nothing) when the config cannot be read or names a folder that does not exist.
+By default it takes the newest config of the profile's environment: the stamp names it, or the
+packages path, or there is only one. With configs of several environments and nothing to tell them
+apart, it asks for `--xpp-config <name>`.
+
+`doctor` warns `profile on 10.0.x, newer config 10.0.y exists` (no row on a machine without XPP
+configs). `index refresh` warns `platform-changed` when the standard models in the index were read
+from another version folder than the one it reads now, and names `index refresh --force --prune`.
+It does not rebuild by itself: reading every standard model again takes many minutes.
+
+Not done by this tool: downloading a platform (`pac tool xpp install`, or Visual Studio) and
+creating or restoring its cross-reference database. `platform bind` only points the profile at what
+is already on disk. An empty cross-reference database for a custom model is filled by
+`d365fo build --model <Model> --xref`.
 
 ## Search & Discovery
 
@@ -177,7 +237,7 @@ find relations <table>                — FK relations
 find fields <name|EDT>                — Tables that declare a field name or EDT (exact). `find tables-by-field` is the same command, named like the MCP tool
 find refs <needle>                    — Who uses it: one row per object + matching methods (FTS5 when `--index-source` was used, else on-demand source scan); --lines N for sample lines. A form hit names its member: `init`, `CustTable.init`, `CustTable.AccountNum.modified`, `OkButton.clicked`. Each model is answered from the index when it has source indexed, else from disk. Without `--model` the scope is the source-indexed models plus the custom models (`D365FO_CUSTOM_MODELS`); `--all-models` scans every other model from disk too. The answer carries `scope` and a `coverage` block (models from the index, from disk, not searched). `Owner.member` (or `Owner::member`) without `--xref` searches the member and keeps methods that also mention Owner, flagged `match.kind: member-text`. A method's own declaration is not a reference to it. A needle the index does not know gets a `hint`, and so does a table, whose metadata uses a code scan cannot see
 find refs --xref                      — The compiler's where-used from DYNAMICSXREFDB, queried directly: one row per object + members + reference kinds; --lines 1 for path/line/kind. `Owner.member` covers fields, methods and enum values (also `Enum::Value`) in the code and the metadata shape, what a table or enum extension adds, methods an `[ExtensionOf]` class adds, and `Form.DataSource.method`; a name that is only an index or field group is answered as one (`matched`). An empty answer for a name the database does not hold carries `resolved: false` and a warning, not an authoritative zero. Refuses an empty answer when the symbol's module has no rows there, and names the build that fills it (`build --model <Model> --xref`). A bare name the index knows (table, class, form, EDT, enum) — or, failing that, one the cross-reference database has as a table, class, form, EDT, enum, view, map, data entity or query — is matched as that object and its children by index seeks (`match: "object"`, `objectKinds`); a namesake of another kind (menu item, data source, …) is asked for by its AOT path (`/MenuItemDisplays/CustTable`). Any other name is matched anywhere in a path, which scans the whole database
-find where-used <object>             — Where it is referenced in metadata, from the index with no build: form and query data sources, table relations, field EDTs (tables, table extensions, maps), table extends/FormRef, EDT extends/enum/reference table, view/entity queries, menu item objects, tiles, privilege entry points, duty/role grants, security policies, services, report data sets, class extends, object extensions, CoC, event handlers. `byVia` and `byKind` counts are complete; `items` stop at `--limit`. `--kind Form|Query|MenuItem|Security|…` and `--model` filter the referencing side. Not in the index, so not here: X++ code (`find refs`), form control data fields, entity data sources, fields typed directly on an enum. Same as `find refs --structural`; MCP: `find_references(structural=true)`
+find where-used <object>             — Where it is referenced in metadata, from the index with no build: form, query and data entity data sources, table relations (tables and table extensions), field EDTs (tables, table extensions, maps), field enums (tables, table extensions), table extends/FormRef, EDT extends/enum/reference table, view/entity queries, menu item objects, tiles, privilege entry points, duty/role grants, security policies, services, report data sets, class extends, object extensions, CoC, event handlers. `byVia` and `byKind` counts are complete; `items` stop at `--limit`. `--kind Form|Query|MenuItem|Security|…` and `--model` filter the referencing side. Not in the index, so not here: X++ code (`find refs`), form control data fields, report RDP classes. Same as `find refs --structural`; MCP: `find_references(structural=true)`
 find form-patterns [--pattern P]      — Form pattern histogram / filter
 find batch-jobs [--model M]           — RunBaseBatch subclasses
 find menu-items <object>              — Display/Action/Output menu items whose Object is exactly <object> (case-insensitive), custom models first, each with kind, objectType, label and model. The answer's `objectIndexedAs` names what the index holds under that name, and an empty answer for a name it does not know carries a `hint`. MCP: `search(type=menu-items, query=<object>)`
@@ -221,14 +281,22 @@ read form <F> [--lines 10-40]
 
 ## Lint
 
-`d365fo lint` runs 16 in-process heuristics against the index without touching the VM.
+`d365fo lint` runs 17 in-process heuristics against the index without touching the VM.
 
 ```sh
 d365fo lint                                         # all rules, custom models only
 d365fo lint --all-models                            # include MS/ISV content
+d365fo lint --model ContosoExt                      # one model, custom or not
+d365fo lint --limit 20                              # list 20 findings per rule, count them all
 d365fo lint --category insert-in-loop,force-literals  # specific rules
 d365fo lint --format sarif > lint.sarif             # SARIF 2.1.0 for CI
 ```
+
+Each section counts every finding. With `--limit`, it lists the first N and adds `shown` and
+`truncated: true`. The CLI lists everything by default. The MCP `lint` tool lists 20 per category
+(`limit: 0` for all), because it runs every category when none is named. `--model` (MCP `model`)
+takes a model name in any case and refuses an unknown one with `MODEL_NOT_FOUND`. SARIF output is
+never cut.
 
 ### Rule catalogue
 
@@ -604,6 +672,7 @@ MCP parity: `labels (action=update)`.
 ```sh
 d365fo labels audit --model ContosoExt --output json
 d365fo labels audit --model ContosoExt --check unused --all-models
+d365fo labels audit --model ContosoExt --check untranslated --base origin/main   # what this branch left behind
 ```
 
 Three checks, counts first, then up to `--limit` findings per check (default 50):
@@ -621,6 +690,20 @@ Three checks, counts first, then up to `--limit` findings per check (default 50)
 The model's XML and its `*.label.txt` files are read from disk (every property, every language). Every
 other model's labels come from the index. Not checked: whether the package that defines a label is
 referenced by the model — the build reports that one. MCP parity: `labels (action=audit)`.
+
+**`--base <ref>`** (MCP `base`) adds `parity`: the label changes since the merge base of the ref and
+`HEAD` that were made in some languages and not in the others. The untranslated check also reports
+old debt. `parity` answers the pull-request question, what did this change leave behind:
+
+- `added`: a key the branch added in some languages and that is missing in others (`addedIn`, `missingIn`).
+- `changed`: a key whose text the branch changed in some languages while the others kept the old
+  text (`changedIn`, `unchangedIn`), so their translation may no longer match. A comment change is
+  not a text change.
+- `removed`: a key the branch removed from some languages and kept in others (`removedIn`, `stillIn`).
+
+The base side is read with `git show` from the merge base, the branch side from the working tree, so
+uncommitted edits count. A folder outside git or a ref that does not resolve is refused with
+`GIT_FAILED`.
 
 ## Modification journal & undo
 
