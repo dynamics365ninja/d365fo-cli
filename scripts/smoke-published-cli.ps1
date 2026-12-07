@@ -132,6 +132,7 @@ function Invoke-Cli {
 
     $env:D365FO_INDEX_DB = Join-Path (Join-Path $WorkDir $Build) 'index/index.sqlite'
     $env:D365FO_PACKAGES_PATH = $fixture
+    $env:D365FO_WORKSPACE_PATH = Join-Path $WorkDir $Build
     $env:NO_COLOR = '1'
 
     if ($Build -eq 'baseline') {
