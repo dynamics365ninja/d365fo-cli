@@ -1067,16 +1067,22 @@ public sealed partial class MetadataRepository
                 WHERE ObjectName = @n AND ObjectType = @t),
             DutyPrivilege(Duty, Privilege) AS (
                 SELECT Duty, Privilege FROM SecurityDutyPrivileges
+                WHERE Privilege COLLATE NOCASE IN (SELECT Privilege FROM Granting)
                 UNION SELECT Target, GrantName FROM SecurityExtensionGrants
-                      WHERE TargetKind = 'Duty' AND GrantKind = 'Privilege'),
+                      WHERE TargetKind = 'Duty' AND GrantKind = 'Privilege'
+                        AND GrantName COLLATE NOCASE IN (SELECT Privilege FROM Granting)),
             RoleDuty(Role, Duty) AS (
                 SELECT Role, Duty FROM SecurityRoleDuties
+                WHERE Duty COLLATE NOCASE IN (SELECT Duty FROM DutyPrivilege)
                 UNION SELECT Target, GrantName FROM SecurityExtensionGrants
-                      WHERE TargetKind = 'Role' AND GrantKind = 'Duty'),
+                      WHERE TargetKind = 'Role' AND GrantKind = 'Duty'
+                        AND GrantName COLLATE NOCASE IN (SELECT Duty FROM DutyPrivilege)),
             RolePrivilege(Role, Privilege) AS (
                 SELECT Role, Privilege FROM SecurityRolePrivileges
+                WHERE Privilege COLLATE NOCASE IN (SELECT Privilege FROM Granting)
                 UNION SELECT Target, GrantName FROM SecurityExtensionGrants
-                      WHERE TargetKind = 'Role' AND GrantKind = 'Privilege')
+                      WHERE TargetKind = 'Role' AND GrantKind = 'Privilege'
+                        AND GrantName COLLATE NOCASE IN (SELECT Privilege FROM Granting))
             SELECT rd.Role AS Role, dp.Duty AS Duty, g.Privilege AS Privilege, g.ObjectName AS EntryPoint
             FROM Granting g
             JOIN DutyPrivilege dp ON dp.Privilege = g.Privilege COLLATE NOCASE

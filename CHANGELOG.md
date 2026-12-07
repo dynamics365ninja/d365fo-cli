@@ -246,8 +246,9 @@ ApplicationFoundation 970, 256 gaps. Each run takes about a second. Three gaps c
 files were real.
 
 The `routes[]` of `security coverage <OBJECT>` (and of `security any`) are read from the same
-grants as the check, so role and duty extensions are routes too, and a duty or privilege from a
-model indexed after the role's is no longer missing.
+grants as the check, so role and duty extensions are routes too. Two routes that were missing are
+listed as well: through a duty or privilege of a model indexed after the role's, and where the
+reference differs from the name only in case.
 
 ### Added — data entity and DMF staging rules in `validate` and `lint`
 
