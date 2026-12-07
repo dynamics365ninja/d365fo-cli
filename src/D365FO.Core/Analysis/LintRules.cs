@@ -19,6 +19,7 @@ public static class LintRules
         "cache-lookup-mismatch", "missing-delete-action", "no-alternate-key",
         "interface-method-no-body",
         AotFileLint.EntityNoDeclaration, AotFileLint.EntityRelationNotWritten, AotFileLint.StagingIndexShape,
+        AotFileLint.EntityActionNotGranted,
     ];
 
     /// <summary>The categories that read the AOT files of the models rather than the index.</summary>
@@ -26,6 +27,7 @@ public static class LintRules
     [
         "interface-method-no-body",
         AotFileLint.EntityNoDeclaration, AotFileLint.EntityRelationNotWritten, AotFileLint.StagingIndexShape,
+        AotFileLint.EntityActionNotGranted,
     ];
 
     /// <summary>
@@ -75,7 +77,7 @@ public static class LintRules
             return modelDirs;
         }
 
-        // The three entity categories share one read of the AxDataEntityView files.
+        // The entity categories share one read of the AxDataEntityView (and privilege) files.
         AotFileLint.EntityLintResult? entities = null;
         IReadOnlyList<LintHit> Entities(string category)
         {
@@ -111,6 +113,7 @@ public static class LintRules
                 "no-alternate-key"         => repo.FindTablesWithoutAlternateKey(onlyCustom),
                 "interface-method-no-body" => AotFileLint.InterfaceMethodsWithoutBody(ModelDirs()),
                 AotFileLint.EntityNoDeclaration or AotFileLint.EntityRelationNotWritten or AotFileLint.StagingIndexShape
+                    or AotFileLint.EntityActionNotGranted
                     => Entities(cat),
                 _ => throw new ArgumentException($"Unknown lint category '{cat}'.", nameof(categories)),
             };

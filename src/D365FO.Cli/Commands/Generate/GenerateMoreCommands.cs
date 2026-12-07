@@ -703,9 +703,31 @@ public sealed class GeneratePrivilegeCommand : Command<GeneratePrivilegeCommand.
         [System.ComponentModel.Description("view (Read only, default) | maintain (Correct/Create/Delete/Read/Update).")]
         public string DataEntityAccess { get; init; } = "view";
 
+        [CommandOption("--data-entity-method <NAME>")]
+        [System.ComponentModel.Description("Repeatable. Entity method (OData action) to grant Invoke on, by its X++ method name. '*' grants every method with SysODataActionAttribute the entity file has. Needs --data-entity.")]
+        public string[] DataEntityMethods { get; init; } = Array.Empty<string>();
+
         [CommandOption("--into-role <PATH>")]
         [System.ComponentModel.Description("Path to an existing AxSecurityRole XML; after scaffolding, merge this privilege's Name into the role's <Privileges>.")]
         public string? IntoRole { get; init; }
+    }
+
+    /// <summary>
+    /// The OData actions of <paramref name="entity"/>, read from its file as the index locates
+    /// it, or null when the index does not know the entity or the file cannot be read.
+    /// </summary>
+    internal static IReadOnlyList<EntityMethodGrants.ODataAction>? EntityActions(string entity)
+    {
+        try
+        {
+            var path = RepoFactory.Create().GetDataEntity(entity)?.Entity.SourcePath;
+            return EntityMethodGrants.FromFile(path);
+        }
+        catch (Exception)
+        {
+            // No index, or an index that cannot be opened: the actions are unknown, not absent.
+            return null;
+        }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -718,6 +740,10 @@ public sealed class GeneratePrivilegeCommand : Command<GeneratePrivilegeCommand.
         if (!string.Equals(settings.DataEntityAccess, "view", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(settings.DataEntityAccess, "maintain", StringComparison.OrdinalIgnoreCase))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--data-entity-access must be view or maintain."));
+        if (settings.DataEntityMethods.Length > 0 && string.IsNullOrWhiteSpace(settings.DataEntity))
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "--data-entity-method needs --data-entity: a method grant sits under the grant of its entity.",
+                "Add --data-entity <ENTITY>, or add the grant to an existing privilege with `d365fo modify add-entity-method-grant`."));
         var hasInstall = !string.IsNullOrWhiteSpace(settings.InstallTo);
         var hasOut = !string.IsNullOrWhiteSpace(settings.Out);
         if (!hasInstall && !hasOut)
@@ -729,8 +755,13 @@ public sealed class GeneratePrivilegeCommand : Command<GeneratePrivilegeCommand.
             if (fail.HasValue) return fail.Value;
         }
 
+        IReadOnlyList<string> methods = [];
+        var methodWarnings = new List<string>();
+        if (!string.IsNullOrWhiteSpace(settings.DataEntity))
+            (methods, methodWarnings) = EntityMethodGrants.Plan(settings.DataEntity!, settings.DataEntityMethods, EntityActions(settings.DataEntity!));
+
         var doc = XppScaffolder.Privilege(settings.Name, settings.EntryPoint, settings.EntryKind, settings.EntryObject, settings.Access, settings.Label,
-            settings.DataEntity, settings.DataEntityAccess);
+            settings.DataEntity, settings.DataEntityAccess, methods);
         try
         {
             // Grounding gate (issue #161): uniform across every generate subcommand.
@@ -759,12 +790,13 @@ public sealed class GeneratePrivilegeCommand : Command<GeneratePrivilegeCommand.
                 access = settings.Access,
                 dataEntity = settings.DataEntity,
                 dataEntityAccess = settings.DataEntity is null ? null : settings.DataEntityAccess,
+                dataEntityMethods = methods,
                 path = res.Path,
                 bytes = res.Bytes,
                 backup = res.BackupPath,
                 model = settings.InstallTo,
                 intoRole,
-            });
+            }, methodWarnings.Count > 0 ? methodWarnings : null);
         }
         catch (Exception ex)
         {

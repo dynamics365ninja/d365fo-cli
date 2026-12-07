@@ -296,6 +296,124 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("MenuItemDisplay", reference.Element("ObjectType")!.Value);
     }
 
+    // ---- entity method (OData action) grants -----------------------------------
+
+    private ToolResult<object> GrantMethod(BridgeCapture capture, string method, string? entityAccess = null,
+        ObjectModifyEngine.Operation op = ObjectModifyEngine.Operation.AddEntityMethodGrant)
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = op,
+            Kind = "securityprivilege",
+            ObjectName = "FmVehicleEntityMaintain",
+            Member = method,
+            DataEntity = "FmVehicleEntity",
+            Access = entityAccess,
+            Model = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    [Fact]
+    public void Add_entity_method_grant_fits_the_privilege_generate_entity_writes()
+    {
+        // generate entity writes View and Maintain privileges with an empty <Methods/>; an action
+        // added to the entity later is granted into that element.
+        var privilege = D365FO.Core.Scaffolding.XppScaffolder.Privilege(
+            "FmVehicleEntityMaintain", null, null, dataEntity: "FmVehicleEntity", dataEntityAccess: "maintain");
+        var capture = new BridgeCapture(privilege.ToString());
+
+        var result = GrantMethod(capture, "resetCounter");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var written = XDocument.Parse((string)capture.WriteArgs!["xml"]!);
+        var permission = written.Descendants().Single(e => e.Name.LocalName == "AxSecurityDataEntityPermission");
+        Assert.Equal(new[] { "Grant", "Name", "Fields", "Methods" }, permission.Elements().Select(e => e.Name.LocalName).ToArray());
+        var grant = permission.Descendants().Single(e => e.Name.LocalName == "AxSecurityDataEntityMethodPermission");
+        Assert.Equal(new[] { "Grant", "Name" }, grant.Elements().Select(e => e.Name.LocalName).ToArray());
+        Assert.Equal("resetCounter", grant.Elements().Single(e => e.Name.LocalName == "Name").Value);
+        Assert.Equal(new[] { "Invoke" }, grant.Elements().First().Elements().Select(e => e.Name.LocalName).ToArray());
+        // The entity grant itself is left as it was.
+        Assert.Equal(5, permission.Elements().First().Elements().Count());
+    }
+
+    [Fact]
+    public void Add_entity_method_grant_refuses_a_privilege_without_the_entity_unless_told_which_entity_grant_to_add()
+    {
+        const string bare = "<AxSecurityPrivilege><Name>FmVehicleEntityMaintain</Name></AxSecurityPrivilege>";
+
+        var refused = GrantMethod(new BridgeCapture(bare), "resetCounter");
+        Assert.False(refused.Ok);
+        Assert.Equal(D365FoErrorCodes.MemberNotFound, refused.Error!.Code);
+        Assert.Contains("--entity-access", refused.Error.Hint);
+
+        var capture = new BridgeCapture(bare);
+        var result = GrantMethod(capture, "resetCounter", entityAccess: "view");
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Contains(result.Warnings!, w => w.Contains("added a view grant"));
+        var written = XDocument.Parse((string)capture.WriteArgs!["xml"]!);
+        var permission = written.Descendants().Single(e => e.Name.LocalName == "AxSecurityDataEntityPermission");
+        Assert.Equal(new[] { "Read" }, permission.Elements().First().Elements().Select(e => e.Name.LocalName).ToArray());
+        Assert.Single(permission.Descendants(), e => e.Name.LocalName == "AxSecurityDataEntityMethodPermission");
+    }
+
+    [Fact]
+    public void Add_entity_method_grant_refuses_a_duplicate_and_turns_a_listed_grant_without_invoke_into_allow()
+    {
+        var granted = D365FO.Core.Scaffolding.XppScaffolder.Privilege(
+            "FmVehicleEntityMaintain", null, null, dataEntity: "FmVehicleEntity", dataEntityMethods: ["resetCounter"]);
+        var duplicate = GrantMethod(new BridgeCapture(granted.ToString()), "ResetCounter");
+        Assert.False(duplicate.Ok);
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, duplicate.Error!.Code);
+
+        var denied = granted.ToString().Replace("<Invoke>Allow</Invoke>", "<Invoke>Deny</Invoke>");
+        var capture = new BridgeCapture(denied);
+        var result = GrantMethod(capture, "resetCounter");
+        Assert.True(result.Ok, result.Error?.Message);
+        var written = XDocument.Parse((string)capture.WriteArgs!["xml"]!);
+        var invoke = written.Descendants().Single(e => e.Name.LocalName == "Invoke");
+        Assert.Equal("Allow", invoke.Value);
+    }
+
+    [Fact]
+    public void Remove_entity_method_grant_takes_out_only_that_method()
+    {
+        var granted = D365FO.Core.Scaffolding.XppScaffolder.Privilege(
+            "FmVehicleEntityMaintain", null, null, dataEntity: "FmVehicleEntity", dataEntityMethods: ["resetCounter", "closeAll"]);
+        var capture = new BridgeCapture(granted.ToString());
+
+        var result = GrantMethod(capture, "closeAll", op: ObjectModifyEngine.Operation.RemoveEntityMethodGrant);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var written = XDocument.Parse((string)capture.WriteArgs!["xml"]!);
+        var left = written.Descendants().Where(e => e.Name.LocalName == "AxSecurityDataEntityMethodPermission")
+            .Select(e => e.Elements().Single(c => c.Name.LocalName == "Name").Value);
+        Assert.Equal(new[] { "resetCounter" }, left.ToArray());
+
+        var missing = GrantMethod(new BridgeCapture(granted.ToString()), "nothing", op: ObjectModifyEngine.Operation.RemoveEntityMethodGrant);
+        Assert.Equal(D365FoErrorCodes.MemberNotFound, missing.Error!.Code);
+    }
+
+    [Fact]
+    public void Entity_method_grant_operations_refuse_an_object_that_is_not_a_privilege_and_a_missing_entity()
+    {
+        using var harness = FakeBridge.Create(new BridgeCapture("<AxTable><Name>FmVehicle</Name></AxTable>").Respond);
+        var onTable = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddEntityMethodGrant,
+            Kind = "table", ObjectName = "FmVehicle", Member = "x", DataEntity = "FmVehicleEntity", Model = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+        Assert.Equal(D365FoErrorCodes.BadInput, onTable.Error!.Code);
+
+        var noEntity = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddEntityMethodGrant,
+            Kind = "securityprivilege", ObjectName = "FmVehicleEntityMaintain", Member = "x", Model = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+        Assert.Equal(D365FoErrorCodes.BadInput, noEntity.Error!.Code);
+        Assert.Equal("add-entity-method-grant", ObjectModifyEngine.OperationName(ObjectModifyEngine.Operation.AddEntityMethodGrant));
+    }
+
     // ---- contract order (the write path had no canonicalisation) --------------
 
     [Fact]

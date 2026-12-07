@@ -107,7 +107,8 @@ public static class BatchStepParser
                 DataSourceName = Str(element, "dataSourceName") ?? Str(element, "dataSource"),
                 RangeValue = Str(element, "rangeValue") ?? Str(element, "value"),
                 EntryPointType = Str(element, "entryPointType") ?? Str(element, "type"),
-                Access = Str(element, "access"),
+                Access = Str(element, "access") ?? Str(element, "entityAccess"),
+                DataEntity = Str(element, "dataEntity") ?? Str(element, "entity"),
                 Properties = Properties(element, index),
             });
         }
@@ -134,7 +135,7 @@ public static class BatchStepParser
         "type", "edt", "label", "mandatory", "noEdit", "noEditOnCreate", "property", "parent", "dataSource",
         "dataField", "dataMethod", "table", "joinSource", "linkType", "fields", "relatedTable", "relatedField",
         "action", "deleteAction", "allowDuplicates", "alternateKey", "newName", "dataSourceName", "rangeValue",
-        "entryPointType", "access", "properties",
+        "entryPointType", "access", "entityAccess", "dataEntity", "entity", "properties",
     };
 
     /// <summary><c>"properties": {"Caption": "@X", "Style": "Default"}</c>, values as strings.</summary>

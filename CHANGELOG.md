@@ -18,6 +18,37 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — grants on data entity methods (OData actions)
+
+A custom entity got an OData action (a `[SysODataActionAttribute]` method). Its privilege was made
+with `generate privilege --data-entity … --data-entity-access view`, and Update was added by hand.
+Nobody added the Invoke grant on the action, and the CLI gave no warning: code review found it.
+The entity grant does not cover an action, so the call fails at run time with a permission error
+and the build is clean. The scaffolder always wrote an empty `<Methods/>`, and no `modify`
+operation could add a method grant.
+
+- `generate privilege --data-entity <E> --data-entity-method <NAME>` (repeatable) writes an
+  `AxSecurityDataEntityMethodPermission` with `Invoke` = Allow, in contract order (Grant, then
+  Name). `*` grants every `[SysODataActionAttribute]` method in the entity file (found through
+  the index). The result lists `dataEntityMethods`, and warns `ENTITY_ACTION_NOT_GRANTED` with each
+  action of the entity that the privilege does not grant, and `ENTITY_METHOD_NOT_ACTION` for a
+  name that is not an action. Actions are not granted by default: a view privilege that invokes
+  every action is wider than it looks, so the warning makes the choice visible instead. MCP
+  `generate_object` (objectType=privilege) takes `dataEntityMethods` and now also `dataEntityAccess`.
+- The grant names the X++ method, not the OData action name. Of 400 shipped method grants
+  sampled, 147 are on a method whose action name is different, and all of them name the method.
+  `modify add-entity-method-grant` says which method to grant when it is given an action name.
+- `modify add-entity-method-grant <PRIVILEGE> <ENTITY> <METHOD>` and
+  `modify remove-entity-method-grant`: add or remove a method grant on an existing privilege, for
+  example on the View/Maintain privileges that `generate entity` writes when an action is added
+  later. A privilege that does not grant the entity is refused unless `--entity-access view|maintain`
+  says which entity grant to add. Also MCP `modify_object` actions and batch steps
+  (`dataEntity`, `member`, `entityAccess`).
+- `lint` category `entity-action-not-granted`: an entity OData action with no Invoke grant in any
+  privilege (in the models in scope) that grants the entity. SARIF rule
+  `DataEntityActionWithoutInvokeGrant`.
+- Knowledge topic `data-entity-scaffolding`: an OData action needs an Invoke grant.
+
 ### Fixed / Added — gaps an agent hit building a feature end to end on a D365 F&O VM
 
 A customer feature built entirely through the CLI on a development VM (custom model with 258
