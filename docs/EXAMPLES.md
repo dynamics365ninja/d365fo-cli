@@ -372,6 +372,19 @@ d365fo generate entity FmVehicleEntity --table FmVehicle \
 
 Emits a single-datasource `AxDataEntityView`. `--all-fields` auto-populates fields from the source table (mandatory flag carries over). Without it `<Fields />` is empty.
 
+### Add fields and a method to an existing data entity
+
+```sh
+d365fo modify add-field FmVehicleEntity Mileage --data-source FmVehicle --data-field Odometer
+d365fo modify add-field FmVehicleEntity OwnerName --virtual --edt Name
+d365fo modify add-method entity FmVehicleEntity postLoad --source-file postLoad.xpp
+```
+
+Windows VM with the bridge. The first maps a field to the entity's `FmVehicle` data source. The
+second adds a virtual field that `postLoad` fills. An entity with a DMF staging table warns
+`STAGING_FIELD_MISSING` until the staging table has a field of the same name. All three writes are
+journalled (`d365fo undo`).
+
 ### Extension (table / form / EDT / enum)
 
 ```sh

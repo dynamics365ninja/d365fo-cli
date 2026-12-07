@@ -95,7 +95,8 @@ becomes `AxTableFieldEnum` with `<EnumType>` and no `<ExtendedDataType>`. A type
 the index knows neither way is guessed from its name (String by default) and the
 result carries an `EDT_BASETYPE_UNRESOLVED` warning — check the field, or run
 `d365fo index refresh` if the index predates schema v21. `generate map` and
-`modify add-field` type fields the same way.
+`modify add-field` type fields the same way, a virtual data entity field
+(`modify add-field <Entity> <Field> --virtual --edt <EDT>`) included.
 
 The CLI returns a JSON summary `{path, bytes, backup, pattern, tableType,
 usedPatternDefaults, fieldCount}` — never request the full XML back.

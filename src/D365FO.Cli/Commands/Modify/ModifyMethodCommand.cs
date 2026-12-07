@@ -7,7 +7,7 @@ using Spectre.Console.Cli;
 namespace D365FO.Cli.Commands.Modify;
 
 /// <summary>
-/// Replace the body (or, with <c>--source</c>, the whole source) of an existing method on a live class/table/EDT/form via
+/// Replace the body (or, with <c>--source</c>, the whole source) of an existing method on a live class/table/EDT/form/data entity via
 /// <c>D365FO.Bridge</c> — the structured (never CDATA-string-surgery) counterpart
 /// of upstream's <c>d365fo_file(action=modify)</c> (issue #112). Unlike the
 /// <c>generate</c> family this has no on-disk scaffold mode: it always round-trips
@@ -18,7 +18,7 @@ public sealed class ModifyMethodCommand : Command<ModifyMethodCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandArgument(0, "<KIND>")]
-        [System.ComponentModel.Description("Object kind: class, table, edt, or form.")]
+        [System.ComponentModel.Description("Object kind: class, table, edt, form, or entity (dataentityview).")]
         public string Kind { get; init; } = "";
 
         [CommandArgument(1, "<OBJECT>")]
@@ -77,7 +77,7 @@ public sealed class ModifyMethodCommand : Command<ModifyMethodCommand.Settings>
 }
 
 /// <summary>
-/// Add a new method to an existing class, table or form via <c>D365FO.Bridge</c> (issue #256).
+/// Add a new method to an existing class, table, form or data entity via <c>D365FO.Bridge</c> (issue #256).
 /// The source is the whole method; <c>static</c> in its signature makes it a class method.
 /// </summary>
 public sealed class ModifyAddMethodCommand : Command<ModifyAddMethodCommand.Settings>
@@ -85,7 +85,7 @@ public sealed class ModifyAddMethodCommand : Command<ModifyAddMethodCommand.Sett
     public sealed class Settings : D365OutputSettings
     {
         [CommandArgument(0, "<KIND>")]
-        [System.ComponentModel.Description("Object kind: class, table, or form.")]
+        [System.ComponentModel.Description("Object kind: class, table, form, or entity (dataentityview).")]
         public string Kind { get; init; } = "";
 
         [CommandArgument(1, "<OBJECT>")]

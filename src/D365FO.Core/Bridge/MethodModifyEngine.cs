@@ -40,6 +40,8 @@ public static class MethodModifyEngine
             ["table"] = "table",
             ["edt"] = "edt",
             ["form"] = "form",
+            ["dataentityview"] = "dataentityview",
+            ["entity"] = "dataentityview",
         };
 
     /// <summary>Inputs for a single method replacement.</summary>
@@ -109,12 +111,14 @@ public static class MethodModifyEngine
         ModifyRequest request, MetadataRepository? repo, BridgeClient client, string? journalDbOverride = null)
     {
         var kind = (request.Kind ?? string.Empty).Trim().ToLowerInvariant();
-        if (!SupportedKinds.ContainsKey(kind))
+        if (!SupportedKinds.TryGetValue(kind, out var canonicalKind))
         {
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 $"Unsupported object kind '{request.Kind}'. Supported: {string.Join(", ", SupportedKinds.Keys)}.",
                 "Enums have no method bodies to modify; use `d365fo generate enum` to change values.");
         }
+        kind = canonicalKind;
+        request = request with { Kind = kind };
         if (string.IsNullOrWhiteSpace(request.ObjectName))
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "Object name is required.");
         if (string.IsNullOrWhiteSpace(request.MethodName))
@@ -235,7 +239,7 @@ public static class MethodModifyEngine
 
     /// <summary>Kinds a method can be added to.</summary>
     private static readonly IReadOnlySet<string> AddableKinds =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "class", "table", "form" };
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "class", "table", "form", "dataentityview" };
 
     /// <summary>Inputs for adding one new method to an existing object (issue #256).</summary>
     /// <remarks>
@@ -278,7 +282,7 @@ public static class MethodModifyEngine
     {
         if (CheckAddInput(request) is { } inputFailure)
             return inputFailure;
-        var kind = request.Kind.Trim().ToLowerInvariant();
+        var kind = ObjectModifyEngine.NormalizeKind(request.Kind);
 
         // ---- 1. Owning model, and whether this installation may write into it ----
         var model = ResolveModel(kind, request.ObjectName, request.Model, repo);
@@ -378,7 +382,7 @@ public static class MethodModifyEngine
     /// </summary>
     internal static ToolResult<object>? CheckAddInput(AddRequest request)
     {
-        var kind = (request.Kind ?? string.Empty).Trim();
+        var kind = ObjectModifyEngine.NormalizeKind(request.Kind);
         if (!AddableKinds.Contains(kind))
         {
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
@@ -440,6 +444,7 @@ public static class MethodModifyEngine
             "table" => repo.GetTableDetails(objectName)?.Table.Model,
             "edt" => repo.GetEdt(objectName)?.Model,
             "form" => repo.GetForm(objectName)?.Form.Model,
+            "dataentityview" => ObjectModifyEngine.DataEntityModel(repo, objectName),
             _ => null,
         };
     }
@@ -706,6 +711,7 @@ public static class MethodModifyEngine
         "table" => D365FoErrorCodes.TableNotFound,
         "edt" => D365FoErrorCodes.EdtNotFound,
         "form" => D365FoErrorCodes.FormNotFound,
+        "dataentityview" => D365FoErrorCodes.EntityNotFound,
         _ => "NOT_FOUND",
     };
 
@@ -722,10 +728,20 @@ public static class MethodModifyEngine
     internal static XElement? LocateMethodsContainer(XElement? root)
     {
         if (root is null) return null;
-        return root.Elements().FirstOrDefault(x => x.Name.LocalName == "Methods")
-               ?? root.Descendants().FirstOrDefault(x =>
-                   x.Name.LocalName == "Methods" &&
-                   x.Parent is { } p && p.Name.LocalName == "SourceCode");
+        var direct = root.Elements().FirstOrDefault(x => x.Name.LocalName == "Methods");
+        if (direct is not null) return direct;
+
+        // The object's own <SourceCode> wins. A data entity also carries a <SourceCode> inside
+        // ViewMetadata, which holds the methods of its embedded query, not the entity's. Found
+        // first by a document-order walk only when the entity's own has no <Methods>, so a new
+        // entity method could land on the query.
+        var own = root.Elements().FirstOrDefault(x => x.Name.LocalName == "SourceCode");
+        if (own is not null)
+            return own.Elements().FirstOrDefault(x => x.Name.LocalName == "Methods");
+
+        return root.Descendants().FirstOrDefault(x =>
+            x.Name.LocalName == "Methods" &&
+            x.Parent is { } p && p.Name.LocalName == "SourceCode");
     }
 
     private static string? Local(XElement parent, string localName)

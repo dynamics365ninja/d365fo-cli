@@ -47,7 +47,7 @@ public static partial class ObjectModifyEngine
         /// <summary>Set (or add) a simple property element on the object root.</summary>
         SetProperty,
 
-        /// <summary>Add a field to a table.</summary>
+        /// <summary>Add a field to a table, or a mapped or virtual field to a data entity.</summary>
         AddField,
 
         /// <summary>Add a value to a base enum.</summary>
@@ -141,7 +141,7 @@ public static partial class ObjectModifyEngine
     {
         public required Operation Operation { get; init; }
 
-        /// <summary>Base object kind: class | table | edt | enum | form.</summary>
+        /// <summary>Base object kind: class | table | edt | enum | form | dataentityview (alias entity) | …</summary>
         public required string Kind { get; init; }
 
         /// <summary>Base object name — always the base object, never the extension.</summary>
@@ -177,6 +177,12 @@ public static partial class ObjectModifyEngine
         public string? DataSource { get; init; }
 
         public string? DataField { get; init; }
+
+        /// <summary>
+        /// <see cref="Operation.AddField"/> on a data entity: write an unmapped (virtual) field
+        /// typed by <see cref="Type"/> instead of one mapped to <see cref="DataSource"/>.
+        /// </summary>
+        public bool Virtual { get; init; }
 
         /// <summary>
         /// <see cref="Operation.AddControl"/>: display or edit method of <see cref="DataSource"/>
@@ -306,6 +312,25 @@ public static partial class ObjectModifyEngine
     private static ObjectTypeInfo? ExtensionTypeFor(string kind)
         => ObjectTypeRegistry.ExtensionOf(kind);
 
+    /// <summary>
+    /// Lower-cases and trims a caller's kind, and maps <c>entity</c> to
+    /// <c>dataentityview</c>: the word `generate entity` and `get entity` use for the
+    /// type the bridge knows by its MetaModel name.
+    /// </summary>
+    internal static string NormalizeKind(string? kind)
+    {
+        var k = (kind ?? string.Empty).Trim().ToLowerInvariant();
+        return k == "entity" ? "dataentityview" : k;
+    }
+
+    /// <summary>
+    /// The owning model of a data entity, by its AOT name only. The index also matches an
+    /// entity by its public entity or collection name, but the bridge reads and writes by
+    /// AOT name, so a public-name match would send the write to an object of another name.
+    /// </summary>
+    internal static string? DataEntityModel(MetadataRepository repo, string name)
+        => repo.GetDataEntity(name) is { MatchedOn: "name" } details ? details.Entity.Model : null;
+
     /// <summary>Entry point for the CLI and the MCP tool. Spawns the bridge and fails closed when it is absent.</summary>
     public static ToolResult<object> Modify(
         ModifyRequest request, MetadataRepository? repo, BridgeOptions? bridgeOptions = null)
@@ -337,7 +362,8 @@ public static partial class ObjectModifyEngine
     internal static ToolResult<object> ModifyCore(
         ModifyRequest request, MetadataRepository? repo, BridgeClient client, string? journalDbOverride = null)
     {
-        var kind = (request.Kind ?? string.Empty).Trim().ToLowerInvariant();
+        request = request with { Kind = NormalizeKind(request.Kind) };
+        var kind = request.Kind;
 
         // A batch header names the object, not an operation — its Operation and Member are
         // placeholders, so validating it as if it were a step would refuse every batch for a
@@ -702,12 +728,37 @@ public static partial class ObjectModifyEngine
         {
             Operation.SetProperty when request.Value is null =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify property`."),
-            Operation.AddField when kind != "table" =>
+            Operation.AddField when kind != "table" && kind != "dataentityview" =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                    $"`modify add-field` applies to tables, not {kind}.",
+                    $"`modify add-field` applies to tables and data entities, not {kind}.",
                     "Use `modify add-enum-value` for enums or `modify add-control` for forms."),
-            Operation.AddField when string.IsNullOrWhiteSpace(request.Type) =>
+            Operation.AddField when kind == "table"
+                                    && (request.Virtual || !string.IsNullOrWhiteSpace(request.DataSource)
+                                        || !string.IsNullOrWhiteSpace(request.DataField)) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "--data-source, --data-field and --virtual describe a data entity field, and a table field has none of them.",
+                    "For a data entity pass `--kind entity` (or name the entity's data source with --data-source). " +
+                    "For a table field pass only --edt."),
+            Operation.AddField when kind == "table" && string.IsNullOrWhiteSpace(request.Type) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--edt is required for `modify add-field`."),
+            Operation.AddField when kind == "dataentityview" && request.Virtual == !string.IsNullOrWhiteSpace(request.DataSource) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    request.Virtual
+                        ? "A data entity field is either mapped to a data source or virtual, not both: pass --data-source or --virtual."
+                        : "A data entity field needs --data-source (a field mapped to a data source of the entity) or --virtual (an unmapped field).",
+                    "Mapped: `--data-source <DS> [--data-field <FIELD>]`, where --data-field defaults to the field's own name. " +
+                    "Virtual: `--virtual --edt <EDT>`; postLoad or a computed method fills it."),
+            Operation.AddField when kind == "dataentityview" && request.Virtual && string.IsNullOrWhiteSpace(request.Type) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "--edt is required for a virtual field: it is the only thing that types it."),
+            Operation.AddField when kind == "dataentityview" && request.Virtual && !string.IsNullOrWhiteSpace(request.DataField) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "--data-field maps a field to a data source, and a virtual field has none.",
+                    "Drop --data-field, or replace --virtual with --data-source <DS>."),
+            Operation.AddField when kind == "dataentityview" && !request.Virtual && !string.IsNullOrWhiteSpace(request.Type) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "A mapped entity field takes its type from the data source field it maps, so --edt has nothing to set.",
+                    "Drop --edt, or pass --virtual instead of --data-source for an unmapped field."),
             Operation.AddEnumValue when kind != "enum" =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify add-enum-value` applies to enums, not {kind}."),
             Operation.AddControl when kind != "form" =>
@@ -1137,6 +1188,7 @@ public static partial class ObjectModifyEngine
         => request.Operation switch
         {
             Operation.SetProperty => SetProperty(doc, request, target),
+            Operation.AddField when request.Kind == "dataentityview" => AddEntityField(doc, request, target, repo, warnings),
             Operation.AddField => AddField(doc, request, repo, warnings),
             Operation.AddEnumValue => AddEnumValue(doc, request),
             Operation.AddControl => AddControl(doc, request, target, repo, warnings, client),
@@ -2019,6 +2071,227 @@ public static partial class ObjectModifyEngine
     }
 
     /// <summary>
+    /// Add one field to a data entity, or to its extension: mapped to a data source field
+    /// (<c>--data-source</c>, <c>--data-field</c>) or unmapped (<c>--virtual</c>, typed by <c>--edt</c>).
+    /// </summary>
+    /// <remarks>
+    /// The discriminator is mandatory either way. <c>AxDataEntityViewField</c> is concrete, so a
+    /// field written without one reads back as the plain type: a mapped field loses DataField and
+    /// DataSource, a virtual one loses ExtendedDataType and IsComputedField, and the entity
+    /// exposes a column bound to nothing. A virtual field takes the typed subtype
+    /// (<c>AxDataEntityViewUnmappedFieldString</c>, …) the designer writes, resolved from the EDT
+    /// the same way a table field is.
+    /// </remarks>
+    private static (object?, ToolResult<object>?) AddEntityField(
+        XDocument doc, ModifyRequest request, WriteTarget target, MetadataRepository? repo, List<string> warnings)
+    {
+        var root = doc.Root!;
+        var ns = root.Name.Namespace;
+        XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
+
+        var fields = root.Elements().FirstOrDefault(e => e.Name.LocalName == "Fields");
+        if (fields is null)
+        {
+            fields = new XElement(ns + "Fields");
+            root.Add(fields);
+        }
+
+        var clash = fields.Elements().FirstOrDefault(e =>
+            string.Equals(LocalValue(e, "Name"), request.Member, StringComparison.OrdinalIgnoreCase));
+        if (clash is not null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                $"Field '{request.Member}' already exists on {target.Name}.",
+                "Use `d365fo modify property` on the entity, or remove the field first."));
+        }
+
+        XElement field;
+        object applied;
+        if (request.Virtual)
+        {
+            var resolver = FieldTypeResolver.For(repo);
+            var suffix = XppScaffolder.ConcreteFieldSuffix(request.Type!, resolver.Resolve);
+            var isBaseEnum = XppScaffolder.IsBaseEnum(request.Type!, resolver.Resolve);
+            if (resolver.Warning() is { } typeWarning) warnings.Add(typeWarning);
+
+            // An unmapped field has no Memo subtype: a memo EDT is a string column on an entity.
+            if (suffix == "Memo") suffix = "String";
+            var axType = $"AxDataEntityViewUnmappedField{suffix}";
+            if (MetadataContracts.Find(axType) is null) axType = "AxDataEntityViewUnmappedField";
+
+            field = new XElement(ns + "AxDataEntityViewField",
+                new XAttribute(xsi + "type", axType),
+                new XElement(ns + "Name", request.Member),
+                isBaseEnum ? null : new XElement(ns + "ExtendedDataType", request.Type!),
+                isBaseEnum ? new XElement(ns + "EnumType", request.Type!) : null,
+                new XElement(ns + "IsComputedField", "No"));
+            warnings.Add($"VIRTUAL_FIELD_UNSET: '{request.Member}' is empty until the entity sets it — in postLoad() " +
+                         "for reads, and in mapEntityToDataSource() if a write should use it.");
+            applied = new
+            {
+                field = request.Member,
+                kind = "virtual",
+                edt = isBaseEnum ? null : request.Type,
+                enumType = isBaseEnum ? request.Type : null,
+                axType,
+            };
+        }
+        else
+        {
+            var dataField = string.IsNullOrWhiteSpace(request.DataField) ? request.Member : request.DataField!.Trim();
+            if (CheckEntityDataSource(root, request, target, dataField, repo, warnings) is { } failure)
+                return (null, failure);
+
+            field = new XElement(ns + "AxDataEntityViewField",
+                new XAttribute(xsi + "type", "AxDataEntityViewMappedField"),
+                new XElement(ns + "Name", request.Member),
+                new XElement(ns + "DataField", dataField),
+                new XElement(ns + "DataSource", request.DataSource!.Trim()));
+            applied = new
+            {
+                field = request.Member,
+                kind = "mapped",
+                dataSource = request.DataSource!.Trim(),
+                dataField,
+                axType = "AxDataEntityViewMappedField",
+            };
+        }
+
+        // Members of AxDataEntityViewField itself; the write canonicalises their order.
+        if (!string.IsNullOrWhiteSpace(request.Label)) field.Add(new XElement(ns + "Label", request.Label));
+        if (request.Mandatory) field.Add(new XElement(ns + "Mandatory", "Yes"));
+        if (request.NoEdit) field.Add(new XElement(ns + "AllowEdit", "No"));
+        if (request.NoEditOnCreate) field.Add(new XElement(ns + "AllowEditOnCreate", "No"));
+
+        if (root.Attributes().All(a => a.Value != xsi.NamespaceName))
+            root.SetAttributeValue(XNamespace.Xmlns + "i", xsi.NamespaceName);
+
+        fields.Add(field);
+
+        // DMF matches staging columns to entity fields by name, so a field the staging table
+        // lacks is silently not imported or exported.
+        var staging = LocalValue(root, "DataManagementStagingTable");
+        if (!target.IsExtension && !string.IsNullOrWhiteSpace(staging)
+            && string.Equals(LocalValue(root, "DataManagementEnabled"), "Yes", StringComparison.OrdinalIgnoreCase))
+        {
+            warnings.Add($"STAGING_FIELD_MISSING: data management uses staging table {staging}, which needs a field " +
+                         $"named '{request.Member}' too: `d365fo modify add-field {staging} {request.Member} --edt <EDT>`.");
+        }
+
+        return (applied, null);
+    }
+
+    /// <summary>
+    /// Refuse a mapped field whose data source the entity does not have, or whose data field the
+    /// data source's table does not have. Either is a field that builds into nothing.
+    /// </summary>
+    /// <remarks>
+    /// Data sources live in the entity's embedded query, nested under each other
+    /// (<c>AxQuerySimpleRootDataSource</c> → <c>AxQuerySimpleEmbeddedDataSource</c> → …). An
+    /// extension holds only the data sources it adds, so on an extension a name it does not
+    /// declare may be the base entity's: that is warned about, not refused.
+    /// </remarks>
+    private static ToolResult<object>? CheckEntityDataSource(
+        XElement root, ModifyRequest request, WriteTarget target, string dataField,
+        MetadataRepository? repo, List<string> warnings)
+    {
+        var dataSourceName = request.DataSource!.Trim();
+        var dataSources = root.Descendants()
+            .Where(e => e.Name.LocalName.EndsWith("DataSource", StringComparison.Ordinal)
+                        && e.Elements().Any(c => c.Name.LocalName == "Name"))
+            .ToList();
+        var dataSource = dataSources.FirstOrDefault(e =>
+            string.Equals(LocalValue(e, "Name"), dataSourceName, StringComparison.OrdinalIgnoreCase));
+
+        if (dataSource is null)
+        {
+            if (target.IsExtension)
+            {
+                warnings.Add($"DATA_SOURCE_UNCHECKED: '{dataSourceName}' is not a data source {target.Name} adds; " +
+                             $"it has to be one of {request.ObjectName}'s own.");
+                return null;
+            }
+            var names = dataSources.Select(e => LocalValue(e, "Name")).Where(n => !string.IsNullOrEmpty(n)).ToList();
+            return ToolResult<object>.Fail(D365FoErrorCodes.DataSourceNotFound,
+                $"{request.ObjectName} has no data source named '{dataSourceName}'.",
+                names.Count > 0
+                    ? $"Its data sources: {string.Join(", ", names)}."
+                    : $"See them with `d365fo get entity {request.ObjectName}`.");
+        }
+
+        var table = LocalValue(dataSource, "Table");
+        if (string.IsNullOrWhiteSpace(table))
+            return null;
+
+        var known = FieldsThroughInheritance(table, repo);
+        if (known is null)
+        {
+            warnings.Add($"DATA_FIELD_UNCHECKED: {table} (data source '{dataSourceName}') is not an indexed table, " +
+                         $"so '{dataField}' could not be checked.");
+            return null;
+        }
+
+        if (known.Contains(dataField))
+            return null;
+
+        return ToolResult<object>.Fail(D365FoErrorCodes.FieldNotFound,
+            $"{table} (data source '{dataSourceName}') has no field named '{dataField}'.",
+            $"Pass the table field with --data-field, or add it first: `d365fo modify add-field {table} {dataField} --edt <EDT>`.");
+    }
+
+    /// <summary>
+    /// The fields a data source over <paramref name="table"/> can map: its own, those its table
+    /// extensions add, and the same for every table it inherits from, plus the kernel's system
+    /// fields. Null when the table is not in the index and the check has to be skipped.
+    /// </summary>
+    /// <remarks>
+    /// A derived table carries its base tables' fields: <c>EcoResDistinctProductVariant</c> maps
+    /// <c>DisplayProductNumber</c>, declared on <c>EcoResProduct</c>. Reading the table alone
+    /// refused it.
+    /// </remarks>
+    private static HashSet<string>? FieldsThroughInheritance(string table, MetadataRepository? repo)
+    {
+        if (repo is null) return null;
+
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var indexed = false;
+        string? current = table;
+        // A malformed index can carry a cycle; no real hierarchy is anywhere near this deep.
+        for (var depth = 0; !string.IsNullOrWhiteSpace(current) && depth < 32 && visited.Add(current!); depth++)
+        {
+            TableDetails? details = null;
+            try { details = repo.GetTableDetails(current!); }
+            catch { /* no usable index: stop here */ }
+            if (details is null) break;
+
+            indexed = true;
+            known.UnionWith(details.Fields.Select(f => f.Name));
+            try
+            {
+                foreach (var ext in repo.FindExtensions(current!, null))
+                {
+                    if (string.IsNullOrEmpty(ext.SourcePath) || !File.Exists(ext.SourcePath)) continue;
+                    try
+                    {
+                        var extRoot = XDocument.Load(ext.SourcePath).Root;
+                        if (extRoot?.Name.LocalName == "AxTableExtension")
+                            known.UnionWith(DeclaredFieldNames(extRoot));
+                    }
+                    catch { /* an unreadable extension only narrows the check */ }
+                }
+            }
+            catch { /* the table's own fields still make a useful check */ }
+
+            current = details.Table.TableExtends;
+        }
+
+        if (!indexed || known.Count == 0) return null;
+        known.UnionWith(SystemFieldNames);
+        return known;
+    }
+
+    /// <summary>
     /// Set one property of one table field. The property name and, for an enum-typed property,
     /// the value are checked against the field's AOT contract (<c>AxTableFieldString</c>, …), so
     /// a typo is refused instead of written as an element the reader silently drops.
@@ -2312,6 +2585,7 @@ public static partial class ObjectModifyEngine
                 "edt" => repo.GetEdt(name)?.Model,
                 "enum" => repo.GetEnum(name)?.Enum.Model,
                 "form" => repo.GetForm(name)?.Form.Model,
+                "dataentityview" => DataEntityModel(repo, name),
                 _ => null,
             };
         }
@@ -2328,6 +2602,7 @@ public static partial class ObjectModifyEngine
         "edt" => D365FoErrorCodes.EdtNotFound,
         "enum" => D365FoErrorCodes.EnumNotFound,
         "form" => D365FoErrorCodes.FormNotFound,
+        "dataentityview" => D365FoErrorCodes.EntityNotFound,
         _ => "NOT_FOUND",
     };
 }

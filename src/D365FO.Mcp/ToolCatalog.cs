@@ -810,7 +810,9 @@ public static class ToolCatalog
             "against the object's AOT contract. A property with child elements is set one child at a time with a " +
             "dotted `member` (`SubscriberAccessLevel.Read` = Allow)\n" +
             "• add-field / remove-field / rename-field — a field on table `name`; on add, `type` is the EDT and " +
-            "decides the concrete AxTableField subtype (`label`, `mandatory`, `noEdit`, `noEditOnCreate` optional); on rename, `newName`\n" +
+            "decides the concrete AxTableField subtype (`label`, `mandatory`, `noEdit`, `noEditOnCreate` optional); on rename, `newName`. " +
+            "add-field also takes a data entity (`kind` entity): mapped to `dataSource` (`dataField` defaults to " +
+            "`member`, no `type`), or `virtual: true` with `type` as the EDT\n" +
             "• field-property — set `property` (AllowEdit, AllowEditOnCreate, Mandatory, Visible, HelpText, " +
             "IgnoreEDTRelation, StringSize, …) of table field `member` to `value`; checked against the field's " +
             "AOT contract, NoYes properties take Yes/No\n" +
@@ -853,7 +855,8 @@ public static class ToolCatalog
                    ("member", "string", false), ("value", "string", false), ("type", "string", false),
                    ("label", "string", false), ("mandatory", "boolean", false), ("noEdit", "boolean", false),
                    ("noEditOnCreate", "boolean", false), ("property", "string", false), ("parent", "string", false),
-                   ("dataSource", "string", false), ("dataField", "string", false), ("model", "string", false),
+                   ("dataSource", "string", false), ("dataField", "string", false), ("virtual", "boolean", false),
+                   ("model", "string", false),
                    ("dataMethod", "string", false), ("table", "string", false), ("joinSource", "string", false),
                    ("linkType", "string", false),
                    ("fields", "array", false), ("relatedTable", "string", false), ("relatedField", "string", false),
@@ -1229,6 +1232,7 @@ public static class ToolCatalog
             Parent = StrOrNull(p, "parent"),
             DataSource = StrOrNull(p, "dataSource"),
             DataField = StrOrNull(p, "dataField"),
+            Virtual = Bool(p, "virtual"),
             DataMethod = StrOrNull(p, "dataMethod"),
             Table = StrOrNull(p, "table"),
             JoinSource = StrOrNull(p, "joinSource"),
