@@ -57,6 +57,13 @@ public static class LabelParity
             return null;
         }
         var repoRoot = top.Out.Trim();
+        // git would read a ref that starts with '-' as one of its options, and the ref comes from
+        // an MCP caller too.
+        if (baseRef.StartsWith('-'))
+        {
+            error = $"'{baseRef}' is not a revision.";
+            return null;
+        }
         var mergeBase = Git(repoRoot, "merge-base", baseRef, "HEAD");
         if (mergeBase.Exit != 0)
         {
@@ -199,6 +206,9 @@ public static class LabelParity
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        // A non-ASCII path must come back as it is, not quoted and escaped.
+        psi.ArgumentList.Add("-c");
+        psi.ArgumentList.Add("core.quotepath=off");
         foreach (var a in args) psi.ArgumentList.Add(a);
         try
         {

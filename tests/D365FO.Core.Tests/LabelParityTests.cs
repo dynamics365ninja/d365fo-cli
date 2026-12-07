@@ -115,6 +115,13 @@ public sealed class LabelParityTests : IDisposable
     }
 
     [Fact]
+    public void A_ref_that_git_would_read_as_an_option_is_refused()
+    {
+        Assert.Null(LabelParity.Run(_model, "--all", 50, out var error));
+        Assert.Contains("not a revision", error);
+    }
+
+    [Fact]
     public void An_unknown_ref_is_refused()
     {
         var result = LabelAudit.Run(null, "Fleet", _model, LabelAudit.Checks.Untranslated, baseRef: "no-such-branch");
