@@ -189,6 +189,8 @@ d365fo lint
 d365fo lint --category table-no-index,string-without-edt --all-models
 d365fo lint --category today-usage,do-insert-update,doc-comment-missing
 d365fo lint --format sarif > lint.sarif
+d365fo lint --model FAB --changed                       # only the objects you changed (git)
+d365fo lint --model FAB --object ForecastShipDateParameters
 ```
 
 20 rule categories (see [ARCHITECTURE.md](ARCHITECTURE.md) for the full list):
@@ -289,7 +291,16 @@ Patterns: `main`/`master`, `transaction`, `parameter`/`setup`/`config`, `group`,
 
 ```sh
 d365fo generate class FmVehicleService --extends RunBase \
+  --summary "Posts the vehicle service journal." --member "FmVehicleId vehicleId" \
   --out src/MyModel/AxClass/FmVehicleService.xml
+```
+
+Change the declaration of an existing class later (Windows VM with the bridge):
+
+```sh
+d365fo modify declaration class FmVehicleService --source-file FmVehicleService.declaration.xpp
+d365fo modify remove-method class FmVehicleService obsoleteHelper
+d365fo modify rename class FmVehicleService FmVehicleServiceRun   # lists what still names the old class
 ```
 
 ### Chain-of-Command extension
@@ -297,7 +308,15 @@ d365fo generate class FmVehicleService --extends RunBase \
 ```sh
 d365fo generate coc CustTable --method update --method insert \
   --out src/MyModel/AxClass/CustTable_Extension.xml
+d365fo generate coc ForecastPlanningService --method initForecastSales \
+  --suffix FAB --install-to FAB        # ForecastPlanningService_FAB_Class_Extension
 ```
+
+Each wrapper copies the target's declaration from the index — `protected ForecastSales
+initForecastSales(ForecastSales _template, Qty _qty)` gets exactly that signature and
+`ForecastSales ret = next initForecastSales(_template, _qty); return ret;`. An `internal` class
+of another model, or a private / `[Hookable(false)]` / non-wrappable final method, is refused
+with `COC_TARGET_NOT_EXTENSIBLE` before anything is written.
 
 ### Simple-list form
 
@@ -334,7 +353,7 @@ d365fo generate form FmVehicleDetails \
 `--field` (repeatable) — grid/detail columns. `--section Name:Caption` — tabs / panorama sections. `--lines-table <TABLE>` — secondary datasource for `DetailsTransaction`.
 
 **Pattern gate:** before writing, `generate form` validates the generated XML
-against the form-pattern catalog (rules FP001–FP010). Structural violations
+against the form-pattern catalog (rules FP001–FP011). Structural violations
 block the write while `D365FO_FORM_PATTERN_ENFORCE=true` (default); the JSON
 summary carries a `patternCheck` block and any recommendations as `warnings`.
 
@@ -360,6 +379,19 @@ d365fo modify add-control FmVehicleList Grid_LineTitle --type String --parent Gr
 
 Windows VM with the bridge. A form outside your custom models gets the change in its
 extension. Both writes are journalled (`d365fo undo`).
+
+### Control properties, and the pattern check on every form write
+
+```sh
+d365fo modify add-control ForecastParameters TransportDaysGroup --type Group --parent TabPageTransport \
+  --caption "@FAB:TransportDays" --pattern FieldsFieldGroups --pattern-version 1.1 --project FAB.rnrproj
+d365fo modify control-property ForecastParameters NewButton NeedsRecord --value No
+d365fo form-pattern repair ForecastParameters.xml --control TabPageTransport --apply
+```
+
+Every form write runs the form-pattern validator before and after the edit and returns the
+rules the edit newly breaks as `warnings` (with the `form-pattern spec` to read); set
+`D365FO_FORM_PATTERN_ENFORCE=true` to refuse such a write instead.
 
 ### Data entity (`AxDataEntityView`)
 

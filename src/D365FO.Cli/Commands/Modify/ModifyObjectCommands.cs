@@ -1,3 +1,4 @@
+using D365FO.Cli.Commands.Ops;
 using D365FO.Core;
 using D365FO.Core.Bridge;
 using D365FO.Core.Index;
@@ -27,6 +28,10 @@ public abstract class ModifyObjectSettings : D365OutputSettings
     [System.ComponentModel.Description("Fail rather than ever modifying the base object in place.")]
     public bool RequireExtension { get; init; }
 
+    [CommandOption("--project <RNRPROJ>")]
+    [System.ComponentModel.Description("After the write, list the object it wrote (the base object, or the extension it created) in this Visual Studio project, once.")]
+    public string? Project { get; init; }
+
     /// <summary>Suffix requested via <c>--extension</c>; null when the flag was not passed.</summary>
     internal string? ResolvedExtensionSuffix =>
         Extension is { IsSet: true } f ? (string.IsNullOrWhiteSpace(f.Value) ? "Extension" : f.Value) : null;
@@ -43,7 +48,10 @@ internal static class ModifyRunner
         var kind = OutputMode.Resolve(settings.Output);
         MetadataRepository? repo = null;
         try { repo = RepoFactory.Create(); } catch { /* engine surfaces the degraded-mode warning */ }
-        return RenderHelpers.Render(kind, ObjectModifyEngine.Modify(request, repo));
+        var result = ObjectModifyEngine.Modify(request, repo);
+        if (!request.DryRun && ProjectItems.WrittenObject(result) is { } wrote)
+            result = ProjectItems.RegisterAfterWrite(result, settings.Project, wrote.Kind, wrote.Name, wrote.Model);
+        return RenderHelpers.Render(kind, result);
     }
 }
 
@@ -246,11 +254,66 @@ public sealed class ModifyAddControlCommand : Command<ModifyAddControlCommand.Se
         [CommandOption("--data-method <METHOD>")]
         [System.ComponentModel.Description("Display or edit method to bind to, instead of --datafield: a method of the datasource or its table, or <Class>.<method> for one an extension class adds. Needs --datasource.")]
         public string? DataMethod { get; init; }
+
+        [CommandOption("--caption <TEXT>")]
+        [System.ComponentModel.Description("Caption (groups, tab pages, grids): a label id such as @FAB:MyCaption.")]
+        public string? Caption { get; init; }
+
+        [CommandOption("--text <TEXT>")]
+        [System.ComponentModel.Description("Text (buttons, static text): a label id.")]
+        public string? Text { get; init; }
+
+        [CommandOption("--style <STYLE>")]
+        [System.ComponentModel.Description("Style of the control; the value is checked against the control type's enum.")]
+        public string? Style { get; init; }
+
+        [CommandOption("--pattern <PATTERN>")]
+        [System.ComponentModel.Description("Sub-pattern of a container (FieldsFieldGroups, ToolbarList, ...).")]
+        public string? Pattern { get; init; }
+
+        [CommandOption("--pattern-version <VERSION>")]
+        [System.ComponentModel.Description("Version of --pattern, e.g. 1.1.")]
+        public string? PatternVersion { get; init; }
+
+        [CommandOption("--command <COMMAND>")]
+        [System.ComponentModel.Description("Command of a command button (New, DeleteRecord, ...).")]
+        public string? Command { get; init; }
+
+        [CommandOption("--data-group <GROUP>")]
+        [System.ComponentModel.Description("Table field group a group control shows (with --datasource).")]
+        public string? DataGroup { get; init; }
+
+        [CommandOption("--property <NAME=VALUE>")]
+        [System.ComponentModel.Description("Repeatable. Any other property of the control type, e.g. --property MenuItemName=MyMenuItem. Checked against the control type's AOT contract.")]
+        public string[] Properties { get; init; } = Array.Empty<string>();
     }
 
-    public override int Execute(CommandContext ctx, Settings settings) =>
-        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+    public override int Execute(CommandContext ctx, Settings settings)
+    {
+        var properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in settings.Properties)
         {
+            var eq = raw.IndexOf('=');
+            if (eq <= 0)
+            {
+                return RenderHelpers.Render(OutputMode.Resolve(settings.Output), ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"--property '{raw}' is not NAME=VALUE."));
+            }
+            properties[raw[..eq].Trim()] = raw[(eq + 1)..];
+        }
+        foreach (var (name, value) in new[]
+                 {
+                     ("Caption", settings.Caption), ("Text", settings.Text), ("Style", settings.Style),
+                     ("Pattern", settings.Pattern), ("PatternVersion", settings.PatternVersion),
+                     ("Command", settings.Command), ("DataGroup", settings.DataGroup),
+                 })
+        {
+            if (value is not null) properties[name] = value;
+        }
+
+        return ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Properties = properties.Count > 0 ? properties : null,
             Operation = ObjectModifyEngine.Operation.AddControl,
             Kind = "form",
             ObjectName = settings.Form,
@@ -260,6 +323,45 @@ public sealed class ModifyAddControlCommand : Command<ModifyAddControlCommand.Se
             DataSource = settings.DataSource,
             DataField = settings.DataField,
             DataMethod = settings.DataMethod,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
+    }
+}
+
+/// <summary><c>d365fo modify control-property</c> — set a property on one control of a live form.</summary>
+public sealed class ModifyControlPropertyCommand : Command<ModifyControlPropertyCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<FORM>")]
+        [System.ComponentModel.Description("Form that holds the control.")]
+        public string Form { get; init; } = "";
+
+        [CommandArgument(1, "<CONTROL>")]
+        [System.ComponentModel.Description("Control name.")]
+        public string Control { get; init; } = "";
+
+        [CommandArgument(2, "<PROPERTY>")]
+        [System.ComponentModel.Description("Property of the control's type: Caption, Text, Style, Pattern, PatternVersion, Command, NormalImage, ButtonDisplay, MultiSelect, NeedsRecord, Skip, WidthMode, FrameType, AllowUserSetup, ColumnsMode, DataGroup, MenuItemName, MenuItemType, ...")]
+        public string Property { get; init; } = "";
+
+        [CommandOption("--value <VALUE>")]
+        [System.ComponentModel.Description("New value. Enum values are checked (Yes/No, Auto/SizeToContent, ...).")]
+        public string? Value { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetControlProperty,
+            Kind = "form",
+            ObjectName = settings.Form,
+            Member = settings.Control,
+            Property = settings.Property,
+            Value = settings.Value,
             Model = settings.Model,
             ExtensionSuffix = settings.ResolvedExtensionSuffix,
             ExtensionModel = settings.ExtensionModel,

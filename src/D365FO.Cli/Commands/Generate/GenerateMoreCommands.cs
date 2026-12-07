@@ -57,6 +57,10 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
         [System.ComponentModel.Description("Where to write the DMF staging table generated alongside a --data-management entity (default: a sibling of the entity, under AxTable when --install-to is used).")]
         public string? OutStaging { get; init; }
 
+        [CommandOption("--no-privileges")]
+        [System.ComponentModel.Description("Do not write the <ENTITY>View and <ENTITY>Maintain privileges a public entity (one with a key) gets, as Visual Studio's entity wizard writes them; the build fails on a public entity no privilege grants.")]
+        public bool NoPrivileges { get; init; }
+
         [CommandOption("--no-staging-table")]
         [System.ComponentModel.Description("With --data-management, do not generate the staging table. The entity then names a table that must already exist, or the next build fails.")]
         public bool NoStagingTable { get; init; }
@@ -135,13 +139,14 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
                             $"Wrote the entity but could not resolve where to put its staging table '{stagingName}'."));
                 }
 
-                var columns = StagingColumns.FromTableFile(
-                    RepoFactory.Create().GetTableDetails(settings.Table!)?.Table.SourcePath);
+                var rootPath = RepoFactory.Create().GetTableDetails(settings.Table!)?.Table.SourcePath;
+                var columns = StagingColumns.FromTableFile(rootPath);
                 var untyped = fields.Where(f => !columns.ContainsKey(f.DataField ?? f.Name)).Select(f => f.Name).ToList();
                 var stagingRes = GenerateInstaller.Write(gate,
                     XppScaffolder.EntityStagingTable(stagingName, fields,
                         entityName: settings.EntityName, keyFields: keys,
-                        columnType: f => columns.GetValueOrDefault(f.DataField ?? f.Name)),
+                        columnType: f => columns.GetValueOrDefault(f.DataField ?? f.Name),
+                        rootTitleFields: StagingColumns.TitleFieldsFromTableFile(rootPath)),
                     stagingPath!, settings.Overwrite);
                 if (untyped.Count > 0)
                     stagingWarnings.Add(
@@ -149,6 +154,29 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
                         + $"'{settings.Table}' (is it indexed, and is the field its own rather than an extension's?). "
                         + $"Add them to {stagingName} with `d365fo modify add-field` before building.");
                 staging = new { name = stagingName, path = stagingRes.Path, bytes = stagingRes.Bytes, leftOut = untyped };
+            }
+
+            // A public entity (it has a key) that no privilege grants fails the build; Visual
+            // Studio's wizard writes these two beside it.
+            var privileges = new List<object>();
+            if (keys.Count > 0 && !settings.NoPrivileges)
+            {
+                foreach (var (suffix, access) in new[] { ("View", "view"), ("Maintain", "maintain") })
+                {
+                    var privilegeName = settings.EntityName + suffix;
+                    var privilegePath = hasInstall && !hasOut
+                        ? GenerateInstaller.ResolveInstallPath(kind, Folders.SecurityPrivilege, privilegeName, settings.InstallTo!, out _)
+                        : GenerateInstaller.CompanionPath(res.Path, Folders.SecurityPrivilege, privilegeName);
+                    if (privilegePath is null)
+                        return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.WriteFailed,
+                            $"Wrote the entity but could not resolve where to put its privilege '{privilegeName}'."));
+                    var privilegeRes = GenerateInstaller.Write(gate,
+                        XppScaffolder.Privilege(privilegeName, null, null, dataEntity: settings.EntityName, dataEntityAccess: access),
+                        privilegePath, settings.Overwrite);
+                    privileges.Add(new { name = privilegeName, access, path = privilegeRes.Path });
+                }
+                stagingWarnings.Add($"Wrote privileges {settings.EntityName}View and {settings.EntityName}Maintain; add them to a duty " +
+                                    "or role (`d365fo generate duty --privilege …`) so users get the entity.");
             }
 
             return GenerateInstaller.Done(kind, gate, settings, new
@@ -166,6 +194,7 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
                 relations = relations.Select(r => new { r.Name, related = r.RelatedDataEntity, constraints = r.Constraints.Count }).ToList(),
                 computedFields = computed.Select(c => new { c.Name, c.Method, c.Edt }).ToList(),
                 stagingTable = staging,
+                privileges,
                 model = settings.InstallTo,
             }, stagingWarnings.Count > 0 ? stagingWarnings : null);
         }
@@ -531,7 +560,7 @@ public sealed class GenerateExtensionCommand : Command<GenerateExtensionCommand.
             // AxEdt*Extension subtype; for a table extension the same resolver picks the
             // concrete AxTableField* subtype per field. The other kinds ignore it.
             _ => XppScaffolder.Extension(axFolder["Ax".Length..^"Extension".Length], targetBase, suffix,
-                     typeResolver.Resolve, fieldSpecs),
+                     typeResolver.Resolve, fieldSpecs, typeResolver.EnumType),
             };
         }
         catch (ArgumentException ex)

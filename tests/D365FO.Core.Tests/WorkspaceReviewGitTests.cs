@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text.Json;
 using D365FO.Core.Analysis;
 using Xunit;
@@ -110,6 +110,82 @@ public sealed class WorkspaceReviewGitTests : IDisposable
 
         Assert.False(r.Ok);
         Assert.Equal("NOT_A_GIT_REPO", r.Error!.Code);
+    }
+
+    [GitFact]
+    public void Review_includes_untracked_objects_and_names_what_it_did_not_inspect()
+    {
+        CommitTable();
+        var newTable = TablePath.Replace("ContosoRentEquipmentTable", "ContosoNewTable");
+        File.WriteAllText(Path.Combine(_repo, newTable), UntypedTable.Replace("ContosoRentEquipmentTable", "ContosoNewTable"));
+        var newForm = "Metadata/ContosoExt/ContosoExt/AxForm/ContosoNewForm.xml";
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_repo, newForm))!);
+        File.WriteAllText(Path.Combine(_repo, newForm), "<AxForm><Name>ContosoNewForm</Name></AxForm>");
+
+        var data = Data(WorkspaceReview.Diff(_repo));
+
+        Assert.Equal(2, data.GetProperty("untrackedFiles").GetInt32());
+        Assert.Contains(Rules(data), rule => rule == "FIELD_WITHOUT_EDT");
+        Assert.Contains(data.GetProperty("notInspected").EnumerateArray(), f => f.GetString() == newForm);
+    }
+
+    [GitFact]
+    public void Verify_reads_a_visual_studio_shaped_project_kept_apart_from_the_model()
+    {
+        CommitTable();
+        var model = Path.GetDirectoryName(Path.GetDirectoryName(Path.Combine(_repo, TablePath)))!;
+        var classDir = Path.Combine(model, "AxClass");
+        Directory.CreateDirectory(classDir);
+        File.WriteAllText(Path.Combine(classDir, "ContosoNewClass.xml"), "<AxClass><Name>ContosoNewClass</Name></AxClass>");
+        File.WriteAllText(Path.Combine(classDir, "ContosoListed.xml"), "<AxClass><Name>ContosoListed</Name></AxClass>");
+        var project = Path.Combine(_root, "Projects", "Contoso.rnrproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(project)!);
+        File.WriteAllText(project,
+            "<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\"><PropertyGroup><Model>ContosoExt</Model></PropertyGroup>" +
+            "<ItemGroup><Folder Include=\"Classes\\\" /></ItemGroup>" +
+            "<ItemGroup><Content Include=\"AxClass\\ContosoListed\"><Link>Classes\\ContosoListed</Link></Content>" +
+            "<Content Include=\"AxClass\\ContosoGone\"><Link>Classes\\ContosoGone</Link></Content></ItemGroup></Project>");
+
+        var r = D365FO.Core.Journal.ProjectVerifier.Verify(model, null, Path.GetDirectoryName(project));
+
+        Assert.True(r.Ok, r.Error?.Message);
+        var issues = Data(r).GetProperty("issues").EnumerateArray()
+            .Select(i => (i.GetProperty("Object").GetString()!, i.GetProperty("Finding").GetString()!)).ToList();
+        // `Content Include="AxClass\X"` (no .xml, with its Link) lists X; the folder entry is not an object.
+        Assert.DoesNotContain(issues, i => i.Item1 == "ContosoListed");
+        Assert.Contains(("ContosoGone", "MISSING_FILE"), issues);
+        Assert.Contains(("ContosoNewClass", "UNREGISTERED"), issues);
+    }
+
+    /// <summary>
+    /// One project per ticket: <c>--changed</c> asks whether the ticket's project lists what the
+    /// ticket changed, so the committed table no project of this ticket lists is not reported.
+    /// </summary>
+    [GitFact]
+    public void Verify_changed_judges_only_the_objects_changed_in_git()
+    {
+        CommitTable();
+        var model = Path.GetDirectoryName(Path.GetDirectoryName(Path.Combine(_repo, TablePath)))!;
+        var classDir = Path.Combine(model, "AxClass");
+        Directory.CreateDirectory(classDir);
+        File.WriteAllText(Path.Combine(classDir, "ContosoNewClass.xml"), "<AxClass><Name>ContosoNewClass</Name></AxClass>");
+        File.WriteAllText(Path.Combine(classDir, "ContosoListed.xml"), "<AxClass><Name>ContosoListed</Name></AxClass>");
+        var project = Path.Combine(_root, "Projects", "Ticket", "Ticket.rnrproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(project)!);
+        File.WriteAllText(project,
+            "<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\"><PropertyGroup><Model>ContosoExt</Model></PropertyGroup>" +
+            "<ItemGroup><Content Include=\"AxClass\\ContosoListed\"><Link>Classes\\ContosoListed</Link></Content></ItemGroup></Project>");
+
+        var all = D365FO.Core.Journal.ProjectVerifier.Verify(model, null, Path.GetDirectoryName(project));
+        var changedOnly = D365FO.Core.Journal.ProjectVerifier.Verify(model, null, Path.GetDirectoryName(project), changedOnly: true);
+
+        Assert.True(changedOnly.Ok, changedOnly.Error?.Message);
+        static string[] Unregistered(ToolResult<object> r) => Data(r).GetProperty("issues").EnumerateArray()
+            .Where(i => i.GetProperty("Finding").GetString() == "UNREGISTERED")
+            .Select(i => i.GetProperty("Object").GetString()!).OrderBy(n => n).ToArray();
+        Assert.Contains("ContosoRentEquipmentTable", Unregistered(all));
+        Assert.Equal(["ContosoNewClass"], Unregistered(changedOnly));
+        Assert.Equal(2, Data(changedOnly).GetProperty("changedObjects").GetInt32());
     }
 
     private void CommitTable()

@@ -328,9 +328,10 @@ public static class XppModelBuild
     /// <param name="reason">Why the xppc route was chosen, for the payload.</param>
     /// <param name="xref">Also update the cross-reference database (<c>build --xref</c>), or null.</param>
     /// <param name="extraReferenceFolders">Further reference roots for xppc, see <see cref="XppcArgs"/>.</param>
+    /// <param name="formPatternCheck">Validate the built forms' patterns, as the Visual Studio build does and xppc does not.</param>
     public static ToolResult<object> Build(
         IReadOnlyList<Target> targets, string packagesRoot, bool incremental, string reason, XrefTarget? xref = null,
-        IReadOnlyList<string>? extraReferenceFolders = null)
+        IReadOnlyList<string>? extraReferenceFolders = null, bool formPatternCheck = true)
     {
         var xppc = BuildTooling.ResolvePackageBinTool("xppc.exe", packagesRoot);
         if (!xppc.Ok)
@@ -344,6 +345,7 @@ public static class XppModelBuild
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var models = new List<object>();
         var diagnostics = new List<XppcDiagnostic>();
+        string? lockedLog = null;
         var stale = false;
         var exit = 0;
         var tail = string.Empty;
@@ -396,7 +398,9 @@ public static class XppModelBuild
             }
             // Only this run's log: a compiler that rejected its arguments writes none, and the
             // previous build's log would then be reported as this build's result.
-            var log = xOut + "\n" + xErr + "\n" + ReadIfWrittenSince(Path.Combine(package, "BuildModelResult.log"), started);
+            var logPath = Path.Combine(package, "BuildModelResult.log");
+            var log = xOut + "\n" + xErr + "\n" + ReadIfWrittenSince(logPath, started);
+            lockedLog ??= LockedBy(log, logPath);
             var found = XppcDiagnostics.Parse(log).Distinct().ToList();
             diagnostics.AddRange(found);
             stale |= XppcDiagnostics.IndicatesStaleSymbols(log);
@@ -446,6 +450,38 @@ public static class XppModelBuild
 
         var errors = diagnostics.Where(d => d.Severity == "error").Select(Project).ToList();
         var warnings = diagnostics.Where(d => d.Severity == "warning").Select(Project).ToList();
+
+        // A failed build with no compiler error and a log another process holds did not compile and
+        // fail — it could not run. "0 errors" would read as a clean compile that failed for no reason.
+        // Checked before the form-pattern check, whose errors would otherwise hide it.
+        if (lockedLog is not null && exit != 0 && errors.Count == 0)
+        {
+            return ToolResult<object>.Fail(D365FoErrorCodes.BuildLogLocked,
+                $"The build could not write its log ({lockedLog}): another build — usually Visual Studio — is running on this package.",
+                "Wait for the other build to finish (or close the Visual Studio build), then run `d365fo build` again.");
+        }
+
+        // xppc does not run the Visual Studio build's form-pattern task, so a form VS rejects
+        // compiles here. Run the validator over what was built and report its errors. They are
+        // warnings unless D365FO_FORM_PATTERN_ENFORCE=true: the catalog only approximates
+        // Visual Studio's registry, and a model Visual Studio builds cleanly must not fail here.
+        var patternEnforced = PatternEnforced();
+        var patternErrors = formPatternCheck
+            ? targets.Take(models.Count).SelectMany(t => FormPatternErrors(t, patternEnforced ? "error" : "warning")).ToList()
+            : new List<object>();
+        if (patternErrors.Count > 0 && patternEnforced)
+        {
+            errors.AddRange(patternErrors);
+            if (exit == 0) exit = 1;
+            promoted.Add($"{patternErrors.Count} form-pattern error(s) ({D365FO.Core.Bridge.ObjectModifyEngine.FormPatternEnforceKey}=true): Visual Studio may fail this build although xppc compiled it.");
+        }
+        else if (patternErrors.Count > 0)
+        {
+            warnings.AddRange(patternErrors);
+            promoted.Add($"{patternErrors.Count} form-pattern finding(s) Visual Studio may reject (listed under warnings with rule FP…); " +
+                         $"set {D365FO.Core.Bridge.ObjectModifyEngine.FormPatternEnforceKey}=true to count them as build errors.");
+        }
+
         var payload = new
         {
             buildSucceeded = exit == 0,
@@ -468,6 +504,16 @@ public static class XppModelBuild
             errors,
             warnings,
             xppcDiagnostics = diagnostics.Count == 0 ? null : diagnostics.Select(Project).ToList(),
+            formPatternCheck = !formPatternCheck ? "skipped (--no-pattern-check)"
+                : patternEnforced ? "validated the built forms against their patterns; FP errors count as build errors (D365FO_FORM_PATTERN_ENFORCE=true)"
+                : "validated the built forms against their patterns; FP errors are reported as warnings",
+            // Said plainly, so a green xppc build is not read as a green Visual Studio build.
+            checksNotRun = new[]
+            {
+                "best practices (xppbp): `d365fo bp check`",
+                "database synchronization",
+                "Visual Studio build tasks other than the form-pattern check",
+            },
             staleSymbols = stale
                 ? "xppc reports stale symbols from a previous incremental build — build again without --incremental."
                 : null,
@@ -476,6 +522,65 @@ public static class XppModelBuild
 
         if (exit != 0) promoted.Insert(0, "build-failed");
         return ToolResult<object>.Success(payload, promoted.Count > 0 ? promoted : null);
+    }
+
+    /// <summary>
+    /// Form-pattern errors of the forms a build covers: those its project lists, else every form
+    /// of the model, reported with <paramref name="severity"/> (error when enforced, else warning).
+    /// </summary>
+    /// <param name="target">The built model.</param>
+    /// <param name="severity">"error" or "warning".</param>
+    internal static IEnumerable<object> FormPatternErrors(Target target, string severity = "error")
+    {
+        var formsDir = Path.Combine(target.MetadataRoot, target.Module, target.Model, "AxForm");
+        if (!Directory.Exists(formsDir)) yield break;
+
+        IEnumerable<string> files = Directory.EnumerateFiles(formsDir, "*.xml");
+        if (target.Project is { } project && D365FO.Core.Journal.RnrProjRegistry.IsProjectFile(project))
+        {
+            var listed = ProjectForms(project);
+            if (listed is not null)
+                files = files.Where(f => listed.Contains(Path.GetFileNameWithoutExtension(f)));
+        }
+
+        foreach (var file in files)
+        {
+            string xml;
+            try { xml = File.ReadAllText(file); }
+            catch (IOException) { continue; }
+            foreach (var v in D365FO.Core.FormPatterns.FormPatternValidator.ValidateXml(xml).Violations.Where(v => v.Severity == "error"))
+            {
+                yield return new
+                {
+                    severity,
+                    kind = "FormPattern",
+                    model = target.Model,
+                    @object = Path.GetFileNameWithoutExtension(file),
+                    member = v.Path,
+                    line = (int?)null,
+                    column = (int?)null,
+                    message = $"{v.Rule}: {v.Excerpt}",
+                    hint = v.Fix,
+                };
+            }
+        }
+    }
+
+    private static HashSet<string>? ProjectForms(string project)
+    {
+        try
+        {
+            var root = System.Xml.Linq.XDocument.Load(project).Root;
+            return root?.Descendants()
+                .Select(e => (string?)e.Attribute("Include"))
+                .Where(i => i is not null && i.Replace('/', '\\').StartsWith("AxForm\\", StringComparison.OrdinalIgnoreCase))
+                .Select(i => Path.GetFileNameWithoutExtension(i!.Replace('/', '\\').Split('\\')[^1]))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or System.Xml.XmlException)
+        {
+            return null;
+        }
     }
 
     private static object Project(XppcDiagnostic d) => new
@@ -514,9 +619,37 @@ public static class XppModelBuild
 
     private static string ReadOrEmpty(string path)
     {
-        try { return File.Exists(path) ? File.ReadAllText(path) : string.Empty; }
-        catch (IOException) { return string.Empty; }
+        try
+        {
+            if (!File.Exists(path)) return string.Empty;
+            // Read beside a writer: Visual Studio keeps the log open while it builds.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+        catch (IOException ex)
+        {
+            return LockMarker + ex.Message;
+        }
     }
+
+    private const string LockMarker = "d365fo: build log unreadable: ";
+
+    private static bool PatternEnforced()
+    {
+        try { return string.Equals(D365FoSettings.Resolve(D365FO.Core.Bridge.ObjectModifyEngine.FormPatternEnforceKey)?.Trim(), "true", StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
+    }
+
+    /// <summary>
+    /// The log file another process holds, when the compiler's output or the attempt to read the
+    /// log says so (a sharing violation: "being used by another process"); else null.
+    /// </summary>
+    internal static string? LockedBy(string log, string logPath)
+        => log.Contains("being used by another process", StringComparison.OrdinalIgnoreCase)
+           || log.Contains(LockMarker, StringComparison.Ordinal)
+            ? logPath
+            : null;
 
     private static string ReadIfWrittenSince(string path, DateTime utc) =>
         File.Exists(path) && File.GetLastWriteTimeUtc(path) >= utc.AddSeconds(-2) ? ReadOrEmpty(path) : string.Empty;

@@ -1,4 +1,4 @@
-using System.Linq;
+﻿using System.Linq;
 using System.Xml.Linq;
 using D365FO.Core.Scaffolding;
 using Xunit;
@@ -12,6 +12,19 @@ namespace D365FO.Core.Tests;
 /// </summary>
 public class XppScaffolderTests
 {
+    [Fact]
+    public void Class_declaration_carries_summary_attributes_and_members()
+    {
+        var doc = XppScaffolder.Class("ConHelper", null, true, "Posts Contoso journals.",
+            new[] { "SysObsolete('x', false)" }, new[] { "CustAccount account;", "int counter" });
+
+        var declaration = doc.Descendants("Declaration").Single().Value;
+        Assert.Equal(
+            "/// <summary>\n/// Posts Contoso journals.\n/// </summary>\n[SysObsolete('x', false)]\n" +
+            "public final class ConHelper\n{\n    CustAccount account;\n    int counter;\n}",
+            declaration);
+    }
+
     /// <summary>
     /// Found via the eval catalog (L2-event-handler-basic): the Declaration
     /// literal ended in "}}\n" (method-close + a stray extra class-close) instead
@@ -154,6 +167,16 @@ public class XppScaffolderExtensionTests
     /// the FORM, pointing away from the table that lost it; and a create path that cannot
     /// produce an index at all leaves no way back on an offline write.
     /// </summary>
+    [Fact]
+    public void Table_carries_its_class_declaration_right_after_Name()
+    {
+        var root = XppScaffolder.Table("ConShipDays").Root!;
+
+        Assert.Equal("SourceCode", root.Elements().ElementAt(1).Name.LocalName);
+        Assert.Equal("public class ConShipDays extends common\n{\n}\n",
+            root.Element("SourceCode")!.Element("Declaration")!.Value);
+    }
+
     [Fact]
     public void Table_honours_caller_field_groups_and_indexes()
     {

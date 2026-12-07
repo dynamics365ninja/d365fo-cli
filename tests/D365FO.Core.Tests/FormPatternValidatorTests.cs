@@ -1,4 +1,4 @@
-using D365FO.Core.FormPatterns;
+﻿using D365FO.Core.FormPatterns;
 using D365FO.Core.Scaffolding;
 using Xunit;
 
@@ -74,6 +74,26 @@ public class FormPatternValidatorTests
         Assert.Null(FormPatternCatalog.ResolveExact("Simple List"));   // free text is not a serialized name
     }
 
+    [Fact]
+    public void A_custom_sub_pattern_is_a_warning_as_in_visual_studio()
+    {
+        var xml = XppScaffolder.Form("FmToc", "FmVehicle", FormPattern.TableOfContents, "@X",
+            gridFields: new[] { "VIN" }, sections: new[] { new FormSectionSpec("TabPageGeneral", "General") });
+        var doc = System.Xml.Linq.XDocument.Parse(xml);
+        var group = doc.Descendants().First(e => (string?)e.Element("Name") == "TabPageGeneralFieldsGroup");
+        group.Add(new System.Xml.Linq.XElement("Pattern", "Custom"));
+
+        var violations = FormPatternValidator.ValidateXml(doc.ToString()).Violations;
+
+        var custom = Assert.Single(violations, v => v.Rule == "FP001");
+        Assert.Equal("warning", custom.Severity);
+        Assert.Contains("BPWarningFormDesignOrControlsWithCustomPattern", custom.Excerpt);
+    }
+
+    [Fact]
+    public void ToolbarList_1_2_is_a_catalog_version()
+        => Assert.Contains("1.2", FormPatternCatalog.ResolveSubPattern("ToolbarList")!.Versions);
+
     // ── Validator rules ──────────────────────────────────────────────────────
 
     private static string Form(string design, int dataSources = 1, string name = "TestForm")
@@ -133,6 +153,140 @@ public class FormPatternValidatorTests
 """));
         Assert.Contains(report.Violations, v => v.Rule == "FP001" && v.Severity == "error");
     }
+
+    // ── Shapes Visual Studio builds cleanly (VM: FAB model build) ───────────
+
+    private static IReadOnlyList<FormPatternViolation> Errors(string design)
+        => FormPatternValidator.ValidateXml(Form(design)).Violations.Where(v => v.Severity == "error").ToList();
+
+    // VM, xppc / VS build of fresh TOC forms with one control added to the page each: every one
+    // failed with "Control '…/TabPageA' has child 'X' which is not allowed at its current location
+    // by pattern 'Table of Contents'", and the FieldsFieldGroups group also with "Property
+    // 'ColumnsMode' … must have value 'Fill' per pattern 'Fields and Field Groups'".
+    private static (System.Xml.Linq.XDocument Doc, System.Xml.Linq.XElement Page) TocPage()
+    {
+        var doc = System.Xml.Linq.XDocument.Parse(XppScaffolder.Form("ZZTCheckToc", "CustTable", FormPattern.TableOfContents, "@X",
+            gridFields: new[] { "AccountNum" }, sections: new[] { new FormSectionSpec("TabPageA", "@SYS1") }));
+        return (doc, doc.Descendants("AxFormControl").First(e => (string?)e.Element("Name") == "TabPageA").Element("Controls")!);
+    }
+
+    private static System.Xml.Linq.XElement Control(string type, string name, params (string Name, string Value)[] props) => new("AxFormControl",
+        new System.Xml.Linq.XAttribute(System.Xml.Linq.XNamespace.Get("http://www.w3.org/2001/XMLSchema-instance") + "type", type),
+        new System.Xml.Linq.XElement("Name", name),
+        props.Select(p => new System.Xml.Linq.XElement(p.Name, p.Value)));
+
+    [Fact]
+    public void A_scaffolded_toc_page_is_clean()
+        => Assert.DoesNotContain(FormPatternValidator.ValidateXml(TocPage().Doc.ToString()).Violations, v => v.Severity == "error");
+
+    [Theory]
+    [InlineData("AxFormGridControl", "ZZTOnlyGrid")]
+    [InlineData("AxFormGroupControl", "ZZTOnlyGroup")]
+    public void A_toc_page_takes_its_title_group_and_one_body_and_nothing_else(string type, string name)
+    {
+        var (doc, page) = TocPage();
+        page.Add(Control(type, name));
+
+        var error = Assert.Single(FormPatternValidator.ValidateXml(doc.ToString()).Violations, v => v.Severity == "error");
+        Assert.Equal("FP004", error.Rule);
+        Assert.EndsWith($"[{name}]", error.Path);
+    }
+
+    [Fact]
+    public void A_fields_and_field_groups_container_needs_columns_mode_fill()
+    {
+        var (doc, page) = TocPage();
+        var body = page.Elements("AxFormControl").Single(e => (string?)e.Element("Name") == "TabPageAFieldsGroup");
+        body.Element("Name")!.AddAfterSelf(new System.Xml.Linq.XElement("Pattern", "FieldsFieldGroups"), new System.Xml.Linq.XElement("PatternVersion", "1.1"));
+
+        var fp011 = Assert.Single(FormPatternValidator.ValidateXml(doc.ToString()).Violations, v => v.Rule == "FP011");
+        Assert.Equal("error", fp011.Severity);
+        Assert.Contains("ColumnsMode", fp011.Excerpt);
+
+        var repaired = FormPatternRepairer.Repair(doc.ToString(), null);
+        Assert.DoesNotContain(repaired.After.Violations, v => v.Rule == "FP011");
+    }
+
+    [Fact]
+    public void A_toc_page_without_its_title_group_reports_the_title_missing_not_the_body_malformed()
+    {
+        var (doc, page) = TocPage();
+        page.Elements("AxFormControl").Single(e => (string?)e.Element("Name") == "TabPageATitleGroup").Remove();
+
+        var error = Assert.Single(FormPatternValidator.ValidateXml(doc.ToString()).Violations, v => v.Severity == "error");
+        Assert.Equal("FP003", error.Rule);
+        Assert.Contains("TOCPageTitleGroup", error.Excerpt);
+    }
+
+    [Fact]
+    public void A_pattern_in_the_registry_but_not_the_catalog_is_a_warning()
+    {
+        var report = FormPatternValidator.ValidateXml(Form("""
+    <Pattern>SimpleDetails-FastTabsContainer</Pattern>
+    <PatternVersion>1.1</PatternVersion>
+    <Controls />
+"""));
+        var fp001 = Assert.Single(report.Violations, v => v.Rule == "FP001");
+        Assert.Equal("warning", fp001.Severity);
+        Assert.False(report.HasErrors);
+    }
+
+    [Fact]
+    public void A_guid_field_is_allowed_in_fields_and_field_groups()
+        => Assert.Empty(Errors("""
+    <Controls>
+      <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>Body</Name><Pattern>FieldsFieldGroups</Pattern><PatternVersion>1.1</PatternVersion><ColumnsMode>Fill</ColumnsMode>
+        <Controls>
+          <AxFormControl xmlns="" i:type="AxFormGuidControl"><Name>RecGuid</Name></AxFormControl>
+        </Controls>
+      </AxFormControl>
+    </Controls>
+"""));
+
+    [Fact]
+    public void A_field_group_is_allowed_beside_a_dimension_entry_control()
+        => Assert.Empty(Errors("""
+    <Controls>
+      <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>Dims</Name><Pattern>DimensionEntryControl</Pattern><PatternVersion>1.0</PatternVersion>
+        <Controls>
+          <AxFormControl xmlns="" i:type="AxFormControl"><Name>DimensionEntryControl</Name></AxFormControl>
+          <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>Below</Name></AxFormControl>
+        </Controls>
+      </AxFormControl>
+    </Controls>
+"""));
+
+    [Fact]
+    public void A_dialog_may_have_an_action_pane_and_a_custom_body()
+        => Assert.Empty(Errors("""
+    <Pattern>Dialog</Pattern>
+    <PatternVersion>1.2</PatternVersion>
+    <Style>Dialog</Style>
+    <Controls>
+      <AxFormControl xmlns="" i:type="AxFormActionPaneControl"><Name>ActionPane</Name></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>DialogBody</Name><Pattern>Custom</Pattern></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormButtonGroupControl"><Name>ButtonGroup</Name>
+        <Controls>
+          <AxFormControl xmlns="" i:type="AxFormCommandButtonControl"><Name>OkButton</Name><Command>OK</Command></AxFormControl>
+          <AxFormControl xmlns="" i:type="AxFormCommandButtonControl"><Name>CancelButton</Name><Command>Cancel</Command></AxFormControl>
+        </Controls>
+      </AxFormControl>
+    </Controls>
+"""));
+
+    [Fact]
+    public void Task_parent_child_in_registry_order_is_not_out_of_order()
+        => Assert.DoesNotContain(Errors("""
+    <Pattern>TaskParentChild</Pattern>
+    <PatternVersion>1.1</PatternVersion>
+    <Controls>
+      <AxFormControl xmlns="" i:type="AxFormActionPaneControl"><Name>ActionPane</Name></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>CustomFilters</Name></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormTabControl"><Name>ParentTab</Name></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>Splitter</Name></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormTabControl"><Name>ChildTab</Name></AxFormControl>
+    </Controls>
+"""), v => v.Rule == "FP005");
 
     [Fact]
     public void FP002_unknown_version_is_error_newer_version_is_warning()

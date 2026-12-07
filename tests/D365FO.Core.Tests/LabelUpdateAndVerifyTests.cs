@@ -1,4 +1,4 @@
-using D365FO.Core.Journal;
+﻿using D365FO.Core.Journal;
 using D365FO.Core.Labels;
 using Xunit;
 
@@ -102,6 +102,20 @@ public class LabelUpdateAndVerifyTests : IDisposable
 
         Assert.Equal(1, count);
         Assert.Equal("UNREGISTERED", findings[0]);
+    }
+
+    [Fact]
+    public void A_visual_studio_shaped_project_beside_the_model_is_read_as_visual_studio_writes_it()
+    {
+        var model = Model(("AxTable", "ConFleetVehicle"));
+        File.WriteAllText(Path.Combine(model, "ConFleet.rnrproj"),
+            "<Project><ItemGroup><Folder Include=\"Tables\\\" /></ItemGroup>" +
+            "<ItemGroup><Content Include=\"AxTable\\ConFleetVehicle\"><Link>Tables\\ConFleetVehicle</Link></Content>" +
+            "<Content Include=\"AxLabelFile\\LabelResources\\en-US\\ConFleet.en-US.label.txt\" /></ItemGroup></Project>");
+
+        var (count, _) = Issues(ProjectVerifier.Verify(model));
+
+        Assert.Equal(0, count);
     }
 
     [Fact]

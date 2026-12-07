@@ -32,6 +32,14 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         [System.ComponentModel.Description("Findings listed per category (0 = all, the default). Each section still counts every finding. SARIF output is never cut.")]
         public int Limit { get; init; }
 
+        [CommandOption("--object <NAME>")]
+        [System.ComponentModel.Description("Repeatable. Only findings on these objects (a method finding Class::method belongs to Class).")]
+        public string[] Objects { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--changed")]
+        [System.ComponentModel.Description("Only findings on objects of --model changed against HEAD or untracked, per git.")]
+        public bool Changed { get; init; }
+
         [CommandOption("--format <FMT>")]
         [System.ComponentModel.Description("Output shape: default envelope (json|table|raw) or 'sarif' for SARIF 2.1.0 (CI-friendly).")]
         public string? Format { get; init; }
@@ -55,8 +63,33 @@ public sealed class LintCommand : Command<LintCommand.Settings>
             onlyCustom = false;
         }
 
+        if (settings.Changed && model is null)
+        {
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "--changed needs --model: it reads the changed files of that model's folder."));
+        }
+
+        var objects = settings.Objects.ToList();
+        if (settings.Changed)
+        {
+            var (changed, error) = LintRules.ChangedObjects(repo, model!);
+            if (changed is null)
+            {
+                return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.GitFailed,
+                    $"--changed could not list the changed objects: {error}."));
+            }
+            if (changed.Count == 0)
+            {
+                return RenderHelpers.Render(kind, ToolResult<object>.Success(new
+                {
+                    onlyCustomModels = onlyCustom, model, categories = run, totalFindings = 0, sections = Array.Empty<object>(),
+                }, new[] { $"No changed objects in {model}; nothing to lint." }));
+            }
+            objects.AddRange(changed);
+        }
+
         var warnings = new List<string>();
-        var hitsByCat = LintRules.Run(repo, run, onlyCustom, warnings, model);
+        var hitsByCat = LintRules.Filter(LintRules.Run(repo, run, onlyCustom, warnings, model), null, objects);
 
         // SARIF 2.1.0 short-circuits the normal envelope: tooling (e.g. GitHub Code Scanning,
         // VS Code SARIF viewer) expects a raw SARIF document on stdout.
@@ -84,6 +117,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         {
             onlyCustomModels = onlyCustom,
             model,
+            objects = objects.Count > 0 ? objects : null,
             categories = run,
             totalFindings = total,
             sections,
@@ -131,7 +165,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         ["public-instance-field"] = ("note", "PublicInstanceField",
             "Public instance fields violate encapsulation. Use private/protected fields with accessor methods."),
         ["cache-lookup-mismatch"] = ("note", "CacheLookupSet",
-            "Table has a non-default CacheLookup setting. Verify it is appropriate for the table's usage pattern."),
+            "CacheLookup does not fit the table's TableGroup (EntireTable on a table that is written often). Use Found, or NotInTTS for transaction tables."),
         ["missing-delete-action"] = ("warning", "MissingDeleteAction",
             "Table relation without a delete action may leave orphaned records. Add a delete action (Cascade/Restricted/Cascade+Restricted)."),
         ["no-alternate-key"] = ("note", "UniqueIndexWithoutAlternateKey",

@@ -155,6 +155,22 @@ public sealed class ProjectVerifierProjectsTests : IDisposable
         Assert.Equal(2, Prop<int>(result.Data!, "registeredItems"));
     }
 
+    /// <summary>
+    /// Visual Studio adds the model's label file to every project that edits labels; a repository
+    /// with one project per ticket listed FAB_en-US in ~250 projects (VM, after the merge of main).
+    /// </summary>
+    [Fact]
+    public void A_label_file_in_several_projects_is_not_reported_but_a_shared_object_is()
+    {
+        Objects(@"AxLabelFile\ConFleet_en-US", @"AxTable\ConFleetShared");
+        Project("Ticket1", VsProject("ConFleet", [@"AxLabelFile\ConFleet_en-US", @"AxTable\ConFleetShared"]));
+        Project("Ticket2", VsProject("ConFleet", [@"AxLabelFile\ConFleet_en-US", @"AxTable\ConFleetShared"]));
+
+        var issue = Assert.Single(Issues(ProjectVerifier.Verify(_model, projects: _projects)));
+
+        Assert.Equal(("ConFleetShared", "IN_SEVERAL_PROJECTS"), (issue.Object, issue.Finding));
+    }
+
     [Fact]
     public void No_project_of_the_model_is_refused_with_the_models_that_were_found()
     {

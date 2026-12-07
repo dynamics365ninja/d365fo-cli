@@ -22,21 +22,39 @@ public static class WorkspaceReview
         var failure = TryListChangedFiles(repoPath, baseRev, headRev, includeUntracked: false,
             fromMergeBase: false, out var repo, out var changed, out _);
         if (failure is not null) return failure;
+
+        // Against the working tree, a new object nobody has `git add`ed yet is as much a change
+        // as an edited one — and an agent's new objects usually are exactly that.
+        var untracked = new List<string>();
+        if (string.IsNullOrEmpty(headRev))
+        {
+            if (TryListChangedFiles(repoPath, baseRev, null, includeUntracked: true,
+                    fromMergeBase: false, out _, out var withUntracked, out _) is { } untrackedFailure)
+                return untrackedFailure;
+            untracked = withUntracked.Where(f => !changed.Contains(f, StringComparer.Ordinal)).ToList();
+            changed.AddRange(untracked);
+        }
+
         var violations = new List<object>();
+        var skipped = new List<string>();
 
         foreach (var rel in changed)
         {
-            if (!rel.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) &&
-                !rel.EndsWith(".xpp", StringComparison.OrdinalIgnoreCase)) continue;
             var full = Path.Combine(repo, rel);
-            if (!File.Exists(full)) continue;
+            var table = rel.Contains("/AxTable/", StringComparison.Ordinal);
+            var cls = rel.Contains("/AxClass/", StringComparison.Ordinal);
+            if (!(table || cls) || !rel.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+            {
+                skipped.Add(rel);
+                continue;
+            }
 
             string text;
-            try { text = File.ReadAllText(full); } catch { continue; }
+            try { text = File.ReadAllText(full); } catch { skipped.Add(rel); continue; }
 
-            if (rel.Contains("/AxTable/", StringComparison.Ordinal))
+            if (table)
                 InspectTableXml(rel, text, violations);
-            if (rel.Contains("/AxClass/", StringComparison.Ordinal))
+            if (cls)
                 InspectClassXml(rel, text, violations);
         }
 
@@ -46,8 +64,12 @@ public static class WorkspaceReview
             baseRev,
             headRev,
             changedFiles = changed.Count,
+            untrackedFiles = untracked.Count,
             violationCount = violations.Count,
             violations,
+            // The rules read AxTable and AxClass XML only; everything else changed is named, so
+            // "no violations" is not read as "every change was reviewed".
+            notInspected = skipped.Count > 0 ? skipped : null,
         });
     }
 
@@ -198,6 +220,33 @@ public static class WorkspaceReview
                 severity = "info",
                 message = "Dynamic Query construction detected; ensure security checks are in place.",
             });
+        }
+    }
+
+    /// <summary>
+    /// Files under <paramref name="path"/> that differ from HEAD or are untracked (ignored files
+    /// excluded), as <paramref name="path"/> joined with what git reports relative to it — so they
+    /// compare with paths built from the same spelling (git resolves symlinks such as macOS's
+    /// /var → /private/var, the caller's path may not). Null with the reason when git cannot answer.
+    /// </summary>
+    public static (IReadOnlyList<string>? Files, string? Error) ChangedFiles(string path)
+    {
+        try
+        {
+            var diff = RunGit(new[] { "-C", path, "--no-pager", "diff", "--name-only", "--relative", "HEAD", "--", "." });
+            if (diff.Exit != 0) return (null, "git diff failed: " + diff.StdErr.Trim());
+            var untracked = RunGit(new[] { "-C", path, "ls-files", "--others", "--exclude-standard", "--", "." });
+            if (untracked.Exit != 0) return (null, "git ls-files failed: " + untracked.StdErr.Trim());
+
+            return ((diff.StdOut + "\n" + untracked.StdOut)
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(rel => Path.GetFullPath(Path.Combine(path, rel)))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList(), null);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return (null, "git could not be started.");
         }
     }
 

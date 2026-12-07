@@ -70,7 +70,7 @@ whether it is taught and proven.
 
 | Subcommand | Emits | K | E | Topics | Cases |
 |---|---|:-:|:-:|---|---|
-| `generate table` | AxTable | ✅ | ✅ | `label-translation`, `performance-and-caching`, `table-scaffolding`, `xpp-best-practice-rules` | `L1-table-basic`, `L1-table-tempdb` |
+| `generate table` | AxTable | ✅ | ✅ | `form-pattern-scaffolding`, `label-translation`, `performance-and-caching`, `table-scaffolding`, `xpp-best-practice-rules` | `L1-table-basic`, `L1-table-tempdb` |
 | `generate table-relation` | AxTable | ✅ | ✅ | `table-scaffolding` | `L2-table-relation-migrated` |
 | `generate find-methods` | AxTable | ✅ | ✅ | `table-scaffolding` | `L2-find-methods-basic` |
 | `generate class` | AxClass | ✅ | ✅ | `x++-class-authoring` | `L1-class-basic` |

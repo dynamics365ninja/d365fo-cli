@@ -80,6 +80,14 @@ public sealed class NodeSpec
 
     /// <summary>Children allowed beyond the spec'd ones (default Any — anti-false-positive posture).</summary>
     public ExtraChildren Extra { get; init; } = ExtraChildren.Any;
+
+    /// <summary>
+    /// A second control this slot's types match, beside the one it holds, is not allowed even
+    /// where extras are. Visual Studio's registry rule for a part counted 1 or 0..1: a TOC page
+    /// takes its one body group and rejects another ("has child 'X' … not allowed"), while a Grid,
+    /// which no part names, passes.
+    /// </summary>
+    public bool Bounded { get; init; }
 }
 
 /// <summary>Spec of a top-level form pattern (declared on Design).</summary>
@@ -159,6 +167,12 @@ public sealed class SubPatternSpec
 
     /// <summary>Children allowed beyond Root (default Any).</summary>
     public ExtraChildren ExtraRoot { get; init; } = ExtraChildren.Any;
+
+    /// <summary>
+    /// Properties the container must carry, absent counting as wrong: Visual Studio's
+    /// "Property 'ColumnsMode' … must have value 'Fill' per pattern 'Fields and Field Groups'".
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? RequiredProperties { get; init; }
 
     public IReadOnlyList<string>? Notes { get; init; }
 }

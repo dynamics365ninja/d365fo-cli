@@ -66,13 +66,23 @@ public static class BatchStepParser
             if (!ObjectModifyEngine.TryParseOperation(name, out var operation))
                 throw new InvalidOperationException($"step {index}: unknown operation \"{name}\"");
 
+            // A key nothing reads used to be dropped in silence: `properties` on add-control was
+            // accepted by --dry-run and never written.
+            var unknown = element.EnumerateObject().Select(p => p.Name).Where(k => !KnownKeys.Contains(k)).ToList();
+            if (unknown.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"step {index}: unknown key(s) {string.Join(", ", unknown.Select(k => $"\"{k}\""))}; " +
+                    $"a step takes: {string.Join(", ", KnownKeys.Order(StringComparer.Ordinal))}");
+            }
+
             steps.Add(new ObjectModifyEngine.ModifyRequest
             {
                 Operation = operation,
                 Kind = Str(element, "kind") ?? kind,
                 ObjectName = Str(element, "object") ?? Str(element, "objectName") ?? objectName,
                 Model = Str(element, "model") ?? model,
-                Member = Str(element, "member") ?? Str(element, "name") ?? "",
+                Member = Str(element, "member") ?? Str(element, "name") ?? Str(element, "control") ?? "",
                 Value = Str(element, "value"),
                 Type = Str(element, "type") ?? Str(element, "edt"),
                 Label = Str(element, "label"),
@@ -98,6 +108,7 @@ public static class BatchStepParser
                 RangeValue = Str(element, "rangeValue") ?? Str(element, "value"),
                 EntryPointType = Str(element, "entryPointType") ?? Str(element, "type"),
                 Access = Str(element, "access"),
+                Properties = Properties(element, index),
             });
         }
         return steps;
@@ -115,6 +126,35 @@ public static class BatchStepParser
         array.ValueKind == JsonValueKind.Array
         && array.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.Object
                                            && (Str(e, "object") is not null || Str(e, "objectName") is not null));
+
+    /// <summary>Every key a step may carry; anything else is refused.</summary>
+    private static readonly IReadOnlySet<string> KnownKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "operation", "op", "kind", "object", "objectName", "model", "member", "name", "control", "value",
+        "type", "edt", "label", "mandatory", "noEdit", "noEditOnCreate", "property", "parent", "dataSource",
+        "dataField", "dataMethod", "table", "joinSource", "linkType", "fields", "relatedTable", "relatedField",
+        "action", "deleteAction", "allowDuplicates", "alternateKey", "newName", "dataSourceName", "rangeValue",
+        "entryPointType", "access", "properties",
+    };
+
+    /// <summary><c>"properties": {"Caption": "@X", "Style": "Default"}</c>, values as strings.</summary>
+    private static IReadOnlyDictionary<string, string>? Properties(JsonElement element, int index)
+    {
+        if (!element.TryGetProperty("properties", out var value)) return null;
+        if (value.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException($"step {index}: \"properties\" must be an object of name/value pairs");
+        return value.EnumerateObject().ToDictionary(
+            p => p.Name,
+            p => p.Value.ValueKind switch
+            {
+                JsonValueKind.String => p.Value.GetString()!,
+                JsonValueKind.True => "Yes",
+                JsonValueKind.False => "No",
+                JsonValueKind.Number => p.Value.GetRawText(),
+                _ => throw new InvalidOperationException($"step {index}: property \"{p.Name}\" must be a string, number or boolean"),
+            },
+            StringComparer.OrdinalIgnoreCase);
+    }
 
     private static string? Str(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String

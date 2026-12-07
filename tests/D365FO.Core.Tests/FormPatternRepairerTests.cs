@@ -1,4 +1,4 @@
-using System.Xml.Linq;
+﻿using System.Xml.Linq;
 using D365FO.Core.FormPatterns;
 using D365FO.Core.Scaffolding;
 using Xunit;
@@ -31,6 +31,48 @@ public class FormPatternRepairerTests
                 ?.EndsWith(typeSuffix, StringComparison.Ordinal) == true);
         victim.Remove();
         return doc.ToString();
+    }
+
+    private static string TocWithTwoBrokenPages()
+    {
+        var doc = XDocument.Parse(XppScaffolder.Form("FmToc", "FmVehicle", FormPattern.TableOfContents, "@X",
+            gridFields: new[] { "VIN" },
+            sections: new[] { new FormSectionSpec("TabPageGeneral", "General"), new FormSectionSpec("TabPageOther", "Other") }));
+        foreach (var name in new[] { "TabPageGeneralTitleGroup", "TabPageOtherTitleGroup" })
+            doc.Descendants().First(e => e.Name.LocalName == "AxFormControl" && (string?)e.Element("Name") == name).Remove();
+        return doc.ToString();
+    }
+
+    [Fact]
+    public void A_repair_scoped_to_one_control_changes_nothing_outside_it()
+    {
+        var broken = TocWithTwoBrokenPages();
+        var otherBefore = XDocument.Parse(broken).Descendants().First(e => (string?)e.Element("Name") == "TabPageOther").ToString();
+        var designBefore = XDocument.Parse(broken).Root!.Elements().First(e => e.Name.LocalName == "Design").Elements()
+            .Where(e => e.Name.LocalName != "Controls").Select(e => e.ToString()).ToList();
+
+        var result = FormPatternRepairer.Repair(broken, null, "TabPageGeneral");
+
+        Assert.NotEmpty(result.Changes);
+        Assert.All(result.Changes, c => Assert.Contains("[TabPageGeneral]", c.Path));
+        var after = XDocument.Parse(result.Xml);
+        Assert.Equal(otherBefore, after.Descendants().First(e => (string?)e.Element("Name") == "TabPageOther").ToString());
+        Assert.Equal(designBefore, after.Root!.Elements().First(e => e.Name.LocalName == "Design").Elements()
+            .Where(e => e.Name.LocalName != "Controls").Select(e => e.ToString()).ToList());
+        Assert.DoesNotContain(result.After.Violations, v => v.Severity == "error" && v.Path.Contains("[TabPageGeneral]"));
+        Assert.Contains(result.After.Violations, v => v.Severity == "error" && v.Path.Contains("[TabPageOther]"));
+    }
+
+    [Fact]
+    public void A_repair_scoped_to_a_control_the_form_lacks_changes_nothing()
+    {
+        var broken = TocWithTwoBrokenPages();
+
+        var result = FormPatternRepairer.Repair(broken, null, "NoSuchControl");
+
+        Assert.False(result.Changed);
+        Assert.Equal(broken, result.Xml);
+        Assert.Contains(result.Skipped, s => s.Detail.Contains("NoSuchControl"));
     }
 
     [Fact]

@@ -443,7 +443,7 @@ public static class ToolCatalog
             "xpp | xml-table | xml-report | xml-any, auto-detected when omitted.\n" +
             "• references — every identifier in the code must exist in the index; the anti-hallucination gate. " +
             "Requires an index.\n" +
-            "• form-pattern — structural AxForm pattern rules FP001-FP010, the same gate generate_object(form) enforces.\n" +
+            "• form-pattern — structural AxForm pattern rules FP001-FP011, the same gate generate_object(form) enforces.\n" +
             "• metadata-shape — judges AOT XML against the serialization contract the AOT reader is generated from. " +
             "Inside the document: XML007 (a member the type does not declare, silently dropped on read), XML008 " +
             "(a value outside its enum, which stops the read outright) and XML015 (an AxTable OperationalDomain " +
@@ -531,11 +531,12 @@ public static class ToolCatalog
         new Descriptor("object_patterns", ToolEffect.Read,
             "Pattern catalog + structural validator, selected by `domain` (default form). " +
             "`domain=form`: spec (catalog spec for a pattern/sub-pattern — versions, when-to-use, reference forms, " +
-            "lifecycle; omit `name` to list all) · validate (structural validator FP001-FP010 over complete AxForm " +
+            "lifecycle; omit `name` to list all) · validate (structural validator FP001-FP011 over complete AxForm " +
             "`xml` — the same gate `generate_object(objectType=form)` enforces before writing) · " +
             "repair (apply the deterministic fixes for those violations — missing required controls, control order, " +
             "PatternVersion, pattern-default properties, unambiguous sub-patterns — and return the repaired `xml` " +
-            "plus what it refused to change; pass `name` to adopt an unpatterned form into a pattern) · " +
+            "plus what it refused to change; pass `name` to adopt an unpatterned form into a pattern, `control` to " +
+            "repair only that control's subtree and leave the rest of the form untouched) · " +
             "analyze (mine the INDEXED forms rather than the catalog: no filter returns the pattern histogram, " +
             "`pattern`/`table` filter it, `similarTo` returns the peers of one form — the reference forms worth " +
             "cloning). " +
@@ -549,13 +550,13 @@ public static class ToolCatalog
             Schema(("domain", "string", false), ("action", "string", true), ("name", "string", false),
                    ("xml", "string", false), ("pattern", "string", false), ("table", "string", false),
                    ("similarTo", "string", false), ("model", "string", false), ("framework", "string", false),
-                   ("limit", "integer", false)),
+                   ("limit", "integer", false), ("control", "string", false)),
             (h, p) => StrOr(p, "domain", "form").ToLowerInvariant() switch
             {
                 "form" => StrOr(p, "action", "spec").ToLowerInvariant() switch
                 {
                     "validate" => h.ValidateFormPattern(Str(p, "xml")),
-                    "repair"   => h.RepairFormPattern(Str(p, "xml"), StrOrNull(p, "name")),
+                    "repair"   => h.RepairFormPattern(Str(p, "xml"), StrOrNull(p, "name"), StrOrNull(p, "control")),
                     "analyze"  => h.AnalyzeFormPatterns(StrOrNull(p, "pattern"), StrOrNull(p, "table"),
                                     StrOrNull(p, "similarTo"), StrOrNull(p, "model"), Int(p, "limit", 50)),
                     _          => h.GetFormPatternSpec(StrOrNull(p, "name")),
@@ -590,8 +591,12 @@ public static class ToolCatalog
             + "identifier cannot be proved. Two families share this one tool:\n" +
             "• WRITE to disk (requires `installTo` model name — resolves the path from the configured packages " +
             "paths — or `out` explicit path): table (pattern-aware, `fields` \"<name>:<edt>[:mandatory]\", " +
-            "`pattern` main|transaction|parameter|group|reference|miscellaneous) · class (`extends`, `nonFinal`) · " +
-            "coc (`target` + `methods`, writes <target>_Extension) · form (`table`, `pattern` SimpleList|" +
+            "`pattern` main|transaction|parameter|group|reference|miscellaneous) · class (`extends`, `nonFinal`, `summary` doc comment, `attributes`, `members` member variables) · " +
+            "coc (`target` + `methods`; each wrapper copies the target's declaration, and a target that is internal, " +
+            "private, Hookable/Wrappable(false) or unreadable is refused; `name` or `suffix` names the class " +
+            "<target>_<suffix>_Class_Extension, default <target>_Extension; `allowStub` writes an unchecked stub " +
+            "when the declaration cannot be read; `targetKind` class|table|form|data-entity|view|map, default detected — " +
+            "a class or table wins over a same-named form) · form (`table`, `pattern` SimpleList|" +
             "SimpleListDetails|DetailsMaster|DetailsTransaction|Dialog|TableOfContents|Lookup|ListPage|Workspace, " +
             "`caption`, `fields`, `linesTable`).\n" +
             "• XML-only, no file written (cloud/Linux friendly): edt (`extends`, `label`, `size`) · enum (`label`, " +
@@ -637,8 +642,9 @@ public static class ToolCatalog
             "\"<field>:<group>:<measure>:<edt>\", `dimensions` \"<field>:<group>:<dimension>:<attribute>:<edt>\").",
             Schema(("objectType", "string", true), ("name", "string", false), ("label", "string", false),
                    ("fields", "array", false), ("pattern", "string", false),
-                   ("extends", "string", false), ("nonFinal", "boolean", false),
-                   ("target", "string", false), ("methods", "array", false),
+                   ("extends", "string", false), ("nonFinal", "boolean", false), ("summary", "string", false),
+                   ("attributes", "array", false), ("members", "array", false),
+                   ("target", "string", false), ("methods", "array", false), ("allowStub", "boolean", false), ("targetKind", "string", false),
                    ("table", "string", false), ("caption", "string", false), ("linesTable", "string", false),
                    ("size", "integer", false), ("values", "array", false),
                    ("rootTable", "string", false), ("executionMode", "string", false),
@@ -690,10 +696,12 @@ public static class ToolCatalog
                 // Write-to-disk objectTypes.
                 "class" => h.GenerateClass(Str(p, "name"), StrOrNull(p, "extends"), Bool(p, "nonFinal"),
                             StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"),
-                            StrOrNull(p, "groundingToken")),
+                            StrOrNull(p, "groundingToken"), StrOrNull(p, "summary"),
+                            StrArray(p, "attributes"), StrArray(p, "members")),
                 "coc"   => h.GenerateCoc(Str(p, "target"), StrArray(p, "methods") ?? Array.Empty<string>(),
                             StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"),
-                            StrOrNull(p, "groundingToken")),
+                            StrOrNull(p, "groundingToken"), StrOrNull(p, "name"), StrOrNull(p, "suffix"),
+                            Bool(p, "allowStub"), StrOrNull(p, "targetKind")),
                 "form"  => h.GenerateForm(Str(p, "name"), StrOrNull(p, "table"), StrOrNull(p, "pattern"),
                             StrOrNull(p, "caption"), StrArray(p, "fields"), StrOrNull(p, "linesTable"),
                             StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"),
@@ -795,16 +803,31 @@ public static class ToolCatalog
             "signature included, which must declare exactly one method named `method`. " +
             "`add=true` instead ADDS a new method (`d365fo modify add-method`) to a class/table/form in a configured " +
             "custom model: `source` is the whole method, `static` in its signature makes a class method, and a name " +
-            "the object already has is refused (ALREADY_EXISTS). Use generate_object to create new objects.",
-            Schema(("kind", "string", true), ("name", "string", true), ("method", "string", true),
+            "the object already has is refused (ALREADY_EXISTS). Use generate_object to create new objects. " +
+            "`action` reaches the class-level edits: `declaration` replaces the declaration of a class/table/form " +
+            "with `source` (doc comment, attributes, header, member variables; `d365fo modify declaration`), " +
+            "`remove` removes `method` from a class/table/form in a custom model (`modify remove-method`), and " +
+            "`rename` renames class `name` to `newName` in a custom model (`modify rename class`). `method` is " +
+            "required except for declaration and rename.",
+            Schema(("kind", "string", true), ("name", "string", true), ("method", "string", false),
                    ("body", "string", false), ("source", "string", false), ("model", "string", false),
-                   ("groundingToken", "string", false), ("add", "boolean", false)),
-            (h, p) => h.ModifyMethod(Str(p, "kind"), Str(p, "name"), Str(p, "method"), StrOrNull(p, "body"),
-                        StrOrNull(p, "model"), StrOrNull(p, "groundingToken"), StrOrNull(p, "source"), Bool(p, "add"))),
+                   ("groundingToken", "string", false), ("add", "boolean", false),
+                   ("action", "string", false), ("newName", "string", false)),
+            (h, p) => StrOr(p, "action", "").ToLowerInvariant() switch
+            {
+                "" or "method" => h.ModifyMethod(Str(p, "kind"), Str(p, "name"), Str(p, "method"), StrOrNull(p, "body"),
+                        StrOrNull(p, "model"), StrOrNull(p, "groundingToken"), StrOrNull(p, "source"), Bool(p, "add")),
+                "declaration" => h.ModifyDeclaration(Str(p, "kind"), Str(p, "name"), StrOrNull(p, "source"),
+                        StrOrNull(p, "model"), StrOrNull(p, "groundingToken")),
+                "remove" => h.RemoveMethod(Str(p, "kind"), Str(p, "name"), Str(p, "method"), StrOrNull(p, "model")),
+                "rename" => h.RenameObject(Str(p, "kind"), Str(p, "name"), Str(p, "newName"), StrOrNull(p, "model")),
+                _ => ToolResult<object>.Fail("BAD_INPUT", $"Unknown action '{Str(p, "action")}' for modify_method.",
+                        "Use declaration, remove or rename, or omit action to replace/add a method."),
+            }),
 
         new Descriptor("modify_object", ToolEffect.Destructive,
             "Structured edits to an EXISTING object beyond its method bodies, via D365FO.Bridge (Windows VM, " +
-            "requires D365FO_BRIDGE_ENABLED=1). `action` names the edit — the same twenty-one the CLI's `d365fo " +
+            "requires D365FO_BRIDGE_ENABLED=1). `action` names the edit — the same twenty-three the CLI's `d365fo " +
             "modify` sub-commands carry:\n" +
             "• property — set `member` (Label, ConfigurationKey, TableGroup, …) to `value` on any kind; checked " +
             "against the object's AOT contract. A property with child elements is set one child at a time with a " +
@@ -827,7 +850,11 @@ public static class ToolCatalog
             "form `name`, optionally inside `parent` and bound to `dataSource` plus `dataField` or " +
             "`dataMethod` (a display/edit method, `Class.method` for one an extension class adds); " +
             "remove takes everything nested under it too. A `type` the parent cannot take fails " +
-            "CONTROL_NOT_ALLOWED\n" +
+            "CONTROL_NOT_ALLOWED. `properties` {Caption, Text, Style, Pattern, PatternVersion, Command, DataGroup, " +
+            "MenuItemName, …} are written on the new control, each checked against the control type's AOT contract\n" +
+            "• control-property — set `property` of control `member` on form `name` to `value` (Caption, Text, Style, " +
+            "Pattern, NeedsRecord, Skip, WidthMode, MenuItemName, …); checked against the control type's AOT contract. " +
+            "Form writes report the form-pattern rules they newly break in `warnings`\n" +
             "• add-data-source — datasource `member` over `table` on form `name`, joined with `joinSource` " +
             "and `linkType` (InnerJoin, OuterJoin, Delayed, …)\n" +
             "• add-query-range / remove-query-range — a range on field `member` of query `name`, in " +
@@ -861,6 +888,7 @@ public static class ToolCatalog
                    ("alternateKey", "boolean", false), ("newName", "string", false),
                    ("dataSourceName", "string", false), ("rangeValue", "string", false),
                    ("entryPointType", "string", false), ("access", "string", false),
+                   ("properties", "object", false),
                    ("operations", "object-array", false),
                    ("extensionSuffix", "string", false), ("extensionModel", "string", false),
                    ("requireExtension", "boolean", false), ("dryRun", "boolean", false)),
@@ -948,9 +976,12 @@ public static class ToolCatalog
             "insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, " +
             "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, entity-no-declaration, " +
             "entity-relation-not-written, staging-index-shape. An unknown category is refused. " +
-            "`model` lints one model, custom or not. Each section counts every finding and lists the first `limit` (default 20, 0 = all).",
-            Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false), ("model", "string", false), ("limit", "integer", false)),
-            (h, p) => h.Lint(StrArray(p, "categories"), Bool(p, "onlyCustomModels", true), StrOrNull(p, "model"), Int(p, "limit", ToolHandlers.DefaultLintLimit))),
+            "`model` lints one model, custom or not; `objects` keeps only the findings on those objects. " +
+            "Each section counts every finding and lists the first `limit` (default 20, 0 = all).",
+            Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false), ("model", "string", false),
+                   ("limit", "integer", false), ("objects", "array", false)),
+            (h, p) => h.Lint(StrArray(p, "categories"), Bool(p, "onlyCustomModels", true), StrOrNull(p, "model"),
+                Int(p, "limit", ToolHandlers.DefaultLintLimit), StrArray(p, "objects"))),
 
         new Descriptor("stats", ToolEffect.Read,
             "Aggregate counters over the index: totals + top-N tables (by fields), top-N classes (by methods), top-N CoC targets, and per-model counts.",
@@ -985,9 +1016,14 @@ public static class ToolCatalog
             + "calling every file unregistered there would be a wall of false findings. Projects kept apart from the "
             + "model folder (`Projects/X/*.rnrproj` beside `Metadata/X/X`): pass `projects` (a folder or a `.sln`). "
             + "Every project whose <Model> is this model is read, and objects in several projects and projects missing "
-            + "from the solution are reported too. Read-only: adding the unregistered objects is the CLI's `verify --fix --project`.",
-            Schema(("model", "string", false), ("path", "string", false), ("expect", "array", false), ("projects", "string", false)),
-            (h, p) => h.VerifyProject(StrOrNull(p, "model"), StrOrNull(p, "path"), StrArray(p, "expect"), StrOrNull(p, "projects"))),
+            + "from the solution are reported too. `changed=true` judges only the model's objects changed in git (diff vs HEAD + "
+            + "untracked): with one project per ticket, point `projects` at the ticket's folder. A label file listed by several "
+            + "projects is not reported (VS adds it to every project that edits labels). Read-only: adding the unregistered "
+            + "objects is the CLI's `verify --fix --project`.",
+            Schema(("model", "string", false), ("path", "string", false), ("expect", "array", false), ("projects", "string", false),
+                   ("changed", "boolean", false)),
+            (h, p) => h.VerifyProject(StrOrNull(p, "model"), StrOrNull(p, "path"), StrArray(p, "expect"), StrOrNull(p, "projects"),
+                Bool(p, "changed"))),
 
         new Descriptor("index_sync", ToolEffect.Write,
             "Re-index ONE model after an edit made outside this server — in Visual Studio, by a git pull, by "
@@ -1105,12 +1141,13 @@ public static class ToolCatalog
             + "optional for the journal entry). The pre-image is captured BEFORE the delete and a delete that "
             + "cannot capture one is refused — a deletion nothing can undo is not one to make by accident. "
             + "The model is re-indexed after the delete (`indexRefreshed` in the result) unless "
-            + "D365FO_AUTO_REFRESH=0.",
+            + "D365FO_AUTO_REFRESH=0. A data entity takes its own staging table along (`stagingTable` in the "
+            + "result; it would fail the build left behind) unless `keepStaging` is true.",
             Schema(("kind", "string", true), ("name", "string", true), ("installTo", "string", false),
-                   ("path", "string", false), ("model", "string", false)),
+                   ("path", "string", false), ("model", "string", false), ("keepStaging", "boolean", false)),
             (h, p) => D365FO.Core.Journal.AotObjectDeleter.Delete(
                 Str(p, "kind"), Str(p, "name"), StrOrNull(p, "installTo"),
-                StrOrNull(p, "path"), StrOrNull(p, "model"))),
+                StrOrNull(p, "path"), StrOrNull(p, "model"), Bool(p, "keepStaging"))),
 
         new Descriptor("journal_list", ToolEffect.Read,
             "Inspect the modification-journal stack (most-recent-first) without reverting anything — " +
@@ -1245,6 +1282,19 @@ public static class ToolCatalog
             RangeValue = StrOrNull(p, "rangeValue"),
             EntryPointType = StrOrNull(p, "entryPointType") ?? StrOrNull(p, "type"),
             Access = StrOrNull(p, "access"),
+            Properties = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("properties", out var props)
+                         && props.ValueKind == JsonValueKind.Object
+                ? props.EnumerateObject().ToDictionary(
+                    x => x.Name,
+                    x => x.Value.ValueKind switch
+                    {
+                        JsonValueKind.String => x.Value.GetString()!,
+                        JsonValueKind.True => "Yes",
+                        JsonValueKind.False => "No",
+                        _ => x.Value.GetRawText(),
+                    },
+                    StringComparer.OrdinalIgnoreCase)
+                : null,
             ExtensionSuffix = StrOrNull(p, "extensionSuffix"),
             ExtensionModel = StrOrNull(p, "extensionModel"),
             RequireExtension = Bool(p, "requireExtension"),
