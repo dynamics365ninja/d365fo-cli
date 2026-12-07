@@ -23,6 +23,12 @@ was ported from.
 - **The MCP `lint` tool lists at most 20 findings per category.** Each section still counts every
   finding, and a cut one carries `shown` and `truncated: true`. `limit: 0` lists them all. The CLI
   is unchanged and lists every finding unless `--limit` is given.
+- **An MCP read can now take seconds** when a custom model changed on disk since its last sync:
+  the server re-syncs that model before it answers. A read with nothing to sync costs one check
+  of 50 to 120 ms every 10 s. Turn it off with `D365FO_READ_FRESHNESS_TTL=0` or
+  `D365FO_AUTO_REFRESH=0`.
+- The answer envelope can carry a new top-level `freshness` object. It is absent unless a model
+  was synced.
 
 ### Added — `lint --model`, and a per-category limit
 
@@ -48,6 +54,33 @@ was ported from.
 - Over the last 30 commits of an ISV model with English and Japanese label files, it found 29 keys
   whose English text had changed while the Japanese text had not. The untranslated check reports
   none of them, because every key exists in both languages.
+
+### Added — reads re-sync a custom model that changed on disk
+
+A write the CLI makes re-indexes its model, and the daemon's watchers follow the disk while it
+runs. Any other write did not reach the index: an object saved in Visual Studio, written by another
+MCP server or brought in by `git checkout` stayed invisible until someone ran `index sync`, and
+reads answered from the old rows.
+
+- **Before a read tool answers, the MCP server compares each custom model's folder with the
+  fingerprint of its last sync** and re-syncs the models that differ, through the same per-model
+  sync a write uses. The fingerprint counts files, their newest time and their names, so a deleted
+  or renamed file is noticed too.
+- **At most once per `D365FO_READ_FRESHNESS_TTL` seconds** (default 10) per index. Standard models
+  are never scanned. Measured on a UDE with three custom models (1,938 files): 50 to 120 ms per check
+  with nothing changed, 1.4 to 3.2 s when one model of 1,800 files changed.
+- **`freshness: { synced, ms }`** is added to the envelope only when a model was synced.
+- **A busy index never fails a read.** When another process holds the index write lock, or a sync
+  fails, the read answers from the current index with an `index-busy` or `index-refresh-failed`
+  warning.
+- A sync empties the duplicate-call cache, so a repeated read gets the new answer.
+- `index_status`, `index_history`, `get_workspace_info`, `get_knowledge`, `explain_build_error` and
+  `journal_list` skip the check.
+- **One-shot CLI reads run the same check only with `D365FO_READ_FRESHNESS_CLI=1`.** A CLI process
+  has no earlier call to share the TTL with, so every read would pay for the walk.
+
+Not covered: a file copied in with an older timestamp over a file of the same name, and writes
+into a standard model.
 
 ### Fixed
 

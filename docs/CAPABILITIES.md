@@ -49,6 +49,29 @@ that writes (`generate_object`, `modify_object`, `modify_method`, `labels`, `del
 `undo_last_modification`). A model is the unit because the writer replaces a model's
 rows atomically: a single-object write would delete the rest of that model.
 
+**Reads in the MCP server re-sync a custom model that changed on disk first** (read-through
+freshness). Before a read tool answers, the server compares each custom model's folder with the
+fingerprint its last sync stored (file count, newest file time, file names), and re-syncs the
+models that differ. An object saved in Visual Studio, written by another MCP server or brought in
+by `git checkout` is then found by the next read, without an `index sync`. The answer carries
+`freshness: { synced: [..], ms }` only when a model was synced, and nothing extra otherwise.
+
+- The check runs at most once every `D365FO_READ_FRESHNESS_TTL` seconds (default 10) per index.
+  A read inside that window answers from the index as it is. On a UDE with three custom models
+  (1,938 files) one check takes 50 to 120 ms, and re-syncing a model of 1,800 files 1.4 to 3.2 s.
+- Only models the index marks custom are compared. Standard models are never scanned.
+- A deleted or renamed file is noticed. A file copied in with an older timestamp, that replaced a
+  file of the same name, is not.
+- When another process is writing the index (`INDEX_BUSY`), or a sync fails, the read still
+  answers from the current index and says so in `warnings`. The next check after the TTL tries again.
+- `index_status`, `index_history`, `get_workspace_info`, `get_knowledge`, `explain_build_error`
+  and `journal_list` skip the check. `index_status` still reports the staleness it finds.
+- Turn it off with `D365FO_READ_FRESHNESS_TTL=0` or `D365FO_AUTO_REFRESH=0`.
+- One-shot CLI reads (`search`, `get`, `find`, `security`, `read`, `validate`, `analyze`, `lint`
+  and the other read commands) do the same check only with `D365FO_READ_FRESHNESS_CLI=1`. A CLI
+  process cannot share a TTL with the call before it, so each read would pay for the walk. The
+  answer then carries `freshness` the same way.
+
 A model whose folder leaves every configured root (a repository moved to a new clone, a model
 deleted, a root dropped from `D365FO_CUSTOM_PACKAGES_PATH`) is never visited by a refresh again, so
 its rows would stay forever. `index status` and `doctor` report it under `departedModels`, and

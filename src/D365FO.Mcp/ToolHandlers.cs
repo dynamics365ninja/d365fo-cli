@@ -18,6 +18,9 @@ public sealed partial class ToolHandlers
 
     public ToolHandlers(MetadataRepository repo) => _repo = repo;
 
+    /// <summary>The index these handlers read, which the read-through freshness check keeps current.</summary>
+    internal string DatabasePath => _repo.DatabasePath;
+
     public ToolResult<object> SearchClasses(string query, string? model = null, int limit = 50)
     {
         if (!ModelFilter.TryResolve(_repo, model, out model, out var badModel)) return badModel!;

@@ -40,8 +40,28 @@ public static class RenderHelpers
     public static int Render<T>(OutputMode.Kind kind, ToolResult<T> result, Action<T>? tableRenderer = null)
         => Render(kind, result, tableRenderer, resolveLabels: _resolveLabels.Value);
 
+    /// <summary>
+    /// What the read-through check did before this command ran (see <see cref="ReadFreshnessArgs"/>).
+    /// The first result rendered carries it, then it is cleared.
+    /// </summary>
+    public static IndexReadFreshness.Outcome? PendingFreshness { get; set; }
+
     public static int Render<T>(OutputMode.Kind kind, ToolResult<T> result, Action<T>? tableRenderer, bool resolveLabels)
     {
+        if (PendingFreshness is { } freshness)
+        {
+            PendingFreshness = null;
+            result = IndexReadFreshness.Attach(result, freshness);
+            if (kind == OutputMode.Kind.Table && tableRenderer is not null)
+            {
+                // A table shows no envelope, so say it in a line of its own.
+                if (result.Freshness is { } f)
+                    AnsiConsole.MarkupLine($"[grey]index synced before this read: {Escape(string.Join(", ", f.Synced))} ({f.Ms} ms)[/]");
+                foreach (var w in freshness.Warnings)
+                    AnsiConsole.MarkupLine($"[yellow]warn[/] {Escape(w)}");
+            }
+        }
+
         // A write this command made is re-indexed before its result is shown, so the next command
         // reads what was just written. Nothing is pending unless the command journaled a write.
         if (IndexAutoRefresh.CurrentScope?.Flush() is { } refreshed)
@@ -118,7 +138,10 @@ public static class RenderHelpers
             return code;
         }
 
-        var envelope = new ToolResult<object>(result.Ok, result.Data, result.Error, result.Warnings);
+        var envelope = new ToolResult<object>(result.Ok, result.Data, result.Error, result.Warnings)
+        {
+            Freshness = result.Freshness,
+        };
         return Render(kind, IndexAutoRefresh.Attach(envelope, refreshed), null, resolveLabels);
     }
 
