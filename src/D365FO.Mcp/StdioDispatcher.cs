@@ -223,6 +223,10 @@ public sealed class StdioDispatcher
                 new JsonObject { ["code"] = D365FoErrorCodes.BadInput });
         }
 
+        // Read-through freshness first: a model edited outside this server is re-synced (and the
+        // dedup cache emptied) before a cached or fresh answer is chosen.
+        var freshness = ToolCatalog.EnsureFreshBeforeRead(descriptor, _handlers);
+
         // Duplicate-call dedup (agentic-loop mitigation): repeated identical
         // read calls are answered from a 60 s cache with a loop hint.
         var dedupable = !CallDedup.ExcludedTools.Contains(name) && !ToolCatalog.WriteTools.Contains(name);
@@ -245,7 +249,7 @@ public sealed class StdioDispatcher
         var generation = CallDedup.Generation;
         try
         {
-            raw = ToolCatalog.InvokeWithIndexRefresh(descriptor, _handlers, args);
+            raw = ToolCatalog.InvokeWithIndexRefresh(descriptor, _handlers, args, freshness);
         }
         catch (Exception ex)
         {

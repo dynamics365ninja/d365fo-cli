@@ -18,6 +18,9 @@ public sealed partial class ToolHandlers
 
     public ToolHandlers(MetadataRepository repo) => _repo = repo;
 
+    /// <summary>The index these handlers read, which the read-through freshness check keeps current.</summary>
+    internal string DatabasePath => _repo.DatabasePath;
+
     public ToolResult<object> SearchClasses(string query, string? model = null, int limit = 50)
     {
         if (!ModelFilter.TryResolve(_repo, model, out model, out var badModel)) return badModel!;
@@ -599,20 +602,40 @@ public sealed partial class ToolHandlers
         return ToolResult<object>.Success(new { count = results.Count, kinds = kinds ?? ["all"], results });
     }
 
-    public ToolResult<object> Lint(string[]? categories = null, bool onlyCustomModels = true)
+    /// <summary>Findings the MCP <c>lint</c> tool lists per category unless <c>limit</c> says otherwise.</summary>
+    public const int DefaultLintLimit = 20;
+
+    public ToolResult<object> Lint(string[]? categories = null, bool onlyCustomModels = true,
+        string? model = null, int limit = DefaultLintLimit)
     {
         // Same categories and queries as `d365fo lint`. This tool used to know three of them and
-        // answer an empty section for the rest, which read like a clean result.
+        // answer an empty section for the rest, which read like a clean result. Since it runs
+        // every category by default, each section lists at most `limit` findings and still
+        // counts them all.
         var run = D365FO.Core.Analysis.LintRules.Resolve(categories, out var unknown);
         if (unknown.Count > 0) return D365FO.Core.Analysis.LintRules.Unknown(unknown);
+
+        string? resolvedModel = null;
+        if (!string.IsNullOrWhiteSpace(model))
+        {
+            resolvedModel = D365FO.Core.Analysis.LintRules.FindModel(_repo, model);
+            if (resolvedModel is null) return D365FO.Core.Analysis.LintRules.UnknownModel(model);
+            onlyCustomModels = false;
+        }
+
         var warnings = new List<string>();
-        var hits = D365FO.Core.Analysis.LintRules.Run(_repo, run, onlyCustomModels, warnings);
+        var hits = D365FO.Core.Analysis.LintRules.Run(_repo, run, onlyCustomModels, warnings, resolvedModel);
+        var cut = limit > 0 && run.Any(cat => hits[cat].Count > limit);
         return ToolResult<object>.Success(new
         {
             onlyCustomModels,
+            model = resolvedModel,
             categories = run,
             totalFindings = hits.Values.Sum(h => h.Count),
-            sections = run.Select(cat => new { category = cat, count = hits[cat].Count, items = hits[cat] }).ToList(),
+            sections = run.Select(cat => D365FO.Core.Analysis.LintRules.Section(cat, hits[cat], limit)).ToList(),
+            hint = cut
+                ? $"Sections with more than {limit} findings list the first {limit}. Pass `categories` or `model` to narrow, or `limit: 0` for all."
+                : null,
         }, warnings.Count > 0 ? warnings : null);
     }
 
@@ -1131,6 +1154,24 @@ public sealed partial class ToolHandlers
 
     // ---- developer experience handlers ----
 
+    /// <summary>
+    /// <c>analyze mode=impact</c> with <c>gitBase</c>: the change-set impact of a git diff, the same
+    /// answer as <c>analyze impact --git</c>. <paramref name="gitBase"/> may carry the head itself
+    /// (<c>base..head</c>), in which case <paramref name="gitHead"/> must be empty.
+    /// </summary>
+    public ToolResult<object> AnalyzeChangeSet(string? objectName, string gitBase, string? gitHead, string? repoPath, int limit)
+    {
+        if (!string.IsNullOrWhiteSpace(objectName))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "Pass object or gitBase, not both.",
+                "object lists one object's consumers. gitBase classifies a change set.");
+        if (!D365FO.Core.Analysis.ChangeSetImpact.TryParseRange(gitBase, out var baseRev, out var headRev)
+            || (headRev is not null && !string.IsNullOrWhiteSpace(gitHead)))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"'{gitBase}' is not a revision range.",
+                "Use gitBase=<base> (with gitHead=<head>, or neither for the working tree), or gitBase=<base>..<head>.");
+        return D365FO.Core.Analysis.ChangeSetImpact.Run(_repo, repoPath, baseRev,
+            string.IsNullOrWhiteSpace(gitHead) ? headRev : gitHead.Trim(), limit);
+    }
+
     public ToolResult<object> AnalyzeImpact(string objectName)
     {
         var r = _repo.AnalyzeImpact(objectName);
@@ -1608,8 +1649,8 @@ public sealed partial class ToolHandlers
     /// unreachable here without also being unreachable from the CLI.
     /// </remarks>
     /// <summary>`labels` action=audit (#272): undefined, untranslated and unused labels of one model.</summary>
-    public ToolResult<object> AuditLabels(string? model, string? path, string? checks, bool allModels, int limit)
-        => D365FO.Core.Index.LabelAudit.Run(_repo, model, path, checks, allModels, limit);
+    public ToolResult<object> AuditLabels(string? model, string? path, string? checks, bool allModels, int limit, string? baseRef = null)
+        => D365FO.Core.Index.LabelAudit.Run(_repo, model, path, checks, allModels, limit, baseRef);
 
     public ToolResult<object> ModifyObject(D365FO.Core.Bridge.ObjectModifyEngine.ModifyRequest request)
         => D365FO.Core.Bridge.ObjectModifyEngine.Modify(request, _repo);
