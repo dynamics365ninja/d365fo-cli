@@ -76,6 +76,9 @@ public static partial class MethodModifyEngine
 
         var (xml, doc, readFailure) = ReadLive(client, kind, request.ObjectName);
         if (readFailure is not null) return readFailure;
+        // A table written without its declaration gets one here, which the new source then replaces.
+        var hadDeclaration = doc!.Root!.Elements().Any(e => e.Name.LocalName == "SourceCode" && e.Elements().Any(d => d.Name.LocalName == "Declaration"));
+        var shapeRepair = RepairTableSourceCode(kind, doc.Root!, request.ObjectName);
 
         // A class and a table keep it in SourceCode/Declaration; a form keeps it as the
         // classDeclaration method.
@@ -92,8 +95,9 @@ public static partial class MethodModifyEngine
                 $"{kind} '{request.ObjectName}' has no declaration to replace.");
         }
 
-        var oldDeclaration = target.Value;
+        var oldDeclaration = kind == "table" && !hadDeclaration ? null : target.Value;
         var warnings = new List<string>();
+        if (shapeRepair is not null) warnings.Add(shapeRepair);
         var (grounding, gateFailure) = CheckGrounding(
             new ModifyRequest(kind, request.ObjectName, "classDeclaration", null, model, request.GroundingToken, request.Source),
             repo, warnings, oldDeclaration);
@@ -169,6 +173,7 @@ public static partial class MethodModifyEngine
 
         var (xml, doc, readFailure) = ReadLive(client, kind, objectName);
         if (readFailure is not null) return readFailure;
+        var shapeRepair = RepairTableSourceCode(kind, doc!.Root!, objectName);
 
         var container = LocateMethodsContainer(doc!.Root);
         var method = container?.Elements()
@@ -192,6 +197,7 @@ public static partial class MethodModifyEngine
         {
             $"Callers of {objectName}.{methodName} are not checked: search with `d365fo find refs {methodName}` before building.",
         };
+        if (shapeRepair is not null) warnings.Add(shapeRepair);
         return ToolResult<object>.Success(new
         {
             kind,

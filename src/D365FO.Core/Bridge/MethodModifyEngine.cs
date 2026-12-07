@@ -131,6 +131,7 @@ public static partial class MethodModifyEngine
         // ---- 2-3. Read the live object via the bridge, then locate the target method ----
         var (xml, doc, readFailure) = ReadLive(client, kind, request.ObjectName);
         if (readFailure is not null) return readFailure;
+        var shapeRepair = RepairTableSourceCode(kind, doc!.Root!, request.ObjectName);
 
         var methodsContainer = LocateMethodsContainer(doc!.Root);
         if (methodsContainer is null)
@@ -183,6 +184,7 @@ public static partial class MethodModifyEngine
 
         // ---- 4. Grounding + fail-closed validation gate ----
         var warnings = new List<string>();
+        if (shapeRepair is not null) warnings.Add(shapeRepair);
         var siblings = methodsContainer.Elements()
             .Where(e => e.Name.LocalName == "Method")
             .Select(e => Local(e, "Name") ?? string.Empty)
@@ -309,6 +311,7 @@ public static partial class MethodModifyEngine
         if (readFailure is not null) return readFailure;
 
         var root = doc!.Root!;
+        var shapeRepair = RepairTableSourceCode(kind, root, request.ObjectName);
         var container = LocateMethodsContainer(root);
         var existing = container?.Elements()
             .Where(e => e.Name.LocalName == "Method")
@@ -323,6 +326,7 @@ public static partial class MethodModifyEngine
 
         // ---- 3. Grounding + fail-closed validation gate (the same one `modify method` runs) ----
         var warnings = new List<string>();
+        if (shapeRepair is not null) warnings.Add(shapeRepair);
         var (grounding, gateFailure) = CheckGrounding(
             new ModifyRequest(kind, request.ObjectName, request.MethodName, null, model, request.GroundingToken, request.Source),
             repo, warnings, oldCode: null,
@@ -336,10 +340,8 @@ public static partial class MethodModifyEngine
         var createdContainer = false;
         if (container is null)
         {
-            var parent = kind == "table"
-                ? root
-                : root.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode")
-                  ?? AddChild(root, "SourceCode");
+            var parent = root.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode")
+                         ?? AddChild(root, "SourceCode");
             container = AddChild(parent, "Methods");
             createdContainer = true;
         }
@@ -492,6 +494,43 @@ public static partial class MethodModifyEngine
         {
             return (null, null, ToolResult<object>.Fail("READ_FAILED", "Could not parse XML returned by the bridge: " + ex.Message));
         }
+    }
+
+    /// <summary>
+    /// Give a table the <c>SourceCode</c> block Visual Studio writes on every table: right after
+    /// <c>Name</c>, its class declaration first and its methods inside. A table without the
+    /// declaration compiles but its own methods misbehave at runtime (a form cannot save it), and
+    /// a <c>Methods</c> element at the root is not part of <c>AxTable</c>, so the AOT reader drops it.
+    /// Returns a warning naming what was repaired, or null when the table already had both.
+    /// </summary>
+    /// <param name="kind">The object kind; only <c>table</c> is touched.</param>
+    /// <param name="root">The object's root element.</param>
+    /// <param name="tableName">The table's name, for the declaration.</param>
+    internal static string? RepairTableSourceCode(string kind, XElement root, string tableName)
+    {
+        if (kind != "table") return null;
+        var ns = root.Name.Namespace;
+        var repaired = new List<string>();
+        var sourceCode = root.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode");
+        if (sourceCode is null)
+        {
+            sourceCode = new XElement(ns + "SourceCode");
+            if (root.Elements().FirstOrDefault(e => e.Name.LocalName == "Name") is { } name) name.AddAfterSelf(sourceCode);
+            else root.AddFirst(sourceCode);
+        }
+        if (!sourceCode.Elements().Any(e => e.Name.LocalName == "Declaration"))
+        {
+            sourceCode.AddFirst(new XElement(ns + "Declaration", new XCData($"public class {tableName} extends common\n{{\n}}\n")));
+            repaired.Add($"added its class declaration `public class {tableName} extends common`");
+        }
+        if (root.Elements().FirstOrDefault(e => e.Name.LocalName == "Methods") is { } stray)
+        {
+            stray.Remove();
+            if (sourceCode.Elements().FirstOrDefault(e => e.Name.LocalName == "Methods") is { } inner) inner.Add(stray.Elements());
+            else sourceCode.Add(stray);
+            repaired.Add("moved its methods into <SourceCode>, where Visual Studio reads them");
+        }
+        return repaired.Count == 0 ? null : $"Table '{tableName}' was not in Visual Studio's shape; " + string.Join(" and ", repaired) + ".";
     }
 
     /// <summary>Write the edited object back through the bridge's <c>updateObject</c>; null on success.</summary>

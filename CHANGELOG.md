@@ -106,6 +106,11 @@ extension classes) hit the same walls over and over. Each item below is one of t
   `<SourceCode>` right after `<Name>`; only parameter tables had one. Without it the table compiles
   and syncs, but a form using it as a data source could not save. `generate entity` writes the
   same declaration on the `AxDataEntityView`, which had no `<SourceCode>` at all.
+- `modify add-method` on a table without `<SourceCode>` wrote `<Methods>` at the root, which is not
+  part of `AxTable`, so Visual Studio dropped the method. Every method edit of a table (`modify
+  method`, `add-method`, `remove-method`, `declaration`) now puts a missing declaration and stray
+  root methods into `<SourceCode>` and warns that it did; `modify declaration table` sets the
+  declaration of a table that has none instead of failing `MEMBER_NOT_FOUND`.
 - `lint` `cache-lookup-mismatch` judges `CacheLookup` against the table's `TableGroup`; it flagged
   every table with any cache.
 - `generate edt --base-type Integer` (and `Boolean`) no longer reports a property-honesty gap.

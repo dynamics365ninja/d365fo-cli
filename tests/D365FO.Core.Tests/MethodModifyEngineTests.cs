@@ -477,8 +477,36 @@ public sealed class MethodModifyEngineTests : IDisposable
         var (result, xml, _) = RunAdd(tableXml, new MethodModifyEngine.AddRequest("table", "ContosoTable", "find", source));
 
         Assert.True(result.Ok, result.Error?.Message);
-        var methods = System.Xml.Linq.XDocument.Parse(xml!).Root!.Elements("Methods").Single();
+        var root = System.Xml.Linq.XDocument.Parse(xml!).Root!;
+        Assert.Empty(root.Elements("Methods"));   // not an AxTable member: the AOT reader drops it
+        var methods = root.Element("SourceCode")!.Elements("Methods").Single();
         Assert.Equal("find", (string?)methods.Element("Method")!.Element("Name"));
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.Contains("Visual Studio's shape"));
+    }
+
+    /// <summary>
+    /// A table an older CLI wrote has no class declaration (forms cannot save it) and may carry
+    /// its methods at the root, where Visual Studio does not read them. Any method edit puts it
+    /// back in Visual Studio's shape and says so.
+    /// </summary>
+    [Theory]
+    [InlineData("", "added its class declaration")]
+    [InlineData("<Methods><Method><Name>old</Name><Source><![CDATA[\n    public void old()\n    {\n    }\n]]></Source></Method></Methods>", "moved its methods")]
+    public void Add_to_a_table_without_a_declaration_repairs_its_source_code(string rootMethods, string repair)
+    {
+        var tableXml = "<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoTable</Name>" +
+                       "<Label>x</Label><Fields />" + rootMethods + "</AxTable>";
+
+        var (result, xml, _) = RunAdd(tableXml, new MethodModifyEngine.AddRequest("table", "ContosoTable", "m", "public void m()\n{\n}\n"));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var root = System.Xml.Linq.XDocument.Parse(xml!).Root!;
+        Assert.Equal(new[] { "Name", "SourceCode", "Label" }, root.Elements().Take(3).Select(e => e.Name.LocalName));
+        Assert.Empty(root.Elements("Methods"));
+        var sourceCode = root.Element("SourceCode")!;
+        Assert.Equal("public class ContosoTable extends common\n{\n}\n", sourceCode.Element("Declaration")!.Value);
+        Assert.Contains("m", sourceCode.Element("Methods")!.Elements("Method").Select(e => e.Element("Name")!.Value));
+        Assert.Contains(result.Warnings ?? [], w => w.Contains(repair));
     }
 
     [Fact]
@@ -627,6 +655,22 @@ public sealed class MethodModifyEngineTests : IDisposable
         var written = System.Xml.Linq.XDocument.Parse((string)calls.Single(c => c.Verb == "updateObject").Params["xml"]!);
         Assert.Equal(declaration, written.Descendants("Declaration").Single().Value);
         Assert.Equal("calc", written.Descendants("Method").Single().Element("Name")!.Value);
+    }
+
+    [Fact]
+    public void Declaration_is_set_on_a_table_that_has_none()
+    {
+        const string tableXml = "<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoTable</Name><Fields /></AxTable>";
+        const string declaration = "/// <summary>\n/// Contoso data.\n/// </summary>\npublic class ContosoTable extends common\n{\n}\n";
+
+        var (result, calls) = RunMembers(tableXml, (client, journal) =>
+            MethodModifyEngine.SetDeclarationCore(
+                new MethodModifyEngine.DeclarationRequest("table", "ContosoTable", declaration), _repo, client, journal));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var written = System.Xml.Linq.XDocument.Parse((string)calls.Single(c => c.Verb == "updateObject").Params["xml"]!);
+        Assert.Equal(declaration, written.Root!.Element("SourceCode")!.Element("Declaration")!.Value);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, System.Text.Json.JsonSerializer.SerializeToElement(result.Data).GetProperty("oldDeclaration").ValueKind);
     }
 
     [Theory]
