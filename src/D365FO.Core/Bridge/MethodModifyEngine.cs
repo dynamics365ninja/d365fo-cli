@@ -346,9 +346,10 @@ public static partial class MethodModifyEngine
             createdContainer = true;
         }
         var ns = container.Name.Namespace;
+        var storedSource = IndentForStorage(request.Source);
         container.Add(new XElement(ns + "Method",
             new XElement(ns + "Name", request.MethodName),
-            new XElement(ns + "Source", new XCData(IndentForStorage(request.Source)))));
+            new XElement(ns + "Source", new XCData(storedSource))));
 
         // A container appended after a later-ordered sibling is dropped by the AOT reader;
         // ObjectModifyEngine canonicalises for the same reason.
@@ -376,7 +377,7 @@ public static partial class MethodModifyEngine
             source = "bridge",
             mode = "add",
             isStatic = AotMethodSourceRules.DeclaresStatic(request.Source),
-            newBody = request.Source,
+            newBody = storedSource,
             grounding,
         }, warnings);
     }
@@ -579,11 +580,11 @@ public static partial class MethodModifyEngine
     internal static string IndentForStorage(string source)
     {
         if (source.Contains("@\"", StringComparison.Ordinal)) return source;
-        var newline = source.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var lines = source.Split(newline);
+        // Each line keeps its own ending, so a source mixing LF and CRLF is shifted on every line.
+        var lines = System.Text.RegularExpressions.Regex.Split(source, "(?<=\n)");
         var code = lines.Where(l => l.Trim().Length > 0).ToList();
         if (code.Count == 0 || code.All(l => l[0] is ' ' or '\t')) return source;
-        return string.Join(newline, lines.Select(l => l.Trim().Length == 0 ? l : "    " + l));
+        return string.Concat(lines.Select(l => l.Trim().Length == 0 ? l : "    " + l));
     }
 
     /// <summary>

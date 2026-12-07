@@ -86,6 +86,8 @@ extension classes) hit the same walls over and over. Each item below is one of t
 - `modify add-method` and `modify method --source` store a source written flush left four columns
   in, as Visual Studio does (declaration in column 5, body in column 9); it failed
   `BPIndentationError`. Indented sources, and sources with a verbatim `@"…"` string, are kept as given.
+  A source mixing LF and CRLF line endings is shifted on every line (only its first line was), and
+  `add-method` answers with the source it stored, not the one it was given.
 - `generate coc` on a form method no longer reports it `unknown-method`: the index holds no form
   methods, and the planner has read the declaration from the form itself.
 - `form-pattern repair --control <Name>` repairs one subtree and nothing outside it.

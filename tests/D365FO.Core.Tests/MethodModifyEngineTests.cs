@@ -454,14 +454,16 @@ public sealed class MethodModifyEngineTests : IDisposable
         Assert.True(result.Ok, result.Error?.Message);
         Assert.True(ResultIsStatic(result));
         // Flush-left source is shifted to column 5 / 9, as Visual Studio stores it (BPIndentationError).
-        Assert.Equal(string.Join("\n", source.Split('\n').Select(l => l.Length == 0 ? l : "    " + l)),
-            WrittenSource(xml!, "construct"));
+        var stored = string.Join("\n", source.Split('\n').Select(l => l.Length == 0 ? l : "    " + l));
+        Assert.Equal(stored, WrittenSource(xml!, "construct"));
+        Assert.Equal(stored, System.Text.Json.JsonSerializer.SerializeToElement(result.Data).GetProperty("newBody").GetString());
     }
 
     [Theory]
     [InlineData("public void m()\n{\n    info(\"x\");\n}", "    public void m()\n    {\n        info(\"x\");\n    }")]
     [InlineData("    public void m()\n    {\n    }", "    public void m()\n    {\n    }")]          // already indented
     [InlineData("public void m()\r\n{\r\n}", "    public void m()\r\n    {\r\n    }")]          // line endings kept
+    [InlineData("public void m()\n{\n}\r\n", "    public void m()\n    {\n    }\r\n")]           // mixed endings: every line shifted
     [InlineData("public str m()\n{\n    return @\"a\nb\";\n}", "public str m()\n{\n    return @\"a\nb\";\n}")] // verbatim string: untouched
     public void A_method_source_is_stored_in_visual_studio_columns(string given, string stored)
         => Assert.Equal(stored, MethodModifyEngine.IndentForStorage(given));
