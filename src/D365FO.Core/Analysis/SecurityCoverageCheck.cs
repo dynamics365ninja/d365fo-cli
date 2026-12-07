@@ -31,7 +31,7 @@ public static class SecurityCoverageCheck
     /// <param name="repo">The index.</param>
     /// <param name="model">Model to check. With <paramref name="changed"/> it narrows the changed objects to this model.</param>
     /// <param name="changed">Check only the objects changed in git against <paramref name="baseRev"/>.</param>
-    /// <param name="baseRev">Revision to compare against. Default <c>HEAD</c> (uncommitted and untracked work).</param>
+    /// <param name="baseRev">Revision to compare against, from its merge base with <c>HEAD</c>. Default <c>HEAD</c> (uncommitted and untracked work).</param>
     /// <param name="repoPath">A path in the git work tree. Default the current directory.</param>
     /// <param name="limit">Most gaps to list. 0 lists every gap.</param>
     public static ToolResult<object> Run(MetadataRepository repo, string? model, bool changed,
@@ -56,10 +56,10 @@ public static class SecurityCoverageCheck
         {
             var b = string.IsNullOrWhiteSpace(baseRev) ? "HEAD" : baseRev!;
             var failure = WorkspaceReview.TryListChangedFiles(repoPath, b, headRev: null, includeUntracked: true,
-                out var root, out var files);
+                fromMergeBase: true, out var root, out var files, out var mergeBase);
             if (failure is not null) return failure;
             scope = ChangedEntryPoints(repo, root, files, resolvedModel, warnings, out var changedObjects);
-            changeInfo = new { repo = root, baseRev = b, changedFiles = files.Count, changedObjects };
+            changeInfo = new { repo = root, baseRev = b, mergeBase, changedFiles = files.Count, changedObjects };
         }
         else
         {

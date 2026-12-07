@@ -19,7 +19,8 @@ public static class WorkspaceReview
 {
     public static ToolResult<object> Diff(string? repoPath, string baseRev = "HEAD", string? headRev = null)
     {
-        var failure = TryListChangedFiles(repoPath, baseRev, headRev, includeUntracked: false, out var repo, out var changed);
+        var failure = TryListChangedFiles(repoPath, baseRev, headRev, includeUntracked: false,
+            fromMergeBase: false, out var repo, out var changed, out _);
         if (failure is not null) return failure;
 
         // Against the working tree, a new object nobody has `git add`ed yet is as much a change
@@ -27,7 +28,8 @@ public static class WorkspaceReview
         var untracked = new List<string>();
         if (string.IsNullOrEmpty(headRev))
         {
-            if (TryListChangedFiles(repoPath, baseRev, null, includeUntracked: true, out _, out var withUntracked) is { } untrackedFailure)
+            if (TryListChangedFiles(repoPath, baseRev, null, includeUntracked: true,
+                    fromMergeBase: false, out _, out var withUntracked, out _) is { } untrackedFailure)
                 return untrackedFailure;
             untracked = withUntracked.Where(f => !changed.Contains(f, StringComparer.Ordinal)).ToList();
             changed.AddRange(untracked);
@@ -81,12 +83,18 @@ public static class WorkspaceReview
     /// <param name="headRev">The revision to compare to, or null for the working tree.</param>
     /// <param name="includeUntracked">Also list untracked files that are not ignored, when comparing
     /// to the working tree. <c>git diff</c> alone does not see a file that was never added.</param>
+    /// <param name="fromMergeBase">Compare from the merge base of <paramref name="baseRev"/> and the
+    /// compared side, so that what the base branch changed since the fork is not listed. A
+    /// <c>HEAD</c> base is its own merge base.</param>
     /// <param name="repo">The top of the work tree.</param>
     /// <param name="files">The changed files, with forward slashes.</param>
+    /// <param name="mergeBase">The commit compared from when <paramref name="fromMergeBase"/> found
+    /// one, else null.</param>
     /// <returns>Null on success, else the failure to return.</returns>
     public static ToolResult<object>? TryListChangedFiles(string? repoPath, string baseRev, string? headRev,
-        bool includeUntracked, out string repo, out List<string> files)
+        bool includeUntracked, bool fromMergeBase, out string repo, out List<string> files, out string? mergeBase)
     {
+        mergeBase = null;
         repo = "";
         files = new List<string>();
         var start = string.IsNullOrWhiteSpace(repoPath) ? Directory.GetCurrentDirectory() : repoPath!;
@@ -115,8 +123,23 @@ public static class WorkspaceReview
                 return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"'{rev}' is not a revision.",
                     "Pass a branch, tag or commit.");
 
+        var from = string.IsNullOrWhiteSpace(baseRev) ? "HEAD" : baseRev;
+        if (fromMergeBase && from != "HEAD")
+        {
+            var verify = RunGit(new[] { "-C", repo, "rev-parse", "--verify", "--quiet", from + "^{commit}" });
+            if (verify.Exit != 0)
+                return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"'{from}' is not a commit in {repo}.",
+                    "Check the name with `git rev-parse " + from + "`. Fetch first if it is a remote branch.");
+            var to = string.IsNullOrEmpty(headRev) ? "HEAD" : headRev;
+            var found = RunGit(new[] { "-C", repo, "merge-base", from, to });
+            if (found.Exit != 0)
+                return ToolResult<object>.Fail(D365FoErrorCodes.GitFailed,
+                    $"'{from}' and '{to}' have no merge base.", found.StdErr.Trim());
+            from = mergeBase = found.StdOut.Trim();
+        }
+
         var args = new List<string> { "-C", repo, "--no-pager", "diff", "--name-only" };
-        args.Add(string.IsNullOrWhiteSpace(baseRev) ? "HEAD" : baseRev);
+        args.Add(from);
         if (!string.IsNullOrEmpty(headRev)) args.Add(headRev!);
         args.Add("--");
 
