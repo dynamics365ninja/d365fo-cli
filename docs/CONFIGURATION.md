@@ -29,6 +29,8 @@ With no profile selected, step 3 does not exist and resolution is exactly what i
 | `D365FO_WORKSPACE_PATH` | Root of your X++ solution (enables scaffold output) | — |
 | `D365FO_CUSTOM_MODELS` | Comma-separated list of custom model names | — |
 | `D365FO_AUTO_REFRESH` | `0` / `false` / `off` stops writes (CLI and MCP) from re-indexing the model they touched. The CLI also takes a global `--no-refresh` for one call (it sets this variable for the process, so `d365fo --no-refresh mcp serve` / `daemon start` honour it too) | on |
+| `D365FO_READ_FRESHNESS_TTL` | Seconds between two read-through checks of one index: before a read, custom models changed on disk since their last sync are re-synced. `0` turns the check off. `D365FO_AUTO_REFRESH=0` turns it off too | `10` |
+| `D365FO_READ_FRESHNESS_CLI` | `1` / `true` makes one-shot CLI reads run the read-through check as well. The MCP server always runs it | off |
 | `D365FO_BRIDGE_ENABLED` | `1`/`true` enables the metadata bridge (required for `generate --install-to`; the fallback for `find refs --xref` when the direct query fails) | `false` |
 | `D365FO_BRIDGE_PATH` | Path to `D365FO.Bridge.exe` (auto-detected next to `d365fo.exe` when unset) | *(auto)* |
 | `D365FO_BIN_PATH` | Folder containing `Microsoft.Dynamics.AX.Metadata.*.dll` (usually `<PackagesLocalDirectory>\bin`) | — |

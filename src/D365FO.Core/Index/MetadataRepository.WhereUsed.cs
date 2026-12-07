@@ -14,13 +14,13 @@ public sealed partial class MetadataRepository
 
     /// <summary>
     /// What the structural where-used reads, for the answer's <c>scope</c>. Everything else the
-    /// AOT can hold a name in (a form control's DataField, a data entity's data sources, a field
-    /// typed directly on an enum, a report's RDP class) is not in the index and only the compiler's
-    /// cross-reference (<c>--xref</c>) or the X++ text scan sees it.
+    /// AOT can hold a name in (a form control's DataField, a report's RDP class) is not in the index
+    /// and only the compiler's cross-reference (<c>--xref</c>) or the X++ text scan sees it.
     /// </summary>
     public const string StructuralReferenceSources =
-        "table extends, field EDTs (tables, table extensions, maps), table relations, table FormRef/ListPageRef, "
-        + "EDT extends/enum/reference table/FormHelp, form and query data sources, view and data entity queries, "
+        "table extends, field EDTs (tables, table extensions, maps), field enums (tables, table extensions), "
+        + "table and table extension relations, table FormRef/ListPageRef, "
+        + "EDT extends/enum/reference table/FormHelp, form, query and data entity data sources, view and data entity queries, "
         + "entity staging tables, map mappings, menu item objects, tiles, privilege entry points, duty and role "
         + "grants, security policies, services and service groups, report data sets, class extends, "
         + "object extensions, CoC extensions, event handlers, business event contracts, configuration key parents";
@@ -41,8 +41,15 @@ public sealed partial class MetadataRepository
           FROM TableFields f JOIN Tables t ON t.TableId = f.TableId JOIN Models m ON m.ModelId = t.ModelId
          WHERE f.EdtName = @n COLLATE NOCASE
         UNION ALL
+        SELECT 'Table', t.Name, m.Name, 'Fields/' || f.Name, 'EnumType'
+          FROM TableFields f JOIN Tables t ON t.TableId = f.TableId JOIN Models m ON m.ModelId = t.ModelId
+         WHERE f.EnumType = @n COLLATE NOCASE
+        UNION ALL
         SELECT 'TableExtension', x.ExtensionName, m.Name, 'Fields/' || x.Name, 'ExtendedDataType'
           FROM ExtensionFields x JOIN Models m ON m.ModelId = x.ModelId WHERE x.EdtName = @n COLLATE NOCASE
+        UNION ALL
+        SELECT 'TableExtension', x.ExtensionName, m.Name, 'Fields/' || x.Name, 'EnumType'
+          FROM ExtensionFields x JOIN Models m ON m.ModelId = x.ModelId WHERE x.EnumType = @n COLLATE NOCASE
         UNION ALL
         SELECT 'Map', mp.Name, m.Name, 'Fields/' || f.Name, 'ExtendedDataType'
           FROM MapFields f JOIN Maps mp ON mp.MapId = f.MapId JOIN Models m ON m.ModelId = mp.ModelId
@@ -52,6 +59,9 @@ public sealed partial class MetadataRepository
                (SELECT m.Name FROM Tables t JOIN Models m ON m.ModelId = t.ModelId WHERE t.Name = r.FromTable LIMIT 1),
                'Relations/' || COALESCE(r.RelationName, r.ToTable), 'RelatedTable'
           FROM Relations r WHERE r.ToTable = @n COLLATE NOCASE
+        UNION ALL
+        SELECT 'TableExtension', x.ExtensionName, m.Name, 'Relations/' || COALESCE(x.RelationName, x.ToTable), 'RelatedTable'
+          FROM ExtensionRelations x JOIN Models m ON m.ModelId = x.ModelId WHERE x.ToTable = @n COLLATE NOCASE
         UNION ALL
         SELECT 'Edt', e.Name, m.Name, NULL, 'Extends'
           FROM Edts e JOIN Models m ON m.ModelId = e.ModelId WHERE e.ExtendsName = @n COLLATE NOCASE
@@ -81,6 +91,10 @@ public sealed partial class MetadataRepository
         UNION ALL
         SELECT 'DataEntityView', d.Name, m.Name, NULL, 'DataManagementStagingTable'
           FROM DataEntities d JOIN Models m ON m.ModelId = d.ModelId WHERE d.StagingTable = @n COLLATE NOCASE
+        UNION ALL
+        SELECT 'DataEntityView', d.Name, m.Name, 'DataSources/' || ds.Name, 'Table'
+          FROM DataEntityDataSources ds JOIN DataEntities d ON d.EntityId = ds.EntityId JOIN Models m ON m.ModelId = d.ModelId
+         WHERE ds.TableName = @n COLLATE NOCASE
         UNION ALL
         SELECT 'Map', mp.Name, m.Name, 'Mappings/' || mt.TableName, 'MappingTable'
           FROM MapTables mt JOIN Maps mp ON mp.MapId = mt.MapId JOIN Models m ON m.ModelId = mp.ModelId

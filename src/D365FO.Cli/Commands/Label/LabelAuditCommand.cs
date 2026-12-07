@@ -31,6 +31,10 @@ public sealed class LabelAuditCommand : Command<LabelAuditCommand.Settings>
         [CommandOption("-l|--limit <N>")]
         [System.ComponentModel.Description("Findings listed per check (default 50). The counts are always complete.")]
         public int Limit { get; init; } = 50;
+
+        [CommandOption("--base <REF>")]
+        [System.ComponentModel.Description("Git ref to compare with (for example origin/main). Adds 'parity': keys this branch added, changed or removed in some languages and not in the others, since the merge base.")]
+        public string? Base { get; init; }
     }
 
     public override int Execute(CommandContext context, Settings settings)
@@ -39,6 +43,6 @@ public sealed class LabelAuditCommand : Command<LabelAuditCommand.Settings>
         MetadataRepository? repo = null;
         try { repo = RepoFactory.Create(); } catch { /* the audit says what it could not check */ }
         return RenderHelpers.Render(kind,
-            LabelAudit.Run(repo, settings.Model, settings.Path, settings.Check, settings.AllModels, settings.Limit));
+            LabelAudit.Run(repo, settings.Model, settings.Path, settings.Check, settings.AllModels, settings.Limit, settings.Base));
     }
 }

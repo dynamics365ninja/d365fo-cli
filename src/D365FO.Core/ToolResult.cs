@@ -10,6 +10,12 @@ public sealed record ToolResult<T>(
     ToolError? Error,
     IReadOnlyList<string>? Warnings = null)
 {
+    /// <summary>
+    /// Set only when a read re-indexed custom models that had changed on disk before it answered
+    /// (see <c>IndexReadFreshness</c>). Null, and so left out of the JSON, on every other answer.
+    /// </summary>
+    public ReadFreshness? Freshness { get; init; }
+
     public static ToolResult<T> Success(T data, IReadOnlyList<string>? warnings = null)
         => new(true, data, null, warnings);
 
@@ -18,3 +24,8 @@ public sealed record ToolResult<T>(
 }
 
 public sealed record ToolError(string Code, string Message, string? Hint);
+
+/// <summary>What a read re-indexed before it answered.</summary>
+/// <param name="Synced">Custom models re-read because they changed on disk after their last sync.</param>
+/// <param name="Ms">Time the check and the syncs took, in milliseconds.</param>
+public sealed record ReadFreshness(IReadOnlyList<string> Synced, long Ms);

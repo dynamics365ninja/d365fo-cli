@@ -18,6 +18,73 @@ was ported from.
 
 ## [Unreleased]
 
+### Compatibility
+
+- **The MCP `lint` tool lists at most 20 findings per category.** Each section still counts every
+  finding, and a cut one carries `shown` and `truncated: true`. `limit: 0` lists them all. The CLI
+  is unchanged and lists every finding unless `--limit` is given.
+- **An MCP read can now take seconds** when a custom model changed on disk since its last sync:
+  the server re-syncs that model before it answers. A read with nothing to sync costs one check
+  of 50 to 120 ms every 10 s. Turn it off with `D365FO_READ_FRESHNESS_TTL=0` or
+  `D365FO_AUTO_REFRESH=0`.
+- The answer envelope can carry a new top-level `freshness` object. It is absent unless a model
+  was synced.
+- `doctor` gains one row, `platform.xppConfig`, on a machine that has XPP configs. On this kind of
+  machine a profile on an older platform now reports a warning where it reported none.
+- `index refresh` answers can carry a `warnings` array (`platform-changed: ...`).
+
+### Added — `lint --model`, and a per-category limit
+
+- **`--model <NAME>`** (MCP `model`) lints one model, custom or not, so a standard model no longer
+  needs `--all-models` and a sweep of every model. An unknown name is refused with
+  `MODEL_NOT_FOUND`, instead of answering zero findings.
+- **`--limit <N>`** (MCP `limit`) lists the first N findings of each category. Since 0.4.0 the
+  MCP tool runs every category by default. On a UDE index (186 models, three custom), its default
+  answer was 102 KB with 975 findings. It is now 17.5 KB with the same counts.
+
+### Added — `labels audit --base` says which label changes a branch left untranslated
+
+- **`--base <ref>`** (MCP `labels` `action=audit`, `base`) adds `parity`: the label changes since
+  the merge base of the ref and `HEAD` that were made in some languages and not in the others.
+  The untranslated check also reports keys that were missing long before the branch, so a pull
+  request could not tell its own gaps from old ones.
+  - `added`: a key added in some languages and missing in others.
+  - `changed`: a key whose text changed in some languages while the others kept the old text, so
+    their translation may no longer match. Comment changes do not count.
+  - `removed`: a key removed from some languages and kept in others.
+- The branch side is read from the working tree, so uncommitted edits count. A model folder outside
+  git or a ref that does not resolve is refused with `GIT_FAILED`.
+- Over the last 30 commits of an ISV model with English and Japanese label files, it found 29 keys
+  whose English text had changed while the Japanese text had not. The untranslated check reports
+  none of them, because every key exists in both languages.
+
+### Added — reads re-sync a custom model that changed on disk
+
+A write the CLI makes re-indexes its model, and the daemon's watchers follow the disk while it
+runs. Any other write did not reach the index: an object saved in Visual Studio, written by another
+MCP server or brought in by `git checkout` stayed invisible until someone ran `index sync`, and
+reads answered from the old rows.
+
+- **Before a read tool answers, the MCP server compares each custom model's folder with the
+  fingerprint of its last sync** and re-syncs the models that differ, through the same per-model
+  sync a write uses. The fingerprint counts files, their newest time and their names, so a deleted
+  or renamed file is noticed too.
+- **At most once per `D365FO_READ_FRESHNESS_TTL` seconds** (default 10) per index. Standard models
+  are never scanned. Measured on a UDE with three custom models (1,938 files): 50 to 120 ms per check
+  with nothing changed, 1.4 to 3.2 s when one model of 1,800 files changed.
+- **`freshness: { synced, ms }`** is added to the envelope only when a model was synced.
+- **A busy index never fails a read.** When another process holds the index write lock, or a sync
+  fails, the read answers from the current index with an `index-busy` or `index-refresh-failed`
+  warning.
+- A sync empties the duplicate-call cache, so a repeated read gets the new answer.
+- `index_status`, `index_history`, `get_workspace_info`, `get_knowledge`, `explain_build_error` and
+  `journal_list` skip the check.
+- **One-shot CLI reads run the same check only with `D365FO_READ_FRESHNESS_CLI=1`.** A CLI process
+  has no earlier call to share the TTL with, so every read would pay for the walk.
+
+Not covered: a file copied in with an older timestamp over a file of the same name, and writes
+into a standard model.
+
 ### Added — `platform status` and `platform bind` for a UDE's platform updates
 
 - **`d365fo platform status`** compares the newest XPP config of the unified developer environment
@@ -35,12 +102,51 @@ was ported from.
   rebuild by itself.
 - Not in this tool: downloading a platform and creating its cross-reference database.
 
-### Compatibility
+### Fixed
 
-- No index change.
-- `doctor` gains one row, `platform.xppConfig`, on a machine that has XPP configs. On this kind of
-  machine a profile on an older platform now reports a warning where it reported none.
-- `index refresh` answers can carry a `warnings` array (`platform-changed: ...`).
+- `build`: a clean label compile on platform 10.0.2919 no longer fails the build. Its LabelC
+  never writes "Completed label compilation in … with exit code 0", it ends with
+  "Completed with 0 error(s) and 0 warning(s)" and "Exit code: 0", and that report now counts.
+  A LabelC that prints only its usage still fails the build.
+
+### Fixed — `eval run` no longer hangs when a replayed command writes more than a pipe holds
+
+The replay started `d365fo` with standard output and error redirected, then waited for it to exit
+without reading either stream. Once a command writes more than the pipe buffer (4 KB on Windows),
+the child blocks on that write and `eval run` waits forever. No current case crosses that line,
+but `L1-report-parameters` already writes 3.5 KB, so the next richer scaffold would. Both streams
+are now drained while the child runs. A new test replays `schema` (about 17 KB) through the same
+path under a 30-second deadline; without the fix it times out.
+
+The published-CLI smoke script also uses each build's scratch directory as its workspace, so a
+custom `-WorkDir` outside the system temp directory works without relaxing the write guard.
+
+### Fixed — `schema --output json` is accepted
+
+`schema` had no `--output` option, so an agent that passes `--output json` to every query
+command got an unknown-option error from it. `schema` now accepts
+`-o|--output` like every other command (its output is always JSON) and lists the option in its
+own manifest entry.
+
+### Fixed — `find where-used` sees table extension relations, entity data sources and enum fields
+
+`find where-used <NAME>` (also `find refs --structural` and MCP `find_references` with
+`structural=true`) missed three kinds of metadata reference, because extraction never stored
+them:
+
+- **A relation declared in a table extension.** Only an `AxTable`'s own relations were indexed,
+  so a table related to only through an extension did not list that extension. It is now
+  `TableExtension <Name> Relations/<Relation>` with via `RelatedTable`.
+- **A data entity's data sources.** An entity whose `ViewMetadata` data source is table X did not
+  show up for X. Every data source is indexed now, nested ones too, as
+  `DataEntityView <Name> DataSources/<DataSource>` with via `Table`.
+- **A field typed on an enum.** An `AxTableFieldEnum` with `EnumType` E did not show up for E. It
+  is now `Table` or `TableExtension <Name> Fields/<Field>` with via `EnumType`. The AOT writes
+  `EnumType` on an enum field that also has an EDT, so those fields are listed too.
+
+`notCovered` no longer names entity data sources and enum fields. Index schema v25: the next
+`d365fo index refresh` re-extracts every model that has tables, table extensions or data
+entities. Until then those rows are missing, as before.
 
 ## [0.4.0] - 2026-11-30
 
