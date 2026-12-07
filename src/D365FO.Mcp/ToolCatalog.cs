@@ -350,8 +350,8 @@ public static class ToolCatalog
 
         new Descriptor("security_info", ToolEffect.Read,
             "Security lookup. `mode=artifact` returns a named role/duty/privilege (set `type` = role | duty | privilege, and `name`). " +
-            "`mode=coverage` returns which roles → duties → privileges grant access to `object` (set `objectKind`, default Menuitem). " +
-            "`mode=coverage` with no `object` and a `model` (or `changed=true`, with `base` and `repo`) checks that every menu item, " +
+            "`mode=coverage` returns which roles → duties → privileges grant access to `object`, extensions included (set `objectKind`, default Menuitem). " +
+            "`mode=coverage` with no `object` and a `model` (or `changed=true`, with `repo` and `base`, compared from its merge base with HEAD) checks that every menu item, " +
             "data entity and service operation in scope is reachable from a role (role and duty extensions count), and lists " +
             "each one that is not with `missingLink`: privilege, duty or role. `limit` caps the gaps listed (default 100, 0 = all). " +
             "`mode=any` takes just `name` when you do not know its kind: a role, duty or privilege (in that order), else the coverage " +

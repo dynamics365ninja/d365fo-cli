@@ -227,7 +227,7 @@ hand.
   `role`, with the privileges and duties it did find. Counts per link cover every gap. `--limit`
   (default 100, `0` for all) caps the list and sets `truncated`.
 - `--changed [--base <REV>] [--repo <PATH>]` checks only the menu items, data entities and
-  services changed in git, untracked files included. Every operation of a changed service is
+  services changed in git since the merge base of `<REV>` and `HEAD`, untracked files included. Every operation of a changed service is
   checked. `--model` with `--changed` keeps one model's changes.
 - Role and duty extensions count. The index now holds what each `AxSecurityRoleExtension` and
   `AxSecurityDutyExtension` adds (`SecurityExtensionGrants`), and a privilege's data entity
@@ -245,7 +245,9 @@ points, 811 gaps (609 with no privilege, 77 with no duty, 125 with no role).
 ApplicationFoundation 970, 256 gaps. Each run takes about a second. Three gaps checked against the
 files were real.
 
-Not done: the `routes[]` of `security coverage <OBJECT>` still leave out role and duty extensions.
+The `routes[]` of `security coverage <OBJECT>` (and of `security any`) are read from the same
+grants as the check, so role and duty extensions are routes too, and a duty or privilege from a
+model indexed after the role's is no longer missing.
 
 ### Added — data entity and DMF staging rules in `validate` and `lint`
 
