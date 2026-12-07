@@ -398,25 +398,11 @@ public sealed class MetadataExtractor
                 var ftype = Local(fe, "Type") ?? (string.IsNullOrEmpty(edt) ? null : "ExtendedDataType");
                 var flabel = Local(fe, "Label");
                 var mand = string.Equals(Local(fe, "Mandatory"), "Yes", StringComparison.OrdinalIgnoreCase);
-                fields.Add(new ExtractedTableField(fname!, ftype, edt, flabel, mand));
+                fields.Add(new ExtractedTableField(fname!, ftype, edt, flabel, mand, Local(fe, "EnumType")));
             }
         }
 
-        var relations = new List<ExtractedTableRelation>();
-        var relContainer = root.Elements().FirstOrDefault(x => x.Name.LocalName == "Relations");
-        if (relContainer is not null)
-        {
-            foreach (var re in relContainer.Elements().Where(x => x.Name.LocalName.StartsWith("AxTableRelation", StringComparison.Ordinal)))
-            {
-                var related = Local(re, "RelatedTable");
-                if (string.IsNullOrEmpty(related)) continue;
-                relations.Add(new ExtractedTableRelation(
-                    Local(re, "Name"),
-                    related!,
-                    Local(re, "Cardinality"),
-                    Local(re, "RelationshipType")));
-            }
-        }
+        var relations = ParseRelations(root);
 
         var indexes = new List<ExtractedTableIndex>();
         var idxContainer = root.Elements().FirstOrDefault(x => x.Name.LocalName == "Indexes");
@@ -487,6 +473,27 @@ public sealed class MetadataExtractor
             TableGroup              = Local(root, "TableGroup"),
             ClusteredIndex          = Local(root, "ClusteredIndex"),
         };
+    }
+
+    /// <summary>The <c>&lt;Relations&gt;</c> of an AxTable or an AxTableExtension, which share the shape.</summary>
+    private static List<ExtractedTableRelation> ParseRelations(XElement root)
+    {
+        var relations = new List<ExtractedTableRelation>();
+        var relContainer = root.Elements().FirstOrDefault(x => x.Name.LocalName == "Relations");
+        if (relContainer is not null)
+        {
+            foreach (var re in relContainer.Elements().Where(x => x.Name.LocalName.StartsWith("AxTableRelation", StringComparison.Ordinal)))
+            {
+                var related = Local(re, "RelatedTable");
+                if (string.IsNullOrEmpty(related)) continue;
+                relations.Add(new ExtractedTableRelation(
+                    Local(re, "Name"),
+                    related!,
+                    Local(re, "Cardinality"),
+                    Local(re, "RelationshipType")));
+            }
+        }
+        return relations;
     }
 
     private static readonly System.Text.RegularExpressions.Regex PublicInstanceFieldRx = new(
@@ -1277,11 +1284,15 @@ public sealed class MetadataExtractor
                     var ftype = Local(fe, "Type") ?? (string.IsNullOrEmpty(edt) ? null : "ExtendedDataType");
                     var flabel = Local(fe, "Label");
                     var mand = string.Equals(Local(fe, "Mandatory"), "Yes", StringComparison.OrdinalIgnoreCase);
-                    addedFields.Add(new ExtractedTableField(fname!, ftype, edt, flabel, mand));
+                    addedFields.Add(new ExtractedTableField(fname!, ftype, edt, flabel, mand, Local(fe, "EnumType")));
                 }
             }
         }
-        return new ExtractedObjectExtension(kind, target, name, file) { AddedFields = addedFields };
+        return new ExtractedObjectExtension(kind, target, name, file)
+        {
+            AddedFields = addedFields,
+            AddedRelations = kind == "Table" ? ParseRelations(root) : Array.Empty<ExtractedTableRelation>(),
+        };
     }
 
     // -------- security --------
@@ -1481,7 +1492,22 @@ public sealed class MetadataExtractor
             Local(root, "Query"),
             Local(root, "Label"),
             file,
-            fields);
+            fields)
+        {
+            DataSources = EntityDataSources(root),
+        };
+    }
+
+    /// <summary>
+    /// An entity's own data sources are under <c>&lt;ViewMetadata&gt;</c>, in the same
+    /// <c>AxQuerySimple…DataSource</c> shape as a query's.
+    /// </summary>
+    private static List<ExtractedQueryDataSource> EntityDataSources(XElement root)
+    {
+        var ds = new List<ExtractedQueryDataSource>();
+        var viewMetadata = root.Elements().FirstOrDefault(x => x.Name.LocalName == "ViewMetadata");
+        if (viewMetadata is not null) CollectQueryDataSources(viewMetadata, parent: null, ds);
+        return ds;
     }
 
     // -------- reports --------

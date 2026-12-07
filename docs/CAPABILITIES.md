@@ -200,7 +200,7 @@ find relations <table>                — FK relations
 find fields <name|EDT>                — Tables that declare a field name or EDT (exact). `find tables-by-field` is the same command, named like the MCP tool
 find refs <needle>                    — Who uses it: one row per object + matching methods (FTS5 when `--index-source` was used, else on-demand source scan); --lines N for sample lines. A form hit names its member: `init`, `CustTable.init`, `CustTable.AccountNum.modified`, `OkButton.clicked`. Each model is answered from the index when it has source indexed, else from disk. Without `--model` the scope is the source-indexed models plus the custom models (`D365FO_CUSTOM_MODELS`); `--all-models` scans every other model from disk too. The answer carries `scope` and a `coverage` block (models from the index, from disk, not searched). `Owner.member` (or `Owner::member`) without `--xref` searches the member and keeps methods that also mention Owner, flagged `match.kind: member-text`. A method's own declaration is not a reference to it. A needle the index does not know gets a `hint`, and so does a table, whose metadata uses a code scan cannot see
 find refs --xref                      — The compiler's where-used from DYNAMICSXREFDB, queried directly: one row per object + members + reference kinds; --lines 1 for path/line/kind. `Owner.member` covers fields, methods and enum values (also `Enum::Value`) in the code and the metadata shape, what a table or enum extension adds, methods an `[ExtensionOf]` class adds, and `Form.DataSource.method`; a name that is only an index or field group is answered as one (`matched`). An empty answer for a name the database does not hold carries `resolved: false` and a warning, not an authoritative zero. Refuses an empty answer when the symbol's module has no rows there, and names the build that fills it (`build --model <Model> --xref`). A bare name the index knows (table, class, form, EDT, enum) — or, failing that, one the cross-reference database has as a table, class, form, EDT, enum, view, map, data entity or query — is matched as that object and its children by index seeks (`match: "object"`, `objectKinds`); a namesake of another kind (menu item, data source, …) is asked for by its AOT path (`/MenuItemDisplays/CustTable`). Any other name is matched anywhere in a path, which scans the whole database
-find where-used <object>             — Where it is referenced in metadata, from the index with no build: form and query data sources, table relations, field EDTs (tables, table extensions, maps), table extends/FormRef, EDT extends/enum/reference table, view/entity queries, menu item objects, tiles, privilege entry points, duty/role grants, security policies, services, report data sets, class extends, object extensions, CoC, event handlers. `byVia` and `byKind` counts are complete; `items` stop at `--limit`. `--kind Form|Query|MenuItem|Security|…` and `--model` filter the referencing side. Not in the index, so not here: X++ code (`find refs`), form control data fields, entity data sources, fields typed directly on an enum. Same as `find refs --structural`; MCP: `find_references(structural=true)`
+find where-used <object>             — Where it is referenced in metadata, from the index with no build: form, query and data entity data sources, table relations (tables and table extensions), field EDTs (tables, table extensions, maps), field enums (tables, table extensions), table extends/FormRef, EDT extends/enum/reference table, view/entity queries, menu item objects, tiles, privilege entry points, duty/role grants, security policies, services, report data sets, class extends, object extensions, CoC, event handlers. `byVia` and `byKind` counts are complete; `items` stop at `--limit`. `--kind Form|Query|MenuItem|Security|…` and `--model` filter the referencing side. Not in the index, so not here: X++ code (`find refs`), form control data fields, report RDP classes. Same as `find refs --structural`; MCP: `find_references(structural=true)`
 find form-patterns [--pattern P]      — Form pattern histogram / filter
 find batch-jobs [--model M]           — RunBaseBatch subclasses
 find menu-items <object>              — Display/Action/Output menu items whose Object is exactly <object> (case-insensitive), custom models first, each with kind, objectType, label and model. The answer's `objectIndexedAs` names what the index holds under that name, and an empty answer for a name it does not know carries a `hint`. MCP: `search(type=menu-items, query=<object>)`
@@ -244,14 +244,22 @@ read form <F> [--lines 10-40]
 
 ## Lint
 
-`d365fo lint` runs 16 in-process heuristics against the index without touching the VM.
+`d365fo lint` runs 17 in-process heuristics against the index without touching the VM.
 
 ```sh
 d365fo lint                                         # all rules, custom models only
 d365fo lint --all-models                            # include MS/ISV content
+d365fo lint --model ContosoExt                      # one model, custom or not
+d365fo lint --limit 20                              # list 20 findings per rule, count them all
 d365fo lint --category insert-in-loop,force-literals  # specific rules
 d365fo lint --format sarif > lint.sarif             # SARIF 2.1.0 for CI
 ```
+
+Each section counts every finding. With `--limit`, it lists the first N and adds `shown` and
+`truncated: true`. The CLI lists everything by default. The MCP `lint` tool lists 20 per category
+(`limit: 0` for all), because it runs every category when none is named. `--model` (MCP `model`)
+takes a model name in any case and refuses an unknown one with `MODEL_NOT_FOUND`. SARIF output is
+never cut.
 
 ### Rule catalogue
 
@@ -616,6 +624,7 @@ MCP parity: `labels (action=update)`.
 ```sh
 d365fo labels audit --model ContosoExt --output json
 d365fo labels audit --model ContosoExt --check unused --all-models
+d365fo labels audit --model ContosoExt --check untranslated --base origin/main   # what this branch left behind
 ```
 
 Three checks, counts first, then up to `--limit` findings per check (default 50):
@@ -633,6 +642,20 @@ Three checks, counts first, then up to `--limit` findings per check (default 50)
 The model's XML and its `*.label.txt` files are read from disk (every property, every language). Every
 other model's labels come from the index. Not checked: whether the package that defines a label is
 referenced by the model — the build reports that one. MCP parity: `labels (action=audit)`.
+
+**`--base <ref>`** (MCP `base`) adds `parity`: the label changes since the merge base of the ref and
+`HEAD` that were made in some languages and not in the others. The untranslated check also reports
+old debt. `parity` answers the pull-request question, what did this change leave behind:
+
+- `added`: a key the branch added in some languages and that is missing in others (`addedIn`, `missingIn`).
+- `changed`: a key whose text the branch changed in some languages while the others kept the old
+  text (`changedIn`, `unchangedIn`), so their translation may no longer match. A comment change is
+  not a text change.
+- `removed`: a key the branch removed from some languages and kept in others (`removedIn`, `stillIn`).
+
+The base side is read with `git show` from the merge base, the branch side from the working tree, so
+uncommitted edits count. A folder outside git or a ref that does not resolve is refused with
+`GIT_FAILED`.
 
 ## Modification journal & undo
 

@@ -10,6 +10,10 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         [CommandOption("--full")]
         [System.ComponentModel.Description("Emit every CLI command. Default emits the compact agent-first surface.")]
         public bool Full { get; init; }
+
+        [CommandOption("-o|--output <FORMAT>")]
+        [System.ComponentModel.Description("Accepted like on every other command; schema output is always JSON.")]
+        public string? Output { get; init; }
     }
 
     /// <summary>
@@ -132,8 +136,8 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("suggest extension", "Recommend CoC/event-handler/AOT-extension strategy.", ["<TARGET>"], ["--kind", "--output"], ["extension_info (mode=strategy)"], true),
         C("validate name", "Check object name against naming conventions.", ["<KIND>", "<NAME>"], ["--prefix", "--output"], ["validate_object_naming"], true),
         C("stats", "Aggregate counters over the index.", [], ["--top", "--output"], ["stats"], true),
-        C("lint", "In-process best-practice gate over the index.", [], ["--category", "--all-models", "--format", "--output"], ["lint"], true),
-        C("schema", "Emit this JSON command manifest.", [], ["--full"], [], true),
+        C("lint", "In-process best-practice gate over the index.", [], ["--category", "--all-models", "--model", "--limit", "--format", "--output"], ["lint"], true),
+        C("schema", "Emit this JSON command manifest.", [], ["--full", "--output"], [], true),
         C("agent-prompt", "Emit the CLI-first LLM system prompt.", [], ["--out"], [], true),
 
         // Unified parity branches (mirror the consolidated MCP tools).
@@ -145,7 +149,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("labels search", "Search label keys/values; FTS5 is preferred automatically.", ["<QUERY>"], ["--lang", "--limit", "--fts", "--raw-text", "--output"], ["labels (action=search/fts)"], true),
         C("labels resolve", "Resolve @SYS12345-style label tokens across languages; several tokens give one result each.", ["<TOKEN>..."], ["--lang", "--raw-text", "--output"], ["labels (action=resolve)"], true),
         C("labels info", "Fetch one label entry by (file, language, key).", ["<FILE_OR_KEY>", "[KEY]"], ["--lang", "--raw-text", "--output"], ["labels (action=info)"], true),
-        C("labels audit", "Audit a model's labels: used but defined nowhere, missing in some of their file's languages, used by nothing.", [], ["--model", "--path", "--check", "--all-models", "--limit", "--output"], ["labels (action=audit)"]),
+        C("labels audit", "Audit a model's labels: used but defined nowhere, missing in some of their file's languages, used by nothing.", [], ["--model", "--path", "--check", "--all-models", "--limit", "--base", "--output"], ["labels (action=audit)"]),
         C("labels create", "Create or update a label entry.", ["<KEY>", "<VALUE>"], ["--file", "--overwrite", "--output"], ["labels (action=create)"], true),
         C("labels update", "Correct the text of a label that already exists — never creates, so a mistyped key is refused rather than added.", ["<KEY>", "<VALUE>"], ["--file", "--install-to", "--lang", "--label-file", "--output"], ["labels (action=update)"], true),
         C("labels rename", "Rename a label key.", ["<OLD>", "<NEW>"], ["--file", "--overwrite", "--output"], ["labels (action=rename)"], true),
