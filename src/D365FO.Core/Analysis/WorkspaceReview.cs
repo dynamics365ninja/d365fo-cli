@@ -19,34 +19,8 @@ public static class WorkspaceReview
 {
     public static ToolResult<object> Diff(string? repoPath, string baseRev = "HEAD", string? headRev = null)
     {
-        var start = string.IsNullOrWhiteSpace(repoPath) ? Directory.GetCurrentDirectory() : repoPath!;
-
-        // Ask git where the work tree is rather than looking for a .git directory: in a linked
-        // worktree (`git worktree add`) .git is a file, and from a subfolder there is no .git at
-        // all. git diff names files relative to the top level, so that is the root to read from.
-        if (!Directory.Exists(start))
-            return NotAGitRepo(start);
-        (int Exit, string StdOut, string StdErr) top;
-        try { top = RunGit(new[] { "-C", start, "rev-parse", "--show-toplevel" }); }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            return ToolResult<object>.Fail("GIT_NOT_FOUND", "git could not be started.",
-                "Install git and make sure it is on PATH.");
-        }
-        var repo = top.StdOut.Trim();
-        if (top.Exit != 0 || repo.Length == 0)
-            return NotAGitRepo(start);
-        repo = Path.GetFullPath(repo);
-
-        var args = new List<string> { "-C", repo, "--no-pager", "diff", "--name-only" };
-        args.Add(string.IsNullOrWhiteSpace(baseRev) ? "HEAD" : baseRev);
-        if (!string.IsNullOrEmpty(headRev)) args.Add(headRev!);
-
-        var (exit, stdout, stderr) = RunGit(args);
-        if (exit != 0)
-            return ToolResult<object>.Fail("GIT_FAILED", stderr.Trim());
-
-        var changed = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        var failure = TryListChangedFiles(repoPath, baseRev, headRev, includeUntracked: false, out var repo, out var changed);
+        if (failure is not null) return failure;
         var violations = new List<object>();
 
         foreach (var rel in changed)
@@ -76,7 +50,72 @@ public static class WorkspaceReview
         });
     }
 
-    private static ToolResult<object> NotAGitRepo(string path) =>
+    /// <summary>
+    /// The files <c>git diff --name-only</c> reports from <paramref name="baseRev"/> to
+    /// <paramref name="headRev"/> (the working tree when it is empty), relative to the top of the
+    /// work tree that holds <paramref name="repoPath"/> (the current directory when empty).
+    /// </summary>
+    /// <param name="repoPath">A path inside the work tree, or null for the current directory.</param>
+    /// <param name="baseRev">The revision to compare from. Empty means <c>HEAD</c>.</param>
+    /// <param name="headRev">The revision to compare to, or null for the working tree.</param>
+    /// <param name="includeUntracked">Also list untracked files that are not ignored, when comparing
+    /// to the working tree. <c>git diff</c> alone does not see a file that was never added.</param>
+    /// <param name="repo">The top of the work tree.</param>
+    /// <param name="files">The changed files, with forward slashes.</param>
+    /// <returns>Null on success, else the failure to return.</returns>
+    public static ToolResult<object>? TryListChangedFiles(string? repoPath, string baseRev, string? headRev,
+        bool includeUntracked, out string repo, out List<string> files)
+    {
+        repo = "";
+        files = new List<string>();
+        var start = string.IsNullOrWhiteSpace(repoPath) ? Directory.GetCurrentDirectory() : repoPath!;
+
+        // Ask git where the work tree is rather than looking for a .git directory: in a linked
+        // worktree (`git worktree add`) .git is a file, and from a subfolder there is no .git at
+        // all. git diff names files relative to the top level, so that is the root to read from.
+        if (!Directory.Exists(start))
+            return NotAGitRepo(start);
+        (int Exit, string StdOut, string StdErr) top;
+        try { top = RunGit(new[] { "-C", start, "rev-parse", "--show-toplevel" }); }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return ToolResult<object>.Fail("GIT_NOT_FOUND", "git could not be started.",
+                "Install git and make sure it is on PATH.");
+        }
+        var root = top.StdOut.Trim();
+        if (top.Exit != 0 || root.Length == 0)
+            return NotAGitRepo(start);
+        repo = Path.GetFullPath(root);
+
+        // git reads a revision that starts with '-' as an option (--output=<file> writes a file),
+        // and both revisions come from an MCP caller too.
+        foreach (var rev in new[] { baseRev, headRev })
+            if (rev is not null && rev.StartsWith('-'))
+                return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"'{rev}' is not a revision.",
+                    "Pass a branch, tag or commit.");
+
+        var args = new List<string> { "-C", repo, "--no-pager", "diff", "--name-only" };
+        args.Add(string.IsNullOrWhiteSpace(baseRev) ? "HEAD" : baseRev);
+        if (!string.IsNullOrEmpty(headRev)) args.Add(headRev!);
+        args.Add("--");
+
+        var (exit, stdout, stderr) = RunGit(args);
+        if (exit != 0)
+            return ToolResult<object>.Fail("GIT_FAILED", stderr.Trim());
+        files = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+        if (includeUntracked && string.IsNullOrEmpty(headRev))
+        {
+            var (uExit, uOut, uErr) = RunGit(new[] { "-C", repo, "ls-files", "--others", "--exclude-standard" });
+            if (uExit != 0)
+                return ToolResult<object>.Fail("GIT_FAILED", uErr.Trim());
+            foreach (var f in uOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                if (!files.Contains(f, StringComparer.Ordinal)) files.Add(f);
+        }
+        return null;
+    }
+
+    internal static ToolResult<object> NotAGitRepo(string path) =>
         ToolResult<object>.Fail("NOT_A_GIT_REPO", $"{path} is not inside a git work tree.",
             "Pass a repository path (the root, a subfolder or a linked worktree), or run this from inside a git work tree.");
 
@@ -140,21 +179,26 @@ public static class WorkspaceReview
         }
     }
 
-    private static (int Exit, string StdOut, string StdErr) RunGit(IEnumerable<string> args)
+    internal static (int Exit, string StdOut, string StdErr) RunGit(IEnumerable<string> args)
     {
         var psi = new ProcessStartInfo
         {
             FileName = "git",
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            // git writes file content and paths as UTF-8, not in the console code page.
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi) ?? throw new InvalidOperationException("Failed to launch git");
+        // Both pipes at once: a warning per file on stderr fills its buffer and blocks git
+        // while stdout is still being read.
+        var se = p.StandardError.ReadToEndAsync();
         var so = p.StandardOutput.ReadToEnd();
-        var se = p.StandardError.ReadToEnd();
         p.WaitForExit();
-        return (p.ExitCode, so, se);
+        return (p.ExitCode, so, se.GetAwaiter().GetResult());
     }
 }

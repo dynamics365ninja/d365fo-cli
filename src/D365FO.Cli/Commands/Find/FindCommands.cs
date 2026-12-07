@@ -231,12 +231,16 @@ public sealed class FindRefsCommand : Command<FindRefsCommand.Settings>
         public bool AllModels { get; init; }
 
         [CommandOption("--structural")]
-        [System.ComponentModel.Description("Where the object is referenced in metadata, from the index with no build: form and query data sources, table relations, field EDTs, EDT and class extends, menu item objects, privilege entry points and grants, extensions, CoC, event handlers, services, reports. --kind filters the referencing kind (Form, Query, MenuItem, Security…), --model the referencing model. Not with --xref, --lines or --all-models. `find where-used` is the same.")]
+        [System.ComponentModel.Description("Where the object is referenced in metadata, from the index with no build: form, query and data entity data sources, table relations (table extensions too), field EDTs and enums, EDT and class extends, menu item objects, privilege entry points and grants, extensions, CoC, event handlers, services, reports. --kind filters the referencing kind (Form, Query, MenuItem, Security…), --model the referencing model. Not with --xref, --lines or --all-models. `find where-used` is the same.")]
         public bool Structural { get; init; }
 
         [CommandOption("--xref")]
         [System.ComponentModel.Description("Answer from DYNAMICSXREFDB — compiler-resolved and complete, unlike the text scan. Queried directly (D365FO_XREF_CONNECTIONSTRING, default local SQL with integrated auth); the metadata bridge is the fallback when D365FO_BRIDGE_ENABLED=1. Fails XREF_UNAVAILABLE rather than falling back to the text scan, and says so when the database has no rows for the symbol's module (`d365fo build --model <Model> --xref` fills it).")]
         public bool Xref { get; init; }
+
+        [CommandOption("--repair-localdb")]
+        [System.ComponentModel.Description("With --xref: when the LocalDB instance fails to start (\"SQL Server process failed to start\"), run `SqlLocalDB stop` and `SqlLocalDB start` on it and ask once more. The answer then carries recovered: true and recoveryMs. Off by default because it stops the instance for every other tool that uses it. D365FO_XREF_LOCALDB_RECOVER=1 turns it on for every xref query, MCP included.")]
+        public bool RepairLocalDb { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -247,6 +251,11 @@ public sealed class FindRefsCommand : Command<FindRefsCommand.Settings>
 
         if (settings.Lines < 0)
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--lines must be 0 or more."));
+
+        if (settings.RepairLocalDb && (!settings.Xref || settings.Structural))
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "--repair-localdb only applies to --xref: the text scan and --structural do not connect to a database.",
+                "Add --xref, or drop --repair-localdb."));
 
         if (settings.Structural)
             return RenderHelpers.Render(kind, new D365FO.Mcp.ToolHandlers(RepoFactory.Create()).FindReferences(
@@ -264,7 +273,8 @@ public sealed class FindRefsCommand : Command<FindRefsCommand.Settings>
                     "Drop --all-models (the xref answer already covers every module), or drop --xref for the text scan."));
             return RenderHelpers.Render(kind, D365FO.Core.Xref.XrefReferences.Find(
                 settings.Name, settings.Kind, settings.Model, settings.Limit, settings.Lines,
-                ownerOf: symbol => XrefCoverage.OwnerOf(symbol, RepoFactory.Create())));
+                ownerOf: symbol => XrefCoverage.OwnerOf(symbol, RepoFactory.Create()),
+                repairLocalDb: settings.RepairLocalDb));
         }
 
         // Regex scan over indexed X++ source — shared with the unified

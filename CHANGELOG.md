@@ -20,7 +20,40 @@ was ported from.
 
 ### Compatibility
 
-- No index change: schema v24, no re-extract.
+- **The MCP `lint` tool lists at most 20 findings per category.** Each section still counts every
+  finding, and a cut one carries `shown` and `truncated: true`. `limit: 0` lists them all. The CLI
+  is unchanged and lists every finding unless `--limit` is given.
+- **An MCP read can now take seconds** when a custom model changed on disk since its last sync:
+  the server re-syncs that model before it answers. A read with nothing to sync costs one check
+  of 50 to 120 ms every 10 s. Turn it off with `D365FO_READ_FRESHNESS_TTL=0` or
+  `D365FO_AUTO_REFRESH=0`.
+- The answer envelope can carry a new top-level `freshness` object. It is absent unless a model
+  was synced.
+- `doctor` gains one row, `platform.xppConfig`, on a machine that has XPP configs. On this kind of
+  machine a profile on an older platform now reports a warning where it reported none.
+- `index refresh` answers can carry a `warnings` array (`platform-changed: ...`).
+- `validate xpp` and the MCP `validate` tool can report one new error, XML015, on an `AxTable`
+  file. Nothing else changes in their answers.
+- `analyze impact` takes its object as optional now. Without an object and without `--git` it is
+  refused as before, now with a hint.
+- `doctor` has two more checks. A stopped LocalDB instance is LocalDB's normal idle state, so it
+  is reported as ok ("not opened", "not checked") and does not add a warning.
+- The `XREF_UNAVAILABLE` hint for a LocalDB startup failure now names `--repair-localdb`.
+- **`verify` matches the item shape Visual Studio writes.** A project beside the model that lists
+  `<Content Include="AxClass\Name">` (no `.xml`) used to report every object twice, as
+  `MISSING_FILE` and as `UNREGISTERED`. `<Folder>` entries no longer count as items, so
+  `registeredItems` can be lower than before.
+- `verify` lists `issues` sorted by finding, folder and name.
+- **Index schema v26.** The next `d365fo index refresh` reads again every model that owns a role,
+  duty, privilege or service (127 of 186 models on a UDE). Until then `security coverage
+  --model` leaves data entities out and says so.
+- **`security privilege` and `security <name>` now list data entity grants** as entry points of
+  type `DataEntity`. They were not indexed before, so an entity read as granted by nothing.
+- **`get service` and MCP `get_object_info` for a service now list its operations.** The
+  extractor read `<Operations>`, which no AxService file has, so no operation was ever indexed.
+- **MCP `security_info(mode=coverage)` with no `object`** runs the new check, and fails with
+  `BAD_INPUT` when it names no `model` and no `changed` either. It used to answer an empty route
+  list.
 - **`lint` without `--category` (and the MCP `lint` tool without `categories`) runs three more
   categories** and reads the model's `AxDataEntityView` files to do so.
 - **`validate xpp` on a data entity can report `ENT001` and `ENT002`**, which it did not before.
@@ -29,6 +62,190 @@ was ported from.
 - **`generate entity` (and the MCP entity generator) now writes `<SourceCode>` with a
   `<Declaration>`.** It wrote none, which is the `ENT001` shape. The `L2-virtual-entity-basic`
   golden carries it.
+
+### Added — `lint --model`, and a per-category limit
+
+- **`--model <NAME>`** (MCP `model`) lints one model, custom or not, so a standard model no longer
+  needs `--all-models` and a sweep of every model. An unknown name is refused with
+  `MODEL_NOT_FOUND`, instead of answering zero findings.
+- **`--limit <N>`** (MCP `limit`) lists the first N findings of each category. Since 0.4.0 the
+  MCP tool runs every category by default. On a UDE index (186 models, three custom), its default
+  answer was 102 KB with 975 findings. It is now 17.5 KB with the same counts.
+
+### Added — `labels audit --base` says which label changes a branch left untranslated
+
+- **`--base <ref>`** (MCP `labels` `action=audit`, `base`) adds `parity`: the label changes since
+  the merge base of the ref and `HEAD` that were made in some languages and not in the others.
+  The untranslated check also reports keys that were missing long before the branch, so a pull
+  request could not tell its own gaps from old ones.
+  - `added`: a key added in some languages and missing in others.
+  - `changed`: a key whose text changed in some languages while the others kept the old text, so
+    their translation may no longer match. Comment changes do not count.
+  - `removed`: a key removed from some languages and kept in others.
+- The branch side is read from the working tree, so uncommitted edits count. A model folder outside
+  git or a ref that does not resolve is refused with `GIT_FAILED`.
+- Over the last 30 commits of an ISV model with English and Japanese label files, it found 29 keys
+  whose English text had changed while the Japanese text had not. The untranslated check reports
+  none of them, because every key exists in both languages.
+
+### Added — reads re-sync a custom model that changed on disk
+
+A write the CLI makes re-indexes its model, and the daemon's watchers follow the disk while it
+runs. Any other write did not reach the index: an object saved in Visual Studio, written by another
+MCP server or brought in by `git checkout` stayed invisible until someone ran `index sync`, and
+reads answered from the old rows.
+
+- **Before a read tool answers, the MCP server compares each custom model's folder with the
+  fingerprint of its last sync** and re-syncs the models that differ, through the same per-model
+  sync a write uses. The fingerprint counts files, their newest time and their names, so a deleted
+  or renamed file is noticed too.
+- **At most once per `D365FO_READ_FRESHNESS_TTL` seconds** (default 10) per index. Standard models
+  are never scanned. Measured on a UDE with three custom models (1,938 files): 50 to 120 ms per check
+  with nothing changed, 1.4 to 3.2 s when one model of 1,800 files changed.
+- **`freshness: { synced, ms }`** is added to the envelope only when a model was synced.
+- **A busy index never fails a read.** When another process holds the index write lock, or a sync
+  fails, the read answers from the current index with an `index-busy` or `index-refresh-failed`
+  warning.
+- A sync empties the duplicate-call cache, so a repeated read gets the new answer.
+- `index_status`, `index_history`, `get_workspace_info`, `get_knowledge`, `explain_build_error` and
+  `journal_list` skip the check.
+- **One-shot CLI reads run the same check only with `D365FO_READ_FRESHNESS_CLI=1`.** A CLI process
+  has no earlier call to share the TTL with, so every read would pay for the walk.
+
+Not covered: a file copied in with an older timestamp over a file of the same name, and writes
+into a standard model.
+
+### Added — `platform status` and `platform bind` for a UDE's platform updates
+
+- **`d365fo platform status`** compares the newest XPP config of the unified developer environment
+  (`%LOCALAPPDATA%\Microsoft\Dynamics365\XPPConfig\<environment>___<version>.json`, or
+  `D365FO_XPP_CONFIG_DIR`) with the platform the active profile points at, and names the XRef
+  database. It reads only.
+- **`d365fo platform bind [--xpp-config <name>] [--dry-run]`** writes `D365FO_PACKAGES_PATH`,
+  `D365FO_BIN_PATH`, the model store (custom packages and workspace path) and
+  `D365FO_XREF_CONNECTIONSTRING` of that config into the active profile, plus the stamp
+  `D365FO_PLATFORM_VERSION` / `D365FO_PLATFORM_XPP_CONFIG`. It shows the diff, keeps every other key,
+  writes only into a named profile, and refuses when the config cannot be read.
+- **`doctor`** warns `profile on 10.0.x, newer config 10.0.y exists`. No row on a machine without XPP configs.
+- **`index refresh`** warns `platform-changed` when the standard models in the index came from another
+  platform version than the one it reads, and names `index refresh --force --prune`. It does not
+  rebuild by itself.
+- Not in this tool: downloading a platform and creating its cross-reference database.
+
+### Added — `XML015`: a table property written where the reader no longer looks
+
+- **`validate xpp` and the MCP `validate` tool (`xpp` and `metadata-shape`) now report
+  `<OperationalDomain>` written after a member the `AxTable` contract reads later**, for example
+  after `</CacheLookup>`. The metadata reader walks the members forward and does not go back, so
+  the value is dropped while build and best-practice checks stay clean. `validate metadata`
+  confirms it (`OperationalDomain = Company (object has NotSpecified)`). XML015 is the offline
+  form, for machines and CI agents without the bridge.
+- **Narrow on purpose.** Other table and form-control members are dropped the same way, but
+  shipped Microsoft files already write some of them late. The rule names only members no shipped
+  file writes late, so it flags none of the 18,858 shipped `AxTable` files. Empty and `i:nil`
+  elements are not reported. Privilege `<Grant>` flags are not a finding: the reader keeps them in
+  any order.
+
+### Added — `analyze impact --git` classifies a change set
+
+Before a pull request an agent asks what changed, which database sync the deploy needs, what
+depends on it, whether new entry points are secured, which BP suppressions were added and which
+tests to run. It answered with several CLI calls, `git diff` and team scripts.
+`d365fo analyze impact --git <base>[..<head>]` (MCP `analyze` with `mode=impact` and `gitBase`)
+answers in one call.
+
+- **Changed AOT objects** by kind, model and change, from `git diff --name-status` from the merge
+  base. Without a head: the working tree, untracked files included.
+- **`dbSync`**: None, Module or Full, with the reason per object. Module for tables, table
+  extensions, views, data entities, EDTs, enums, configuration keys, security objects, and queries
+  a view or entity is built on. Full for an added or removed model.
+- **`dependents`**: the structural where-used of what changed, from the index in one query.
+- **`newEntryPoints`**: added menu items and public data entities that no privilege grants, in
+  the repository or in the index. Service operations are not checked.
+- **`newSuppressions`**: added suppression-list entries and `SuppressBPWarning` attributes.
+- **`tests`**: `SysTestCase` classes that name a changed object.
+
+Measured on a UDE index (186 models) over an ISV repository: the last 20 commits (128 objects)
+in 2.0 s, the last 150 commits (522 objects) in 4.2 s. Looking up the dependents name by name took
+14 s for the 20 commits, so they are read in one query.
+
+### Added — `doctor` checks the cross-reference database, and `find refs --xref` can restart a wedged LocalDB
+
+`find refs --xref` reads a cross-reference database that `doctor` never looked at. Two states
+failed every query with nothing to warn ahead: a LocalDB instance wedged after an idle stop
+("SQL Server process failed to start" after about 19 s), and the empty database a UDE platform
+update attaches until the custom models are built with `--xref`.
+
+- **`xref.reachable`**: whether `D365FO_XREF_CONNECTIONSTRING` opens, with the LocalDB state from
+  `SqlLocalDB info`. A stopped LocalDB instance is reported as ok and not opened, since a
+  connection would start it. Another state that is not Running warns. Unset, the check says "not configured" and probes nothing.
+- **`xref.populated`**: whether the database has rows for each custom model's module, with
+  `d365fo build --model <Model> --xref` for each model that has none. A model the index records no
+  package folder for is named as not checked.
+- Both warn at most and never fail `doctor`. The probe has an 8 s ceiling and a connect timeout of at
+  most 5 s. Measured: `SqlLocalDB info` 0.2 s, an unreachable server 5.2 s.
+- **`find refs --xref --repair-localdb`**: when the connection fails with "LocalDB instance
+  startup", run `SqlLocalDB stop` and `SqlLocalDB start` on the instance and ask once more. The
+  answer carries `recovered: true`, `recoveryMs` and a warning. A retry that fails too is reported
+  with what was tried. Off by default, because it stops the instance for every other tool on it.
+  `D365FO_XREF_LOCALDB_RECOVER=1` turns it on for every xref query, the MCP `find_references`
+  included. No other error and no other server is restarted.
+
+### Added — `verify --projects` for projects kept apart from the model folder
+
+`verify` looked for one `.rnrproj` beside the model. A repository that keeps its projects in
+`Projects\X\*.rnrproj` and its metadata in `Metadata\X\X` got `registeredItems: 0` and a warning,
+so an object in no project went unreported.
+
+- **`--projects <dir|sln>`** reads every `.rnrproj` under the folder (or the `.sln` folder plus
+  what the solution lists) whose `<Model>` is this model. `bin`, `obj`, `.git`, `.vs` and
+  `node_modules` are skipped.
+- **New findings**: `IN_SEVERAL_PROJECTS` (an object listed by more than one project) and
+  `NOT_IN_SOLUTION` (a project of the model the `.sln` does not list). `UNREGISTERED` and
+  `MISSING_FILE` work across all the projects. Each issue names the projects concerned.
+- A `<Reference>` counts as listing the model's `AxReference` object. Label resource files and
+  folders are not objects.
+- **Refused, not answered with zero**: a path that is neither a folder nor a `.sln`, and a folder
+  where no project builds the model (the hint names the models it found). Without a `.sln` the
+  answer says the solution was not checked.
+- **`--fix --project <p>`** adds every `UNREGISTERED` object to `p` and checks again. It changes
+  nothing else: a missing file or a double listing is left for a person. The project must be one
+  of those found. `fixed.added` lists what was added. `undo` does not revert it (the project file
+  is in source control).
+- MCP `verify_project` takes `projects`. It stays read-only, so `--fix` is CLI only.
+
+### Added — `security coverage --model` and `--changed`: entry points no role reaches
+
+A new menu item, data entity or service operation that no role reaches is a bug a build does not
+catch. Finding it took one `security coverage` call per object and a walk up the hierarchy by
+hand.
+
+- `d365fo security coverage --model <M>` checks every menu item, data entity and service
+  operation of a model. Each must sit in a privilege, the privilege in a duty or directly in a
+  role, and the duty in a role.
+- Each gap names `missingLink`, the first link the index cannot prove: `privilege`, `duty` or
+  `role`, with the privileges and duties it did find. Counts per link cover every gap. `--limit`
+  (default 100, `0` for all) caps the list and sets `truncated`.
+- `--changed [--base <REV>] [--repo <PATH>]` checks only the menu items, data entities and
+  services changed in git, untracked files included. Every operation of a changed service is
+  checked. `--model` with `--changed` keeps one model's changes.
+- Role and duty extensions count. The index now holds what each `AxSecurityRoleExtension` and
+  `AxSecurityDutyExtension` adds (`SecurityExtensionGrants`), and a privilege's data entity
+  grants.
+- `warnings` says what is not seen: roles and assignments made in the database, licence and
+  configuration keys, changed objects of a model that is not indexed, and an index built before
+  v26.
+- An unknown `--model` fails with `MODEL_NOT_FOUND`. An object together with `--model` or
+  `--changed`, or `--type` without an object, fails with `BAD_INPUT`.
+- MCP: `security_info(mode=coverage)` with `model`, or `changed` with `base` and `repo`, and no
+  `object`. Same answer as the CLI.
+
+Measured on a UDE index (186 models): CCTPM 235 entry points, no gap. Foundation 15,594 entry
+points, 811 gaps (609 with no privilege, 77 with no duty, 125 with no role).
+ApplicationFoundation 970, 256 gaps. Each run takes about a second. Three gaps checked against the
+files were real.
+
+Not done: the `routes[]` of `security coverage <OBJECT>` still leave out role and duty extensions.
 
 ### Added — data entity and DMF staging rules in `validate` and `lint`
 
@@ -58,6 +275,59 @@ hit is explained.
   set-based entity whose joined table's unique index is not fully mapped (338 shipped hits), a public
   entity over a per-company root with an empty `PrimaryCompanyContext` (144, a documented design),
   and `postLoad` with `AllowRowVersionChangeTracking=Yes` (a shipped entity has both).
+
+### Changed — project registration keeps the file's layout
+
+`generate --project` and `verify --fix` write a new project item with the file's own indentation
+(tabs or spaces), self-closing style and line endings, and put it in sorted position when the
+group is already sorted. A new `<Folder>` entry copies the existing ones, with or without a
+trailing backslash. Taking the added lines out gives the original file back.
+
+### Fixed
+
+- `build`: a clean label compile on platform 10.0.2919 no longer fails the build. Its LabelC
+  never writes "Completed label compilation in … with exit code 0", it ends with
+  "Completed with 0 error(s) and 0 warning(s)" and "Exit code: 0", and that report now counts.
+  A LabelC that prints only its usage still fails the build.
+
+### Fixed — `eval run` no longer hangs when a replayed command writes more than a pipe holds
+
+The replay started `d365fo` with standard output and error redirected, then waited for it to exit
+without reading either stream. Once a command writes more than the pipe buffer (4 KB on Windows),
+the child blocks on that write and `eval run` waits forever. No current case crosses that line,
+but `L1-report-parameters` already writes 3.5 KB, so the next richer scaffold would. Both streams
+are now drained while the child runs. A new test replays `schema` (about 17 KB) through the same
+path under a 30-second deadline; without the fix it times out.
+
+The published-CLI smoke script also uses each build's scratch directory as its workspace, so a
+custom `-WorkDir` outside the system temp directory works without relaxing the write guard.
+
+### Fixed — `schema --output json` is accepted
+
+`schema` had no `--output` option, so an agent that passes `--output json` to every query
+command got an unknown-option error from it. `schema` now accepts
+`-o|--output` like every other command (its output is always JSON) and lists the option in its
+own manifest entry.
+
+### Fixed — `find where-used` sees table extension relations, entity data sources and enum fields
+
+`find where-used <NAME>` (also `find refs --structural` and MCP `find_references` with
+`structural=true`) missed three kinds of metadata reference, because extraction never stored
+them:
+
+- **A relation declared in a table extension.** Only an `AxTable`'s own relations were indexed,
+  so a table related to only through an extension did not list that extension. It is now
+  `TableExtension <Name> Relations/<Relation>` with via `RelatedTable`.
+- **A data entity's data sources.** An entity whose `ViewMetadata` data source is table X did not
+  show up for X. Every data source is indexed now, nested ones too, as
+  `DataEntityView <Name> DataSources/<DataSource>` with via `Table`.
+- **A field typed on an enum.** An `AxTableFieldEnum` with `EnumType` E did not show up for E. It
+  is now `Table` or `TableExtension <Name> Fields/<Field>` with via `EnumType`. The AOT writes
+  `EnumType` on an enum field that also has an EDT, so those fields are listed too.
+
+`notCovered` no longer names entity data sources and enum fields. Index schema v25: the next
+`d365fo index refresh` re-extracts every model that has tables, table extensions or data
+entities. Until then those rows are missing, as before.
 
 ## [0.4.0] - 2026-11-30
 

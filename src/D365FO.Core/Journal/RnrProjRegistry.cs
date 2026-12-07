@@ -214,6 +214,7 @@ public static class RnrProjRegistry
         var hasBom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
         var text = new System.Text.UTF8Encoding(false).GetString(bytes, hasBom ? 3 : 0, bytes.Length - (hasBom ? 3 : 0));
         var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var style = ProjectStyle.Read(text);
 
         // Escaped: the item is written as text, so a name with a markup character must not be
         // able to break (or inject into) the project XML.
@@ -222,44 +223,50 @@ public static class RnrProjRegistry
         var item = new System.Text.StringBuilder();
         if (compileShape)
         {
-            item.Append($"    <{elementName} Include=\"{xInclude}\" />{newline}");
+            item.Append($"{style.ItemIndent}<{elementName} Include=\"{xInclude}\"{style.SelfClose}{newline}");
         }
         else
         {
-            item.Append($"    <{elementName} Include=\"{xInclude}\">{newline}");
-            item.Append($"      <SubType>Content</SubType>{newline}");
-            item.Append($"      <Name>{xName}</Name>{newline}");
+            item.Append($"{style.ItemIndent}<{elementName} Include=\"{xInclude}\">{newline}");
+            item.Append($"{style.ChildIndent}<SubType>Content</SubType>{newline}");
+            item.Append($"{style.ChildIndent}<Name>{xName}</Name>{newline}");
             if (DisplayFolders.TryGetValue(axSubfolder, out var display))
-                item.Append($"      <Link>{display}\\{xName}</Link>{newline}");
-            item.Append($"    </{elementName}>{newline}");
+                item.Append($"{style.ChildIndent}<Link>{display}\\{xName}</Link>{newline}");
+            item.Append($"{style.ItemIndent}</{elementName}>{newline}");
         }
 
         // Inserted as text, not by re-serialising the document: XDocument rewrites every
         // self-closing tag ("<Folder Include=\"Classes\\\"/>" gains a space), so a one-item
-        // registration would otherwise show up in git as a change to every folder line.
+        // registration would otherwise show up in git as a change to every folder line. The new
+        // lines copy the file's own indentation and tag style, and land in sorted position when
+        // the group is already sorted, so the diff is the added lines and nothing else.
         var groupSpans = System.Text.RegularExpressions.Regex.Matches(
             text, @"<ItemGroup\b[^>]*?(/>|>.*?</ItemGroup>)", System.Text.RegularExpressions.RegexOptions.Singleline);
         var spansMatch = groupSpans.Count == allGroups.Count;
+        System.Text.RegularExpressions.Match? SpanOf(XElement? g)
+            => g is not null && spansMatch ? groupSpans[allGroups.IndexOf(g)] : null;
 
         // Where to add lines to an existing group: the start of its closing tag's line. A group
         // written on one line ("<ItemGroup><Content …/></ItemGroup>") has that line start outside
         // the group, so the lines go right before the tag instead, after a line break.
         (int At, string Prefix)? BeforeClose(XElement? g)
         {
-            if (g is null || !spansMatch) return null;
-            var span = groupSpans[allGroups.IndexOf(g)];
+            if (SpanOf(g) is not { } span) return null;
             if (!span.Value.EndsWith("</ItemGroup>", StringComparison.Ordinal)) return null;
             var close = span.Index + span.Length - "</ItemGroup>".Length;
             var lineStart = text.LastIndexOf('\n', close - 1) + 1;
             return lineStart <= span.Index ? (close, newline) : (lineStart, string.Empty);
         }
 
+        // (position, order, text): applied from the end of the file backwards. At one position
+        // the lower order ends up first.
+        var inserts = new List<(int At, int Order, string Text)>();
+
         int at;
-        string insert;
         if (BeforeClose(group) is { } inGroup)
         {
-            at = inGroup.At;
-            insert = inGroup.Prefix + item;
+            at = SortedLineStart(SpanOf(group)!, elementName, xInclude) ?? inGroup.At;
+            inserts.Add((at, int.MaxValue, (at == inGroup.At ? inGroup.Prefix : string.Empty) + item));
         }
         else
         {
@@ -269,7 +276,7 @@ public static class RnrProjRegistry
             if (!anchor.Success)
                 throw new InvalidDataException($"{Path.GetFileName(rnrprojPath)} has no </Project> line to add an item group before.");
             at = anchor.Index;
-            insert = $"  <ItemGroup>{newline}{item}  </ItemGroup>{newline}";
+            inserts.Add((at, int.MaxValue, $"{style.GroupIndent}<ItemGroup>{newline}{item}{style.GroupIndent}</ItemGroup>{newline}"));
         }
 
         // Visual Studio will not load a project whose <Link> points into a folder that has no
@@ -280,38 +287,97 @@ public static class RnrProjRegistry
             !compileShape && DisplayFolders.TryGetValue(axSubfolder, out var newDisplay) ? newDisplay : null);
         if (missingFolders.Count > 0)
         {
-            var folderLines = string.Concat(missingFolders.Select(f =>
-                $"    <Folder Include=\"{System.Security.SecurityElement.Escape(f)}\\\" />{newline}"));
+            string XFolder(string f)
+                => System.Security.SecurityElement.Escape(f) + (style.FolderTrailingSlash ? "\\" : string.Empty);
+            string FolderLine(string f)
+                => $"{style.FolderIndent}<Folder Include=\"{XFolder(f)}\"{style.FolderSelfClose}{newline}";
+
             var folderGroup = itemGroups.FirstOrDefault(g => g.Elements(ns + "Folder").Any());
-            int folderAt;
-            string folderInsert;
             if (BeforeClose(folderGroup) is { } inFolders)
             {
-                folderAt = inFolders.At;
-                folderInsert = inFolders.Prefix + folderLines;
+                for (var i = 0; i < missingFolders.Count; i++)
+                {
+                    var folderAt = SortedLineStart(SpanOf(folderGroup)!, "Folder", XFolder(missingFolders[i])) ?? inFolders.At;
+                    inserts.Add((folderAt, i, (folderAt == inFolders.At ? inFolders.Prefix : string.Empty) + FolderLine(missingFolders[i])));
+                }
             }
             else
             {
                 // A group of its own, before the one listing the objects, as Visual Studio writes it.
-                var groupStart = group is not null && spansMatch ? groupSpans[allGroups.IndexOf(group)].Index : -1;
-                folderAt = groupStart >= 0 ? text.LastIndexOf('\n', Math.Max(groupStart - 1, 0)) + 1 : at;
-                folderInsert = $"  <ItemGroup>{newline}{folderLines}  </ItemGroup>{newline}";
+                var groupStart = SpanOf(group)?.Index ?? -1;
+                var folderAt = groupStart >= 0 ? text.LastIndexOf('\n', Math.Max(groupStart - 1, 0)) + 1 : at;
+                inserts.Add((folderAt, 0,
+                    $"{style.GroupIndent}<ItemGroup>{newline}{string.Concat(missingFolders.Select(FolderLine))}{style.GroupIndent}</ItemGroup>{newline}"));
             }
+        }
 
-            // Later position first, so the earlier one stays valid; at the same spot, folders go first.
-            if (folderAt > at) text = text.Insert(folderAt, folderInsert).Insert(at, insert);
-            else if (folderAt < at) text = text.Insert(at, insert).Insert(folderAt, folderInsert);
-            else text = text.Insert(at, folderInsert + insert);
-        }
-        else
-        {
-            text = text.Insert(at, insert);
-        }
+        foreach (var (insertAt, _, insertText) in inserts.OrderByDescending(i => i.At).ThenByDescending(i => i.Order))
+            text = text.Insert(insertAt, insertText);
+
         File.WriteAllBytes(rnrprojPath, (hasBom ? new byte[] { 0xEF, 0xBB, 0xBF } : [])
             .Concat(new System.Text.UTF8Encoding(false).GetBytes(text)).ToArray());
 
         return new ProjectRegistration(rnrprojPath, include, Added: true,
             Delta: new RnrProjDelta(rnrprojPath, elementName, include, WasAdded: true));
+    }
+
+    /// <summary>
+    /// Where a new <paramref name="element"/> line goes so that a group already in sorted order
+    /// stays sorted: the start of the first line whose <c>Include</c> sorts after
+    /// <paramref name="xInclude"/>. Null (append at the end) when the group lists fewer than two
+    /// such lines, is not sorted, or every entry sorts before the new one.
+    /// </summary>
+    private static int? SortedLineStart(System.Text.RegularExpressions.Match groupSpan, string element, string xInclude)
+    {
+        var lines = System.Text.RegularExpressions.Regex.Matches(groupSpan.Value,
+            $@"^[ \t]*<{System.Text.RegularExpressions.Regex.Escape(element)}\s+Include=""([^""]*)""",
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+        if (lines.Count < 2) return null;
+        for (var i = 1; i < lines.Count; i++)
+            if (StringComparer.OrdinalIgnoreCase.Compare(lines[i - 1].Groups[1].Value, lines[i].Groups[1].Value) > 0)
+                return null;
+        var next = lines.FirstOrDefault(m => StringComparer.OrdinalIgnoreCase.Compare(m.Groups[1].Value, xInclude) > 0);
+        return next is null ? null : groupSpan.Index + next.Index;
+    }
+
+    /// <summary>
+    /// The layout a project file already uses, read from its own lines: indentation of item
+    /// groups, items and their children, how a self-closing tag is closed, and whether folder
+    /// entries end in a backslash. Each falls back to what Visual Studio writes.
+    /// </summary>
+    private sealed record ProjectStyle(
+        string GroupIndent, string ItemIndent, string ChildIndent, string SelfClose,
+        string FolderIndent, bool FolderTrailingSlash, string FolderSelfClose)
+    {
+        public static ProjectStyle Read(string text)
+        {
+            static System.Text.RegularExpressions.Match Find(string text, string pattern)
+                => System.Text.RegularExpressions.Regex.Match(text, pattern, System.Text.RegularExpressions.RegexOptions.Multiline);
+
+            var group = Find(text, @"^([ \t]*)<ItemGroup\b");
+            var groupIndent = group.Success ? group.Groups[1].Value : "  ";
+            var unit = groupIndent.Length > 0 ? groupIndent : "  ";
+
+            var item = Find(text, @"^([ \t]*)<(?:Content|Compile)\s+Include=""Ax");
+            var itemIndent = item.Success ? item.Groups[1].Value : groupIndent + unit;
+
+            var child = Find(text, @"^([ \t]*)<(?:SubType|Link)>");
+            var childIndent = child.Success && child.Groups[1].Value.Length > itemIndent.Length
+                ? child.Groups[1].Value
+                : itemIndent + unit;
+
+            var selfClose = Find(text, @"<Compile\s+Include=""[^""]*""(\s*/>)");
+            var folder = Find(text, @"^([ \t]*)<Folder\s+Include=""([^""]*)""(\s*/>)");
+
+            return new ProjectStyle(
+                groupIndent,
+                itemIndent,
+                childIndent,
+                selfClose.Success ? selfClose.Groups[1].Value : " />",
+                folder.Success ? folder.Groups[1].Value : itemIndent,
+                !folder.Success || folder.Groups[2].Value.EndsWith('\\') || folder.Groups[2].Value.EndsWith('/'),
+                folder.Success ? folder.Groups[3].Value : " />");
+        }
     }
 
     /// <summary>

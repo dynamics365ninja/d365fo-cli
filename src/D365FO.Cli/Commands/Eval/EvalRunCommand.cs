@@ -310,7 +310,7 @@ public sealed class EvalRunCommand : Command<EvalRunCommand.Settings>
     /// is passed via the child's environment rather than the parent's, so nothing
     /// here needs to save/restore process-wide state either.
     /// </summary>
-    private static (int ExitCode, string? Error) RunReplay(string dllPath, string dbPath, string[] args, string root)
+    internal static (int ExitCode, string? Error) RunReplay(string dllPath, string dbPath, string[] args, string root)
     {
         try
         {
@@ -334,7 +334,11 @@ public sealed class EvalRunCommand : Command<EvalRunCommand.Settings>
             if (process is null)
                 return (-1, "Process.Start returned null.");
 
+            // Unread output fills the redirected pipe and blocks the child before it exits.
+            var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+            var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
             process.WaitForExit();
+            Task.WhenAll(stdout, stderr).GetAwaiter().GetResult();
             return (process.ExitCode, null);
         }
         catch (Exception ex)

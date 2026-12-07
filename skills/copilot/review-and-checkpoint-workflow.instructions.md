@@ -90,6 +90,7 @@ whole work tree.
 |---|---|---|
 | `git diff` | Raw bytes per file | Spotting whitespace / unintended edits |
 | `d365fo review diff` | A handful of BP-style probes (missing EDT/Label, hard-coded strings, dynamic query) over changed AxTable/AxClass XML | A fast heuristic pass before `bp check` — not a substitute for reading the diff |
+| `d365fo analyze impact --git <base>` | The changed AOT objects by kind and model, the database sync level (None, Module, Full) with the reason per object, index dependents, added menu items and public entities without a privilege, added BP suppressions, and the test classes that name a changed object | Classifying a branch before the PR: which sync to deploy with, what else to retest |
 
 ## 4. Accept / reject
 

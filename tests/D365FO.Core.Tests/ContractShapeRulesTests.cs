@@ -66,9 +66,9 @@ public class ContractShapeRulesTests
     }
 
     /// <summary>
-    /// Member order is not linted, deliberately: shipped Microsoft files deviate from contract
-    /// order in places and the provider still reads them with no loss, so flagging deviation
-    /// would cry wolf. Order is enforced where it is provably useful — on output.
+    /// Order alone is not an unknown member. XML015 reports a late member only for the few
+    /// members it names (see <see cref="MemberReadOrderRuleTests"/>). Empty collections out of
+    /// order carry nothing to lose.
     /// </summary>
     [Fact]
     public void Order_deviation_alone_is_not_reported()

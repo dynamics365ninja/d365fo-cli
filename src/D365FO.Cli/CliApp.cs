@@ -139,7 +139,7 @@ public static class CliApp
                 b.AddCommand<GetRoleCommand>("role").WithDescription("Security role: duties + privileges.");
                 b.AddCommand<GetDutyCommand>("duty").WithDescription("Security duty: privileges.");
                 b.AddCommand<GetPrivilegeCommand>("privilege").WithDescription("Security privilege: entry points.");
-                b.AddCommand<GetSecurityCommand>("coverage").WithDescription("Role→Duty→Privilege routes that grant access to an object.");
+                b.AddCommand<SecurityCoverageCommand>("coverage").WithDescription("Role→Duty→Privilege routes that grant access to an object. With --model or --changed: the menu items, data entities and service operations no role reaches.");
                 b.AddCommand<SecurityAnyCommand>("any").WithDescription("Any security name: a role, duty or privilege, else the coverage of the object it names. Bare `security <NAME>` runs this.");
             });
 
@@ -323,7 +323,7 @@ public static class CliApp
                 b.SetDescription("Cross-check workspace AOT XML against the index.");
                 b.AddCommand<AnalyzeCompletenessCommand>("completeness").WithDescription("Report broken EDT, label, security-role references in a project folder.");
                 b.AddCommand<AnalyzeIntegrationCommand>("integration").WithDescription("Cross-check data entities for OData / DMF integration readiness.");
-                b.AddCommand<AnalyzeImpactCommand>("impact").WithDescription("Change-impact analysis: list all downstream consumers of an AOT object.");
+                b.AddCommand<AnalyzeImpactCommand>("impact").WithDescription("Change-impact analysis: list all downstream consumers of an AOT object, or with --git <base> or <base>..<head> classify a change set (objects, DB sync level, dependents, tests).");
                 b.AddCommand<AnalyzePatternsCommand>("patterns").WithDescription("How a scenario is usually done HERE: the APIs the code around it reaches for, ranked by how many objects use each.");
                 b.AddCommand<AnalyzeImplementationsCommand>("implementations").WithDescription("Who else implements this method, with the signature each declared — read before writing an override or a CoC wrapper.");
                 b.AddCommand<AnalyzeApiUsageCommand>("api-usage").WithDescription("How an API is actually reached: constructed, called statically, or declared — with the lines that do it.");
@@ -457,6 +457,13 @@ public static class CliApp
                 b.AddCommand<ConfigShowCommand>("show").WithDescription("Show every resolved setting with its source for the active (or named) profile.");
                 b.AddCommand<ConfigUseCommand>("use").WithDescription("Persist the default profile in settings.json (--clear to unset).");
                 b.AddCommand<ConfigCurrentCommand>("current").WithDescription("Print the active profile, where it came from, and its index DB.");
+            });
+            // UDE platform binding: point the active profile at the platform an XPP config names.
+            cfg.AddBranch("platform", b =>
+            {
+                b.SetDescription("Bind the active profile to the platform version of a unified developer environment (UDE), read from its XPP config.");
+                b.AddCommand<PlatformStatusCommand>("status").WithDescription("The newest XPP config of the UDE against what the active profile points at, and the XRef database. Reads only.");
+                b.AddCommand<PlatformBindCommand>("bind").WithDescription("Write the packages, bin, model store and XRef paths of an XPP config (the newest by default) into the active profile, plus a version stamp. --dry-run shows the diff.");
             });
             cfg.AddCommand<StatsCommand>("stats").WithDescription("Aggregate counters over the index (top tables / classes / CoC targets).");
             cfg.AddCommand<LintCommand>("lint").WithDescription("In-process Best-Practice gate over the index.");
