@@ -18,6 +18,25 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed
+
+- `build`: a clean label compile on platform 10.0.2919 no longer fails the build. Its LabelC
+  never writes "Completed label compilation in … with exit code 0", it ends with
+  "Completed with 0 error(s) and 0 warning(s)" and "Exit code: 0", and that report now counts.
+  A LabelC that prints only its usage still fails the build.
+
+### Fixed — `eval run` no longer hangs when a replayed command writes more than a pipe holds
+
+The replay started `d365fo` with standard output and error redirected, then waited for it to exit
+without reading either stream. Once a command writes more than the pipe buffer (4 KB on Windows),
+the child blocks on that write and `eval run` waits forever. No current case crosses that line,
+but `L1-report-parameters` already writes 3.5 KB, so the next richer scaffold would. Both streams
+are now drained while the child runs. A new test replays `schema` (about 17 KB) through the same
+path under a 30-second deadline; without the fix it times out.
+
+The published-CLI smoke script also uses each build's scratch directory as its workspace, so a
+custom `-WorkDir` outside the system temp directory works without relaxing the write guard.
+
 ### Fixed — `schema --output json` is accepted
 
 `schema` had no `--output` option, so an agent that passes `--output json` to every query
