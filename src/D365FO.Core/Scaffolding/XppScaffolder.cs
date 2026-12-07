@@ -723,10 +723,12 @@ public static class XppScaffolder
     /// The type of the column a field maps. A field it answers null for is left out: a guessed
     /// type compiles and then fails the import. Without a resolver every field is a string.
     /// </param>
+    /// <param name="rootTitleFields">The root table's TitleField1 / TitleField2; the entity fields mapping them title the staging table.</param>
     public static XDocument EntityStagingTable(
         string stagingTableName, IEnumerable<EntityFieldSpec>? fields = null, string? label = null,
         string? entityName = null, IReadOnlyList<string>? keyFields = null,
-        Func<EntityFieldSpec, StagingColumnType?>? columnType = null)
+        Func<EntityFieldSpec, StagingColumnType?>? columnType = null,
+        IReadOnlyList<string?>? rootTitleFields = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(stagingTableName);
 
@@ -751,8 +753,10 @@ public static class XppScaffolder
 
         var framework = new List<TableFieldSpec>
         {
-            new("DefinitionGroup", "DMFDefinitionGroupName", null, false),
-            new("ExecutionId", "DMFExecutionId", null, false),
+            // The run key of StagingIdx: mandatory and read-only, as the VS entity wizard writes it
+            // (BPErrorTablePrimaryKeyNotMandatory / BPErrorTablePrimaryKeyEditable otherwise).
+            new("DefinitionGroup", "DMFDefinitionGroupName", null, true),
+            new("ExecutionId", "DMFExecutionId", null, true),
             new("IsSelected", "DMFIsSelected", null, false),
             new("TransferStatus", "DMFTransferStatus", null, false),
         };
@@ -779,6 +783,9 @@ public static class XppScaffolder
             Retype(el, new StagingColumnType("Enum", edt, enumName));
         }
 
+        foreach (var el in fieldEls.Where(f => f.Element("Name")?.Value is "DefinitionGroup" or "ExecutionId"))
+            el.Add(new XElement("AllowEdit", "No"));
+
         foreach (var (fieldName, type) in types ?? [])
         {
             var el = fieldEls.FirstOrDefault(f => f.Element("Name")?.Value == fieldName);
@@ -795,10 +802,22 @@ public static class XppScaffolder
         var indexFields = new List<string> { "DefinitionGroup", "ExecutionId" };
         indexFields.AddRange(businessKey);
 
+        // As the VS wizard titles it: the entity fields that map the root table's own TitleField1/2
+        // (BPErrorTableTitleField1NotDeclared); none when the root's title fields are not mapped.
+        var titles = (rootTitleFields ?? [])
+            .Select(t => t is null ? null : declared.FirstOrDefault(f =>
+                string.Equals(f.DataField ?? f.Name, t, StringComparison.OrdinalIgnoreCase)
+                && entityFields.Any(e => e.Name == f.Name))?.Name)
+            .TakeWhile(n => n is not null)
+            .Select(n => n!)
+            .ToList();
+
         root.Element("Indexes")?.Remove();
         root.Element("ClusteredIndex")?.Remove();
         root.Add(
             new XElement("TableGroup", "Staging"),
+            titles.Count > 0 ? new XElement("TitleField1", titles[0]) : null,
+            titles.Count > 1 ? new XElement("TitleField2", titles[1]) : null,
             new XElement("SaveDataPerCompany", "No"),
             new XElement("PrimaryIndex", "StagingIdx"),
             new XElement("ReplacementKey", "StagingIdx"),

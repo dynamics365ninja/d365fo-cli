@@ -172,6 +172,44 @@ public class DataEntityDepthTests
         Assert.Null(fields["TransferStatus"].Element("ExtendedDataType"));
     }
 
+    /// <summary>
+    /// VS reported BPErrorTablePrimaryKeyNotMandatory and BPErrorTablePrimaryKeyEditable on the
+    /// generated staging table (VM round 5): the wizard's run key is mandatory and read-only.
+    /// </summary>
+    [Fact]
+    public void The_staging_run_key_is_mandatory_and_read_only()
+    {
+        var root = XppScaffolder.EntityStagingTable("ConVehicleEntityStaging", []).Root!;
+        var fields = root.Element("Fields")!.Elements().ToDictionary(f => f.Element("Name")!.Value);
+
+        foreach (var key in new[] { "DefinitionGroup", "ExecutionId" })
+        {
+            Assert.Equal("Yes", fields[key].Element("Mandatory")?.Value);
+            Assert.Equal("No", fields[key].Element("AllowEdit")?.Value);
+        }
+        Assert.Empty(Shape(root.Document!));
+    }
+
+    /// <summary>
+    /// The wizard titles the staging table with the entity fields that map the root table's own
+    /// TitleField1/2 (VM survey: 89% of FAB, 68% of ApplicationSuite entities), and leaves it
+    /// untitled when they are not mapped (BPErrorTableTitleField1NotDeclared otherwise).
+    /// </summary>
+    [Theory]
+    [InlineData("VehicleId", "Registered", "VehicleId", "RegisteredOn")]   // RegisteredOn maps the root's Registered
+    [InlineData("VehicleId", "NotMapped", "VehicleId", null)]
+    [InlineData("NotMapped", "VehicleId", null, null)]                    // no TitleField2 without a TitleField1
+    [InlineData(null, null, null, null)]
+    public void The_staging_table_is_titled_by_the_root_table_s_title_fields(string? root1, string? root2, string? title1, string? title2)
+    {
+        var root = XppScaffolder.EntityStagingTable("ConVehicleEntityStaging",
+            [new EntityFieldSpec("VehicleId", "VehicleId", true), new EntityFieldSpec("RegisteredOn", "Registered", false)],
+            rootTitleFields: [root1, root2]).Root!;
+
+        Assert.Equal(title1, root.Element("TitleField1")?.Value);
+        Assert.Equal(title2, root.Element("TitleField2")?.Value);
+    }
+
     private static readonly Dictionary<string, StagingColumnType> VehicleColumns = new(StringComparer.OrdinalIgnoreCase)
     {
         ["VehicleId"] = new("String", "ConVehicleId", null),

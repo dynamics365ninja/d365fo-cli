@@ -111,6 +111,10 @@ extension classes) hit the same walls over and over. Each item below is one of t
 - `generate entity` writes `<Entity>View` (read) and `<Entity>Maintain` (full) privileges beside a
   public entity (one with a key), as Visual Studio's wizard does: the build failed on a public
   entity no privilege grants. `--no-privileges` skips them.
+- The staging table of `generate entity --data-management` has its run key (`DefinitionGroup`,
+  `ExecutionId`) mandatory and read-only, and its `TitleField1`/`TitleField2` are the entity fields
+  that map the root table's own title fields, as Visual Studio's wizard writes them
+  (`BPErrorTablePrimaryKeyNotMandatory`, `…Editable`, `BPErrorTableTitleField1NotDeclared`).
 - `modify add-method` on a table without `<SourceCode>` wrote `<Methods>` at the root, which is not
   part of `AxTable`, so Visual Studio dropped the method. Every method edit of a table (`modify
   method`, `add-method`, `remove-method`, `declaration`) now puts a missing declaration and stray

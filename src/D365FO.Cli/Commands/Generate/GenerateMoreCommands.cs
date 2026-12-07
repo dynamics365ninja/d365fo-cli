@@ -139,13 +139,14 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
                             $"Wrote the entity but could not resolve where to put its staging table '{stagingName}'."));
                 }
 
-                var columns = StagingColumns.FromTableFile(
-                    RepoFactory.Create().GetTableDetails(settings.Table!)?.Table.SourcePath);
+                var rootPath = RepoFactory.Create().GetTableDetails(settings.Table!)?.Table.SourcePath;
+                var columns = StagingColumns.FromTableFile(rootPath);
                 var untyped = fields.Where(f => !columns.ContainsKey(f.DataField ?? f.Name)).Select(f => f.Name).ToList();
                 var stagingRes = GenerateInstaller.Write(gate,
                     XppScaffolder.EntityStagingTable(stagingName, fields,
                         entityName: settings.EntityName, keyFields: keys,
-                        columnType: f => columns.GetValueOrDefault(f.DataField ?? f.Name)),
+                        columnType: f => columns.GetValueOrDefault(f.DataField ?? f.Name),
+                        rootTitleFields: StagingColumns.TitleFieldsFromTableFile(rootPath)),
                     stagingPath!, settings.Overwrite);
                 if (untyped.Count > 0)
                     stagingWarnings.Add(
