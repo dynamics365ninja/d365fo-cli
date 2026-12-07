@@ -34,6 +34,8 @@ was ported from.
 - `index refresh` answers can carry a `warnings` array (`platform-changed: ...`).
 - `validate xpp` and the MCP `validate` tool can report one new error, XML015, on an `AxTable`
   file. Nothing else changes in their answers.
+- `analyze impact` takes its object as optional now. Without an object and without `--git` it is
+  refused as before, now with a hint.
 
 ### Added — `lint --model`, and a per-category limit
 
@@ -117,6 +119,29 @@ into a standard model.
   file writes late, so it flags none of the 18,858 shipped `AxTable` files. Empty and `i:nil`
   elements are not reported. Privilege `<Grant>` flags are not a finding: the reader keeps them in
   any order.
+
+### Added — `analyze impact --git` classifies a change set
+
+Before a pull request an agent asks what changed, which database sync the deploy needs, what
+depends on it, whether new entry points are secured, which BP suppressions were added and which
+tests to run. It answered with several CLI calls, `git diff` and team scripts.
+`d365fo analyze impact --git <base>[..<head>]` (MCP `analyze` with `mode=impact` and `gitBase`)
+answers in one call.
+
+- **Changed AOT objects** by kind, model and change, from `git diff --name-status` from the merge
+  base. Without a head: the working tree, untracked files included.
+- **`dbSync`**: None, Module or Full, with the reason per object. Module for tables, table
+  extensions, views, data entities, EDTs, enums, configuration keys, security objects, and queries
+  a view or entity is built on. Full for an added or removed model.
+- **`dependents`**: the structural where-used of what changed, from the index in one query.
+- **`newEntryPoints`**: added menu items and public data entities that no privilege grants, in
+  the repository or in the index. Service operations are not checked.
+- **`newSuppressions`**: added suppression-list entries and `SuppressBPWarning` attributes.
+- **`tests`**: `SysTestCase` classes that name a changed object.
+
+Measured on a UDE index (186 models) over an ISV repository: the last 20 commits (128 objects)
+in 2.0 s, the last 150 commits (522 objects) in 4.2 s. Looking up the dependents name by name took
+14 s for the 20 commits, so they are read in one query.
 
 ### Fixed
 
