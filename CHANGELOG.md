@@ -102,6 +102,10 @@ extension classes) hit the same walls over and over. Each item below is one of t
   `--field-group General:…` replaces the built-in group instead of being dropped.
 - A table field typed by an enum EDT (`--field Active:NoYesId`) carries the EDT's `<EnumType>` as
   Visual Studio writes it (`BPErrorTableFieldNotDefinedUsingType`).
+- Every generated table carries its class declaration (`public class <T> extends common { }`) in
+  `<SourceCode>` right after `<Name>`; only parameter tables had one. Without it the table compiles
+  and syncs, but a form using it as a data source could not save. `generate entity` writes the
+  same declaration on the `AxDataEntityView`, which had no `<SourceCode>` at all.
 - `lint` `cache-lookup-mismatch` judges `CacheLookup` against the table's `TableGroup`; it flagged
   every table with any cache.
 - `generate edt --base-type Integer` (and `Boolean`) no longer reports a property-honesty gap.

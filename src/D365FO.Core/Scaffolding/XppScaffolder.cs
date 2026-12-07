@@ -613,6 +613,9 @@ public static class XppScaffolder
                 // its own (XML011, issue #163).
                 new XAttribute(XNamespace.Xmlns + "i", Xsi.NamespaceName),
                 new XElement("Name", entityName),
+                // As on a table: the entity's own methods (postLoad, mapEntityToDataSource, ...) need it.
+                new XElement("SourceCode",
+                    new XElement("Declaration", new XCData($"public class {entityName} extends common\n{{\n}}\n"))),
                 string.IsNullOrEmpty(entityCategory) ? null : new XElement("EntityCategory", entityCategory),
                 new XElement("PublicEntityName", pubEntity),
                 new XElement("PublicCollectionName", pubColl),
