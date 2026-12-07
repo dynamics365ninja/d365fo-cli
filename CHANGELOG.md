@@ -131,6 +131,8 @@ extension classes) hit the same walls over and over. Each item below is one of t
   pointing back through its DataEntity relation), journaled so `undo --steps 2` restores both;
   `--keep-staging` (MCP `keepStaging`) keeps it. Left behind, the table's relation named a missing
   table and the Visual Studio build failed.
+  The entity's `<Entity>View` / `<Entity>Maintain` privileges are kept, with a warning naming each
+  one that still grants the entity and the command that deletes it.
 - `verify --project <rnrproj>` checks a project kept apart from the model against the model's
   changed files (git); `verify` reads Visual Studio's `Content Include="AxTable\X"` and `Folder`
   items instead of reporting them as missing files.

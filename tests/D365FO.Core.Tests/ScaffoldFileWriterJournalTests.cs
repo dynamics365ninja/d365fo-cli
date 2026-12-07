@@ -65,6 +65,22 @@ public sealed class ScaffoldFileWriterJournalTests : IDisposable
     }
 
     [Fact]
+    public void Deleting_a_data_entity_names_the_privileges_that_still_grant_it()
+    {
+        var entityPath = Path.Combine(_dir, "AxDataEntityView", "ConVehicleEntity.xml");
+        ScaffoldFileWriter.Write(XppScaffolder.DataEntity("ConVehicleEntity", "FmVehicle", keyFields: ["VehicleId"]), entityPath);
+        ScaffoldFileWriter.Write(XppScaffolder.Privilege("ConVehicleEntityMaintain", null, null, dataEntity: "ConVehicleEntity", dataEntityAccess: "maintain"),
+            Path.Combine(_dir, "AxSecurityPrivilege", "ConVehicleEntityMaintain.xml"));
+
+        var result = AotObjectDeleter.Delete("data-entity", "ConVehicleEntity", null, entityPath, null);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var warning = Assert.Single(result.Warnings ?? [], w => w.Contains("still grants"));
+        Assert.Contains("--kind securityprivilege --name ConVehicleEntityMaintain", warning);
+        Assert.True(File.Exists(Path.Combine(_dir, "AxSecurityPrivilege", "ConVehicleEntityMaintain.xml")));   // warned, not deleted
+    }
+
+    [Fact]
     public void Write_of_a_new_file_journals_a_tombstone_create()
     {
         var path = Path.Combine(_dir, "AxTable", "BrandNew.xml");
