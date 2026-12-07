@@ -319,11 +319,24 @@ namespace D365FO.Core.ObjectTypes
             return new string(chars, 0, n);
         }
 
-        /// <summary>Look up by kind id, root element, or AOT folder name. Null when unknown.</summary>
+        /// <summary>
+        /// The CLI's own names for the entity kinds (<c>generate entity</c>, <c>--kind data-entity</c>)
+        /// mapped to their registry kind; nothing else spells them out.
+        /// </summary>
+        private static readonly Dictionary<string, string> Aliases = new Dictionary<string, string>
+        {
+            { "entity", "dataentityview" },
+            { "dataentity", "dataentityview" },
+            { "compositeentity", "compositedataentityview" },
+            { "aggregateentity", "aggregatedataentity" },
+        };
+
+        /// <summary>Look up by kind id, root element, AOT folder name or CLI alias (<c>data-entity</c>). Null when unknown.</summary>
         public static ObjectTypeInfo Find(string kindOrRoot)
         {
             var key = NormalizeKind(kindOrRoot);
             if (key.Length == 0) return null;
+            if (Aliases.TryGetValue(key, out var alias)) key = alias;
             for (var i = 0; i < _all.Length; i++)
             {
                 var t = _all[i];

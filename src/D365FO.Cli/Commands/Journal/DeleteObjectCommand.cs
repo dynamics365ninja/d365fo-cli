@@ -20,7 +20,7 @@ public sealed class DeleteObjectCommand : Command<DeleteObjectCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandOption("--kind <KIND>")]
-        [System.ComponentModel.Description("AOT kind: class | table | edt | enum | form.")]
+        [System.ComponentModel.Description("AOT kind: class | table | edt | enum | form | data-entity | view | map | query | ... (a kind id, its Ax* root name or its AOT folder).")]
         public string Kind { get; init; } = "";
 
         [CommandOption("--name <NAME>")]

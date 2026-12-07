@@ -1,4 +1,5 @@
 using D365FO.Core.Bridge;
+using D365FO.Core.ObjectTypes;
 using D365FO.Core.Scaffolding;
 
 namespace D365FO.Core.Journal;
@@ -29,13 +30,22 @@ public static class AotObjectDeleter
 
         if (hasInstall)
         {
-            var axKind = kind!.Trim().ToLowerInvariant();
+            // The bridge knows a kind only by its registry id (dataentityview, not data-entity).
+            var type = ObjectTypeRegistry.Find(kind!);
+            if (type?.ProviderCollection is null)
+            {
+                return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"'{kind}' is not a kind the metadata bridge can delete.",
+                    "Kinds: " + string.Join(", ", ObjectTypeRegistry.All.Where(t => t.ProviderCollection is not null).Select(t => t.Kind)) +
+                    " (also data-entity, AxDataEntityView, ...).");
+            }
+            var axKind = type.Kind;
 
             // Capture the exact pre-image BEFORE deleting so `undo` can recreate it.
             var preImage = BridgeGate.TryReadObjectXml(axKind, name!);
             if (preImage is null)
                 return ToolResult<object>.Fail(D365FoErrorCodes.WriteFailed,
-                    $"Could not read '{name}' via the bridge before deleting — refusing to delete without a pre-image to undo with.",
+                    $"Could not read {axKind} '{name}' via the bridge before deleting — refusing to delete without a pre-image to undo with.",
                     "Ensure D365FO_BRIDGE_ENABLED=1 and the object exists in the given model.");
 
             var (ok, err) = BridgeGate.TryDeleteObject(axKind, name!, installTo!);

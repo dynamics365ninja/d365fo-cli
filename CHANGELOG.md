@@ -121,6 +121,9 @@ extension classes) hit the same walls over and over. Each item below is one of t
 
 - `project add <rnrproj> <kind> <name>` / `project remove`; `--project` on every `modify` command
   and on `delete`. `delete` without `--install-to`/`--path` says so in those option names.
+- `delete --kind data-entity` (or `entity`, `composite-entity`, `aggregate-entity`) deletes the
+  entity; only `dataentityview` worked, the rest failed "Could not read … via the bridge". A kind the
+  bridge cannot delete fails `BAD_INPUT` listing the kinds it can.
 - `verify --project <rnrproj>` checks a project kept apart from the model against the model's
   changed files (git); `verify` reads Visual Studio's `Content Include="AxTable\X"` and `Folder`
   items instead of reporting them as missing files.
