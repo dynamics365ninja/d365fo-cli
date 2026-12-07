@@ -1627,8 +1627,8 @@ public sealed partial class ToolHandlers
     /// unreachable here without also being unreachable from the CLI.
     /// </remarks>
     /// <summary>`labels` action=audit (#272): undefined, untranslated and unused labels of one model.</summary>
-    public ToolResult<object> AuditLabels(string? model, string? path, string? checks, bool allModels, int limit)
-        => D365FO.Core.Index.LabelAudit.Run(_repo, model, path, checks, allModels, limit);
+    public ToolResult<object> AuditLabels(string? model, string? path, string? checks, bool allModels, int limit, string? baseRef = null)
+        => D365FO.Core.Index.LabelAudit.Run(_repo, model, path, checks, allModels, limit, baseRef);
 
     public ToolResult<object> ModifyObject(D365FO.Core.Bridge.ObjectModifyEngine.ModifyRequest request)
         => D365FO.Core.Bridge.ObjectModifyEngine.Modify(request, _repo);

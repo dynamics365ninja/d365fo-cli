@@ -33,6 +33,22 @@ was ported from.
   MCP tool runs every category by default. On a UDE index (186 models, three custom), its default
   answer was 102 KB with 975 findings. It is now 17.5 KB with the same counts.
 
+### Added — `labels audit --base` says which label changes a branch left untranslated
+
+- **`--base <ref>`** (MCP `labels` `action=audit`, `base`) adds `parity`: the label changes since
+  the merge base of the ref and `HEAD` that were made in some languages and not in the others.
+  The untranslated check also reports keys that were missing long before the branch, so a pull
+  request could not tell its own gaps from old ones.
+  - `added`: a key added in some languages and missing in others.
+  - `changed`: a key whose text changed in some languages while the others kept the old text, so
+    their translation may no longer match. Comment changes do not count.
+  - `removed`: a key removed from some languages and kept in others.
+- The branch side is read from the working tree, so uncommitted edits count. A model folder outside
+  git or a ref that does not resolve is refused with `GIT_FAILED`.
+- Over the last 30 commits of an ISV model with English and Japanese label files, it found 29 keys
+  whose English text had changed while the Japanese text had not. The untranslated check reports
+  none of them, because every key exists in both languages.
+
 ### Fixed
 
 - `build`: a clean label compile on platform 10.0.2919 no longer fails the build. Its LabelC

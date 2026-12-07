@@ -255,7 +255,8 @@ public static class ToolCatalog
             + "success) · rename (rename a key in place) · delete (remove a key and its comment; `installTo` removes it from every language; refused while the model references it unless `force`; `dryRun` previews) · audit (`model`: labels the model uses in "
             + "metadata or X++ that no label file defines, keys missing in some of their file's languages, keys nothing "
             + "uses; `checks` narrows to undefined,untranslated,unused, `allModels` counts uses anywhere in the index, "
-            + "`limit` caps each list; counts come first). Values are sanitised unless raw=true.",
+            + "`limit` caps each list; counts come first; `base` (a git ref) adds `parity`: keys this branch added, changed "
+            + "or removed in some languages and not in the others, since the merge base). Values are sanitised unless raw=true.",
             Schema(("action", "string", true), ("query", "string", false), ("token", "string", false),
                    ("languages", "array", false), ("limit", "integer", false), ("raw", "boolean", false),
                    ("file", "string", false), ("language", "string", false), ("key", "string", false),
@@ -266,11 +267,11 @@ public static class ToolCatalog
                    ("labelId", "string", false), ("text", "string", false), ("label", "string", false),
                    ("model", "string", false), ("labelFileId", "string", false),
                    ("checks", "string", false), ("allModels", "boolean", false), ("path", "string", false),
-                   ("dryRun", "boolean", false), ("force", "boolean", false)),
+                   ("dryRun", "boolean", false), ("force", "boolean", false), ("base", "string", false)),
             (h, p) => StrOr(p, "action", "search").ToLowerInvariant() switch
             {
                 "audit"  => h.AuditLabels(StrOrNull(p, "model"), StrOrNull(p, "path"), StrOrNull(p, "checks"),
-                            Bool(p, "allModels"), Int(p, "limit", 50)),
+                            Bool(p, "allModels"), Int(p, "limit", 50), StrOrNull(p, "base")),
                 "fts"    => h.SearchLabelsFts(Str(p, "query"), StrArray(p, "languages"), Int(p, "limit", 100), Bool(p, "raw")),
                 "info" or "resolve" => StrOrNull(p, "file") is not null
                             ? h.GetLabel(Str(p, "file"), Str(p, "language"), Str(p, "key"), Bool(p, "raw"))
