@@ -18,6 +18,13 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed
+
+- `build`: a clean label compile on platform 10.0.2919 no longer fails the build. Its LabelC
+  never writes "Completed label compilation in … with exit code 0", it ends with
+  "Completed with 0 error(s) and 0 warning(s)" and "Exit code: 0", and that report now counts.
+  A LabelC that prints only its usage still fails the build.
+
 ## [0.4.0] - 2026-11-30
 
 Shorter CoC and event-handler lists, the whole of `lint` over MCP, `index refresh` that says why
