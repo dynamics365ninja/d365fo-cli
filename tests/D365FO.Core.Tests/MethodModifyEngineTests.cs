@@ -446,15 +446,25 @@ public sealed class MethodModifyEngineTests : IDisposable
     [InlineData("public static ContosoHelper construct()\n{\n    return new ContosoHelper();\n}\n")]
     [InlineData("/// <summary>static in a comment is not the modifier</summary>\nstatic ContosoHelper construct()\n{\n    return new ContosoHelper();\n}\n")]
     [InlineData("[Hookable(false)]\nSTATIC ContosoHelper construct()\n{\n    return new ContosoHelper();\n}\n")]
-    public void Add_static_method_is_written_as_given_and_reported_static(string source)
+    public void Add_static_method_is_written_in_visual_studio_columns_and_reported_static(string source)
     {
         var (result, xml, _) = RunAdd(CustomClassXml,
             new MethodModifyEngine.AddRequest("class", "ContosoHelper", "construct", source));
 
         Assert.True(result.Ok, result.Error?.Message);
         Assert.True(ResultIsStatic(result));
-        Assert.Equal(source, WrittenSource(xml!, "construct"));
+        // Flush-left source is shifted to column 5 / 9, as Visual Studio stores it (BPIndentationError).
+        Assert.Equal(string.Join("\n", source.Split('\n').Select(l => l.Length == 0 ? l : "    " + l)),
+            WrittenSource(xml!, "construct"));
     }
+
+    [Theory]
+    [InlineData("public void m()\n{\n    info(\"x\");\n}", "    public void m()\n    {\n        info(\"x\");\n    }")]
+    [InlineData("    public void m()\n    {\n    }", "    public void m()\n    {\n    }")]          // already indented
+    [InlineData("public void m()\r\n{\r\n}", "    public void m()\r\n    {\r\n    }")]          // line endings kept
+    [InlineData("public str m()\n{\n    return @\"a\nb\";\n}", "public str m()\n{\n    return @\"a\nb\";\n}")] // verbatim string: untouched
+    public void A_method_source_is_stored_in_visual_studio_columns(string given, string stored)
+        => Assert.Equal(stored, MethodModifyEngine.IndentForStorage(given));
 
     [Fact]
     public void Add_to_a_table_without_methods_creates_the_container()

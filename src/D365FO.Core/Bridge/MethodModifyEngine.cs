@@ -178,7 +178,7 @@ public static partial class MethodModifyEngine
         }
         else
         {
-            newSource = request.NewSource!;
+            newSource = IndentForStorage(request.NewSource!);
         }
 
         // ---- 4. Grounding + fail-closed validation gate ----
@@ -346,7 +346,7 @@ public static partial class MethodModifyEngine
         var ns = container.Name.Namespace;
         container.Add(new XElement(ns + "Method",
             new XElement(ns + "Name", request.MethodName),
-            new XElement(ns + "Source", new XCData(request.Source))));
+            new XElement(ns + "Source", new XCData(IndentForStorage(request.Source)))));
 
         // A container appended after a later-ordered sibling is dropped by the AOT reader;
         // ObjectModifyEngine canonicalises for the same reason.
@@ -528,6 +528,23 @@ public static partial class MethodModifyEngine
         var child = new XElement(parent.Name.Namespace + localName);
         parent.Add(child);
         return child;
+    }
+
+    /// <summary>
+    /// A method as Visual Studio stores it: declaration in column 5, body in column 9. A source
+    /// written flush left (every line starting in column 1 at its outermost level) is shifted by
+    /// four spaces; one that is already indented, or holds a verbatim string that a shift would
+    /// change, is kept as given. Otherwise the written method fails BPIndentationError.
+    /// </summary>
+    /// <param name="source">The method source as the caller gave it.</param>
+    internal static string IndentForStorage(string source)
+    {
+        if (source.Contains("@\"", StringComparison.Ordinal)) return source;
+        var newline = source.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var lines = source.Split(newline);
+        var code = lines.Where(l => l.Trim().Length > 0).ToList();
+        if (code.Count == 0 || code.All(l => l[0] is ' ' or '\t')) return source;
+        return string.Join(newline, lines.Select(l => l.Trim().Length == 0 ? l : "    " + l));
     }
 
     /// <summary>
