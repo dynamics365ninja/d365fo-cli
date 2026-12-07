@@ -136,7 +136,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("suggest extension", "Recommend CoC/event-handler/AOT-extension strategy.", ["<TARGET>"], ["--kind", "--output"], ["extension_info (mode=strategy)"], true),
         C("validate name", "Check object name against naming conventions.", ["<KIND>", "<NAME>"], ["--prefix", "--output"], ["validate_object_naming"], true),
         C("stats", "Aggregate counters over the index.", [], ["--top", "--output"], ["stats"], true),
-        C("lint", "In-process best-practice gate over the index.", [], ["--category", "--all-models", "--format", "--output"], ["lint"], true),
+        C("lint", "In-process best-practice gate over the index.", [], ["--category", "--all-models", "--model", "--limit", "--format", "--output"], ["lint"], true),
         C("schema", "Emit this JSON command manifest.", [], ["--full", "--output"], [], true),
         C("agent-prompt", "Emit the CLI-first LLM system prompt.", [], ["--out"], [], true),
 
