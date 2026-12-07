@@ -215,6 +215,9 @@ public static class XppScaffolder
                 // i:type discriminator resolves without re-declaring per element.
                 new XAttribute(XNamespace.Xmlns + "i", xsi.NamespaceName),
                 new XElement("Name", name),
+                // Every table Visual Studio writes carries its class declaration, right after Name;
+                // without it the table's own methods misbehave at runtime (e.g. saving from a form).
+                TableSourceCode(name, isParameter),
                 string.IsNullOrEmpty(label) ? null : new XElement("Label", label),
                 // ConfigurationKey / FormRef join the same scalar-property block as
                 // Label/TableGroup/TableType — omitted entirely when not supplied so
@@ -227,7 +230,6 @@ public static class XppScaffolder
                 keyed ? new XElement("CacheLookup", "Found") : null,
                 keyed ? new XElement("PrimaryIndex", "PrimaryIdx") : null,
                 keyed ? new XElement("ReplacementKey", "PrimaryIdx") : null,
-                isParameter ? ParameterSourceCode(name) : null,
                 tableType  is null ? null : new XElement("TableType",  tableType),
                 // Standard models pin the clustered index to the PK index for
                 // predictable physical ordering (validate xpp XML005).
@@ -319,13 +321,14 @@ public static class XppScaffolder
     private const string ParameterKeyField = "Key";
 
     /// <summary>
-    /// <c>find()</c> of a parameter table: the company's one row, created on first use by
-    /// <c>Company::createParameter</c>, as every shipped parameter table does.
+    /// The table's class declaration, and for a parameter table its <c>find()</c>: the
+    /// company's one row, created on first use by <c>Company::createParameter</c>, as every
+    /// shipped parameter table does.
     /// </summary>
-    private static XElement ParameterSourceCode(string table) =>
+    private static XElement TableSourceCode(string table, bool isParameter) =>
         new XElement("SourceCode",
             new XElement("Declaration", new XCData($"public class {table} extends common\n{{\n}}\n")),
-            new XElement("Methods",
+            !isParameter ? null : new XElement("Methods",
                 new XElement("Method",
                     new XElement("Name", "find"),
                     new XElement("Source", new XCData(

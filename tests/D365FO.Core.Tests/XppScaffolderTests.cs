@@ -168,6 +168,16 @@ public class XppScaffolderExtensionTests
     /// produce an index at all leaves no way back on an offline write.
     /// </summary>
     [Fact]
+    public void Table_carries_its_class_declaration_right_after_Name()
+    {
+        var root = XppScaffolder.Table("ConShipDays").Root!;
+
+        Assert.Equal("SourceCode", root.Elements().ElementAt(1).Name.LocalName);
+        Assert.Equal("public class ConShipDays extends common\n{\n}\n",
+            root.Element("SourceCode")!.Element("Declaration")!.Value);
+    }
+
+    [Fact]
     public void Table_honours_caller_field_groups_and_indexes()
     {
         var doc = XppScaffolder.Table(
