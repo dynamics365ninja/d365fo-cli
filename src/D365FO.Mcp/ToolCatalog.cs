@@ -60,7 +60,15 @@ public static class ToolCatalog
     /// object. The result carries <c>data.indexRefreshed</c>. Both transports call this, so stdio and
     /// HTTP behave the same. Turned off by <c>D365FO_AUTO_REFRESH=0</c>.
     /// </summary>
-    public static object InvokeWithIndexRefresh(in Descriptor descriptor, ToolHandlers handlers, JsonElement args)
+    /// <param name="descriptor">The tool to run.</param>
+    /// <param name="handlers">Handlers bound to the index.</param>
+    /// <param name="args">The call's arguments.</param>
+    /// <param name="freshness">
+    /// What <see cref="EnsureFreshBeforeRead"/> did before this call, folded into the result as
+    /// <c>freshness</c> and warnings. Null when it did nothing.
+    /// </param>
+    public static object InvokeWithIndexRefresh(in Descriptor descriptor, ToolHandlers handlers, JsonElement args,
+        D365FO.Core.Index.IndexReadFreshness.Outcome? freshness = null)
     {
         using var scope = D365FO.Core.Index.IndexAutoRefresh.BeginScope();
         object raw;
@@ -74,9 +82,45 @@ public static class ToolCatalog
             scope.Flush();
             throw;
         }
+        if (raw is ToolResult<object> read)
+            raw = D365FO.Core.Index.IndexReadFreshness.Attach(read, freshness);
         return scope.Flush() is { } refreshed && raw is ToolResult<object> result
             ? D365FO.Core.Index.IndexAutoRefresh.Attach(result, refreshed)
             : raw;
+    }
+
+    /// <summary>
+    /// Read tools that answer about the index, the configuration or bundled knowledge rather than
+    /// about AOT objects. They skip the read-through check: <c>index_status</c> must report the
+    /// staleness it finds, not hide it behind a sync it triggered itself.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ReadFreshnessExempt = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "index_status", "index_history", "get_workspace_info", "get_knowledge",
+        "explain_build_error", "journal_list",
+    };
+
+    /// <summary>
+    /// Before a read tool runs, re-sync the custom models that changed on disk since their last
+    /// sync (at most once per <c>D365FO_READ_FRESHNESS_TTL</c>, see
+    /// <see cref="D365FO.Core.Index.IndexReadFreshness"/>). When a model was synced, the
+    /// duplicate-call cache is emptied, since its answers were read from the old rows.
+    /// </summary>
+    /// <returns>What the check did, for <see cref="InvokeWithIndexRefresh"/> to report, or null for a write tool, an exempt tool, or a check that did not run.</returns>
+    public static D365FO.Core.Index.IndexReadFreshness.Outcome? EnsureFreshBeforeRead(in Descriptor descriptor, ToolHandlers handlers)
+    {
+        if (descriptor.Effect != ToolEffect.Read || ReadFreshnessExempt.Contains(descriptor.Name)) return null;
+        D365FO.Core.Index.IndexReadFreshness.Outcome? outcome;
+        try
+        {
+            outcome = D365FO.Core.Index.IndexReadFreshness.EnsureFresh(handlers.DatabasePath);
+        }
+        catch (Exception ex)
+        {
+            return D365FO.Core.Index.IndexReadFreshness.Failed(ex);
+        }
+        if (outcome is { Synced.Count: > 0 }) CallDedup.InvalidateAll();
+        return outcome;
     }
 
     /// <summary>
@@ -255,7 +299,8 @@ public static class ToolCatalog
             + "success) · rename (rename a key in place) · delete (remove a key and its comment; `installTo` removes it from every language; refused while the model references it unless `force`; `dryRun` previews) · audit (`model`: labels the model uses in "
             + "metadata or X++ that no label file defines, keys missing in some of their file's languages, keys nothing "
             + "uses; `checks` narrows to undefined,untranslated,unused, `allModels` counts uses anywhere in the index, "
-            + "`limit` caps each list; counts come first). Values are sanitised unless raw=true.",
+            + "`limit` caps each list; counts come first; `base` (a git ref) adds `parity`: keys this branch added, changed "
+            + "or removed in some languages and not in the others, since the merge base). Values are sanitised unless raw=true.",
             Schema(("action", "string", true), ("query", "string", false), ("token", "string", false),
                    ("languages", "array", false), ("limit", "integer", false), ("raw", "boolean", false),
                    ("file", "string", false), ("language", "string", false), ("key", "string", false),
@@ -266,11 +311,11 @@ public static class ToolCatalog
                    ("labelId", "string", false), ("text", "string", false), ("label", "string", false),
                    ("model", "string", false), ("labelFileId", "string", false),
                    ("checks", "string", false), ("allModels", "boolean", false), ("path", "string", false),
-                   ("dryRun", "boolean", false), ("force", "boolean", false)),
+                   ("dryRun", "boolean", false), ("force", "boolean", false), ("base", "string", false)),
             (h, p) => StrOr(p, "action", "search").ToLowerInvariant() switch
             {
                 "audit"  => h.AuditLabels(StrOrNull(p, "model"), StrOrNull(p, "path"), StrOrNull(p, "checks"),
-                            Bool(p, "allModels"), Int(p, "limit", 50)),
+                            Bool(p, "allModels"), Int(p, "limit", 50), StrOrNull(p, "base")),
                 "fts"    => h.SearchLabelsFts(Str(p, "query"), StrArray(p, "languages"), Int(p, "limit", 100), Bool(p, "raw")),
                 "info" or "resolve" => StrOrNull(p, "file") is not null
                             ? h.GetLabel(Str(p, "file"), Str(p, "language"), Str(p, "key"), Bool(p, "raw"))
@@ -386,14 +431,15 @@ public static class ToolCatalog
         new Descriptor("validate", ToolEffect.Read,
             "Check an artifact before it is written. `mode`:\n" +
             "• xpp — the offline X++/XML best-practice validator (SEL/COC/BP/FN/TTS/CS/ATTR/EXT/KW/RPT + " +
-            "XML001-XML014), 40+ compiler-grounded rules. `codeType` " +
+            "XML001-XML015), 40+ compiler-grounded rules. `codeType` " +
             "xpp | xml-table | xml-report | xml-any, auto-detected when omitted.\n" +
             "• references — every identifier in the code must exist in the index; the anti-hallucination gate. " +
             "Requires an index.\n" +
             "• form-pattern — structural AxForm pattern rules FP001-FP010, the same gate generate_object(form) enforces.\n" +
             "• metadata-shape — judges AOT XML against the serialization contract the AOT reader is generated from. " +
-            "Inside the document: XML007 (a member the type does not declare, silently dropped on read) and XML008 " +
-            "(a value outside its enum, which stops the read outright). The root itself: XML009 (names no AOT type), " +
+            "Inside the document: XML007 (a member the type does not declare, silently dropped on read), XML008 " +
+            "(a value outside its enum, which stops the read outright) and XML015 (an AxTable OperationalDomain " +
+            "written after a member the reader reads later, also dropped on read). The root itself: XML009 (names no AOT type), " +
             "XML010 (abstract root with no concrete i:type), XML011 (missing xmlns:i), XML012 (wrong contract " +
             "namespace). Every AOT family, not just tables. Needs no bridge and no VM.\n" +
             "\u2022 metadata \u2014 the provider's own verdict: round-trips `code` through Microsoft's " +
@@ -892,9 +938,10 @@ public static class ToolCatalog
             "In-process Best-Practice gate, the same as `d365fo lint`. `categories` (default: all): table-no-index, " +
             "ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, " +
             "insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, " +
-            "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body. An unknown category is refused.",
-            Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false)),
-            (h, p) => h.Lint(StrArray(p, "categories"), Bool(p, "onlyCustomModels", true))),
+            "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body. An unknown category is refused. " +
+            "`model` lints one model, custom or not. Each section counts every finding and lists the first `limit` (default 20, 0 = all).",
+            Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false), ("model", "string", false), ("limit", "integer", false)),
+            (h, p) => h.Lint(StrArray(p, "categories"), Bool(p, "onlyCustomModels", true), StrOrNull(p, "model"), Int(p, "limit", ToolHandlers.DefaultLintLimit))),
 
         new Descriptor("stats", ToolEffect.Read,
             "Aggregate counters over the index: totals + top-N tables (by fields), top-N classes (by methods), top-N CoC targets, and per-model counts.",

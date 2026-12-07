@@ -44,6 +44,9 @@ var app = CliApp.Build(console);
 using var autoRefresh = D365FO.Core.Index.IndexAutoRefresh.BeginScope(enabled: !noRefresh);
 try
 {
+    // Opt-in read-through freshness (D365FO_READ_FRESHNESS_CLI=1): re-sync custom models edited
+    // outside the CLI before a read queries the index. The outcome is shown with the result.
+    RenderHelpers.PendingFreshness = ReadFreshnessArgs.Run(refreshArgs);
     return await app.RunAsync(refreshArgs);
 }
 catch (CommandParseException ex)

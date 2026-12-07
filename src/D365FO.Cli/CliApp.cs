@@ -458,6 +458,13 @@ public static class CliApp
                 b.AddCommand<ConfigUseCommand>("use").WithDescription("Persist the default profile in settings.json (--clear to unset).");
                 b.AddCommand<ConfigCurrentCommand>("current").WithDescription("Print the active profile, where it came from, and its index DB.");
             });
+            // UDE platform binding: point the active profile at the platform an XPP config names.
+            cfg.AddBranch("platform", b =>
+            {
+                b.SetDescription("Bind the active profile to the platform version of a unified developer environment (UDE), read from its XPP config.");
+                b.AddCommand<PlatformStatusCommand>("status").WithDescription("The newest XPP config of the UDE against what the active profile points at, and the XRef database. Reads only.");
+                b.AddCommand<PlatformBindCommand>("bind").WithDescription("Write the packages, bin, model store and XRef paths of an XPP config (the newest by default) into the active profile, plus a version stamp. --dry-run shows the diff.");
+            });
             cfg.AddCommand<StatsCommand>("stats").WithDescription("Aggregate counters over the index (top tables / classes / CoC targets).");
             cfg.AddCommand<LintCommand>("lint").WithDescription("In-process Best-Practice gate over the index.");
             cfg.AddCommand<VersionCommand>("version").WithDescription("Print version information.");

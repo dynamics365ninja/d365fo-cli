@@ -172,7 +172,7 @@ public static class XppValidator
 
     /// <summary>
     /// The family-agnostic half of the XML rules: the root's own shape (XML009–XML013),
-    /// everything inside it (XML007–XML008), and the AxClass method name/source check (XML014). Both are driven by the contract catalog and the
+    /// everything inside it (XML007–XML008, XML015), and the AxClass method name/source check (XML014). Both are driven by the contract catalog and the
     /// object-type registry, so they apply to every AOT family rather than the AxTable-only set
     /// XML001–XML005 covers (issue #163).
     /// </summary>
