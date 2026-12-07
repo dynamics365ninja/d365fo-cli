@@ -1,5 +1,6 @@
 using D365FO.Core.Bridge;
 using D365FO.Core.ObjectTypes;
+using System.Xml.Linq;
 using D365FO.Core.Scaffolding;
 
 namespace D365FO.Core.Journal;
@@ -15,7 +16,18 @@ namespace D365FO.Core.Journal;
 /// </remarks>
 public static class AotObjectDeleter
 {
-    public static ToolResult<object> Delete(string? kind, string? name, string? installTo, string? path, string? model)
+    /// <summary>
+    /// Delete one object. A data entity takes its own staging table along (see
+    /// <see cref="OwnStagingTable"/>) unless <paramref name="keepStaging"/> is set: left behind,
+    /// the table's DataEntity relation points at a missing table and fails the build.
+    /// </summary>
+    /// <param name="kind">Kind id, Ax* root or AOT folder (<c>data-entity</c> too).</param>
+    /// <param name="name">Object name.</param>
+    /// <param name="installTo">Model to delete from through the bridge; exclusive with <paramref name="path"/>.</param>
+    /// <param name="path">XML file to delete; exclusive with <paramref name="installTo"/>.</param>
+    /// <param name="model">Model for the journal entry of a <paramref name="path"/> delete.</param>
+    /// <param name="keepStaging">Keep a deleted data entity's staging table.</param>
+    public static ToolResult<object> Delete(string? kind, string? name, string? installTo, string? path, string? model, bool keepStaging = false)
     {
         if (string.IsNullOrWhiteSpace(kind))
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "kind is required.");
@@ -54,25 +66,64 @@ public static class AotObjectDeleter
                     $"Could not delete {axKind} '{name}' in model '{installTo}' via the metadata bridge: {err}");
 
             RecordBridgeDelete(axKind, name!, installTo!, preImage);
+            var bridgeWarnings = new List<string> { $"Index not auto-refreshed — run `d365fo index refresh --model {installTo}`." };
+            string? stagingDeleted = null;
+            if (axKind == "dataentityview" && !keepStaging)
+            {
+                string? stagingXml = null;
+                var staging = OwnStagingTable(preImage, name!, t => stagingXml = BridgeGate.TryReadObjectXml("table", t));
+                if (staging is not null)
+                {
+                    var (stagingOk, stagingErr) = BridgeGate.TryDeleteObject("table", staging, installTo!);
+                    if (stagingOk)
+                    {
+                        RecordBridgeDelete("table", staging, installTo!, stagingXml!);
+                        stagingDeleted = staging;
+                    }
+                    bridgeWarnings.Add(StagingWarning(staging, stagingOk, stagingErr, $"--install-to {installTo}"));
+                }
+            }
             return ToolResult<object>.Success(new
             {
                 kind = axKind,
                 name,
                 model = installTo,
                 source = "bridge",
-            }, [$"Index not auto-refreshed — run `d365fo index refresh --model {installTo}`."]);
+                stagingTable = stagingDeleted,
+            }, bridgeWarnings);
         }
 
         try
         {
+            // The staging table sits in the same model folder: <model>/AxTable/<staging>.xml.
+            string? stagingPath = null;
+            if (!keepStaging && ObjectTypeRegistry.Find(kind!)?.Kind == "dataentityview" && File.Exists(path))
+            {
+                var tables = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(path!)))!, "AxTable");
+                var staging = OwnStagingTable(File.ReadAllText(path!), name!, t =>
+                    File.Exists(Path.Combine(tables, t + ".xml")) ? File.ReadAllText(Path.Combine(tables, t + ".xml")) : null);
+                if (staging is not null) stagingPath = Path.Combine(tables, staging + ".xml");
+            }
+
             var res = ScaffoldFileWriter.Delete(path!, model);
+            var fileWarnings = new List<string> { "Index not auto-refreshed — run `d365fo index refresh`." };
+            string? stagingDeleted = null;
+            if (stagingPath is not null)
+            {
+                var staging = Path.GetFileNameWithoutExtension(stagingPath);
+                string? error = null;
+                try { ScaffoldFileWriter.Delete(stagingPath, model); stagingDeleted = staging; }
+                catch (Exception ex) { error = ex.Message; }
+                fileWarnings.Add(StagingWarning(staging, error is null, error, $"--path {stagingPath}"));
+            }
             return ToolResult<object>.Success(new
             {
                 kind,
                 name,
                 path = res.Path,
                 source = "scaffold",
-            }, ["Index not auto-refreshed — run `d365fo index refresh`."]);
+                stagingTable = stagingDeleted,
+            }, fileWarnings);
         }
         catch (FileNotFoundException)
         {
@@ -83,6 +134,37 @@ public static class AotObjectDeleter
             return ToolResult<object>.Fail(D365FoErrorCodes.DeleteFailed, ex.Message);
         }
     }
+
+    /// <summary>
+    /// The staging table a data entity was generated with: the table its
+    /// <c>DataManagementStagingTable</c> names, when that table points back at the entity (the
+    /// DataEntity relation). A table that does not point back is not the entity's own and is kept.
+    /// </summary>
+    /// <param name="entityXml">The entity's XML.</param>
+    /// <param name="entityName">The entity's name.</param>
+    /// <param name="readTable">Reads a table's XML by name; null when it does not exist.</param>
+    internal static string? OwnStagingTable(string entityXml, string entityName, Func<string, string?> readTable)
+    {
+        try
+        {
+            var staging = XDocument.Parse(entityXml).Root?.Elements()
+                .FirstOrDefault(e => e.Name.LocalName == "DataManagementStagingTable")?.Value.Trim();
+            if (string.IsNullOrEmpty(staging) || readTable(staging) is not { } tableXml) return null;
+            var pointsBack = XDocument.Parse(tableXml).Descendants()
+                .Any(e => e.Name.LocalName == "RelatedTable" && string.Equals(e.Value.Trim(), entityName, StringComparison.OrdinalIgnoreCase));
+            return pointsBack ? staging : null;
+        }
+        catch (System.Xml.XmlException)
+        {
+            return null;
+        }
+    }
+
+    private static string StagingWarning(string staging, bool deleted, string? error, string location) => deleted
+        ? $"Also deleted the entity's staging table '{staging}' (its DataEntity relation pointed at the entity); " +
+          "`undo --steps 2` restores both, `--keep-staging` keeps it next time."
+        : $"The entity's staging table '{staging}' was not deleted ({error}); its DataEntity relation now points at a missing " +
+          $"table and fails the build. Delete it: `d365fo delete --kind table --name {staging} {location}`.";
 
     /// <summary>
     /// Best-effort journal append for a bridge-mediated delete. Carries the pre-image, so undo

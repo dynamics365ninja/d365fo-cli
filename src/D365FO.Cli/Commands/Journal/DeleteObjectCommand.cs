@@ -42,6 +42,10 @@ public sealed class DeleteObjectCommand : Command<DeleteObjectCommand.Settings>
         [CommandOption("--project <RNRPROJ>")]
         [System.ComponentModel.Description("Also take the object out of this Visual Studio project (a project beside the model folder is updated without it).")]
         public string? Project { get; init; }
+
+        [CommandOption("--keep-staging")]
+        [System.ComponentModel.Description("Deleting a data entity also deletes its own staging table (the one whose DataEntity relation points at it), which otherwise fails the build. This keeps the table.")]
+        public bool KeepStaging { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -54,17 +58,24 @@ public sealed class DeleteObjectCommand : Command<DeleteObjectCommand.Settings>
                 $"Example: d365fo delete --kind {(string.IsNullOrWhiteSpace(settings.Kind) ? "class" : settings.Kind)} --name {settings.Name} --install-to <MODEL>"));
         }
 
-        var result = AotObjectDeleter.Delete(settings.Kind, settings.Name, settings.InstallTo, settings.Path, settings.Model);
+        var result = AotObjectDeleter.Delete(settings.Kind, settings.Name, settings.InstallTo, settings.Path, settings.Model, settings.KeepStaging);
         if (result.Ok && !string.IsNullOrWhiteSpace(settings.Project))
         {
             var warnings = result.Warnings?.ToList() ?? new List<string>();
             try
             {
                 var folder = D365FO.Core.ObjectTypes.ObjectTypeRegistry.Find(settings.Kind)?.AotSubfolder ?? settings.Kind;
-                var delta = RnrProjRegistry.RemoveFromProject(settings.Project!, folder, settings.Name);
-                warnings.Add(delta is null
-                    ? $"project: {settings.Project} did not list {settings.Name}."
-                    : $"project: removed {delta.Include} from {settings.Project}.");
+                var removed = new List<(string Folder, string Name)> { (folder, settings.Name) };
+                if (System.Text.Json.JsonSerializer.SerializeToElement(result.Data).TryGetProperty("stagingTable", out var staging)
+                    && staging.GetString() is { } stagingTable)
+                    removed.Add(("AxTable", stagingTable));
+                foreach (var (f, n) in removed)
+                {
+                    var delta = RnrProjRegistry.RemoveFromProject(settings.Project!, f, n);
+                    warnings.Add(delta is null
+                        ? $"project: {settings.Project} did not list {n}."
+                        : $"project: removed {delta.Include} from {settings.Project}.");
+                }
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or System.Xml.XmlException)
             {

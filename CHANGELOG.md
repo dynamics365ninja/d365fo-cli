@@ -124,6 +124,10 @@ extension classes) hit the same walls over and over. Each item below is one of t
 - `delete --kind data-entity` (or `entity`, `composite-entity`, `aggregate-entity`) deletes the
   entity; only `dataentityview` worked, the rest failed "Could not read … via the bridge". A kind the
   bridge cannot delete fails `BAD_INPUT` listing the kinds it can.
+- Deleting a data entity also deletes its own staging table (named by `DataManagementStagingTable` and
+  pointing back through its DataEntity relation), journaled so `undo --steps 2` restores both;
+  `--keep-staging` (MCP `keepStaging`) keeps it. Left behind, the table's relation named a missing
+  table and the Visual Studio build failed.
 - `verify --project <rnrproj>` checks a project kept apart from the model against the model's
   changed files (git); `verify` reads Visual Studio's `Content Include="AxTable\X"` and `Folder`
   items instead of reporting them as missing files.

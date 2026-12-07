@@ -1070,12 +1070,13 @@ public static class ToolCatalog
             + "optional for the journal entry). The pre-image is captured BEFORE the delete and a delete that "
             + "cannot capture one is refused — a deletion nothing can undo is not one to make by accident. "
             + "The model is re-indexed after the delete (`indexRefreshed` in the result) unless "
-            + "D365FO_AUTO_REFRESH=0.",
+            + "D365FO_AUTO_REFRESH=0. A data entity takes its own staging table along (`stagingTable` in the "
+            + "result; it would fail the build left behind) unless `keepStaging` is true.",
             Schema(("kind", "string", true), ("name", "string", true), ("installTo", "string", false),
-                   ("path", "string", false), ("model", "string", false)),
+                   ("path", "string", false), ("model", "string", false), ("keepStaging", "boolean", false)),
             (h, p) => D365FO.Core.Journal.AotObjectDeleter.Delete(
                 Str(p, "kind"), Str(p, "name"), StrOrNull(p, "installTo"),
-                StrOrNull(p, "path"), StrOrNull(p, "model"))),
+                StrOrNull(p, "path"), StrOrNull(p, "model"), Bool(p, "keepStaging"))),
 
         new Descriptor("journal_list", ToolEffect.Read,
             "Inspect the modification-journal stack (most-recent-first) without reverting anything — " +

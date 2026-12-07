@@ -671,6 +671,7 @@ d365fo undo --steps 3 --output json                 # revert the last 3 writes
 # Delete an AOT object (journaled, so it can be undone)
 d365fo delete --kind table --name OldTable --path C:\pkg\MyModel\MyModel\AxTable\OldTable.xml
 d365fo delete --kind class --name OldClass --install-to MyModel   # via the metadata bridge
+d365fo delete --kind data-entity --name OldEntity --install-to MyModel   # + its own staging table (--keep-staging keeps it)
 ```
 
 - **create → undo** removes the file (and its `.rnrproj` entry, when the model has one with an explicit item list).

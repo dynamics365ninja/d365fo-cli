@@ -36,6 +36,34 @@ public sealed class ScaffoldFileWriterJournalTests : IDisposable
     private static XDocument TableDoc(string name) => XDocument.Parse(
         $"<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>{name}</Name></AxTable>");
 
+    /// <summary>
+    /// The staging table generated with an entity points back at it (DataEntity relation); left
+    /// behind after the entity is deleted, it fails the VS build with "Table '…' does not exist".
+    /// </summary>
+    [Theory]
+    [InlineData(false, "ConVehicleEntity", false)]   // the entity's own staging table goes with it
+    [InlineData(true, "ConVehicleEntity", true)]     // --keep-staging
+    [InlineData(false, "SomeOtherEntity", true)]     // a table that does not point back is not the entity's
+    public void Deleting_a_data_entity_takes_its_own_staging_table_along(bool keepStaging, string stagingPointsAt, bool stagingKept)
+    {
+        var fields = new[] { new EntityFieldSpec("VehicleId", "VehicleId", true) };
+        var entityPath = Path.Combine(_dir, "AxDataEntityView", "ConVehicleEntity.xml");
+        var stagingPath = Path.Combine(_dir, "AxTable", "ConVehicleEntityStaging.xml");
+        ScaffoldFileWriter.Write(XppScaffolder.DataEntity("ConVehicleEntity", "FmVehicle", fields: fields,
+            dataManagementEnabled: true, keyFields: ["VehicleId"]), entityPath);
+        ScaffoldFileWriter.Write(XppScaffolder.EntityStagingTable("ConVehicleEntityStaging", fields,
+            entityName: stagingPointsAt, keyFields: ["VehicleId"]), stagingPath);
+
+        var result = AotObjectDeleter.Delete("data-entity", "ConVehicleEntity", null, entityPath, null, keepStaging);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.False(File.Exists(entityPath));
+        Assert.Equal(stagingKept, File.Exists(stagingPath));
+        var reported = System.Text.Json.JsonSerializer.SerializeToElement(result.Data).GetProperty("stagingTable");
+        Assert.Equal(stagingKept ? null : "ConVehicleEntityStaging", reported.GetString());
+        if (!stagingKept) Assert.Equal("ConVehicleEntityStaging", Journal().Peek()!.ObjectName);   // undo restores it first
+    }
+
     [Fact]
     public void Write_of_a_new_file_journals_a_tombstone_create()
     {
