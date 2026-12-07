@@ -299,6 +299,23 @@ public sealed class ProjectVerifierProjectsTests : IDisposable
     }
 
     [Fact]
+    public void Fix_without_projects_refuses_a_project_other_than_the_one_beside_the_model()
+    {
+        Objects("AxClass\\ConOrphan");
+        var beside = Path.Combine(_root, "Metadata", "ConFleet", "ConFleet.rnrproj");
+        File.WriteAllText(beside, VsProject("ConFleet", ["AxClass\\ConListed"]));
+        var elsewhere = Path.Combine(_projects, "Core.rnrproj");
+        File.WriteAllText(elsewhere, VsProject("ConFleet", ["AxClass\\ConListed"]));
+        var before = File.ReadAllBytes(elsewhere);
+
+        var result = ProjectVerifier.Verify(_model, fixProject: elsewhere);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Equal(before, File.ReadAllBytes(elsewhere));
+    }
+
+    [Fact]
     public void Fix_without_projects_and_without_a_project_beside_the_model_is_refused()
     {
         Objects(@"AxClass\ConFleetA");

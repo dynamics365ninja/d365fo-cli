@@ -93,10 +93,20 @@ public static class ProjectVerifier
                 return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     $"'{fixProject}' is not an existing .rnrproj file.",
                     "Name the project the unregistered objects should be added to.");
-            if (projects is null && RnrProjRegistry.FindRnrProj(modelFolder) is null)
-                return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                    "No project beside the model folder, so which objects are unregistered cannot be told.",
-                    "Add --projects <dir|sln> so every project of the model is read first.");
+            if (projects is null)
+            {
+                var beside = RnrProjRegistry.FindRnrProj(modelFolder);
+                if (beside is null)
+                    return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                        "No project beside the model folder, so which objects are unregistered cannot be told.",
+                        "Add --projects <dir|sln> so every project of the model is read first.");
+                // Writing to another file would add objects that may already be listed there, and
+                // the check that follows would not read it.
+                if (!SamePath(beside, fixProject))
+                    return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                        $"{fixProject} is not the project beside the model folder ({beside}), which is the one checked.",
+                        "Name that project, or add --projects <dir|sln> so every project of the model is read first.");
+            }
         }
 
         var first = Check(modelFolder, model, expected, projects, fixProject);
