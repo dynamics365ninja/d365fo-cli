@@ -1081,11 +1081,13 @@ public sealed class GenerateCocCommand : Command<GenerateCocCommand.Settings>
 
         // Grounding gate: prove the target and every wrapped method against the
         // index; fail closed under D365FO_GROUNDING_ENFORCE=true.
+        // The index keeps method rows for classes and tables only; a form method was proved by
+        // the planner from the form's own file, and asking the index again misreports it unknown.
         var gate = GenerateInstaller.Gate(
             settings,
             target,
             doc,
-            settings.Methods.Select(m => (target, m)));
+            targetKind == "form" ? null : settings.Methods.Select(m => (target, m)));
         if (gate.Failure is not null) return RenderHelpers.Render(kind, gate.Failure);
         warnings.AddRange(gate.Warnings);
 
