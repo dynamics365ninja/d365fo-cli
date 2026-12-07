@@ -74,7 +74,7 @@ public sealed class DeleteObjectCommand : Command<DeleteObjectCommand.Settings>
                     var delta = RnrProjRegistry.RemoveFromProject(settings.Project!, f, n);
                     warnings.Add(delta is null
                         ? $"project: {settings.Project} did not list {n}."
-                        : $"project: removed {delta.Include} from {settings.Project}.");
+                        : $"project: removed {delta.Include} from {settings.Project} (`undo` restores the file, not this entry: `d365fo project add`).");
                 }
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or System.Xml.XmlException)

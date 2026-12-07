@@ -73,6 +73,12 @@ public static partial class MethodModifyEngine
         var kind = request.Kind.Trim().ToLowerInvariant();
         var model = ResolveModel(kind, request.ObjectName, request.Model, repo);
         if (string.IsNullOrWhiteSpace(model)) return ModelNotResolved(kind, request.ObjectName);
+        if (!ObjectModifyEngine.IsCustomModel(model!, repo))
+        {
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"{kind} '{request.ObjectName}' belongs to model '{model}', which is not a configured custom model, so its declaration cannot be replaced.",
+                "Add the model to D365FO_CUSTOM_MODELS if you own it; otherwise add members in an extension class.");
+        }
 
         var (xml, doc, readFailure) = ReadLive(client, kind, request.ObjectName);
         if (readFailure is not null) return readFailure;
@@ -226,8 +232,9 @@ public static partial class MethodModifyEngine
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "The old and the new class name are required.");
         if (!Regex.IsMatch(newName, @"^[A-Za-z_]\w*$"))
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"'{newName}' is not a valid X++ identifier.");
-        if (string.Equals(oldName, newName, StringComparison.Ordinal))
-            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "The new name is the old name.");
+        // X++ names are case-insensitive: a case-only "rename" would create over the class and then delete it.
+        if (string.Equals(oldName, newName, StringComparison.OrdinalIgnoreCase))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "The new name is the old name (X++ names ignore case).");
         return null;
     }
 
@@ -248,8 +255,7 @@ public static partial class MethodModifyEngine
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 $"Class '{oldName}' belongs to model '{model}', which is not a configured custom model, so it cannot be renamed.");
         }
-        if (!string.Equals(oldName, newName, StringComparison.OrdinalIgnoreCase)
-            && repo?.SymbolKinds(newName) is { Count: > 0 } taken)
+        if (repo?.SymbolKinds(newName) is { Count: > 0 } taken)
         {
             return ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
                 $"'{newName}' is already a {string.Join("/", taken)} in the index.");
@@ -272,8 +278,12 @@ public static partial class MethodModifyEngine
             source.ReplaceAll(new XCData(ReplaceOutsideStrings(text, word, newName)));
         }
 
-        // Create first: a failed create leaves the old class untouched.
-        RecordRenameJournal(newName, model!, null, JournalOperation.Create, $"modify rename class {oldName} {newName}", journalDbOverride);
+        // The index can be behind the model (a class written a moment ago), so ask the provider too.
+        if (ReadLive(client, "class", newName).Failure is null)
+            return ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists, $"A class '{newName}' already exists.");
+
+        // Create first: a failed create leaves the old class untouched. Each step is journaled only
+        // once it has happened — undoing a "create" that failed would delete whatever holds the name.
         if (Send(client, "createObject", new JsonObject
             {
                 ["kind"] = "class", ["name"] = newName, ["model"] = model, ["xml"] = doc.ToString(SaveOptions.DisableFormatting),
@@ -281,14 +291,15 @@ public static partial class MethodModifyEngine
         {
             return createFailure;
         }
+        RecordRenameJournal(newName, model!, null, JournalOperation.Create, $"modify rename class {oldName} {newName}", journalDbOverride);
 
-        RecordRenameJournal(oldName, model!, xml, JournalOperation.Delete, $"modify rename class {oldName} {newName}", journalDbOverride);
         if (Send(client, "deleteObject", new JsonObject { ["kind"] = "class", ["name"] = oldName, ["model"] = model }) is { } deleteFailure)
         {
             return ToolResult<object>.Fail(deleteFailure.Error!.Code,
                 $"'{newName}' was created but '{oldName}' could not be deleted: {deleteFailure.Error.Message}",
                 "Delete the old class with `d365fo delete --kind class --name " + oldName + " --install-to " + model + "`, or `d365fo undo` to drop the new one.");
         }
+        RecordRenameJournal(oldName, model!, xml, JournalOperation.Delete, $"modify rename class {oldName} {newName}", journalDbOverride);
 
         IReadOnlyList<MetadataRepository.StructuralReference> references = Array.Empty<MetadataRepository.StructuralReference>();
         try { references = repo?.FindStructuralReferences(oldName) ?? references; }

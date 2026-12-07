@@ -1615,11 +1615,6 @@ public sealed partial class ToolHandlers
             groundingToken, warnings: warnings);
     }
 
-    /// <summary>
-    /// Structured method-level modify via D365FO.Bridge (issue #112) — parity with
-    /// upstream's <c>d365fo_file(action=modify)</c>. No on-disk fallback: fails
-    /// <c>BRIDGE_REQUIRED</c> when the bridge is unavailable.
-    /// </summary>
     /// <summary><c>d365fo modify declaration</c>: replace a class/table/form declaration.</summary>
     public ToolResult<object> ModifyDeclaration(string kind, string name, string? source, string? model, string? groundingToken)
         => D365FO.Core.Bridge.MethodModifyEngine.SetDeclaration(
@@ -1635,6 +1630,11 @@ public sealed partial class ToolHandlers
             ? D365FO.Core.Bridge.MethodModifyEngine.RenameClass(name, newName, model, _repo)
             : ToolResult<object>.Fail(D365FO.Core.D365FoErrorCodes.BadInput, $"Only classes can be renamed (got '{kind}').");
 
+    /// <summary>
+    /// Structured method-level modify via D365FO.Bridge (issue #112) — parity with
+    /// upstream's <c>d365fo_file(action=modify)</c>. No on-disk fallback: fails
+    /// <c>BRIDGE_REQUIRED</c> when the bridge is unavailable.
+    /// </summary>
     public ToolResult<object> ModifyMethod(
         string kind, string name, string method, string? body,
         string? model = null, string? groundingToken = null, string? source = null, bool add = false)

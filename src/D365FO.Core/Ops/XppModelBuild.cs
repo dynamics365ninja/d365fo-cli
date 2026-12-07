@@ -635,16 +635,16 @@ public static class XppModelBuild
 
     private const string LockMarker = "d365fo: build log unreadable: ";
 
-    /// <summary>
-    /// The log file another process holds, when the compiler's output or the attempt to read the
-    /// log says so (a sharing violation: "being used by another process"); else null.
-    /// </summary>
     private static bool PatternEnforced()
     {
         try { return string.Equals(D365FoSettings.Resolve(D365FO.Core.Bridge.ObjectModifyEngine.FormPatternEnforceKey)?.Trim(), "true", StringComparison.OrdinalIgnoreCase); }
         catch { return false; }
     }
 
+    /// <summary>
+    /// The log file another process holds, when the compiler's output or the attempt to read the
+    /// log says so (a sharing violation: "being used by another process"); else null.
+    /// </summary>
     internal static string? LockedBy(string log, string logPath)
         => log.Contains("being used by another process", StringComparison.OrdinalIgnoreCase)
            || log.Contains(LockMarker, StringComparison.Ordinal)

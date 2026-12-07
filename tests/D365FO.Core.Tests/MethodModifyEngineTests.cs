@@ -636,9 +636,11 @@ public sealed class MethodModifyEngineTests : IDisposable
             var verb = (string?)r["method"] ?? "";
             var args = (JsonObject?)r["params"]?.DeepClone() ?? new JsonObject();
             calls.Add((verb, args));
-            return verb == "readObjectXml"
+            if (verb != "readObjectXml") return Response(r, new JsonObject { ["ok"] = true });
+            // Only the object under test exists.
+            return objectXml.Contains($"<Name>{(string?)args["name"]}</Name>", StringComparison.Ordinal)
                 ? Response(r, new JsonObject { ["ok"] = true, ["xml"] = objectXml })
-                : Response(r, new JsonObject { ["ok"] = true });
+                : Response(r, new JsonObject { ["ok"] = false, ["error"] = "NOT_FOUND" });
         });
         var journal = Path.Combine(Path.GetTempPath(), $"methodmembers-{Guid.NewGuid():N}", "index.sqlite");
         return (run(harness.Client, journal), calls);
@@ -721,7 +723,7 @@ public sealed class MethodModifyEngineTests : IDisposable
             MethodModifyEngine.RenameClassCore("ContosoHelper", "ContosoHelper_FAB", null, _repo, client, journal));
 
         Assert.True(result.Ok, result.Error?.Message);
-        Assert.Equal(new[] { "readObjectXml", "createObject", "deleteObject" }, calls.Select(c => c.Verb));
+        Assert.Equal(new[] { "readObjectXml", "readObjectXml", "createObject", "deleteObject" }, calls.Select(c => c.Verb));
         var create = calls.Single(c => c.Verb == "createObject").Params;
         Assert.Equal("ContosoHelper_FAB", (string)create["name"]!);
         var source = (string)create["xml"]!;
@@ -741,6 +743,25 @@ public sealed class MethodModifyEngineTests : IDisposable
         Assert.Equal(D365FoErrorCodes.AlreadyExists, result.Error!.Code);
         Assert.Empty(calls);
     }
+
+    [Fact]
+    public void Rename_over_a_class_the_index_has_not_seen_writes_and_journals_nothing()
+    {
+        const string both = "<AxClass><Name>ContosoHelper</Name><!-- <Name>ContosoFresh</Name> --></AxClass>";
+        string? journalDb = null;
+
+        var (result, calls) = RunMembers(both, (client, journal) =>
+            MethodModifyEngine.RenameClassCore("ContosoHelper", "ContosoFresh", null, _repo, client, journalDb = journal));
+
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, result.Error!.Code);
+        Assert.DoesNotContain(calls, c => c.Verb is "createObject" or "deleteObject");
+        Assert.Empty(D365FO.Core.Journal.ModificationJournal.ForIndex(journalDb).List());
+    }
+
+    [Fact]
+    public void Rename_that_only_changes_case_is_refused()
+        => Assert.Equal(D365FoErrorCodes.BadInput,
+            MethodModifyEngine.CheckRenameInput("ContosoHelper", "contosoHelper")!.Error!.Code);
 
     [Theory]
     [InlineData("public static void main(Args _args) { }", true)]

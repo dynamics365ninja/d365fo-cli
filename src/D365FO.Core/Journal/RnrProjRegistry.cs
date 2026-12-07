@@ -325,7 +325,7 @@ public static class RnrProjRegistry
     /// Take <paramref name="axSubfolder"/>\<paramref name="objectName"/> out of a project the caller
     /// named, whichever item shape lists it (<c>Content Include="AxTable\X"</c> with its Link, or
     /// <c>Compile Include="AxTable\X.xml"</c>). Null when the project does not list it. The rest of
-    /// the file stays byte-for-byte as it was; the returned delta re-adds the item on undo.
+    /// the file stays byte-for-byte as it was; the returned delta says what was removed.
     /// </summary>
     public static RnrProjDelta? RemoveFromProject(string rnrprojPath, string axSubfolder, string objectName)
     {

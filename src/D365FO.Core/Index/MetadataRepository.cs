@@ -1377,11 +1377,6 @@ public sealed partial class MetadataRepository
             .Select(r => new LintHit((string)r.TargetName, (string)r.Model, null)).ToList();
     }
 
-    /// <summary>
-    /// Classes whose name ends with <c>_Extension</c> but where no method
-    /// carries an <c>ExtensionOf</c> attribute — typical false extension
-    /// from copy-paste scaffolding.
-    /// </summary>
     /// <summary>Names of the <c>[ExtensionOf]</c> classes in <paramref name="model"/>, for its naming convention.</summary>
     public IReadOnlyList<string> ExtensionClassNamesInModel(string model)
     {
@@ -1394,6 +1389,11 @@ public sealed partial class MetadataRepository
             WHERE m.Name = @model COLLATE NOCASE", new { model }).ToList();
     }
 
+    /// <summary>
+    /// Classes whose name ends with <c>_Extension</c> but where no method
+    /// carries an <c>ExtensionOf</c> attribute — typical false extension
+    /// from copy-paste scaffolding.
+    /// </summary>
     public IReadOnlyList<LintHit> FindExtensionNamedButNotAttributed(bool onlyCustomModels = true)
     {
         using var conn = OpenReadOnly();

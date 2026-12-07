@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using D365FO.Core.Extract;
 using D365FO.Core.Index;
+using D365FO.Core.Knowledge;
 using D365FO.Core.Validation;
 
 namespace D365FO.Core.Scaffolding;
@@ -151,6 +152,13 @@ public static class CocPlanner
 
         foreach (var method in methods)
         {
+            // The aosValidate* methods take a wrapper that compiles and then never runs.
+            if (kind == "table" && TableDataMethods.Lookup(method) is { CocEligible: false } reserved)
+            {
+                return Refuse(NotExtensible, $"{target}.{method} cannot be wrapped: the platform reserves it.",
+                    string.Join(" ", reserved.Contract));
+            }
+
             var (declaration, owner) = ReadDeclaration(repo, target, kind, method);
             if (declaration is null)
             {
@@ -234,11 +242,25 @@ public static class CocPlanner
                 source = found.Source;
                 owner = found.Owner;
             }
+            // A validateWrite or insert that no table in the chain overrides has no row anywhere:
+            // it is the kernel's, and wrapping it is the commonest table CoC there is.
+            else if (kind == "table" && found is { State: MemberState.Missing or MemberState.Contributed }
+                     && TableDataMethods.Lookup(method) is { } inherited)
+            {
+                source = inherited.Signature + "\n{\n}";
+            }
         }
         else
         {
-            // Forms (and the rest) keep no method rows that carry source; read the object's file.
-            var path = kind == "form" ? Safe(() => repo.GetForm(target))?.Form.SourcePath : null;
+            // Forms, data entities, views and maps have no method rows; read the object's file.
+            var path = kind switch
+            {
+                "form" => Safe(() => repo.GetForm(target))?.Form.SourcePath,
+                "data-entity" => Safe(() => repo.GetDataEntity(target))?.Entity.SourcePath,
+                "view" => Safe(() => repo.GetView(target))?.View.SourcePath,
+                "map" => Safe(() => repo.GetMap(target))?.Map.SourcePath,
+                _ => null,
+            };
             var read = path is null ? null : Safe(() => XppSourceReader.Read(path));
             source = read is null ? null : XppSourceReader.FindMember(read, method)?.Body;
         }

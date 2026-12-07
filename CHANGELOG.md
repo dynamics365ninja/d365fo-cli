@@ -18,7 +18,7 @@ was ported from.
 
 ## [Unreleased]
 
-### Fixed / Added — gaps an agent hit building a feature end to end on a D365 F&O VM (0.4.0)
+### Fixed / Added — gaps an agent hit building a feature end to end on a D365 F&O VM
 
 A customer feature built entirely through the CLI on a development VM (custom model with 258
 extension classes) hit the same walls over and over. Each item below is one of them.
@@ -142,9 +142,6 @@ extension classes) hit the same walls over and over. Each item below is one of t
   table and the Visual Studio build failed.
   The entity's `<Entity>View` / `<Entity>Maintain` privileges are kept, with a warning naming each
   one that still grants the entity and the command that deletes it.
-- `verify --project <rnrproj>` checks a project kept apart from the model against the model's
-  changed files (git); `verify` reads Visual Studio's `Content Include="AxTable\X"` and `Folder`
-  items instead of reporting them as missing files.
 
 **Labels, build, lint, review, read**
 
@@ -161,8 +158,18 @@ extension classes) hit the same walls over and over. Each item below is one of t
 - `read table --method` names the extension class that adds a method missing from the table's file.
 - A table operation on a data entity fails `NOT_SUPPORTED_FOR_ENTITY` and says where the field goes,
   instead of `TABLE_NOT_FOUND`.
+
 ### Compatibility
 
+- **`generate coc` refuses instead of writing a stub** when it cannot read the target's declaration
+  (`--allow-stub` writes the stub) or the target cannot be wrapped. A table's inherited data
+  methods (`validateWrite`, `insert`, …) are written with the platform's signature. A name that is
+  both a table and a form now extends the table (`--kind form` for the form).
+- **A batch step with an unknown key is refused.**
+- **Deleting a data entity also deletes its own staging table** (`--keep-staging` keeps it), and
+  `generate entity` writes two privileges beside a public entity (`--no-privileges` skips them).
+- **`review diff` includes untracked files**, and an xppc `build` reports form-pattern findings as
+  warnings.
 - **The MCP `lint` tool lists at most 20 findings per category.** Each section still counts every
   finding, and a cut one carries `shown` and `truncated: true`. `limit: 0` lists them all. The CLI
   is unchanged and lists every finding unless `--limit` is given.

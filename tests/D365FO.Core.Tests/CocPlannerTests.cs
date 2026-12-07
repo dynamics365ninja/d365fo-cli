@@ -129,6 +129,43 @@ public sealed class CocPlannerTests : IDisposable
             CocPlanner.Build(_repo, "ForecastLine", kind, ["validateWrite"], "FAB", false).Wrappers.Single().Declaration);
     }
 
+    [Theory]
+    [InlineData("validateField", "public boolean validateField(FieldId _fieldIdToCheck)")]
+    [InlineData("insert", "public void insert()")]
+    public void A_table_method_nothing_overrides_is_wrapped_with_the_kernel_signature(string method, string declaration)
+    {
+        var plan = CocPlanner.Build(_repo, "ForecastLine", "table", [method], "FAB", allowStub: false);
+
+        Assert.Null(plan.ErrorCode);
+        Assert.Equal(declaration, plan.Wrappers.Single().Declaration);
+    }
+
+    [Fact]
+    public void A_reserved_kernel_method_is_refused()
+        => Assert.Equal(CocPlanner.NotExtensible,
+            CocPlanner.Build(_repo, "ForecastLine", "table", ["aosValidateInsert"], "FAB", allowStub: false).ErrorCode);
+
+    [Theory]
+    [InlineData("data-entity")]
+    [InlineData("view")]
+    [InlineData("map")]
+    public void A_method_of_an_entity_view_or_map_is_read_from_its_file(string kind)
+    {
+        var file = Aot("ForecastThing", "public class ForecastThing extends common\n{\n}",
+            ("validateWrite", "public boolean validateWrite()\n{\n    return true;\n}")).File;
+        _repo.ApplyExtract(ExtractBatch.Empty("Forecasting") with
+        {
+            DataEntities = [new ExtractedDataEntity("ForecastThing", null, null, null, null, null, file, [])],
+            Views = [new ExtractedView("ForecastThing", null, null, file, [])],
+            Maps = [new ExtractedMap("ForecastThing", null, file, [])],
+        });
+
+        var plan = CocPlanner.Build(_repo, "ForecastThing", kind, ["validateWrite"], "FAB", allowStub: false);
+
+        Assert.Null(plan.ErrorCode);
+        Assert.Equal("public boolean validateWrite()", plan.Wrappers.Single().Declaration);
+    }
+
     [Fact]
     public void The_kind_that_declares_the_method_wins()
         => Assert.Equal("form", CocPlanner.DetectKind(_repo, "ForecastLine", ["init"], out _));
