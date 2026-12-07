@@ -356,6 +356,23 @@ CREATE TABLE IF NOT EXISTS SecurityPrivilegeEntryPoints (
 CREATE INDEX IF NOT EXISTS IX_SecPrivEP_Priv ON SecurityPrivilegeEntryPoints(Privilege);
 CREATE INDEX IF NOT EXISTS IX_SecPrivEP_Obj  ON SecurityPrivilegeEntryPoints(ObjectName, ObjectType);
 
+-- v26: what an AxSecurityRoleExtension or AxSecurityDutyExtension adds. TargetKind is Role or
+-- Duty, GrantKind is Duty or Privilege. Kept apart from SecurityRoleDuties and
+-- SecurityDutyPrivileges because those rows are cleared with the model that owns the role or
+-- duty, while an extension belongs to the model that extends it.
+CREATE TABLE IF NOT EXISTS SecurityExtensionGrants (
+    Id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    ExtensionName   TEXT NOT NULL,
+    TargetKind      TEXT NOT NULL,
+    Target          TEXT NOT NULL,
+    GrantKind       TEXT NOT NULL,
+    GrantName       TEXT NOT NULL,
+    ModelId         INTEGER NOT NULL,
+    FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
+);
+CREATE INDEX IF NOT EXISTS IX_SecExtGrant_Grant   ON SecurityExtensionGrants(GrantKind, GrantName COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS IX_SecExtGrant_ModelId ON SecurityExtensionGrants(ModelId);
+
 -- v4 additions -----------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS Queries (

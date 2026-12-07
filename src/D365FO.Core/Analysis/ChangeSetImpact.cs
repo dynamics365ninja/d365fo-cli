@@ -298,7 +298,7 @@ public static class ChangeSetImpact
         }
 
         // A privilege grants a menu item through EntryPoints/…/ObjectName and a data entity through
-        // DataEntityPermissions/…/Name. The index keeps only the first, so privilege XML is read too:
+        // DataEntityPermissions/…/Name. The index may lag the branch, so privilege XML is read too:
         // the ones in the change, then any other privilege in the repository that names a candidate.
         var granted = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         void ReadGrants(string path, string privilege, string? text)

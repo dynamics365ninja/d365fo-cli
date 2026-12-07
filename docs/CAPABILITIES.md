@@ -197,9 +197,16 @@ security role <Name>           — Role: duties + privileges
 security duty <Name>           — Duty: privileges
 security privilege <Name>      — Privilege: entry points
 security coverage <Object>     — Role → Duty → Privilege routes that reach an object
+security coverage --model <M>  — menu items, data entities and service operations of a model that no role reaches
+security coverage --changed [--base <REV>] [--repo <PATH>]
+                               — the same check over the objects changed in git (untracked files included)
 security any <Name>            — role, duty or privilege by that name, else the coverage of the object
 security <Name>                — the same as `security any`
 ```
+
+`security coverage --model` and `--changed` check that each menu item, data entity and service operation in scope sits in a privilege, the privilege in a duty or directly in a role, and the duty in a role. Role and duty extensions count. Each gap names `missingLink`, the first link the index cannot prove: `privilege` (no privilege grants it), `duty` (its privileges are in no duty and no role) or `role` (their duties are in no role), with the privileges and duties it did find. `--changed` reads the menu items, data entities and services that `git diff --name-only <base>` lists or that are untracked, and checks every operation of a changed service. `--model` with `--changed` keeps the changed objects of that model. `--limit` caps the gaps listed (default 100, `0` lists all). The counts always cover every gap. The MCP form is `security_info(mode=coverage)` with `model`, or `changed` with `base` and `repo`, and no `object`.
+
+What it does not see is in `warnings`: roles and assignments made in the database, licence and configuration keys, and whether anyone holds the role. An index built before schema v26 has no role or duty extensions and no data entity grants. On such an index the data entities are left out and counted in `dataEntitiesNotChecked`, and `warnings` asks for `d365fo index refresh`.
 
 `security any` checks role, duty and privilege in that order, and otherwise gathers coverage from every place the index knows the object is secured: the entry-point types it is granted under, the menu items that open it, and the table itself (record-level XDS). `alsoMatched` names the other kinds the name matched, for the strict sub-command. A name none of those know is `SECURITY_NOT_FOUND`, never an empty coverage.
 
@@ -600,7 +607,7 @@ d365fo analyze impact --git HEAD~5..HEAD --repo ../Fleet --output json
 | `objects`, `byKind`, `byModel`, `byChange` | The AOT XML files the diff touches (`<Model>/Ax<Kind>/<Name>.xml`, and model descriptors), with added, modified, deleted or renamed. Other files are counted in `counts.otherFiles`. |
 | `dbSync` | `None`, `Module` or `Full`, and the reason per object. Module: tables, table extensions, table collections, views, data entities, EDTs, enums, configuration keys, security objects, and queries a view or entity in the index is built on. Full: a model descriptor added or removed. None: everything else. |
 | `dependents` | The structural where-used of every modified, deleted or renamed object, from the index (`find where-used`). References from objects the change also touches are counted in `inChangeSet`, not listed. X++ code references are not in it (`notCovered`). |
-| `newEntryPoints` | Added menu items and added data entities with `IsPublic` Yes that no privilege grants, in the repository or in the index. A privilege grants an entity through `DataEntityPermissions`, which the index does not record, so privilege XML in the repository is read too. Service operations and the duty and role chain are not checked. |
+| `newEntryPoints` | Added menu items and added data entities with `IsPublic` Yes that no privilege grants, in the repository or in the index. A privilege grants an entity through `DataEntityPermissions`, and the index may lag the branch, so privilege XML in the repository is read too. Service operations and the duty and role chain are not checked. |
 | `newSuppressions` | `<Diagnostic>` entries added to an `AxIgnoreDiagnosticList` file, and `SuppressBPWarning` attributes on added lines. |
 | `tests` | Classes that extend `SysTestCase` and name a changed object in a method body (source index, or the class XML of a custom model without one), plus test classes the change touches. |
 

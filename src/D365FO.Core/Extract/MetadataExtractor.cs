@@ -131,6 +131,7 @@ public sealed class MetadataExtractor
         List<ExtractedSecurityRole>      roles         = null!;
         List<ExtractedSecurityDuty>      duties        = null!;
         List<ExtractedSecurityPrivilege> privileges    = null!;
+        List<ExtractedSecurityExtension> securityExts  = null!;
         List<ExtractedQuery>             queries       = null!;
         List<ExtractedView>              views         = null!;
         List<ExtractedDataEntity>        dataEntities  = null!;
@@ -223,6 +224,10 @@ public sealed class MetadataExtractor
             () => roles        = ReadAll(Path.Combine(modelRoot, Folder("securityrole")),      ParseSecurityRole),
             () => duties       = ReadAll(Path.Combine(modelRoot, Folder("securityduty")),      ParseSecurityDuty),
             () => privileges   = ReadAll(Path.Combine(modelRoot, Folder("securityprivilege")), ParseSecurityPrivilege),
+            () => securityExts =
+                ReadAll(Path.Combine(modelRoot, Folder("securityroleextension")), (d, f) => ParseSecurityExtension(d, f, "Role"))
+                .Concat(ReadAll(Path.Combine(modelRoot, Folder("securitydutyextension")), (d, f) => ParseSecurityExtension(d, f, "Duty")))
+                .ToList(),
             // Queries all live in AxQuery — the concrete AxQuerySimple appears as the root's
             // i:type, never as a folder (registry: query, ground-truthed against a full AOS
             // folder census).
@@ -270,6 +275,7 @@ public sealed class MetadataExtractor
             Roles = roles,
             Duties = duties,
             Privileges = privileges,
+            SecurityExtensions = securityExts,
             Queries = queries,
             Views = views,
             DataEntities = dataEntities,
@@ -1342,7 +1348,39 @@ public sealed class MetadataExtractor
                     GrantedAccess(ep)));
             }
         }
+        // Data entity grants live in <DataEntityPermissions>, not <EntryPoints>. They are kept as
+        // entry points of type DataEntity, so the security chain of an entity can be traced like
+        // the chain of a menu item.
+        var dep = root.Elements().FirstOrDefault(x => x.Name.LocalName == "DataEntityPermissions");
+        if (dep is not null)
+        {
+            foreach (var perm in dep.Elements())
+            {
+                var entity = Local(perm, "Name");
+                if (string.IsNullOrEmpty(entity)) continue;
+                eps.Add(new ExtractedSecurityEntryPoint(entity!, DataEntityEntryPointType, null, GrantedAccess(perm)));
+            }
+        }
         return new ExtractedSecurityPrivilege(name, label, eps);
+    }
+
+    /// <summary>The entry-point type the index gives a privilege's data entity grant.</summary>
+    public const string DataEntityEntryPointType = "DataEntity";
+
+    /// <summary>
+    /// An AxSecurityRoleExtension or AxSecurityDutyExtension. Its name is
+    /// <c>&lt;Target&gt;.&lt;Suffix&gt;</c>, so the target is the part before the first dot.
+    /// </summary>
+    private static ExtractedSecurityExtension? ParseSecurityExtension(XDocument doc, string file, string kind)
+    {
+        var root = doc.Root;
+        if (root is null) return null;
+        var name = Local(root, "Name") ?? Path.GetFileNameWithoutExtension(file);
+        var dot = name.IndexOf('.');
+        if (dot <= 0) return null;
+        var duties = kind == "Role" ? CollectNames(root, "Duties") : new List<string>();
+        var privileges = CollectNames(root, "Privileges");
+        return new ExtractedSecurityExtension(kind, name, name[..dot], duties, privileges);
     }
 
     /// <summary>
@@ -1545,7 +1583,10 @@ public sealed class MetadataExtractor
         var name = Local(root, "Name") ?? Path.GetFileNameWithoutExtension(file);
         var cls = Local(root, "Class");
         var ops = new List<ExtractedServiceOperation>();
-        var opsContainer = root.Descendants().FirstOrDefault(x => x.Name.LocalName == "Operations");
+        // An AxService lists its operations in <ServiceOperations>. Only "Operations" was read
+        // before, which no AxService file has, so no operation was ever indexed.
+        var opsContainer = root.Elements().FirstOrDefault(x => x.Name.LocalName == "ServiceOperations")
+                           ?? root.Descendants().FirstOrDefault(x => x.Name.LocalName == "Operations");
         if (opsContainer is not null)
         {
             foreach (var op in opsContainer.Elements())

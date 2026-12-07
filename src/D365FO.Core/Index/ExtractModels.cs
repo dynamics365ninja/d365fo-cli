@@ -24,6 +24,8 @@ public sealed record ExtractBatch(
     public IReadOnlyList<ExtractedSecurityRole> Roles { get; init; } = Array.Empty<ExtractedSecurityRole>();
     public IReadOnlyList<ExtractedSecurityDuty> Duties { get; init; } = Array.Empty<ExtractedSecurityDuty>();
     public IReadOnlyList<ExtractedSecurityPrivilege> Privileges { get; init; } = Array.Empty<ExtractedSecurityPrivilege>();
+    /// <summary>AxSecurityRoleExtension and AxSecurityDutyExtension objects of the model (v26).</summary>
+    public IReadOnlyList<ExtractedSecurityExtension> SecurityExtensions { get; init; } = Array.Empty<ExtractedSecurityExtension>();
     public IReadOnlyList<ExtractedQuery> Queries { get; init; } = Array.Empty<ExtractedQuery>();
     public IReadOnlyList<ExtractedView> Views { get; init; } = Array.Empty<ExtractedView>();
     public IReadOnlyList<ExtractedDataEntity> DataEntities { get; init; } = Array.Empty<ExtractedDataEntity>();
@@ -187,6 +189,17 @@ public sealed record ExtractedSecurityPrivilege(
     string Name,
     string? Label,
     IReadOnlyList<ExtractedSecurityEntryPoint> EntryPoints);
+
+/// <summary>
+/// An AxSecurityRoleExtension (<paramref name="Kind"/> <c>Role</c>) or AxSecurityDutyExtension
+/// (<c>Duty</c>): the duties and privileges it adds to <paramref name="Target"/>.
+/// </summary>
+public sealed record ExtractedSecurityExtension(
+    string Kind,
+    string Name,
+    string Target,
+    IReadOnlyList<string> Duties,
+    IReadOnlyList<string> Privileges);
 
 public sealed record ExtractedSecurityEntryPoint(
     string ObjectName,

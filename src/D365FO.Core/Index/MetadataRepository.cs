@@ -15,10 +15,14 @@ public sealed partial class MetadataRepository
 {
     /// <summary>Current schema version tracked in PRAGMA user_version.</summary>
     /// <remarks>
-    /// v25: TableFields.EnumType and ExtensionFields.EnumType, and the ExtensionRelations and
+    /// v26: SecurityExtensionGrants (what role and duty extensions add), data entity grants kept
+    /// as entry points of type DataEntity, and service operations (read from the wrong element
+    /// before, so none was indexed). All are only in the files, so the migration clears the
+    /// SourceFingerprint of every model that owns a role, duty, privilege or service.
+    /// &lt;para&gt;v25: TableFields.EnumType and ExtensionFields.EnumType, and the ExtensionRelations and
     /// DataEntityDataSources tables, for the structural where-used. They are only in the files, so
     /// the migration clears the SourceFingerprint of every model with tables, table extensions or
-    /// data entities.
+    /// data entities.&lt;/para&gt;
     /// &lt;para&gt;v24: no new column — case-insensitive twins of the name indexes, built by Schema.sql in
     /// place, so no re-extract is needed.
     /// &lt;para&gt;v23: Edts.ReferenceField, the field an EDT table reference joins on. It is only in the
@@ -38,7 +42,7 @@ public sealed partial class MetadataRepository
     /// EnsureSchema, with no re-extract.&lt;/para&gt;
     /// &lt;para&gt;v17: LabelFiles table (per-label-file source paths for the disk check).&lt;/para&gt;
     /// </remarks>
-    public const int CurrentSchemaVersion = 25;
+    public const int CurrentSchemaVersion = 26;
 
     private static readonly Lazy<string> SchemaSql = new(LoadEmbeddedSchema);
 
@@ -349,6 +353,19 @@ public sealed partial class MetadataRepository
                            WHERE ModelId IN (SELECT ModelId FROM Tables)
                               OR ModelId IN (SELECT ModelId FROM ObjectExtensions WHERE Kind = 'Table')
                               OR ModelId IN (SELECT ModelId FROM DataEntities)",
+                transaction: tx);
+        }
+
+        if (current > 0 && current < 26)
+        {
+            // v26: role and duty extensions, a privilege's data entity grants and a service's
+            // operations are only in the files. A model that owns security objects or services is
+            // read again on the next `index refresh`.
+            conn.Execute(@"UPDATE Models SET SourceFingerprint = NULL WHERE ModelId IN (
+                               SELECT ModelId FROM SecurityRoles
+                               UNION SELECT ModelId FROM SecurityDuties
+                               UNION SELECT ModelId FROM SecurityPrivileges
+                               UNION SELECT ModelId FROM Services)",
                 transaction: tx);
         }
 
@@ -2824,6 +2841,7 @@ public sealed partial class MetadataRepository
         conn.Execute("DELETE FROM SecurityRoles WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM SecurityDuties WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM SecurityPrivileges WHERE ModelId=@m", new { m = modelId }, tx);
+        conn.Execute("DELETE FROM SecurityExtensionGrants WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM QueryDataSources WHERE QueryId IN (SELECT QueryId FROM Queries WHERE ModelId=@m)", new { m = modelId }, tx);
         conn.Execute("DELETE FROM Queries WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM ViewFields WHERE ViewId IN (SELECT ViewId FROM Views WHERE ModelId=@m)", new { m = modelId }, tx);
@@ -3233,6 +3251,18 @@ public sealed partial class MetadataRepository
                 conn.Execute(@"INSERT INTO SecurityPrivilegeEntryPoints(Privilege, ObjectName, ObjectType, ObjectChild, AccessLevel)
                                VALUES(@p, @o, @t, @c, @a)",
                              new { p = p.Name, o = ep.ObjectName, t = ep.ObjectType, c = ep.ObjectChild, a = ep.AccessLevel }, tx);
+        }
+
+        foreach (var x in batch.SecurityExtensions)
+        {
+            foreach (var d in x.Duties.Distinct(StringComparer.OrdinalIgnoreCase))
+                conn.Execute(@"INSERT INTO SecurityExtensionGrants(ExtensionName, TargetKind, Target, GrantKind, GrantName, ModelId)
+                               VALUES(@n, @tk, @t, 'Duty', @g, @m)",
+                             new { n = x.Name, tk = x.Kind, t = x.Target, g = d, m = modelId }, tx);
+            foreach (var p in x.Privileges.Distinct(StringComparer.OrdinalIgnoreCase))
+                conn.Execute(@"INSERT INTO SecurityExtensionGrants(ExtensionName, TargetKind, Target, GrantKind, GrantName, ModelId)
+                               VALUES(@n, @tk, @t, 'Privilege', @g, @m)",
+                             new { n = x.Name, tk = x.Kind, t = x.Target, g = p, m = modelId }, tx);
         }
 
         foreach (var q in batch.Queries)
