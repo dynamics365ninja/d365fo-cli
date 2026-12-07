@@ -192,6 +192,7 @@ $cases = @(
     @('get', 'edt', 'VinEdt', '--output', 'json'),
     @('get', 'enum', 'FmVehicleStatus', '--output', 'json'),
     @('get', 'query', 'FmVehicleQuery', '--output', 'json'),
+    @('schema', '--output', 'json'),
     @('suggest', 'edt', 'Vin', '--output', 'json'),
     @('prepare', 'create', 'ConFmVehicleProbe', '--type', 'table', '--output', 'json'),
     @('prepare', 'change', 'FmVehicle', '--output', 'json'),
