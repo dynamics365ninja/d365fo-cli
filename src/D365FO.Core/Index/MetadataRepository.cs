@@ -15,7 +15,11 @@ public sealed partial class MetadataRepository
 {
     /// <summary>Current schema version tracked in PRAGMA user_version.</summary>
     /// <remarks>
-    /// v24: no new column — case-insensitive twins of the name indexes, built by Schema.sql in
+    /// v25: TableFields.EnumType and ExtensionFields.EnumType, and the ExtensionRelations and
+    /// DataEntityDataSources tables, for the structural where-used. They are only in the files, so
+    /// the migration clears the SourceFingerprint of every model with tables, table extensions or
+    /// data entities.
+    /// &lt;para&gt;v24: no new column — case-insensitive twins of the name indexes, built by Schema.sql in
     /// place, so no re-extract is needed.
     /// &lt;para&gt;v23: Edts.ReferenceField, the field an EDT table reference joins on. It is only in the
     /// EDT's file, so the migration clears the SourceFingerprint of every model that has EDTs.&lt;/para&gt;
@@ -34,7 +38,7 @@ public sealed partial class MetadataRepository
     /// EnsureSchema, with no re-extract.&lt;/para&gt;
     /// &lt;para&gt;v17: LabelFiles table (per-label-file source paths for the disk check).&lt;/para&gt;
     /// </remarks>
-    public const int CurrentSchemaVersion = 24;
+    public const int CurrentSchemaVersion = 25;
 
     private static readonly Lazy<string> SchemaSql = new(LoadEmbeddedSchema);
 
@@ -320,6 +324,31 @@ public sealed partial class MetadataRepository
             // v23: the referenced field is only in the EDT's file. Clearing the fingerprint of
             // each model that has EDTs makes the next `index refresh` read it again.
             conn.Execute("UPDATE Models SET SourceFingerprint = NULL WHERE ModelId IN (SELECT ModelId FROM Edts)",
+                transaction: tx);
+        }
+
+        if (current < 25)
+        {
+            // v25: the enum of an enum field. Schema.sql creates the column on a new database; an
+            // older one gets it here. The new tables come from Schema.sql either way.
+            foreach (var table in new[] { "TableFields", "ExtensionFields" })
+            {
+                var cols = conn.Query<string>($"SELECT name FROM pragma_table_info('{table}')", transaction: tx)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if (cols.Count > 0 && !cols.Contains("EnumType"))
+                    conn.Execute($"ALTER TABLE {table} ADD COLUMN EnumType TEXT", transaction: tx);
+            }
+        }
+
+        if (current > 0 && current < 25)
+        {
+            // v25: enum fields, table extension relations and entity data sources are only in the
+            // files. Clearing the fingerprint of each model that has any makes the next
+            // `index refresh` read it again.
+            conn.Execute(@"UPDATE Models SET SourceFingerprint = NULL
+                           WHERE ModelId IN (SELECT ModelId FROM Tables)
+                              OR ModelId IN (SELECT ModelId FROM ObjectExtensions WHERE Kind = 'Table')
+                              OR ModelId IN (SELECT ModelId FROM DataEntities)",
                 transaction: tx);
         }
 
@@ -2783,6 +2812,7 @@ public sealed partial class MetadataRepository
         conn.Execute("DELETE FROM Forms WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM ObjectExtensions WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM ExtensionFields WHERE ModelId=@m", new { m = modelId }, tx);
+        conn.Execute("DELETE FROM ExtensionRelations WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM EventSubscribers WHERE ModelId=@m", new { m = modelId }, tx);
         // Security: clear by model; link tables are global but only refer to
         // names we are about to re-insert.
@@ -2799,6 +2829,7 @@ public sealed partial class MetadataRepository
         conn.Execute("DELETE FROM ViewFields WHERE ViewId IN (SELECT ViewId FROM Views WHERE ModelId=@m)", new { m = modelId }, tx);
         conn.Execute("DELETE FROM Views WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM DataEntityFields WHERE EntityId IN (SELECT EntityId FROM DataEntities WHERE ModelId=@m)", new { m = modelId }, tx);
+        conn.Execute("DELETE FROM DataEntityDataSources WHERE EntityId IN (SELECT EntityId FROM DataEntities WHERE ModelId=@m)", new { m = modelId }, tx);
         conn.Execute("DELETE FROM DataEntities WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM ReportDataSets WHERE ReportId IN (SELECT ReportId FROM Reports WHERE ModelId=@m)", new { m = modelId }, tx);
         conn.Execute("DELETE FROM Reports WHERE ModelId=@m", new { m = modelId }, tx);
@@ -2864,13 +2895,14 @@ public sealed partial class MetadataRepository
 
         using var tableFieldCmd = conn.CreateCommand();
         tableFieldCmd.Transaction = (Microsoft.Data.Sqlite.SqliteTransaction)tx;
-        tableFieldCmd.CommandText = "INSERT INTO TableFields(TableId, Name, Type, EdtName, Label, Mandatory) VALUES($tid, $n, $ty, $e, $l, $md)";
+        tableFieldCmd.CommandText = "INSERT INTO TableFields(TableId, Name, Type, EdtName, Label, Mandatory, EnumType) VALUES($tid, $n, $ty, $e, $l, $md, $en)";
         var tfTid       = tableFieldCmd.Parameters.Add("$tid", Microsoft.Data.Sqlite.SqliteType.Integer);
         var tfName      = tableFieldCmd.Parameters.Add("$n",   Microsoft.Data.Sqlite.SqliteType.Text);
         var tfType      = tableFieldCmd.Parameters.Add("$ty",  Microsoft.Data.Sqlite.SqliteType.Text);
         var tfEdt       = tableFieldCmd.Parameters.Add("$e",   Microsoft.Data.Sqlite.SqliteType.Text);
         var tfLabel     = tableFieldCmd.Parameters.Add("$l",   Microsoft.Data.Sqlite.SqliteType.Text);
         var tfMandatory = tableFieldCmd.Parameters.Add("$md",  Microsoft.Data.Sqlite.SqliteType.Integer);
+        var tfEnum      = tableFieldCmd.Parameters.Add("$en",  Microsoft.Data.Sqlite.SqliteType.Text);
         tableFieldCmd.Prepare();
 
         using var tableMtdCmd = conn.CreateCommand();
@@ -2945,6 +2977,7 @@ public sealed partial class MetadataRepository
                 tfEdt.Value       = (object?)f.EdtName ?? DBNull.Value;
                 tfLabel.Value     = (object?)f.Label   ?? DBNull.Value;
                 tfMandatory.Value = f.Mandatory ? 1 : 0;
+                tfEnum.Value      = (object?)f.EnumType ?? DBNull.Value;
                 tableFieldCmd.ExecuteNonQuery();
             }
             tmTid.Value = tableId;
@@ -3154,9 +3187,15 @@ public sealed partial class MetadataRepository
                          new { k = ext.Kind, t = ext.TargetName, e = ext.ExtensionName, m = modelId, p = ext.SourcePath }, tx);
             foreach (var f in ext.AddedFields)
             {
-                conn.Execute(@"INSERT INTO ExtensionFields(TargetTable, Name, Type, EdtName, ExtensionName, ModelId)
-                               VALUES(@t, @n, @ty, @e, @x, @m)",
-                             new { t = ext.TargetName, n = f.Name, ty = f.Type, e = f.EdtName, x = ext.ExtensionName, m = modelId }, tx);
+                conn.Execute(@"INSERT INTO ExtensionFields(TargetTable, Name, Type, EdtName, ExtensionName, ModelId, EnumType)
+                               VALUES(@t, @n, @ty, @e, @x, @m, @en)",
+                             new { t = ext.TargetName, n = f.Name, ty = f.Type, e = f.EdtName, x = ext.ExtensionName, m = modelId, en = f.EnumType }, tx);
+            }
+            foreach (var r in ext.AddedRelations)
+            {
+                conn.Execute(@"INSERT INTO ExtensionRelations(TargetTable, ToTable, Cardinality, RelationName, ExtensionName, ModelId)
+                               VALUES(@t, @to, @c, @n, @x, @m)",
+                             new { t = ext.TargetName, to = r.RelatedTable, c = r.Cardinality, n = r.Name, x = ext.ExtensionName, m = modelId }, tx);
             }
         }
 
@@ -3225,6 +3264,9 @@ public sealed partial class MetadataRepository
                 conn.Execute(@"INSERT INTO DataEntityFields(EntityId, Name, DataSource, DataField, IsMandatory, IsReadOnly)
                                VALUES(@e, @n, @ds, @df, @mn, @ro)",
                              new { e = entityId, n = f.Name, ds = f.DataSource, df = f.DataField, mn = f.IsMandatory ? 1 : 0, ro = f.IsReadOnly ? 1 : 0 }, tx);
+            foreach (var ds in e.DataSources)
+                conn.Execute(@"INSERT INTO DataEntityDataSources(EntityId, Name, TableName, ParentDs) VALUES(@e, @n, @t, @p)",
+                             new { e = entityId, n = ds.Name, t = ds.Table, p = ds.ParentDs }, tx);
         }
         foreach (var r in batch.Reports)
         {
