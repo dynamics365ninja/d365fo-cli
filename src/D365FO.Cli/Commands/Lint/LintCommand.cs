@@ -24,6 +24,14 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         [System.ComponentModel.Description("Include platform/ISV models. By default only IsCustom models are linted.")]
         public bool AllModels { get; init; }
 
+        [CommandOption("-m|--model <NAME>")]
+        [System.ComponentModel.Description("Lint one model, custom or not. --all-models then does not apply.")]
+        public string? Model { get; init; }
+
+        [CommandOption("-l|--limit <N>")]
+        [System.ComponentModel.Description("Findings listed per category (0 = all, the default). Each section still counts every finding. SARIF output is never cut.")]
+        public int Limit { get; init; }
+
         [CommandOption("--format <FMT>")]
         [System.ComponentModel.Description("Output shape: default envelope (json|table|raw) or 'sarif' for SARIF 2.1.0 (CI-friendly).")]
         public string? Format { get; init; }
@@ -39,8 +47,16 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         // An unknown category used to run nothing and report zero findings for it.
         if (unknown.Count > 0) return RenderHelpers.Render(kind, LintRules.Unknown(unknown));
 
+        string? model = null;
+        if (!string.IsNullOrWhiteSpace(settings.Model))
+        {
+            model = LintRules.FindModel(repo, settings.Model);
+            if (model is null) return RenderHelpers.Render(kind, LintRules.UnknownModel(settings.Model));
+            onlyCustom = false;
+        }
+
         var warnings = new List<string>();
-        var hitsByCat = LintRules.Run(repo, run, onlyCustom, warnings);
+        var hitsByCat = LintRules.Run(repo, run, onlyCustom, warnings, model);
 
         // SARIF 2.1.0 short-circuits the normal envelope: tooling (e.g. GitHub Code Scanning,
         // VS Code SARIF viewer) expects a raw SARIF document on stdout.
@@ -59,17 +75,15 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         {
             var hits = hitsByCat[cat];
             total += hits.Count;
-            sections.Add(new
-            {
-                category = cat,
-                count = hits.Count,
-                items = hits.Select(h => new { target = h.TargetName, model = h.Model, detail = h.Detail }),
-            });
+            sections.Add(LintRules.Section(cat,
+                hits.Select(h => new { target = h.TargetName, model = h.Model, detail = h.Detail }).ToList(),
+                settings.Limit));
         }
 
         var result = ToolResult<object>.Success(new
         {
             onlyCustomModels = onlyCustom,
+            model,
             categories = run,
             totalFindings = total,
             sections,
@@ -79,7 +93,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         {
             foreach (var s in run)
             {
-                var count = ((dynamic)sections.First(x => ((dynamic)x).category == s)).count;
+                var count = hitsByCat[s].Count;
                 var colour = count == 0 ? "green" : "yellow";
                 AnsiConsole.MarkupLine($"[{colour}]{count}[/] [bold]{s}[/]");
             }

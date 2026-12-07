@@ -18,6 +18,21 @@ was ported from.
 
 ## [Unreleased]
 
+### Compatibility
+
+- **The MCP `lint` tool lists at most 20 findings per category.** Each section still counts every
+  finding, and a cut one carries `shown` and `truncated: true`. `limit: 0` lists them all. The CLI
+  is unchanged and lists every finding unless `--limit` is given.
+
+### Added — `lint --model`, and a per-category limit
+
+- **`--model <NAME>`** (MCP `model`) lints one model, custom or not, so a standard model no longer
+  needs `--all-models` and a sweep of every model. An unknown name is refused with
+  `MODEL_NOT_FOUND`, instead of answering zero findings.
+- **`--limit <N>`** (MCP `limit`) lists the first N findings of each category. Since 0.4.0 the
+  MCP tool runs every category by default. On a UDE index (186 models, three custom), its default
+  answer was 102 KB with 975 findings. It is now 17.5 KB with the same counts.
+
 ### Fixed
 
 - `build`: a clean label compile on platform 10.0.2919 no longer fails the build. Its LabelC
