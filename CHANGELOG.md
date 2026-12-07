@@ -126,6 +126,11 @@ extension classes) hit the same walls over and over. Each item below is one of t
 
 **Visual Studio projects**
 
+- `verify --changed` (MCP `changed`) judges only the model's objects changed in git, so a repository
+  with one project per ticket can check that the ticket's project (`--projects <its folder>`) lists
+  everything the ticket changed; `--projects` alone judged the whole model (3 117 objects on the VM).
+- `verify --projects` no longer reports a label file as `IN_SEVERAL_PROJECTS`: Visual Studio adds the
+  model's label file to every project that edits labels.
 - `project add <rnrproj> <kind> <name>` / `project remove`; `--project` on every `modify` command
   and on `delete`. `delete` without `--install-to`/`--path` says so in those option names.
 - `delete --kind data-entity` (or `entity`, `composite-entity`, `aggregate-entity`) deletes the

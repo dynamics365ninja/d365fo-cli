@@ -1118,7 +1118,7 @@ public sealed partial class ToolHandlers
     /// Cross-check a model folder against its <c>.rnrproj</c>: present on disk, and listed by the
     /// project that compiles it.
     /// </summary>
-    public ToolResult<object> VerifyProject(string? model, string? path, string[]? expect, string? projects = null)
+    public ToolResult<object> VerifyProject(string? model, string? path, string[]? expect, string? projects = null, bool changed = false)
     {
         var folder = path;
         if (string.IsNullOrWhiteSpace(folder))
@@ -1136,7 +1136,7 @@ public sealed partial class ToolHandlers
         }
 
         return D365FO.Core.Journal.ProjectVerifier.Verify(folder!, expect,
-            string.IsNullOrWhiteSpace(projects) ? null : projects);
+            string.IsNullOrWhiteSpace(projects) ? null : projects, changedOnly: changed);
     }
 
     public ToolResult<object> AnalyzeIntegration(string? model)

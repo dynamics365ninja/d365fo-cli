@@ -157,6 +157,37 @@ public sealed class WorkspaceReviewGitTests : IDisposable
         Assert.Contains(("ContosoNewClass", "UNREGISTERED"), issues);
     }
 
+    /// <summary>
+    /// One project per ticket: <c>--changed</c> asks whether the ticket's project lists what the
+    /// ticket changed, so the committed table no project of this ticket lists is not reported.
+    /// </summary>
+    [GitFact]
+    public void Verify_changed_judges_only_the_objects_changed_in_git()
+    {
+        CommitTable();
+        var model = Path.GetDirectoryName(Path.GetDirectoryName(Path.Combine(_repo, TablePath)))!;
+        var classDir = Path.Combine(model, "AxClass");
+        Directory.CreateDirectory(classDir);
+        File.WriteAllText(Path.Combine(classDir, "ContosoNewClass.xml"), "<AxClass><Name>ContosoNewClass</Name></AxClass>");
+        File.WriteAllText(Path.Combine(classDir, "ContosoListed.xml"), "<AxClass><Name>ContosoListed</Name></AxClass>");
+        var project = Path.Combine(_root, "Projects", "Ticket", "Ticket.rnrproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(project)!);
+        File.WriteAllText(project,
+            "<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\"><PropertyGroup><Model>ContosoExt</Model></PropertyGroup>" +
+            "<ItemGroup><Content Include=\"AxClass\\ContosoListed\"><Link>Classes\\ContosoListed</Link></Content></ItemGroup></Project>");
+
+        var all = D365FO.Core.Journal.ProjectVerifier.Verify(model, null, Path.GetDirectoryName(project));
+        var changedOnly = D365FO.Core.Journal.ProjectVerifier.Verify(model, null, Path.GetDirectoryName(project), changedOnly: true);
+
+        Assert.True(changedOnly.Ok, changedOnly.Error?.Message);
+        static string[] Unregistered(ToolResult<object> r) => Data(r).GetProperty("issues").EnumerateArray()
+            .Where(i => i.GetProperty("Finding").GetString() == "UNREGISTERED")
+            .Select(i => i.GetProperty("Object").GetString()!).OrderBy(n => n).ToArray();
+        Assert.Contains("ContosoRentEquipmentTable", Unregistered(all));
+        Assert.Equal(["ContosoNewClass"], Unregistered(changedOnly));
+        Assert.Equal(2, Data(changedOnly).GetProperty("changedObjects").GetInt32());
+    }
+
     private void CommitTable()
     {
         Git(_repo, "init", "-q");

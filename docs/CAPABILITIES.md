@@ -694,13 +694,14 @@ d365fo verify ConFleet --output json
 d365fo verify --path /repo/PackagesLocalDirectory/ConFleet/ConFleet --expect ConFleetVehicle
 d365fo verify ConFleet --projects Projects/ConFleet/ConFleet.sln
 d365fo verify ConFleet --projects Projects/ConFleet --fix --project Projects/ConFleet/ConFleetCore/ConFleetCore.rnrproj
+d365fo verify ConFleet --projects Projects/TICKET-123 --changed   # one project per ticket: does it list what the ticket changed?
 ```
 
 | Finding | What it means |
 |---|---|
 | `UNREGISTERED` | The XML is in the model folder and no project lists it, so it is **not compiled** — the AOT never sees the object and nothing anywhere reports that. |
 | `MISSING_FILE` | A project references a file that is gone. The build fails on a path rather than a reason. |
-| `IN_SEVERAL_PROJECTS` | With `--projects`: more than one project lists the object. Each issue names them. |
+| `IN_SEVERAL_PROJECTS` | With `--projects`: more than one project lists the object. Each issue names them. Not reported for a label file (`AxLabelFile`): Visual Studio adds it to every project that edits labels. |
 | `NOT_IN_SOLUTION` | With `--projects <sln>`: a project builds the model, and the solution does not list it. |
 
 Without `--projects` the project is looked for beside the model folder (the classic
@@ -710,6 +711,11 @@ against `Metadata\X\X`) passes `--projects` with a folder (searched recursively,
 Projects of other models are counted in `otherModelProjects`. A folder with no project of the model
 is refused, and so is a path that is neither a folder nor a `.sln`. Without a `.sln`, the answer
 says the solution was not checked.
+
+`--changed` (MCP `changed`) judges only the model's objects changed against HEAD or untracked, per git.
+A repository that keeps one project per ticket points `--projects` at the ticket's folder: an object the
+ticket changed that its project does not list is `UNREGISTERED`, the rest of the model is not judged.
+Entries whose file is gone are still reported, and `--fix --project` then adds only changed objects.
 
 Visual Studio lists objects as `<Content Include="AxClass\Name">` and older tools as
 `<Compile Include="AxClass\Name.xml" />`. Both match. A `<Reference>` counts as listing the model's
