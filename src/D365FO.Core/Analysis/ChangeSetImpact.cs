@@ -157,6 +157,10 @@ public static class ChangeSetImpact
         (int, string, string) Git(params string[] args) =>
             WorkspaceReview.RunGit(new[] { "-C", root, "-c", "core.quotepath=off", "--no-pager" }.Concat(args));
 
+        if (baseRev.StartsWith('-') || headRev?.StartsWith('-') == true)
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "A revision cannot start with '-'.",
+                "Pass a branch, tag or commit.");
+
         // Refuse a revision git does not know instead of answering "nothing changed".
         foreach (var rev in new[] { baseRev, headRev }.Where(r => r is not null))
         {
@@ -368,7 +372,13 @@ public static class ChangeSetImpact
                 suppressions.Add(new { source = "suppression list", moniker = s.Moniker, path = s.Path, justification = s.Justification, file = f.Path });
         }
         {
-            var gArgs = new List<string> { "diff", "-U0", "-G", "SuppressBPWarning", mergeBase };
+            // The prefixes are named so diff.noprefix or diff.mnemonicPrefix in the user's config
+            // cannot hide the file name, and with it every added attribute.
+            var gArgs = new List<string>
+            {
+                "diff", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/",
+                "-U0", "-G", "SuppressBPWarning", mergeBase,
+            };
             if (headRev is not null) gArgs.Add(headRev);
             var (gExit, gOut, _) = Git(gArgs.ToArray());
             if (gExit == 0)

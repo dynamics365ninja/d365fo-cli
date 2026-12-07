@@ -302,6 +302,39 @@ public sealed class ChangeSetImpactTests : IDisposable
     }
 
     [GitFact]
+    public void A_revision_git_would_read_as_an_option_is_refused_and_writes_nothing()
+    {
+        BuildRepository();
+        var target = Path.Combine(_repo, "written-by-git.txt");
+
+        foreach (var r in new[]
+                 {
+                     ChangeSetImpact.Run(null, _repo, "--output=" + target, null),
+                     ChangeSetImpact.Run(null, _repo, "HEAD", "--output=" + target),
+                     D365FO.Core.Analysis.WorkspaceReview.Diff(_repo, "--output=" + target),
+                     D365FO.Core.Analysis.WorkspaceReview.Diff(_repo, "HEAD", "--output=" + target),
+                 })
+        {
+            Assert.False(r.Ok);
+            Assert.Equal(D365FoErrorCodes.BadInput, r.Error!.Code);
+        }
+        Assert.False(File.Exists(target));
+    }
+
+    [GitFact]
+    public void An_added_attribute_suppression_is_found_with_diff_noprefix_set()
+    {
+        BuildRepository();
+        Git(_repo, "config", "diff.noprefix", "true");
+
+        var r = ChangeSetImpact.Run(null, _repo, "HEAD~1", "HEAD");
+
+        Assert.True(r.Ok, r.Error?.Code + " " + r.Error?.Message);
+        Assert.Contains(Data(r).GetProperty("newSuppressions").GetProperty("items").EnumerateArray(),
+            s => s.GetProperty("moniker").GetString() == "BPParameterNotUsed");
+    }
+
+    [GitFact]
     public void Mcp_analyze_impact_with_gitBase_gives_the_same_answer()
     {
         BuildRepository();
