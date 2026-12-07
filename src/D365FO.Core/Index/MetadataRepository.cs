@@ -1314,6 +1314,37 @@ public sealed partial class MetadataRepository
             WHERE t.Name = @n ORDER BY ti.Name", new { n = table }).ToList();
     }
 
+    /// <summary>
+    /// The field lists of every index of each named table that the index knows, keyed by table
+    /// name (case-insensitive). A known table with no index maps to an empty list. A table the
+    /// index does not have is absent from the answer.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string[]>> GetIndexFieldLists(IEnumerable<string> tables)
+    {
+        var names = tables.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var result = new Dictionary<string, IReadOnlyList<string[]>>(StringComparer.OrdinalIgnoreCase);
+        if (names.Count == 0) return result;
+        using var conn = OpenReadOnly();
+        var lists = new Dictionary<string, List<string[]>>(StringComparer.OrdinalIgnoreCase);
+        // Chunked so the parameter count stays well under SQLite's limit.
+        foreach (var chunk in names.Chunk(500))
+        {
+            var rows = conn.Query<(string Table, string? FieldsCsv)>(@"
+                SELECT t.Name, ti.FieldsCsv
+                FROM Tables t
+                LEFT JOIN TableIndexes ti ON ti.TableId = t.TableId
+                WHERE t.Name COLLATE NOCASE IN @names", new { names = chunk });
+            foreach (var (table, csv) in rows)
+            {
+                if (!lists.TryGetValue(table, out var list)) lists[table] = list = [];
+                if (csv is not null)
+                    list.Add(csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            }
+        }
+        foreach (var (table, list) in lists) result[table] = list;
+        return result;
+    }
+
     public IReadOnlyList<TableDeleteActionInfo> GetTableDeleteActions(string table)
     {
         using var conn = OpenReadOnly();

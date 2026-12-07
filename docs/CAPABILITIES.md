@@ -288,7 +288,7 @@ read form <F> [--lines 10-40]
 
 ## Lint
 
-`d365fo lint` runs 17 in-process heuristics against the index without touching the VM.
+`d365fo lint` runs 20 in-process heuristics against the index without touching the VM.
 
 ```sh
 d365fo lint                                         # all rules, custom models only
@@ -326,6 +326,9 @@ never cut.
 | `missing-delete-action` | Table relation without `DeleteAction` or `OnDelete` | warning |
 | `no-alternate-key` | Tables with unique indexes but no `AlternateKey` | warning |
 | `interface-method-no-body` | Interface method declared with `;` instead of `{ }` | error |
+| `entity-no-declaration` | Data entity without `<Declaration>`: it builds and reads but never writes a row | error |
+| `entity-relation-not-written` | Written joined data source with `UseRelations=Yes` and no `<Relations>`: imports skip it | warning |
+| `staging-index-shape` | DMF staging table with no index led by `DefinitionGroup, ExecutionId` | warning |
 
 ---
 
@@ -495,6 +498,8 @@ order, which is what keeps a table's field groups from being dropped.
 | `XML013` | File sitting in an AOT folder another family owns | every family (path-aware) |
 | `XML014` | `<Method>` whose source does not declare exactly one method named like its `<Name>` | `AxClass` only |
 | `XML015` | `<OperationalDomain>` written after a member the reader reads later — silently dropped on read | `AxTable` only |
+| `ENT001` | Data entity without `<Declaration>`: builds, reads, never writes a row | `AxDataEntityView` only |
+| `ENT002` | Written joined data source with `UseRelations=Yes` and empty `<Relations/>`: the persister skips it | `AxDataEntityView` only |
 
 XML001–XML005 are AxTable-only by nature: they are property-presence rules mined from standard
 tables, and there is no equivalent evidence for other families. Everything from XML007 down is
@@ -526,6 +531,17 @@ files, so they are left to `validate metadata`. Empty and `i:nil` elements carry
 never reported. Privilege `<Grant>` flags out of order are read in full and are not a finding.
 `validate metadata` does not see a late `<SubscriberAccessLevel>` either: its comparison cannot
 look inside that member, although the value is dropped.
+
+ENT001 and ENT002 are data entity mistakes that build clean and show only when data is written.
+An entity without `<Declaration>` compiles an insert, update and delete that never persist, so
+every DMF row fails with "Error(s) occurred while writing entity record". A joined data source
+with `UseRelations=Yes` and no relation of its own is left out of the generated persister's
+`saveDataSources()`, so an import reports success and writes only the other tables. ENT002 fires
+only when the entity and the data source are writable and some field mapped to it can be edited.
+Over the 6,064 shipped `AxDataEntityView` files ENT001 finds none. ENT002 finds six data sources,
+and the shipped generated persister of each one maps the data source but never saves it. The lint
+categories `entity-no-declaration` and `entity-relation-not-written` run the same checks over
+model folders. `staging-index-shape` adds the staging side, which needs the index.
 
 ### `validate metadata` — the provider's own verdict
 
