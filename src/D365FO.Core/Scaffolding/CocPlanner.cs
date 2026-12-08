@@ -153,13 +153,32 @@ public static class CocPlanner
         foreach (var method in methods)
         {
             // The aosValidate* methods take a wrapper that compiles and then never runs.
-            if (kind == "table" && TableDataMethods.Lookup(method) is { CocEligible: false } reserved)
+            var kernel = TableDataMethods.Lookup(method);
+            if (kind is "table" or "data-entity" && kernel is { CocEligible: false } reserved)
             {
                 return Refuse(NotExtensible, $"{target}.{method} cannot be wrapped: the platform reserves it.",
                     string.Join(" ", reserved.Contract));
             }
 
             var (declaration, owner) = ReadDeclaration(repo, target, kind, method);
+            // Views and maps descend from Common too, but Learn documents wrapping an undeclared
+            // system method on tables and data entities only, so no kernel signature is assumed here.
+            if (declaration is null && kind is "view" or "map" && kernel is not null)
+            {
+                if (kind == "view" && TableDataMethods.IsWritePath(method))
+                {
+                    return Refuse(NotExtensible,
+                        $"{target}.{method} cannot be wrapped: a view is read-only, so {method}() never runs on it.",
+                        "Wrap the method on the table the view selects from instead.");
+                }
+                if (!allowStub)
+                {
+                    return Refuse(SignatureUnresolved,
+                        $"{target} does not declare {method}; it is a kernel data method ({kernel.Signature}), and wrapping an undeclared " +
+                        $"system method is documented for tables and data entities only, not for a {kind}.",
+                        $"Wrap it on the table the {kind} reads from, or pass --allow-stub to write an unchecked stub and prove it with a build.");
+                }
+            }
             if (declaration is null)
             {
                 if (!allowStub)
@@ -263,6 +282,9 @@ public static class CocPlanner
             };
             var read = path is null ? null : Safe(() => XppSourceReader.Read(path));
             source = read is null ? null : XppSourceReader.FindMember(read, method)?.Body;
+            // Learn: "Unimplemented system methods on tables and data entities can be wrapped" (PU22+).
+            if (source is null && read is not null && kind == "data-entity" && TableDataMethods.Lookup(method) is { } inherited)
+                source = inherited.Signature + "\n{\n}";
         }
 
         if (source is null || XppDeclaration.Parse(source, method) is not { } decl) return (null, owner);

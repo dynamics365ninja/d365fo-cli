@@ -166,6 +166,64 @@ public sealed class CocPlannerTests : IDisposable
         Assert.Equal("public boolean validateWrite()", plan.Wrappers.Single().Declaration);
     }
 
+    /// <summary>An entity, a view and a map named ForecastThing that declare <paramref name="methods"/> only.</summary>
+    private void IndexEntityViewAndMap(params (string Name, string Source)[] methods)
+    {
+        var file = Aot("ForecastThing", "public class ForecastThing extends common\n{\n}", methods).File;
+        _repo.ApplyExtract(ExtractBatch.Empty("Forecasting") with
+        {
+            DataEntities = [new ExtractedDataEntity("ForecastThing", null, null, null, null, null, file, [])],
+            Views = [new ExtractedView("ForecastThing", null, null, file, [])],
+            Maps = [new ExtractedMap("ForecastThing", null, file, [])],
+        });
+    }
+
+    [Theory]
+    [InlineData("validateWrite", "public boolean validateWrite()")]
+    [InlineData("modifiedField", "public void modifiedField(FieldId _fieldId)")]
+    public void An_entity_method_nothing_overrides_is_wrapped_with_the_kernel_signature(string method, string declaration)
+    {
+        IndexEntityViewAndMap(("postLoad", "public void postLoad()\n{\n    super();\n}"));
+
+        var plan = CocPlanner.Build(_repo, "ForecastThing", "data-entity", [method], "FAB", allowStub: false);
+
+        Assert.Null(plan.ErrorCode);
+        Assert.Equal(declaration, plan.Wrappers.Single().Declaration);
+    }
+
+    [Fact]
+    public void A_reserved_kernel_method_is_refused_on_an_entity()
+        => Assert.Equal(CocPlanner.NotExtensible,
+            CocPlanner.Build(_repo, "ForecastThing", "data-entity", ["aosValidateInsert"], "FAB", allowStub: false).ErrorCode);
+
+    [Theory]
+    [InlineData("insert")]
+    [InlineData("update")]
+    [InlineData("delete")]
+    public void A_write_method_of_a_view_is_refused_even_with_a_stub(string method)
+    {
+        IndexEntityViewAndMap();
+
+        var plan = CocPlanner.Build(_repo, "ForecastThing", "view", [method], "FAB", allowStub: true);
+
+        Assert.Equal(CocPlanner.NotExtensible, plan.ErrorCode);
+        Assert.Contains("read-only", plan.Error);
+    }
+
+    [Theory]
+    [InlineData("view")]
+    [InlineData("map")]
+    public void An_inherited_method_of_a_view_or_map_says_it_is_kernel_and_not_documented(string kind)
+    {
+        IndexEntityViewAndMap();
+
+        var plan = CocPlanner.Build(_repo, "ForecastThing", kind, ["validateWrite"], "FAB", allowStub: false);
+
+        Assert.Equal(CocPlanner.SignatureUnresolved, plan.ErrorCode);
+        Assert.Contains("public boolean validateWrite()", plan.Error);
+        Assert.Contains("tables and data entities only", plan.Error);
+    }
+
     [Fact]
     public void The_kind_that_declares_the_method_wins()
         => Assert.Equal("form", CocPlanner.DetectKind(_repo, "ForecastLine", ["init"], out _));
