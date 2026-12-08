@@ -85,7 +85,7 @@ flowchart TD
 | Node.js | 18 or later | installing with npm |
 | .NET SDK | **10** (pinned in `global.json`) | only for building from source |
 | `git` | any | `d365fo review diff` |
-| Visual Studio 2022 / 2026 + Dynamics 365 F&O workload | latest | scenario A — `MSBuild.exe`, `SyncEngine.exe`, `SysTestRunner.exe`, `xppbp.exe` on `PATH` |
+| Visual Studio 2022 / 2026 + Dynamics 365 F&O workload | latest | scenario A — MSBuild from the Visual Studio install; `SyncEngine.exe`, `SysTestConsole.exe`, `xppbp.exe` from `<PackagesLocalDirectory>\bin` (need not be on `PATH`) |
 | GitHub Copilot extension | latest | VS agent mode (optional) — Agent Skills are read by **VS 2022 17.14+** and VS 2026; the `.instructions.md` layout is the fallback when a Copilot build does not discover skills |
 | .NET Framework 4.8 Developer Pack | 4.8 | bridge (`D365FO_BRIDGE_ENABLED=1`) — pre-installed on D365FO VMs |
 

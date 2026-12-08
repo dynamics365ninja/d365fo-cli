@@ -18,6 +18,30 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `sync` finds `SyncEngine.exe` on a OneBox and passes the arguments it needs
+
+`d365fo sync` started a bare `SyncEngine.exe` with only `-syncmode`. On a OneBox it always failed
+with "The system cannot find the file specified": the exe is in
+`PackagesLocalDirectory\bin`, which is not on `PATH`. If it had started, SyncEngine would have
+stopped with "Metadata binary path is not specified", because no `-metadatabinaries` or
+`-connect` was passed, and the default partial sync had no `-synclist`.
+
+- **Lookup.** `--tool`, then the new `D365FO_SYNCENGINE_PATH` setting, then
+  `<D365FO_PACKAGES_PATH>\bin`, then `C:`, `K:` and `J:\AosService\PackagesLocalDirectory\bin`,
+  then `PATH`. A miss is `SYNC_ENGINE_NOT_FOUND`, which lists every path tried and how to set the
+  path. An explicit path that does not exist is an error, not a fallback. `d365fo doctor` reports
+  the same resolution.
+- **Arguments.** `-metadatabinaries=<packages root>` and
+  `-connect=Data Source=<server>;Initial Catalog=<database>;Integrated Security=True;…`, as Visual
+  Studio passes them. Server and database come from `DataAccess.DbServer` / `DataAccess.Database`
+  in the AOS `web.config`, else `localhost` / `AxDB`. New options `--packages`, `--server`,
+  `--database` (MCP `packagesPath`, `server`, `database`).
+- **Partial sync.** New `--table <NAME>` (repeatable or comma separated; MCP `tables`) sends
+  `-synclist`. A sync with neither `--table` nor `--full` is refused with `NOTHING_TO_SYNC`, and
+  both together with `BAD_INPUT`.
+- A failed sync names the exe and the database, and when SyncEngine wrote nothing to stderr, the
+  hint carries the end of its log.
+
 ### Fixed / Added — gaps an agent hit building a feature end to end on a D365 F&O VM
 
 A customer feature built entirely through the CLI on a development VM (custom model with 258

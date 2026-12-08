@@ -140,6 +140,99 @@ public static class BuildTooling
             : new ToolPath(exeName, null, @"packages\bin", $"Not found at {candidate}.");
     }
 
+    /// <summary>Override for <c>SyncEngine.exe</c> (env var or settings.json).</summary>
+    public const string SyncEngineEnvVar = "D365FO_SYNCENGINE_PATH";
+
+    /// <summary>
+    /// The <c>PackagesLocalDirectory</c> roots a OneBox / local development VM ships with: the
+    /// <c>C:</c> drive on current images, <c>K:</c> and <c>J:</c> on older (Azure-hosted) ones.
+    /// </summary>
+    public static readonly string[] OneBoxPackagesRoots =
+    [
+        @"C:\AosService\PackagesLocalDirectory",
+        @"K:\AosService\PackagesLocalDirectory",
+        @"J:\AosService\PackagesLocalDirectory",
+    ];
+
+    /// <summary>Where <c>SyncEngine.exe</c> was found, and every place that was looked at.</summary>
+    /// <param name="Tool">The resolved tool. <see cref="ToolPath.Ok"/> is false when nothing was found.</param>
+    /// <param name="PackagesRoot">
+    /// The <c>PackagesLocalDirectory</c> that holds the exe (the parent of its <c>bin</c> folder), when
+    /// the exe was found under one. SyncEngine needs it as <c>-metadatabinaries</c>.
+    /// </param>
+    /// <param name="Tried">Every path probed, in order, so a failure can say where it looked.</param>
+    public sealed record SyncEngineResolution(ToolPath Tool, string? PackagesRoot, IReadOnlyList<string> Tried);
+
+    /// <summary>
+    /// Finds <c>SyncEngine.exe</c>: <c>--tool</c>, then <see cref="SyncEngineEnvVar"/>, then
+    /// <c>&lt;packages&gt;\bin</c>, then the OneBox roots in <see cref="OneBoxPackagesRoots"/>, then PATH.
+    /// </summary>
+    /// <remarks>
+    /// <c>d365fo sync</c> used to start a bare <c>SyncEngine.exe</c> and let PATH decide. On a
+    /// OneBox the exe is in <c>PackagesLocalDirectory\bin</c>, which is not on PATH, so the
+    /// command always failed with "The system cannot find the file specified". An explicit path
+    /// (<c>--tool</c> or the setting) that does not exist is an error, not a reason to fall back:
+    /// the caller asked for that file.
+    /// </remarks>
+    public static SyncEngineResolution ResolveSyncEngine(string? explicitPath, string? packagesPath) =>
+        ResolveSyncEngine(explicitPath, D365FoSettings.Resolve(SyncEngineEnvVar), packagesPath,
+            OneBoxPackagesRoots, File.Exists, () => FindOnPath("SyncEngine.exe"));
+
+    /// <summary>The testable core of <see cref="ResolveSyncEngine(string?, string?)"/>: no file system, no environment.</summary>
+    public static SyncEngineResolution ResolveSyncEngine(
+        string? explicitPath, string? configuredPath, string? packagesPath,
+        IEnumerable<string> oneBoxRoots, Func<string, bool> exists, Func<string?> onPath)
+    {
+        const string exe = "SyncEngine.exe";
+        var tried = new List<string>();
+
+        if (!string.IsNullOrWhiteSpace(explicitPath))
+            return Explicit(explicitPath!, "--tool");
+        if (!string.IsNullOrWhiteSpace(configuredPath))
+            return Explicit(configuredPath!, SyncEngineEnvVar);
+
+        var roots = new List<(string Root, string Source)>();
+        if (!string.IsNullOrWhiteSpace(packagesPath)) roots.Add((packagesPath!, @"packages\bin"));
+        roots.AddRange(oneBoxRoots.Select(r => (r, @"OneBox packages\bin")));
+
+        foreach (var (root, source) in roots)
+        {
+            var candidate = Path.Combine(root, "bin", exe);
+            if (tried.Contains(candidate, StringComparer.OrdinalIgnoreCase)) continue;
+            tried.Add(candidate);
+            if (exists(candidate))
+                return new SyncEngineResolution(new ToolPath(exe, candidate, source), root, tried);
+        }
+
+        tried.Add("PATH");
+        var found = onPath();
+        if (found is not null)
+            return new SyncEngineResolution(new ToolPath(exe, found, "PATH"), PackagesRootOf(found), tried);
+
+        return new SyncEngineResolution(
+            new ToolPath(exe, null, @"packages\bin",
+                $"SyncEngine.exe not found. Tried: {string.Join("; ", tried)}. " +
+                $"Pass --tool <path to SyncEngine.exe>, set {SyncEngineEnvVar}, or set D365FO_PACKAGES_PATH to the PackagesLocalDirectory."),
+            null, tried);
+
+        SyncEngineResolution Explicit(string path, string source)
+        {
+            tried.Add(path);
+            return exists(path)
+                ? new SyncEngineResolution(new ToolPath(exe, path, source), PackagesRootOf(path), tried)
+                : new SyncEngineResolution(new ToolPath(exe, null, source, $"Not found: {path} (from {source})."), null, tried);
+        }
+    }
+
+    /// <summary><c>X\bin\SyncEngine.exe</c> → <c>X</c>; anything not in a <c>bin</c> folder → <c>null</c>.</summary>
+    private static string? PackagesRootOf(string exePath)
+    {
+        var dir = Path.GetDirectoryName(exePath);
+        return dir is not null && Path.GetFileName(dir).Equals("bin", StringComparison.OrdinalIgnoreCase)
+            ? Path.GetDirectoryName(dir)
+            : null;
+    }
+
     private static ToolPath Judge(string name, string path, string source)
     {
         if (!File.Exists(path))

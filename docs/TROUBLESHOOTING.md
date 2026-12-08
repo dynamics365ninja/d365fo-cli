@@ -187,6 +187,24 @@ The Visual Studio MSBuild is chosen by `vswhere`, preferring an install with the
 never SQL Server Management Studio's. Override it with `--msbuild <path>` or
 `D365FO_MSBUILD_PATH`.
 
+### `d365fo sync` fails with `SYNC_ENGINE_NOT_FOUND`
+
+`SyncEngine.exe` is in `<PackagesLocalDirectory>\bin`. A OneBox does not put that folder on
+`PATH`, and you do not need to add it. `sync` looks in this order:
+
+1. `--tool <path>`
+2. `D365FO_SYNCENGINE_PATH`
+3. `<D365FO_PACKAGES_PATH>\bin`
+4. `C:\AosService\PackagesLocalDirectory\bin`, then the same folder on `K:` and `J:` (older images)
+5. `PATH`
+
+The error lists every path it tried. Set `D365FO_PACKAGES_PATH` (`d365fo init`), or point
+`D365FO_SYNCENGINE_PATH` at the exe. `sync` passes `-metadatabinaries` (the packages root) and a
+Windows-authentication `-connect` for the server and database in the AOS `web.config`
+(`DataAccess.DbServer`, `DataAccess.Database`), else `localhost` / `AxDB`. Override them with
+`--packages`, `--server` and `--database`. A partial sync needs `--table <Name>`; `--full` syncs
+everything.
+
 ### `.NET 4.8 bridge not found` on non-Windows systems
 
 The `D365FO.Bridge` child process requires the .NET Framework 4.8 runtime, which is Windows-only. On Linux the bridge is unavailable and the CLI falls back to the SQLite index automatically:
