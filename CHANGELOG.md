@@ -84,6 +84,11 @@ was ported from.
   `--model` does not open a way round: when the index knows the object's own model, that model
   must be custom too, for `modify method` and `modify add-method` alike.
 
+- **`generate find-methods --apply-to` repairs the table the way `modify` method edits do.** A
+  `<SourceCode>` without its class declaration gets one, and `<Methods>` at the root move into
+  `<SourceCode>`, so an existing `find`/`exist`/`findRecId` there is seen and not duplicated. It
+  only added a declaration when `<SourceCode>` was missing entirely, and left root methods stranded.
+
 ### Fixed — the declarations Visual Studio writes on tables and data entities
 
 0.5.0 gave generated tables and entities their class declaration (#329, #331). Three parts were
