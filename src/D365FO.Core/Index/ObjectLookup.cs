@@ -166,7 +166,8 @@ public static class ObjectLookup
 
     public static (object? Data, string? Code, string? Message) FetchMenu(MetadataRepository repo, string name, bool merged)
     {
-        var (xml, error, code) = AotMetadataReader.Read("menu", name);
+        using var reader = new AotMetadataReader.Session();
+        var (xml, error, code) = reader.Read("menu", name);
         if (xml is null) return (null, code == "SOURCE_UNAVAILABLE" ? "MENU_NOT_FOUND" : code, error);
         try
         {
@@ -176,7 +177,7 @@ public static class ObjectLookup
                 extensionXml = [];
                 foreach (var path in D365FO.Core.Scaffolding.AotMetadataReader.ReadMenuExtensions(name))
                 {
-                    var (extension, extensionError, extensionCode) = AotMetadataReader.Read(
+                    var (extension, extensionError, extensionCode) = reader.Read(
                         "menuextension", Path.GetFileNameWithoutExtension(path), path);
                     if (extension is null) return (null, extensionCode, extensionError);
                     extensionXml.Add(extension);

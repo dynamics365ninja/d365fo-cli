@@ -230,6 +230,27 @@ public sealed class RichMetadataReadTests : IDisposable
     }
 
     [Fact]
+    public void A_menu_extension_copied_into_several_roots_is_applied_once_from_the_first_root()
+    {
+        var custom = Path.Combine(_root, "Custom");
+        var primary = Path.Combine(_root, "Primary");
+        Set("D365FO_CUSTOM_PACKAGES_PATH", custom);
+        Set("D365FO_PACKAGES_PATH", primary);
+        Write("AxMenu", "SampleMenu", "<AxMenu><Name>SampleMenu</Name><Elements /></AxMenu>", "Primary");
+        Write("AxMenuExtension", "SampleMenu.Test", NavigationScaffolder.MenuExtension(
+            "SampleMenu", "Test", entries: [new MenuEntrySpec(null, MenuEntryKind.Tile, "CustomTile")]).ToString(), "Custom");
+        Write("AxMenuExtension", "SampleMenu.Test", NavigationScaffolder.MenuExtension(
+            "SampleMenu", "Test", entries: [new MenuEntrySpec(null, MenuEntryKind.Tile, "PrimaryTile")]).ToString(), "Primary");
+
+        Assert.Equal(Path.Combine(custom, "AxMenuExtension", "SampleMenu.Test.xml"),
+            Assert.Single(AotMetadataReader.ReadMenuExtensions("SampleMenu")));
+        var result = ObjectLookup.FetchResult(_repo, "menu", "SampleMenu", merged: true);
+        Assert.True(result.Ok, result.Error?.Message);
+        var element = Assert.Single(Json(result).GetProperty("data").GetProperty("menu").GetProperty("elements").EnumerateArray());
+        Assert.Equal("CustomTile", element.GetProperty("tile").GetString());
+    }
+
+    [Fact]
     public void Sources_and_extensions_are_found_in_every_model_of_a_package_not_named_after_it()
     {
         var package = Path.Combine("SamplePackage", "SampleCore");

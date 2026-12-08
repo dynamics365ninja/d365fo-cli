@@ -151,5 +151,5 @@ public static class FormDesignReader
     private static XElement? Child(XElement p, string name) =>
         p.Elements().FirstOrDefault(x => x.Name.LocalName == name);
 
-    private static string? Text(XElement p, string name) => Child(p, name)?.Value;
+    private static string? Text(XElement p, string name) => AotXml.Scalar(Child(p, name));
 }

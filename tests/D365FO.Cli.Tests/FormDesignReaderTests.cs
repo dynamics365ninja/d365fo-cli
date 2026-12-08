@@ -55,6 +55,31 @@ public class FormDesignReaderTests
     }
 
     [Fact]
+    public void Nil_scalars_read_as_null_so_fallbacks_apply_and_empty_values_stay_empty()
+    {
+        var info = FormDesignReader.Parse("""
+            <AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+              <Name>MyForm</Name>
+              <Design>
+                <Controls>
+                  <AxFormControl i:type="AxFormStringControl">
+                    <Name>Labelled</Name>
+                    <Caption i:nil="true" />
+                    <Label>Field label</Label>
+                    <DataField i:nil="1" />
+                    <DataSource></DataSource>
+                  </AxFormControl>
+                </Controls>
+              </Design>
+            </AxForm>
+            """)!;
+        var control = Assert.Single(info.Controls);
+        Assert.Equal("Field label", control.Caption);
+        Assert.Null(control.DataField);
+        Assert.Equal("", control.DataSource);
+    }
+
+    [Fact]
     public void Returns_null_without_design()
         => Assert.Null(FormDesignReader.Parse("<AxForm><Name>X</Name></AxForm>"));
 

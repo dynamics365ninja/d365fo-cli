@@ -102,6 +102,14 @@ public class AotMetadataProjectionTests
     }
 
     [Fact]
+    public void Projection_reads_nil_scalars_as_null()
+    {
+        var tile = AotMetadataProjection.Tile("<AxTile xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>T</Name><Query i:nil=\"true\" /><Size></Size></AxTile>");
+        Assert.Null(tile.Query);
+        Assert.Equal("", tile.TileSize);
+    }
+
+    [Fact]
     public void Tile_privilege_and_menu_projections_return_requested_values()
     {
         var tile = AotMetadataProjection.Tile("<AxTile><Name>T</Name><Query>Q</Query><TileDisplay>Numeric</TileDisplay><Size>Wide</Size><Type>Count</Type></AxTile>");

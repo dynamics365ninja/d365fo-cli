@@ -22,18 +22,52 @@ public static class AotMetadataReader
     /// <summary>Test seam: answers <c>readObjectXml</c> (kind, name) in place of the bridge process.</summary>
     internal static Func<string, string, System.Text.Json.Nodes.JsonObject?>? BridgeReadOverride { get; set; }
 
+    /// <summary>Test seam: creates the bridge client a <see cref="Session"/> sends its reads through.</summary>
+    internal static Func<BridgeClient>? BridgeClientFactory { get; set; }
+
+    /// <summary>
+    /// Reads several objects through one bridge process, so a read that needs more than one
+    /// source (a menu and its extensions) initializes the metadata provider once.
+    /// </summary>
+    public sealed class Session : IDisposable
+    {
+        private BridgeClient? client;
+
+        public (string? Xml, string? Error, string? Code) Read(string kind, string name, string? sourcePath = null) =>
+            ReadCore(kind, name, sourcePath, this);
+
+        internal System.Text.Json.Nodes.JsonObject? Send(string kind, string name)
+        {
+            if (BridgeReadOverride is { } read) return read(kind, name);
+            client ??= BridgeClientFactory?.Invoke() ?? new BridgeClient(BridgeGate.DefaultOptions());
+            return client.SendAsync("readObjectXml", new System.Text.Json.Nodes.JsonObject
+            {
+                ["kind"] = kind,
+                ["name"] = name,
+            }).GetAwaiter().GetResult();
+        }
+
+        public void Dispose() => client?.Dispose();
+    }
+
     public static (string? Xml, string? Error, string? Code) Read(string kind, string name, string? sourcePath = null)
+    {
+        using var session = new Session();
+        return session.Read(kind, name, sourcePath);
+    }
+
+    private static (string? Xml, string? Error, string? Code) ReadCore(string kind, string name, string? sourcePath, Session session)
     {
         if (string.IsNullOrWhiteSpace(name))
             return (null, "An object name is required.", "BAD_INPUT");
 
         if (BridgeGate.ShouldTry())
         {
-            if (BridgeReadOverride is null && !BridgeClient.IsAvailable())
+            if (BridgeReadOverride is null && BridgeClientFactory is null && !BridgeClient.IsAvailable())
                 return (null, "The enabled metadata bridge is unavailable. Check D365FO_BRIDGE_PATH.", "METADATA_READ_FAILED");
             try
             {
-                var result = BridgeReadOverride is { } read ? read(kind, name) : SendRead(kind, name);
+                var result = session.Send(kind, name);
                 if (result is null || (bool?)result["ok"] != true || (string?)result["xml"] is not { } xml)
                     return (null, $"The enabled metadata bridge could not read {kind} '{name}': " +
                         ((string?)result?["message"] ?? (string?)result?["error"] ?? "No XML returned."), "METADATA_READ_FAILED");
@@ -70,16 +104,10 @@ public static class AotMetadataReader
         return (null, $"No source XML was found for {kind} '{name}'. Run `d365fo index refresh` or configure the metadata roots.", "SOURCE_UNAVAILABLE");
     }
 
-    private static System.Text.Json.Nodes.JsonObject? SendRead(string kind, string name)
-    {
-        using var client = new BridgeClient(BridgeGate.DefaultOptions());
-        return client.SendAsync("readObjectXml", new System.Text.Json.Nodes.JsonObject
-        {
-            ["kind"] = kind,
-            ["name"] = name,
-        }).GetAwaiter().GetResult();
-    }
-
+    /// <summary>
+    /// Source files of the menu's extensions, one per extension name: when several metadata roots
+    /// hold a copy of the same extension, the first root in priority order wins.
+    /// </summary>
     public static IReadOnlyList<string> ReadMenuExtensions(string menuName)
     {
         var files = new List<string>();
@@ -96,7 +124,10 @@ public static class AotMetadataReader
             }
             catch (UnauthorizedAccessException ex) { throw new IOException($"Could not enumerate menu extensions in '{root}': {ex.Message}", ex); }
         }
-        return files.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        return files
+            .DistinctBy(f => Path.GetFileNameWithoutExtension(f), StringComparer.OrdinalIgnoreCase)
+            .OrderBy(f => Path.GetFileNameWithoutExtension(f), StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     private static IEnumerable<string> MetadataRoots()
@@ -148,10 +179,22 @@ public sealed record MenuNodeMetadata(string Name, string? Type, string? Label, 
 public sealed record TileMetadata(string Name, string? Query, string? TileDisplay, string? TileSize, string? Type);
 public sealed record MenuMetadata(string Name, string? Label, string? ConfigurationKey, IReadOnlyList<MenuNodeMetadata> Elements);
 
+internal static class AotXml
+{
+    private static readonly XNamespace Xsi = "http://www.w3.org/2001/XMLSchema-instance";
+
+    /// <summary>
+    /// The element's text, or null when it is absent or serialized as a null scalar
+    /// (<c>xsi:nil="true"</c>, as the bridge writes it); an empty element stays an empty string.
+    /// </summary>
+    public static string? Scalar(XElement? element) =>
+        element is null || (element.Attribute(Xsi + "nil")?.Value is "true" or "1") ? null : element.Value;
+}
+
 /// <summary>Small local-name-based readers for metadata properties needed by get commands.</summary>
 public static class AotMetadataProjection
 {
-    private static string? Value(XElement? element, string name) => element?.Elements().FirstOrDefault(e => e.Name.LocalName == name)?.Value;
+    private static string? Value(XElement? element, string name) => AotXml.Scalar(element?.Elements().FirstOrDefault(e => e.Name.LocalName == name));
     private static XElement? Child(XElement element, string name) => element.Elements().FirstOrDefault(e => e.Name.LocalName == name);
     private static bool? YesNo(XElement? parent, string name) => Value(parent, name) is { } v
         ? v.Equals("Yes", StringComparison.OrdinalIgnoreCase) ? true
