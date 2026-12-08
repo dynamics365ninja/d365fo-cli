@@ -274,7 +274,43 @@ public sealed class CocPlannerTests : IDisposable
         Assert.Equal(CocPlanner.SignatureUnresolved, refused.ErrorCode);
         Assert.Null(stub.ErrorCode);
         Assert.Equal("public void notThere()", stub.Wrappers.Single().Declaration);
-        Assert.NotEmpty(stub.Warnings);
+        Assert.Contains("is a guess", Assert.Single(stub.Warnings));
+    }
+
+    [Theory]
+    [InlineData("public Amount total(Qty _qty, NoYes _round = NoYes::No)", "public Amount total(Qty _qty, NoYes _round)", "Amount ret = next total(_qty, _round);", "signature line")]
+    [InlineData("public Amount total(Qty _qty,", "public Amount total()", "Amount ret = next total();", "parameters are a guess")]
+    public void A_stub_returns_what_the_index_says_the_method_returns(string line, string declaration, string call, string warning)
+    {
+        // The index row survives; the AOT file it was read from does not (an index built on another machine).
+        _repo.ApplyExtract(ExtractBatch.Empty("Forecasting") with
+        {
+            Classes = [new ExtractedClass("ForecastTotals", null, false, false, Path.Combine(_dir, "gone.xml"),
+                [new ExtractedMethod("total", line, "Amount", false)])],
+        });
+
+        var plan = CocPlanner.Build(_repo, "ForecastTotals", "class", ["total"], "FAB", allowStub: true);
+
+        Assert.Null(plan.ErrorCode);
+        var stub = plan.Wrappers.Single();
+        Assert.Equal(declaration, stub.Declaration);
+        Assert.Contains(call, stub.Source);
+        Assert.Contains("return ret;", stub.Source);
+        Assert.Contains(warning, Assert.Single(plan.Warnings));
+    }
+
+    [Fact]
+    public void A_stub_for_an_inherited_method_of_a_view_uses_the_kernel_signature()
+    {
+        IndexEntityViewAndMap();
+
+        var plan = CocPlanner.Build(_repo, "ForecastThing", "view", ["validateWrite"], "FAB", allowStub: true);
+
+        Assert.Null(plan.ErrorCode);
+        var stub = plan.Wrappers.Single();
+        Assert.Equal("public boolean validateWrite()", stub.Declaration);
+        Assert.Contains("boolean ret = next validateWrite();", stub.Source);
+        Assert.Contains("not documented", Assert.Single(plan.Warnings));
     }
 
     [Theory]

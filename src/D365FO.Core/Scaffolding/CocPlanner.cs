@@ -125,7 +125,7 @@ public static class CocPlanner
     /// <param name="targetKind">class | table | form | data-entity | view | map.</param>
     /// <param name="methods">Methods to wrap.</param>
     /// <param name="installTo">Model the extension goes into; an internal target is fine inside its own model.</param>
-    /// <param name="allowStub">Write the old unchecked stub for a method whose declaration cannot be read.</param>
+    /// <param name="allowStub">Write an unchecked stub for a method whose declaration cannot be read, typed when the index or the kernel knows it.</param>
     public static Plan Build(
         MetadataRepository? repo, string target, string targetKind, IReadOnlyList<string> methods,
         string? installTo, bool allowStub)
@@ -186,10 +186,16 @@ public static class CocPlanner
                     return Refuse(SignatureUnresolved,
                         $"The declaration of {target}.{method} could not be read from the index, so a correct wrapper cannot be written.",
                         $"Check the name (`d365fo get {(kind == "table" ? "table" : "class")} {target}`), refresh the index " +
-                        "(`d365fo index refresh`), or pass --allow-stub to write an unchecked `public void " + method + "()` stub to edit by hand.");
+                        "(`d365fo index refresh`), or pass --allow-stub to write an unchecked stub to edit by hand.");
                 }
-                warnings.Add($"{target}.{method}: declaration not found; wrote an unchecked stub (--allow-stub). Copy the target's signature before building.");
-                wrappers.Add(new Wrapper(method, MethodSource($"public void {method}()", $"next {method}();\n// extension logic here\n"), $"public void {method}()"));
+                var (stub, note) = Stub(repo, target, kind, method, kernel);
+                if (Unwrappable(stub, string.Empty) is { } stubWhy)
+                {
+                    return Refuse(NotExtensible, $"{target}.{method} cannot be wrapped: {stubWhy}. The index declares it as \"{stub.Render()}\".",
+                        "Wrap a public or protected method of the same flow instead, or subscribe to a delegate/event it raises.");
+                }
+                warnings.Add($"{target}.{method}: {note} (--allow-stub). Check it against the target before building.");
+                wrappers.Add(Render(stub));
                 continue;
             }
 
@@ -291,6 +297,36 @@ public static class CocPlanner
         var masked = XppLexer.Mask(source);
         var at = Regex.Match(masked, $@"\b{Regex.Escape(method)}\s*\(", RegexOptions.IgnoreCase);
         return ((decl, at.Success ? masked[..at.Index] : string.Empty), owner);
+    }
+
+    /// <summary>
+    /// The --allow-stub declaration for a method whose declaration could not be read: the index's
+    /// signature line, else the kernel signature, else the return type the index has; void only
+    /// when nothing is known. The note says which, for the warning.
+    /// </summary>
+    private static (XppDeclaration Decl, string Note) Stub(
+        MetadataRepository? repo, string target, string kind, string method, TableDataMethod? kernel)
+    {
+        // The index keeps a declaration's first line even when the AOT file it came from is gone.
+        var line = repo is null ? null : Safe(() => repo.FindMethod(target, method))?.Signature;
+        if (line is not null && XppDeclaration.Parse(line + "\n{\n}", method) is { } indexed)
+            return (indexed, $"declaration file not readable; wrote a stub from the index's signature line ({line.Trim()}), its attributes unchecked");
+
+        if (kernel is not null && XppDeclaration.Parse(kernel.Signature + "\n{\n}", method) is { } k)
+        {
+            return (k, $"wrote a stub with the kernel signature ({kernel.Signature}); " + (kind is "view" or "map"
+                ? $"wrapping it on a {kind} is not documented, so only a build proves it"
+                : $"an override in {target} with other parameters is not checked"));
+        }
+        var ret = line is null ? null : Regex.Match(XppLexer.Mask(line), $@"\b([A-Za-z_]\w*)\s+{Regex.Escape(method)}\s*\(", RegexOptions.IgnoreCase);
+        if (ret is { Success: true })
+        {
+            return (new XppDeclaration(["public"], ret.Groups[1].Value, method, [], null, null, null),
+                $"wrote a stub returning {ret.Groups[1].Value} (from the index); its parameters are a guess");
+        }
+
+        return (new XppDeclaration(["public"], "void", method, [], null, null, null),
+            "declaration not found; wrote a stub whose signature (public void, no parameters) is a guess");
     }
 
     private static Plan Refuse(string code, string error, string hint)

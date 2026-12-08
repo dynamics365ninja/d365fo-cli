@@ -42,6 +42,12 @@ extension classes) hit the same walls over and over. Each item below is one of t
   data entities only, so it stays `COC_SIGNATURE_UNRESOLVED` and the message names the kernel
   signature; `insert`/`update`/`delete` on a view fail `COC_TARGET_NOT_EXTENSIBLE` (a view is
   read-only).
+- `generate coc --allow-stub` types the stub when the signature is known: from the index's
+  signature line (an index built where the AOT files are not), the kernel's for an inherited data
+  method, or at least the return type the index has, so a non-void method gets
+  `ret = next m(…); return ret;`. It wrote `public void m() { next m(); }` whatever the method
+  returned. Only when nothing is known is the stub `public void m()`, and its warning says the
+  signature is a guess.
 - `generate coc --name <Class>` / `--suffix <S>` (`<Target>_<S>_Class_Extension`); with
   `--install-to` and neither, a warning names the suffix the model's extension classes use. MCP
   `generate_object` coc takes `name`, `suffix`, `allowStub`, and now uses `tableStr`/`formStr` for
