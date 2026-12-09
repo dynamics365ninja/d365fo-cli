@@ -1008,7 +1008,7 @@ public sealed class GenerateCocCommand : Command<GenerateCocCommand.Settings>
         public string? Suffix { get; init; }
 
         [CommandOption("--allow-stub")]
-        [System.ComponentModel.Description("When a target method's declaration cannot be read from the index, write an unchecked `public void m()` stub instead of refusing.")]
+        [System.ComponentModel.Description("When a target method's declaration cannot be read from the index, write an unchecked stub instead of refusing: the signature from the index or the kernel when known, else `public void m()`, with a warning that it is a guess.")]
         public bool AllowStub { get; init; }
 
         [CommandOption("--kind <KIND>")]

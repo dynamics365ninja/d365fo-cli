@@ -35,6 +35,19 @@ extension classes) hit the same walls over and over. Each item below is one of t
   class of another model (the build error was `ExtensionTargetClassCannotBeInternal`), private,
   internal, final-without-`[Wrappable(true)]`, `[Hookable(false)]`, `[Wrappable(false)]` and
   `[InternalUseOnly]` methods. `get class --brief` reports `visibility`/`isInternal`.
+- `generate coc` on a data entity wraps an inherited data method the entity does not declare
+  (`CustCustomerV3Entity.validateWrite`, `insert`, …) with the platform's signature, as on a table,
+  and refuses `aosValidate*` there too; it failed `COC_SIGNATURE_UNRESOLVED`. On a view or a map
+  no signature is assumed: Microsoft documents wrapping an undeclared system method for tables and
+  data entities only, so it stays `COC_SIGNATURE_UNRESOLVED` and the message names the kernel
+  signature; `insert`/`update`/`delete` on a view fail `COC_TARGET_NOT_EXTENSIBLE` (a view is
+  read-only).
+- `generate coc --allow-stub` types the stub when the signature is known: from the index's
+  signature line (an index built where the AOT files are not), the kernel's for an inherited data
+  method, or at least the return type the index has, so a non-void method gets
+  `ret = next m(…); return ret;`. It wrote `public void m() { next m(); }` whatever the method
+  returned. Only when nothing is known is the stub `public void m()`, and its warning says the
+  signature is a guess.
 - `generate coc --name <Class>` / `--suffix <S>` (`<Target>_<S>_Class_Extension`); with
   `--install-to` and neither, a warning names the suffix the model's extension classes use. MCP
   `generate_object` coc takes `name`, `suffix`, `allowStub`, and now uses `tableStr`/`formStr` for
@@ -162,8 +175,9 @@ extension classes) hit the same walls over and over. Each item below is one of t
 ### Compatibility
 
 - **`generate coc` refuses instead of writing a stub** when it cannot read the target's declaration
-  (`--allow-stub` writes the stub) or the target cannot be wrapped. A table's inherited data
-  methods (`validateWrite`, `insert`, …) are written with the platform's signature. A name that is
+  (`--allow-stub` writes the stub) or the target cannot be wrapped. A table's or data entity's
+  inherited data methods (`validateWrite`, `insert`, …) are written with the platform's signature;
+  a view's `insert`/`update`/`delete` is refused. A name that is
   both a table and a form now extends the table (`--kind form` for the form).
 - **A batch step with an unknown key is refused.**
 - **Deleting a data entity also deletes its own staging table** (`--keep-staging` keeps it), and

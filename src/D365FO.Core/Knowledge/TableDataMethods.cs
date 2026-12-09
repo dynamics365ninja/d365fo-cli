@@ -38,7 +38,9 @@ public sealed record TableDataMethod(
 /// A FALLBACK only: consulted when neither index nor XML declares the method, so a table that
 /// overrides <c>insert()</c> still reports its own signature. Tables only, deliberately —
 /// views, maps and data entities descend from <c>Common</c> too, but they do not all wrap
-/// through <c>tableStr</c> and not every one of these methods fires on them.
+/// through <c>tableStr</c> and not every one of these methods fires on them. <c>generate coc</c>
+/// also applies it to data entities, the one other kind Microsoft documents as wrapping an
+/// undeclared system method (Platform update 22 and later).
 /// </summary>
 public static class TableDataMethods
 {
