@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-09
+
+Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,
+`security coverage`, `verify --projects`, `analyze impact --git`, a cross-reference check in
+`doctor`, reads that re-sync a changed custom model, richer `get` reads, a `sync` that finds
+`SyncEngine.exe` on a OneBox, and a batch of fixes for gaps an agent hit building a feature end
+to end. **Index schema v26: run `d365fo index refresh` after upgrading.** Several commands now
+refuse or warn where they used to write something unbuildable; see Compatibility below.
+
 ### Added — grants on data entity methods (OData actions)
 
 A custom entity got an OData action (a `[SysODataActionAttribute]` method). Its privilege was made
