@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `models objects`
+
+- Nothing listed the objects of a model: `search` needs a substring and `models` showed only
+  descriptors and dependencies. `models objects <MODEL>` lists every indexed object of the
+  model (classes, tables, forms, EDTs, enums, menu items, entities, security objects,
+  extensions and more), by kind then name. `--kind` keeps one kind. `--with-methods` reads
+  each class's XML for its access modifier and its methods with line counts; a class whose
+  file cannot be read is marked `sourceUnavailable`. The MCP `models` tool takes
+  `action=objects` with `name`, `kind` and `withMethods`.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,

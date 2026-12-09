@@ -211,6 +211,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("index sync", "Re-index ONE model, named directly or by a file inside it — for an edit made outside this tool.", ["[TARGET]"], ["--model", "--packages", "--db", "--index-source", "--no-index-source", "--prune", "--output"], ["index_sync"]),
         C("index history", "Show recent extraction telemetry.", [], ["--db", "--model", "--limit", "--output"], ["index_history"]),
         C("models list", "List indexed models.", [], ["--output"], ["models (action=list)"]),
+        C("models objects", "List every indexed object of a model, optionally of one kind; --with-methods adds each class's access and methods with line counts.", ["<MODEL>"], ["--kind", "--with-methods", "--output"], ["models (action=objects)"]),
         C("models deps", "Show dependencies for a model.", ["<NAME>"], ["--output"], ["models (action=deps)"]),
         C("models coupling", "Show fan-in/fan-out/instability/cycles.", [], ["--top", "--only-cycles", "--output"], ["models (action=coupling)"]),
 
