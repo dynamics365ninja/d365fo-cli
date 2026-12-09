@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `find <NAME>` / `find object <NAME>`
+
+- `d365fo find CustTable` failed with "Unknown command": `find` had no plain lookup by
+  name. `find object <NAME>`, also run by a bare `find <NAME>`, gives the kind, model and
+  file of every indexed object with that exact name (case ignored), across classes, tables,
+  forms, EDTs, enums, menu items, entities, views, queries, maps, reports, services, security
+  objects, configuration keys, tiles and extensions (by the extension's own name). The file
+  is the one the index records, or `Ax<Kind>\<NAME>.xml` in the model folder. A name with no
+  match points at `search`. `find field DealId` (a mistyped sub-command and a name) still
+  gets the "did you mean `find fields`" hint.
+  The MCP `search` tool takes `type=object`.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,

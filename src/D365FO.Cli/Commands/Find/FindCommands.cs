@@ -476,3 +476,24 @@ public sealed class FindBatchJobsCommand : Command<FindBatchJobsCommand.Settings
         return RenderHelpers.Render(kind, ToolResult<object>.Success(new { count = jobs.Count, items = jobs }));
     }
 }
+
+/// <summary>
+/// <c>d365fo find object &lt;NAME&gt;</c>, also run by a bare <c>d365fo find &lt;NAME&gt;</c>: the kind,
+/// model and file of every indexed object with that exact name.
+/// </summary>
+public sealed class FindObjectCommand : Command<FindObjectCommand.Settings>
+{
+    public sealed class Settings : D365OutputSettings
+    {
+        [CommandArgument(0, "<NAME>")]
+        [System.ComponentModel.Description("Exact object name (case ignored). An extension matches by its own name, such as CustTable.MyModel.")]
+        public string Name { get; init; } = "";
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings)
+    {
+        var kind = OutputMode.Resolve(settings.Output);
+        return RenderHelpers.Render(kind,
+            ObjectLocator.Find(RepoFactory.Create(), settings.Name, D365FoSettings.FromEnvironment().ModelRoots));
+    }
+}

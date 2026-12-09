@@ -285,6 +285,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("get security-policy", "XDS security policy: constrained table, query, operation type.", ["<NAME>"], ["--output"], ["get_object_info (objectType=security-policy)"]),
 
         C("find batch-jobs", "Find all RunBaseBatch / SysOperationServiceController subclasses.", [], ["--model", "--output"], ["search (type=batch-jobs)"]),
+        C("find object", "What an object name is: kind, model and file of every indexed object with that exact name. A bare `find <NAME>` runs this.", ["<NAME>"], ["--output"], ["search (type=object)"]),
         C("find menu-items", "Which menu items open a form, class or report: Display/Action/Output items whose Object is exactly <OBJECT>, with kind, object type, label and model.", ["<OBJECT>"], ["--output"], ["search (type=menu-items)"]),
 
         C("resolve label", "Resolve @SYS12345-style label tokens to their text; several tokens give one result each.", ["<TOKEN>..."], ["--lang", "--output"], ["labels (action=resolve)"]),

@@ -167,7 +167,8 @@ public static class ToolCatalog
         new Descriptor("search", ToolEffect.Read,
             "Unified metadata search across the index. `type` selects the kind: " +
             "class | table | edt | enum | query | view | entity | report | service | workflow | " +
-            "business-event | security-policy | configuration-key | tile | workspace | batch-jobs | menu-items | any. " +
+            "business-event | security-policy | configuration-key | tile | workspace | batch-jobs | menu-items | object | any. " +
+            "`object` answers \"what is X\": kind, model and file of every object named exactly `query` (an extension by its own name). " +
             "`menu-items` answers \"which menu items open form X\": the Display/Action/Output menu items whose Object is " +
             "exactly `query`, with kind, objectType, label and model. " +
             "Pass `queries` (array) to run several searches in one call (batch). Omit `type` (or use `any`) " +
@@ -201,6 +202,7 @@ public static class ToolCatalog
                     "workspace"         => h.SearchWorkspaces(query, limit),
                     "batch-jobs"        => h.FindBatchJobs(model),
                     "menu-items"        => h.FindMenuItems(query),
+                    "object"            => h.FindObject(query),
                     _                   => h.SearchAny(query, limit),
                 };
             }),

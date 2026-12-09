@@ -127,6 +127,9 @@ public sealed partial class ToolHandlers
     /// <summary>Menu items of every kind whose Object is exactly <paramref name="objectName"/>.</summary>
     public ToolResult<object> FindMenuItems(string objectName) => MenuItemLookup.ForObject(_repo, objectName);
 
+    public ToolResult<object> FindObject(string name)
+        => ObjectLocator.Find(_repo, name, D365FoSettings.FromEnvironment().ModelRoots);
+
     public ToolResult<object> GetLabel(string file, string language, string key, bool raw = false)
     {
         var hit = _repo.GetLabel(file, language, key);
