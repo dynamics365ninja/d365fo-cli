@@ -18,6 +18,23 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `models create`, `models descriptor`, `config set`
+
+- A new test model needed a hand-written descriptor, a hand-edit of the main model's
+  descriptor for `InternalsVisibleTo`, a hand-made link into PackagesLocalDirectory and a
+  hand-edit of settings.json. Now:
+  - `models create <NAME> --publisher <P>` writes the package folder, the model folder and
+    a descriptor in the layout Visual Studio writes (members in contract order, layer as its
+    ordinal, tabs and CRLF, a model id no other descriptor uses). ApplicationPlatform,
+    ApplicationFoundation and ApplicationSuite are always referenced; `--reference` adds
+    more. `--link` makes a junction in D365FO_PACKAGES_PATH, `--add-to-custom-models` adds
+    the model to D365FO_CUSTOM_MODELS.
+  - `models descriptor <MODEL>` adds and removes module references and InternalsVisibleTo
+    entries in a custom model's descriptor, and reports what was already there.
+  - `config set <KEY> <VALUE>` (or `--add`/`--remove` for the list settings, or `--unset`)
+    changes one setting in settings.json or a profile, and warns when an environment variable
+    or the active profile still decides the value.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,

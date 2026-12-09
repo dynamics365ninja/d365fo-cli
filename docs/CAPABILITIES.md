@@ -293,6 +293,14 @@ find menu-items <object>              — Display/Action/Output menu items whose
 ```
 models list                   — All indexed models with publisher/layer/custom flag
 models deps <Model>           — Dependency tree
+models create <Name> --publisher P [--layer usr] [--reference M]... [--root PATH] [--link] [--add-to-custom-models]
+                              — Package folder, model folder and descriptor in the platform layout
+                                (ApplicationPlatform/Foundation/Suite always referenced); --link adds a
+                                junction in D365FO_PACKAGES_PATH, --add-to-custom-models updates settings.json
+models descriptor <Model> [--add-reference M] [--remove-reference M] [--add-internals-visible-to M] [--remove-internals-visible-to M]
+                              — Change a custom model's descriptor (repeatable options; no-ops reported)
+config set <KEY> <VALUE> | --add ITEM | --remove ITEM | --unset [--profile NAME]
+                              — Change one setting in settings.json or a profile; says which value is in effect
 models coupling [--top N]     — Fan-in / fan-out / instability (Martin metric)
 models coupling --only-cycles — Tarjan SCC: circular dependencies only
 ```

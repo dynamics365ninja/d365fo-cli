@@ -237,8 +237,10 @@ public static class CliApp
 
             cfg.AddBranch("models", b =>
             {
-                b.SetDescription("Inspect indexed models and their descriptor-declared dependencies.");
+                b.SetDescription("Inspect indexed models and their descriptor-declared dependencies; create a model and change its descriptor.");
                 b.AddCommand<ModelsListCommand>("list").WithDescription("List indexed models (name/publisher/layer/custom).");
+                b.AddCommand<ModelsCreateCommand>("create").WithDescription("Create a model: package folder, model folder and descriptor; --link into PackagesLocalDirectory, --add-to-custom-models.");
+                b.AddCommand<ModelsDescriptorCommand>("descriptor").WithDescription("Add or remove module references and InternalsVisibleTo entries in a custom model's descriptor.");
                 b.AddCommand<ModelsDepsCommand>("deps").WithDescription("Show dependency graph for a model (depends-on / depended-by).");
                 b.AddCommand<ModelsCouplingCommand>("coupling").WithDescription("Coupling metrics (fan-in, fan-out, instability, cycles) over ModelDependencies.");
             });
@@ -471,6 +473,7 @@ public static class CliApp
                 b.AddCommand<ConfigListCommand>("list").WithDescription("List profiles and which one is active (and why: flag, env var, or settings.json).");
                 b.AddCommand<ConfigShowCommand>("show").WithDescription("Show every resolved setting with its source for the active (or named) profile.");
                 b.AddCommand<ConfigUseCommand>("use").WithDescription("Persist the default profile in settings.json (--clear to unset).");
+                b.AddCommand<ConfigSetCommand>("set").WithDescription("Change one setting in settings.json (or a profile): a value, --add/--remove for list settings, or --unset.");
                 b.AddCommand<ConfigCurrentCommand>("current").WithDescription("Print the active profile, where it came from, and its index DB.");
             });
             // UDE platform binding: point the active profile at the platform an XPP config names.
