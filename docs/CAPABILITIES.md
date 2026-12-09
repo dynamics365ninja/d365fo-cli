@@ -943,12 +943,18 @@ Wraps the Microsoft tools Visual Studio uses.
 ```powershell
 d365fo build --project path/to/MyModel.rnrproj   # LabelC + xppc; or --model MyModel [--incremental]
 d365fo build --model MyModel --xref              # also write DYNAMICSXREFDB (xppc -xref), what find refs --xref reads
-d365fo sync --full
+d365fo sync --table MyTable,MyView               # partial sync; --full for everything
 d365fo test run --suite MyModel.Tests
 d365fo bp check --model MyModel
 ```
 
 Returns `UNSUPPORTED_PLATFORM` on non-Windows.
+
+`sync` finds `SyncEngine.exe` from `--tool`, `D365FO_SYNCENGINE_PATH`, `<packages>\bin`, the OneBox
+roots (`C:`, `K:`, `J:\AosService\PackagesLocalDirectory\bin`) and then `PATH`, and passes
+`-metadatabinaries` and a Windows-authentication `-connect` (server and database from the AOS
+`web.config`, else `localhost` / `AxDB`; `--server` / `--database` override). When the exe is not
+found, `SYNC_ENGINE_NOT_FOUND` lists every path it tried.
 
 `build` on the xppc route validates the forms it built — those the project lists, else every form
 of the model — against their patterns, because Visual Studio fails such a build and xppc never

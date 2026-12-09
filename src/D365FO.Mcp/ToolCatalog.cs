@@ -1086,8 +1086,12 @@ public static class ToolCatalog
             + "not a retry). Pass `xppcLog` to also parse Dynamics.AX.<Model>.xppc.log. A failed "
             + "build still returns its diagnostics; the failure is reported as a `build-failed` "
             + "warning rather than an error envelope that would throw them away.\n"
-            + "• sync — database synchronisation (SyncEngine.exe); `full` for a full sync rather "
-            + "than the partial list.\n"
+            + "• sync — database synchronisation (SyncEngine.exe): `full` for a full sync, or "
+            + "`tables` for a partial sync of those tables and views (one of the two is required). "
+            + "SyncEngine.exe is found from `tool`, D365FO_SYNCENGINE_PATH, the bin folder of the "
+            + "packages root, the OneBox PackagesLocalDirectory on C:, K: or J:, and PATH; a miss "
+            + "lists every path tried. `server` / `database` default to the AOS web.config, then "
+            + "localhost / AxDB (Windows authentication).\n"
             + "• test — SysTestConsole.exe over `testClasses`, with `granularity` "
             + "(Default|UnitTest|ScenarioTest), `parallel`, and `resultsPath` for the runner's XML "
             + "result document. Ask for the results document: the verdict comes from it, not from "
@@ -1107,7 +1111,8 @@ public static class ToolCatalog
                    ("testClasses", "array", false), ("granularity", "string", false),
                    ("resultsPath", "string", false), ("parallel", "boolean", false),
                    ("model", "string", false), ("packagesPath", "string", false),
-                   ("metadataPath", "string", false)),
+                   ("metadataPath", "string", false), ("tables", "array", false),
+                   ("server", "string", false), ("database", "string", false)),
             (h, p) =>
             {
                 var action = StrOr(p, "action", "").ToLowerInvariant();
@@ -1121,7 +1126,9 @@ public static class ToolCatalog
                         StrOr(p, "configuration", "Debug"), StrOrNull(p, "xppcLog"),
                         StrOrNull(p, "model"), StrOr(p, "engine", "auto"), Bool(p, "incremental"),
                         StrOrNull(p, "packagesPath"), Bool(p, "xref")),
-                    "sync" or "db-sync" => D365FO.Core.Ops.SdlcRunner.Sync(StrOrNull(p, "tool"), Bool(p, "full")),
+                    "sync" or "db-sync" => D365FO.Core.Ops.SdlcRunner.Sync(
+                        StrOrNull(p, "tool"), Bool(p, "full"), StrArray(p, "tables"),
+                        StrOrNull(p, "packagesPath"), StrOrNull(p, "server"), StrOrNull(p, "database")),
                     "test" or "systest" => D365FO.Core.Ops.SdlcRunner.RunTests(
                         StrOrNull(p, "tool"), StrArray(p, "testClasses"), StrOrNull(p, "granularity"),
                         StrOrNull(p, "resultsPath"), Bool(p, "parallel")).Result,
