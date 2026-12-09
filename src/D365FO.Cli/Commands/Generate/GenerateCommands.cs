@@ -1513,49 +1513,8 @@ internal static class GenerateFormImpl
         string? table, string? linesTable)
     {
         if (string.IsNullOrWhiteSpace(table)) return null;
-
-        Dictionary<string, (string? Edt, string? EnumType)> byField;
-        try
-        {
-            var repo = RepoFactory.Create();
-            byField = new Dictionary<string, (string?, string?)>(StringComparer.OrdinalIgnoreCase);
-            foreach (var t in new[] { table, linesTable }.Where(t => !string.IsNullOrWhiteSpace(t)))
-            {
-                var details = repo.GetTableDetails(t!);
-                if (details is null) continue;
-                foreach (var f in details.Fields)
-                {
-                    // First table wins: the header's fields are the ones the pattern's primary
-                    // controls bind to.
-                    if (byField.ContainsKey(f.Name)) continue;
-                    // The index records the field's kind in Type ("ExtendedDataType" /
-                    // "EnumType") and the name of that type in EdtName — one column doing two
-                    // jobs, so which job it is doing has to be read off Type.
-                    var isEnum = string.Equals(f.Type, "EnumType", StringComparison.OrdinalIgnoreCase);
-                    byField[f.Name] = (isEnum ? null : f.EdtName, isEnum ? f.EdtName : null);
-                }
-            }
-            if (byField.Count == 0) return null;
-
-            return field =>
-            {
-                if (!byField.TryGetValue(field, out var info))
-                    return (D365FO.Core.FormPatterns.FieldControlTypes.DefaultControl, "String");
-
-                if (info.EnumType is not null)
-                    return D365FO.Core.FormPatterns.FieldControlTypes.For("AxTableFieldEnum", info.EnumType);
-
-                string? baseType = null;
-                try { baseType = info.Edt is null ? null : repo.GetEdtBaseType(info.Edt); }
-                catch { /* index hiccup — fall back below */ }
-
-                return D365FO.Core.FormPatterns.FieldControlTypes.ForEdtBaseType(baseType);
-            };
-        }
-        catch
-        {
-            return null;
-        }
+        try { return D365FO.Core.FormPatterns.FieldControlTypes.Resolver(RepoFactory.Create(), table, linesTable); }
+        catch { return null; }
     }
 
     /// <summary>Field groups a pattern's controls reference via &lt;DataGroup&gt; (see FormTemplates/*.template.xml).</summary>

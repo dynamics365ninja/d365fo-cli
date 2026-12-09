@@ -18,6 +18,19 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `generate form` gives NoYes fields a CheckBox
+
+- A field typed by an enum EDT such as `NoYesId` got a `ComboBox`: the EDT's base type is
+  `Enum`, and the enum behind it was not read. Now the enum at the end of the EDT's `Extends`
+  chain decides (`NoYesId` → `NoYes` → `CheckBox`), as on every shipped form.
+- A field typed directly by an enum (`<EnumType>NoYes</EnumType>`, no EDT) got a `String`
+  control: the index has recorded the field's enum since schema v25, but `get table` did not
+  return it. `TableFieldInfo` now carries `EnumType`, so `get table` shows it and the form
+  generator uses it.
+- The MCP `generate_object(objectType=form)` used no field → control mapping at all, so every
+  field was a `String` control. It now uses the same mapping as the CLI
+  (`FieldControlTypes.Resolver`).
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,

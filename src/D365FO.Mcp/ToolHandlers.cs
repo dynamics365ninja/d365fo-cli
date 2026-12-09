@@ -1788,10 +1788,14 @@ public sealed partial class ToolHandlers
         if (!D365FO.Core.Scaffolding.FormPatternNormalizer.TryNormalize(pattern, out var fp, out var patternError))
             return ToolResult<object>.Fail("BAD_INPUT", patternError!);
 
+        // The same field → control mapping as the CLI: without it every field was a String control.
         var xml = D365FO.Core.Scaffolding.XppScaffolder.Form(
             name, table, fp, caption,
             fields ?? Array.Empty<string>(),
-            Array.Empty<D365FO.Core.Scaffolding.FormSectionSpec>(), linesTable);
+            Array.Empty<D365FO.Core.Scaffolding.FormSectionSpec>(), linesTable,
+            controlTypeResolver: string.IsNullOrWhiteSpace(table)
+                ? null
+                : D365FO.Core.FormPatterns.FieldControlTypes.Resolver(_repo, table, linesTable));
 
         // Pre-write pattern self-test — same gate as `d365fo generate form`.
         var report = D365FO.Core.FormPatterns.FormPatternValidator.ValidateXml(xml);

@@ -533,7 +533,7 @@ public sealed partial class MetadataRepository
         if (table is null) return null;
 
         var fields = conn.Query<TableFieldInfo>(@"
-            SELECT Name, Type, EdtName, Label, Mandatory
+            SELECT Name, Type, EdtName, Label, Mandatory, EnumType
             FROM TableFields WHERE TableId = @id ORDER BY FieldId",
             new { id = table.TableId }).ToList();
 
