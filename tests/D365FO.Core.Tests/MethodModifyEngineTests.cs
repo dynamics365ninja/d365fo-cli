@@ -489,7 +489,10 @@ public sealed class MethodModifyEngineTests : IDisposable
         var root = System.Xml.Linq.XDocument.Parse(xml!).Root!;
         var own = root.Element("SourceCode")!.Element("Methods")!;
         Assert.Equal("postLoad", own.Element("Method")!.Element("Name")!.Value);
-        Assert.Empty(root.Element("ViewMetadata")!.Element("SourceCode")!.Element("Methods")!.Elements());
+        // The query gets only the classDeclaration it was missing, never the entity's method.
+        Assert.Equal(new[] { "classDeclaration" },
+            root.Element("ViewMetadata")!.Element("SourceCode")!.Element("Methods")!.Elements("Method").Select(m => m.Element("Name")!.Value));
+        Assert.Contains(result.Warnings ?? [], w => w.Contains("ViewMetadata query"));
     }
 
     [Fact]
@@ -733,6 +736,73 @@ public sealed class MethodModifyEngineTests : IDisposable
         var written = System.Xml.Linq.XDocument.Parse((string)calls.Single(c => c.Verb == "updateObject").Params["xml"]!);
         Assert.Equal(declaration, written.Root!.Element("SourceCode")!.Element("Declaration")!.Value);
         Assert.Equal(System.Text.Json.JsonValueKind.Null, System.Text.Json.JsonSerializer.SerializeToElement(result.Data).GetProperty("oldDeclaration").ValueKind);
+    }
+
+    /// <summary>
+    /// An entity an older CLI wrote has neither its own declaration nor the classDeclaration of its
+    /// ViewMetadata query. Setting the declaration adds both: the given one on the entity, and the
+    /// one Visual Studio writes on the query.
+    /// </summary>
+    [Fact]
+    public void Declaration_is_set_on_an_entity_that_has_none_and_its_query_gets_one_too()
+    {
+        const string entityXml = "<AxDataEntityView xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoTableEntity</Name>" +
+            "<SourceCode><Methods /></SourceCode><Fields /><ViewMetadata><Name>Metadata</Name><DataSources>" +
+            "<AxQuerySimpleRootDataSource><Name>ContosoTable</Name><Table>ContosoTable</Table></AxQuerySimpleRootDataSource>" +
+            "</DataSources></ViewMetadata></AxDataEntityView>";
+        const string declaration = "public class ContosoTableEntity extends common\n{\n}\n";
+
+        var (result, calls) = RunMembers(entityXml, (client, journal) =>
+            MethodModifyEngine.SetDeclarationCore(
+                new MethodModifyEngine.DeclarationRequest("entity", "ContosoTableEntity", declaration), _repo, client, journal));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("dataentityview", (string?)calls.First(c => c.Verb == "readObjectXml").Params["kind"]);
+        var root = System.Xml.Linq.XDocument.Parse((string)calls.Single(c => c.Verb == "updateObject").Params["xml"]!).Root!;
+        Assert.Equal(declaration, root.Element("SourceCode")!.Element("Declaration")!.Value);
+        var viewMetadata = root.Element("ViewMetadata")!;
+        Assert.Equal(new[] { "Name", "SourceCode", "DataSources" }, viewMetadata.Elements().Select(e => e.Name.LocalName));
+        var query = viewMetadata.Element("SourceCode")!.Element("Methods")!.Elements("Method").Single();
+        Assert.Equal("classDeclaration", query.Element("Name")!.Value);
+        Assert.Contains("public class Metadata extends QueryRun", query.Element("Source")!.Value);
+        Assert.True(D365FO.Core.Validation.EntityShapeRules.HasDeclaration(root));
+        Assert.True(D365FO.Core.Validation.EntityShapeRules.HasQueryDeclaration(root));
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, System.Text.Json.JsonSerializer.SerializeToElement(result.Data).GetProperty("oldDeclaration").ValueKind);
+        Assert.Contains(result.Warnings ?? [], w => w.Contains("ViewMetadata query"));
+    }
+
+    [Fact]
+    public void Declaration_of_an_entity_replaces_its_own_and_leaves_its_query_alone()
+    {
+        const string entityXml = "<AxDataEntityView xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoTableEntity</Name>" +
+            "<SourceCode><Declaration><![CDATA[\npublic class ContosoTableEntity extends common\n{\n}\n]]></Declaration><Methods /></SourceCode>" +
+            "<Fields /><ViewMetadata><Name>Metadata</Name><SourceCode><Methods><Method><Name>classDeclaration</Name>" +
+            "<Source><![CDATA[\n[Query]\npublic class Metadata extends QueryRun\n{\n}\n]]></Source></Method></Methods></SourceCode>" +
+            "<DataSources /></ViewMetadata></AxDataEntityView>";
+        const string declaration = "/// <summary>\n/// Contoso rows.\n/// </summary>\npublic class ContosoTableEntity extends common\n{\n}\n";
+
+        var (result, calls) = RunMembers(entityXml, (client, journal) =>
+            MethodModifyEngine.SetDeclarationCore(
+                new MethodModifyEngine.DeclarationRequest("entity", "ContosoTableEntity", declaration), _repo, client, journal));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var root = System.Xml.Linq.XDocument.Parse((string)calls.Single(c => c.Verb == "updateObject").Params["xml"]!).Root!;
+        Assert.Equal(declaration, root.Element("SourceCode")!.Element("Declaration")!.Value);
+        Assert.Single(root.Element("ViewMetadata")!.Descendants("Method"));
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.Contains("Visual Studio's shape"));
+        Assert.Contains("public class ContosoTableEntity extends common",
+            System.Text.Json.JsonSerializer.SerializeToElement(result.Data).GetProperty("oldDeclaration").GetString());
+    }
+
+    [Theory]
+    [InlineData("view")]
+    [InlineData("query")]
+    public void A_declaration_cannot_be_set_on_a_kind_it_does_not_cover(string kind)
+    {
+        var failure = MethodModifyEngine.CheckDeclarationInput(new MethodModifyEngine.DeclarationRequest(kind, "ContosoThing", "public class ContosoThing\n{\n}"));
+
+        Assert.NotNull(failure);
+        Assert.Contains("class, table, form, entity", failure!.Error!.Message);
     }
 
     [Theory]

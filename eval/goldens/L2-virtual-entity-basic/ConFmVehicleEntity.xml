@@ -37,6 +37,19 @@
   </Keys>
   <ViewMetadata>
     <Name>Metadata</Name>
+    <SourceCode>
+      <Methods>
+        <Method>
+          <Name>classDeclaration</Name>
+          <Source><![CDATA[
+[Query]
+public class Metadata extends QueryRun
+{
+}
+]]></Source>
+        </Method>
+      </Methods>
+    </SourceCode>
     <DataSources>
       <AxQuerySimpleRootDataSource>
         <Name>FmVehicle</Name>

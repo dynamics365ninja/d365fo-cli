@@ -813,7 +813,7 @@ public static class ToolCatalog
             "`add=true` instead ADDS a new method (`d365fo modify add-method`) to a class/table/form in a configured " +
             "custom model: `source` is the whole method, `static` in its signature makes a class method, and a name " +
             "the object already has is refused (ALREADY_EXISTS). Use generate_object to create new objects. " +
-            "`action` reaches the class-level edits: `declaration` replaces the declaration of a class/table/form " +
+            "`action` reaches the class-level edits: `declaration` replaces the declaration of a class/table/form/entity " +
             "with `source` (doc comment, attributes, header, member variables; `d365fo modify declaration`), " +
             "`remove` removes `method` from a class/table/form in a custom model (`modify remove-method`), and " +
             "`rename` renames class `name` to `newName` in a custom model (`modify rename class`). `method` is " +
@@ -991,8 +991,8 @@ public static class ToolCatalog
             "In-process Best-Practice gate, the same as `d365fo lint`. `categories` (default: all): table-no-index, " +
             "ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, " +
             "insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, " +
-            "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, entity-no-declaration, " +
-            "entity-relation-not-written, staging-index-shape, entity-action-not-granted. An unknown category is refused. " +
+            "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, table-no-declaration, " +
+            "entity-no-declaration, entity-no-query-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted. An unknown category is refused. " +
             "`model` lints one model, custom or not; `objects` keeps only the findings on those objects. " +
             "Each section counts every finding and lists the first `limit` (default 20, 0 = all).",
             Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false), ("model", "string", false),

@@ -17,7 +17,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandOption("--category <NAMES>")]
-        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, entity-no-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted.")]
+        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, table-no-declaration, entity-no-declaration, entity-no-query-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted.")]
         public string? Category { get; init; }
 
         [CommandOption("--all-models")]
@@ -174,6 +174,10 @@ public sealed class LintCommand : Command<LintCommand.Settings>
             "An X++ interface method needs an empty body ({ }), not a semicolon. xppc stops with \"'{' expected\"."),
         ["entity-no-declaration"] = ("error", "DataEntityWithoutDeclaration",
             "A data entity without <Declaration> builds and reads, but never writes a row. DMF reports \"Error(s) occurred while writing entity record\"."),
+        ["table-no-declaration"] = ("warning", "TableWithoutDeclaration",
+            "A table (not a staging table) without <Declaration> builds and syncs, but its methods misbehave at run time: a form cannot save it, an entity over it cannot insert."),
+        ["entity-no-query-declaration"] = ("warning", "DataEntityQueryWithoutDeclaration",
+            "A data entity whose ViewMetadata has no classDeclaration ([Query] public class Metadata extends QueryRun). Visual Studio writes it on every entity."),
         ["entity-relation-not-written"] = ("warning", "DataEntityDynamicRelationNotWritten",
             "A joined data source with UseRelations=Yes and no <Relations> is left out of the generated persister, so imports silently skip it."),
         ["staging-index-shape"] = ("warning", "StagingIndexWithoutExecution",

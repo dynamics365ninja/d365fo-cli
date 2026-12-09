@@ -16,7 +16,7 @@ public static partial class MethodModifyEngine
 {
     /// <summary>Kinds whose declaration <c>modify declaration</c> replaces.</summary>
     private static readonly IReadOnlySet<string> DeclarationKinds =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "class", "table", "form" };
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "class", "table", "form", "entity", "dataentityview" };
 
     // ------------------------------------------------------------------ declaration
 
@@ -24,7 +24,7 @@ public static partial class MethodModifyEngine
     public sealed record DeclarationRequest(
         string Kind, string ObjectName, string Source, string? Model = null, string? GroundingToken = null);
 
-    /// <summary>Replace the declaration (doc comment, attributes, header, members) of a class, table or form.</summary>
+    /// <summary>Replace the declaration (doc comment, attributes, header, members) of a class, table, form or data entity.</summary>
     public static ToolResult<object> SetDeclaration(DeclarationRequest request, MetadataRepository? repo, BridgeOptions? bridgeOptions = null)
     {
         if (CheckDeclarationInput(request) is { } inputFailure) return inputFailure;
@@ -37,7 +37,7 @@ public static partial class MethodModifyEngine
         if (!DeclarationKinds.Contains(request.Kind ?? string.Empty))
         {
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"A declaration cannot be set on kind '{request.Kind}'. Supported: {string.Join(", ", DeclarationKinds)}.");
+                $"A declaration cannot be set on kind '{request.Kind}'. Supported: class, table, form, entity.");
         }
         if (string.IsNullOrWhiteSpace(request.ObjectName))
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "Object name is required.");
@@ -70,7 +70,7 @@ public static partial class MethodModifyEngine
         DeclarationRequest request, MetadataRepository? repo, BridgeClient client, string? journalDbOverride = null)
     {
         if (CheckDeclarationInput(request) is { } inputFailure) return inputFailure;
-        var kind = request.Kind.Trim().ToLowerInvariant();
+        var kind = ObjectModifyEngine.NormalizeKind(request.Kind);
         var model = ResolveModel(kind, request.ObjectName, request.Model, repo);
         if (string.IsNullOrWhiteSpace(model)) return ModelNotResolved(kind, request.ObjectName);
         if (!ObjectModifyEngine.IsCustomModel(model!, repo))
@@ -82,26 +82,29 @@ public static partial class MethodModifyEngine
 
         var (xml, doc, readFailure) = ReadLive(client, kind, request.ObjectName);
         if (readFailure is not null) return readFailure;
-        // A table written without its declaration gets one here, which the new source then replaces.
+        // A table or entity written without its declaration gets one here, which the new source then
+        // replaces. An entity also gets its ViewMetadata classDeclaration, which the source does not set.
         var hadDeclaration = doc!.Root!.Elements().Any(e => e.Name.LocalName == "SourceCode" && e.Elements().Any(d => d.Name.LocalName == "Declaration"));
-        var shapeRepair = RepairTableSourceCode(kind, doc.Root!, request.ObjectName);
+        var shapeRepair = RepairSourceCode(kind, doc.Root!, request.ObjectName);
 
-        // A class and a table keep it in SourceCode/Declaration; a form keeps it as the
-        // classDeclaration method.
+        // A class, table and entity keep it in SourceCode/Declaration; a form keeps it as the
+        // classDeclaration method. Only the object's own SourceCode counts: an entity's ViewMetadata
+        // has one too.
         var root = doc!.Root!;
         var target = kind == "form"
             ? LocateMethodsContainer(root)?.Elements()
                 .Where(e => e.Name.LocalName == "Method")
                 .FirstOrDefault(e => string.Equals(Local(e, "Name"), "classDeclaration", StringComparison.OrdinalIgnoreCase))
                 ?.Elements().FirstOrDefault(e => e.Name.LocalName == "Source")
-            : root.Descendants().FirstOrDefault(e => e.Name.LocalName == "Declaration" && e.Parent?.Name.LocalName == "SourceCode");
+            : root.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode")
+                ?.Elements().FirstOrDefault(e => e.Name.LocalName == "Declaration");
         if (target is null)
         {
             return ToolResult<object>.Fail(D365FoErrorCodes.MemberNotFound,
                 $"{kind} '{request.ObjectName}' has no declaration to replace.");
         }
 
-        var oldDeclaration = kind == "table" && !hadDeclaration ? null : target.Value;
+        var oldDeclaration = kind is "table" or "dataentityview" && !hadDeclaration ? null : target.Value;
         var warnings = new List<string>();
         if (shapeRepair is not null) warnings.Add(shapeRepair);
         var (grounding, gateFailure) = CheckGrounding(
@@ -179,7 +182,7 @@ public static partial class MethodModifyEngine
 
         var (xml, doc, readFailure) = ReadLive(client, kind, objectName);
         if (readFailure is not null) return readFailure;
-        var shapeRepair = RepairTableSourceCode(kind, doc!.Root!, objectName);
+        var shapeRepair = RepairSourceCode(kind, doc!.Root!, objectName);
 
         var container = LocateMethodsContainer(doc!.Root);
         var method = container?.Elements()

@@ -364,7 +364,9 @@ files changed against HEAD plus the untracked ones.
 | `missing-delete-action` | Table relation without `DeleteAction` or `OnDelete` | warning |
 | `no-alternate-key` | Tables with unique indexes but no `AlternateKey` | warning |
 | `interface-method-no-body` | Interface method declared with `;` instead of `{ }` | error |
+| `table-no-declaration` | Table (not a staging table) without `<Declaration>`: it builds and syncs, but its methods misbehave at run time | warning |
 | `entity-no-declaration` | Data entity without `<Declaration>`: it builds and reads but never writes a row | error |
+| `entity-no-query-declaration` | Data entity whose `ViewMetadata` has no `classDeclaration` (`[Query] public class Metadata extends QueryRun`) | warning |
 | `entity-relation-not-written` | Written joined data source with `UseRelations=Yes` and no `<Relations>`: imports skip it | warning |
 | `staging-index-shape` | DMF staging table with no index led by `DefinitionGroup, ExecutionId` | warning |
 | `entity-action-not-granted` | Data entity OData action (`[SysODataActionAttribute]` method) with no Invoke grant in any privilege that grants the entity. Reads the entity and privilege files of the models in scope; an entity that none of those privileges grants is not judged, and actions that a class extension adds are not seen | warning |
@@ -424,7 +426,7 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `generate simple-list` | Alias for `generate form --pattern SimpleList` |
 | `modify method` | Replace an existing method's body on a live class/table/edt/form/data entity via D365FO.Bridge (`IMetadataProvider`, structured `XDocument` replace — no CDATA string surgery, no on-disk fallback). `--body` is statements only: they replace what sits between the method's outer braces, and the doc comment, attributes and signature are kept. A full declaration passed as `--body` is refused, and so is a method with no body (abstract, delegate, interface). `--source` replaces the whole method instead and must declare exactly that one method. Reference/BP validation always blocks on error-severity findings. `--source-file` reads the same from a file, which keeps the double quotes Windows PowerShell 5.1 strips from an inline argument. |
 | `modify add-method` | Add a new method to a live class/table/form/data entity of a configured custom model via D365FO.Bridge (#256). On an entity the method goes into the entity's own `SourceCode`, never the embedded query's under `ViewMetadata`. `--source` (or `--source-file`) is the whole method and is stored as given, so `static` in its signature makes a class method; the result reports `isStatic`. The source must declare exactly the named method with balanced braces; a name the object already has fails `ALREADY_EXISTS`, and an object of a model outside `D365FO_CUSTOM_MODELS` is refused (add the method to your extension class). Same validation gate, journal (`undo`) and index refresh as `modify method`. MCP: `modify_method` with `add=true`. |
-| `modify declaration` | Replace the declaration of a live class/table/form — doc comment, attributes, header, member variables — with `--source` / `--source-file`. Same reference/BP gate and journal as `modify method`; a source that declares another class or contains methods is refused. A table without a declaration gets this one (method edits of such a table add the default `extends common` one and warn). MCP: `modify_method` `action=declaration`. |
+| `modify declaration` | Replace the declaration of a live class/table/form/entity — doc comment, attributes, header, member variables — with `--source` / `--source-file`. Same reference/BP gate and journal as `modify method`; a source that declares another class or contains methods is refused. A table or entity without a declaration gets this one, and an entity also gets the `classDeclaration` of its `ViewMetadata` query when it has none (method edits of such a table or entity add the default declarations and warn). MCP: `modify_method` `action=declaration`. |
 | `modify remove-method` | Remove one method from a class/table/form of a custom model; journaled. Callers are not checked (`find refs`). MCP: `modify_method` `action=remove`. |
 | `modify rename class <Old> <New>` | Rename a class of a custom model: creates it under the new name with its own self-references rewritten (not inside strings), deletes the old one, journals both (`undo --steps 2`), and lists the metadata references that still name the old class. MCP: `modify_method` `action=rename` + `newName`. |
 | `modify control-property` | Set a property of one form control (`Caption`, `Text`, `Style`, `Pattern`, `PatternVersion`, `Command`, `NormalImage`, `ButtonDisplay`, `MultiSelect`, `NeedsRecord`, `Skip`, `WidthMode`, `FrameType`, `AllowUserSetup`, `ColumnsMode`, `DataGroup`, `MenuItemName`/`MenuItemType`, …), checked against the control type's AOT contract and its enum values. A batch operation too; MCP: `modify_object` `action=control-property`. |
@@ -544,6 +546,8 @@ order, which is what keeps a table's field groups from being dropped.
 | `XML015` | `<OperationalDomain>` written after a member the reader reads later — silently dropped on read | `AxTable` only |
 | `ENT001` | Data entity without `<Declaration>`: builds, reads, never writes a row | `AxDataEntityView` only |
 | `ENT002` | Written joined data source with `UseRelations=Yes` and empty `<Relations/>`: the persister skips it | `AxDataEntityView` only |
+| `ENT003` (warning) | `ViewMetadata` without the `classDeclaration` of its query | `AxDataEntityView` only |
+| `TBL001` (warning) | Table without `<Declaration>`; staging tables are not reported | `AxTable` only |
 
 XML001–XML005 are AxTable-only by nature: they are property-presence rules mined from standard
 tables, and there is no equivalent evidence for other families. Everything from XML007 down is
@@ -586,6 +590,16 @@ Over the 6,064 shipped `AxDataEntityView` files ENT001 finds none. ENT002 finds 
 and the shipped generated persister of each one maps the data source but never saves it. The lint
 categories `entity-no-declaration` and `entity-relation-not-written` run the same checks over
 model folders. `staging-index-shape` adds the staging side, which needs the index.
+
+ENT003 and TBL001 are the other declarations Visual Studio writes. An entity over two generated
+tables, with no declaration on the tables, on the entity or on its `ViewMetadata` query, built
+clean and failed every OData insert with "Write returned RecId 0"; no `INSERT` reached SQL. All
+three were added at once, so which one the insert needs is not known, and both rules are warnings.
+Over the 5,870 shipped `AxDataEntityView` files ENT003 finds one (`MainAccountLegalEntityOverrideEntity`).
+Over the 18,530 shipped `AxTable` files, 3,063 have no declaration: 3,058 are staging tables, which
+DMF uses without one, so TBL001 skips `TableGroup=Staging`, and the other 5 have no methods. The
+lint categories `entity-no-query-declaration` and `table-no-declaration` run the same checks over
+model folders. `modify declaration table|entity` adds what is missing to an existing object.
 
 ### `validate metadata` — the provider's own verdict
 
