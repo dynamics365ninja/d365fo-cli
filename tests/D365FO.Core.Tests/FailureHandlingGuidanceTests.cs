@@ -100,6 +100,8 @@ public class FailureHandlingGuidanceTests
     public static IEnumerable<object[]> Surfaces()
     {
         yield return ["SKILL.md"];
+        yield return ["Anthropic router"];
+        yield return ["Copilot router"];
         yield return ["README.md"];
         yield return ["docs/CAPABILITIES.md"];
         yield return ["xpp-class-authoring source"];
@@ -107,11 +109,14 @@ public class FailureHandlingGuidanceTests
         yield return ["xpp-class-authoring anthropic"];
         yield return ["xpp-class-authoring reference"];
         yield return ["MCP instructions"];
+        yield return ["MCP routing instructions"];
     }
 
     private static string Surface(string name) => name switch
     {
         "SKILL.md" => Read("skills", "d365fo-cli", "SKILL.md"),
+        "Anthropic router" => Read("skills", "anthropic", "d365fo-cli", "SKILL.md"),
+        "Copilot router" => Read("skills", "copilot", "d365fo-cli.instructions.md"),
         "README.md" => Read("README.md"),
         "docs/CAPABILITIES.md" => Read("docs", "CAPABILITIES.md"),
         "xpp-class-authoring source" => Read("skills", "_source", "xpp-class-authoring.md"),
@@ -119,6 +124,8 @@ public class FailureHandlingGuidanceTests
         "xpp-class-authoring anthropic" => Read("skills", "anthropic", "xpp-class-authoring", "SKILL.md"),
         "xpp-class-authoring reference" => Read("skills", "d365fo-cli", "references", "xpp-class-authoring.md"),
         "MCP instructions" => D365FO.Mcp.ServerInstructions.Text,
+        "MCP routing instructions" => D365FO.Mcp.McpServerHost.BuildOptions(
+            new D365FO.Mcp.ToolHandlers(new D365FO.Core.Index.MetadataRepository(":memory:"))).ServerInstructions!,
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
     };
 
@@ -139,6 +146,16 @@ public class FailureHandlingGuidanceTests
     public void Runtime_and_skill_surfaces_carry_the_policy_verbatim(string surface)
     {
         Assert.Contains(Canon, Surface(surface), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Mcp_routing_instructions_recover_from_read_only_lookup_failures()
+    {
+        var routing = Surface("MCP routing instructions");
+
+        Assert.Contains("failed read-only lookup is a probe, not a stop", routing, StringComparison.Ordinal);
+        Assert.Contains("continue with grounded discovery", routing, StringComparison.Ordinal);
+        Assert.DoesNotContain("A *_NOT_FOUND result means stop and ask", routing, StringComparison.Ordinal);
     }
 
     [Fact]

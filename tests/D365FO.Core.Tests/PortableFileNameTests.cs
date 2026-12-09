@@ -36,7 +36,7 @@ public class PortableFileNameTests
             var output = p.StandardOutput.ReadToEnd();
             p.WaitForExit();
             if (p.ExitCode == 0 && output.Length > 0)
-                return output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                return ParseTrackedPaths(output);
         }
         catch (System.ComponentModel.Win32Exception) { /* no git on PATH — fall through to the walk */ }
 
@@ -56,6 +56,23 @@ public class PortableFileNameTests
         Walk(RepoRoot);
         return found;
     }
+
+    private static IReadOnlyList<string> ParseTrackedPaths(string output) =>
+        output.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+    private static List<string> CaseOnlyClashes(IEnumerable<string> paths) =>
+        paths.SelectMany(path =>
+            {
+                var segments = path.Split('/');
+                return Enumerable.Range(1, segments.Length)
+                    .Select(length => string.Join("/", segments.Take(length)));
+            })
+            .Distinct(StringComparer.Ordinal)
+            .GroupBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group => string.Join(" vs ", group))
+            .ToList();
 
     private static List<string> Offenders(Func<string, bool> badSegment) =>
         TrackedPaths()
@@ -81,13 +98,24 @@ public class PortableFileNameTests
     [Fact]
     public void No_two_tracked_paths_differ_only_by_case()
     {
-        var clashes = TrackedPaths()
-            .GroupBy(p => p, StringComparer.OrdinalIgnoreCase)
-            .Where(g => g.Count() > 1)
-            .Select(g => string.Join(" vs ", g))
-            .ToList();
+        var clashes = CaseOnlyClashes(TrackedPaths());
 
         Assert.True(clashes.Count == 0, "Case-only path collisions: " + string.Join("; ", clashes));
+    }
+
+    [Fact]
+    public void Tracked_paths_preserve_leading_and_trailing_whitespace()
+    {
+        Assert.Equal(new[] { " README.md", "README.md " }, ParseTrackedPaths(" README.md\r\nREADME.md \r\n"));
+    }
+
+    [Fact]
+    public void Case_only_directory_names_are_reported()
+    {
+        var clashes = CaseOnlyClashes(["Topics/one.md", "topics/two.md"]);
+
+        Assert.Contains(clashes, clash => clash.Contains("Topics", StringComparison.Ordinal)
+            && clash.Contains("topics", StringComparison.Ordinal));
     }
 
     [Fact]

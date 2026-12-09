@@ -41,7 +41,7 @@ public static class ServerInstructions
     public const string Routing =
         """
         d365fo: D365 Finance & Operations metadata index and X++ authoring.
-        Never guess a D365FO name or signature: look it up. A *_NOT_FOUND result means stop and ask.
+        Never guess a D365FO name or signature: look it up. A failed read-only lookup is a probe, not a stop: report it in one line and continue with grounded discovery. Never repeat an unchanged call. Configuration, validation, bridge and write failures block the affected operation.
 
         - Find objects: `search` (type=any when the kind is unknown, a queries array for several). Never grep AOT XML.
         - Read one object: `get_object_info` (tables: detail=brief first), several: `batch_get_info`, X++ source: `get_method`.

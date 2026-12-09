@@ -133,7 +133,7 @@ These are the rules about *how to use the tooling*. The X++ rule canon itself is
 generated below from `skills/_source`, so it cannot drift from the topic instruction files or
 from the `d365fo agent-prompt` / MCP server instructions.
 
-1. **Never create/edit AOT XML by hand or via scripts** (`Set-Content`, `Out-File`, `New-Item`, PS/Python scripts). If `d365fo` fails, stop and report — do not fall back to scripts.
+1. **Never create/edit AOT XML by hand or via scripts** (`Set-Content`, `Out-File`, `New-Item`, PS/Python scripts). A failed read-only lookup is a probe: report it in one line and continue with grounded discovery. Configuration, validation, bridge and write failures block the affected operation; never fall back to scripts.
 2. **Never use code search / `@workspace` / `file_search` / `grep_search` on AOT XML.** Always `d365fo search`.
 3. **Write X++ in standalone source files, not inside AOT XML.** Validate the source before passing it to supported CLI writers. Refresh the owning model's index after writes when needed; refreshing never authorizes direct XML edits.
 4. **Form writes are pattern-gated.** `d365fo generate form` validates the generated XML against the pattern catalog (FP001–FP010) and **rejects structural violations** while `D365FO_FORM_PATTERN_ENFORCE=true` (default). Consult `d365fo form-pattern spec <Pattern>` for the required tree, and run `d365fo form-pattern validate <file>` on CLI-generated or CLI-modified form XML.
