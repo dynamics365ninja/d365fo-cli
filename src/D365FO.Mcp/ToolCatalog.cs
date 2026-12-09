@@ -634,7 +634,8 @@ public static class ToolCatalog
             "`controller`+`report`+`design`) · find-methods (`table` — static find/exists/findRecId keyed on its " +
             "unique index; returns method bodies to merge, not a document) · table-relation (`table`, `fields` — " +
             "AxTableRelation fragments derived from the EDTs the fields use) · form-clone (`from` an indexed form " +
-            "name or an XML path, `rebind` \"<OldTable>=<NewTable>\") · datasource-method / control-method " +
+            "name or an XML path, `rebind` \"<OldTable>=<NewTable>\" also drops datasource fields the new table lacks and " +
+            "reports controls bound to them, `caption` sets the design caption) · datasource-method / control-method " +
             "(`form` plus `dataSource`/`control`; omit `method` to list what is overridable, pass it to get the " +
             "whole form back with the method injected) · configuration-key (`label`, `parentKey`, `licenseCode`, " +
             "`disabledByDefault`) · form-part (`form`, `caption`) · label-file (`name` is the label file id, " +
@@ -765,7 +766,7 @@ public static class ToolCatalog
                                         !Bool(p, "noExists"), !Bool(p, "noFindRecId"),
                                         StrOrNull(p, "existName"), StrOrNull(p, "var")),
                 "table-relation"  => h.GenerateTableRelation(StrOr(p, "table", Str(p, "name")), StrArray(p, "fields")),
-                "form-clone"      => h.GenerateFormClone(Str(p, "name"), StrOrNull(p, "from"), StrArray(p, "rebind")),
+                "form-clone"      => h.GenerateFormClone(Str(p, "name"), StrOrNull(p, "from"), StrArray(p, "rebind"), StrOrNull(p, "caption")),
                 "datasource-method" => h.GenerateFormMethod(StrOr(p, "form", Str(p, "name")), StrOrNull(p, "dataSource"),
                                         null, StrOrNull(p, "method"), StrOrNull(p, "returnType"), StrOrNull(p, "body")),
                 "control-method"  => h.GenerateFormMethod(StrOr(p, "form", Str(p, "name")), null, StrOrNull(p, "control"),
