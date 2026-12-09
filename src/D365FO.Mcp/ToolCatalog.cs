@@ -206,15 +206,16 @@ public static class ToolCatalog
             }),
 
         new Descriptor("batch_get_info", ToolEffect.Read,
-            "Fetch up to 10 objects in one call. Each spec is \"<kind>:<name>\" (kinds: class, table, edt, enum, form, menu-item, query, view, entity, report, service, service-group, role, duty, privilege). One failed lookup never fails the batch.",
-            Schema(("objects", "array", true)),
-            (h, p) => h.BatchGetInfo(StrArray(p, "objects"))),
+            "Fetch up to 10 objects in one call. Each spec is \"<kind>:<name>\" (kinds: class, table, edt, enum, form, menu, tile, menu-item, query, view, entity, report, service, service-group, role, duty, privilege). `design` includes form control trees; `merged` includes menu extensions. Other kinds are unchanged. One failed lookup never fails the batch.",
+            Schema(("objects", "array", true), ("design", "boolean", false), ("merged", "boolean", false)),
+            (h, p) => h.BatchGetInfo(StrArray(p, "objects"), Bool(p, "design"), Bool(p, "merged"))),
 
         // ---- Object info ----
 
         new Descriptor("get_object_info", ToolEffect.Read,
             "Read one object's full metadata by `objectType`: table | class | edt | enum | form | query | view | " +
-            "entity | report | service | service-group | menu-item | business-event | security-policy. For tables, set exactly one of " +
+            "entity | report | service | service-group | menu | tile | privilege | menu-item | business-event | security-policy. " +
+            "`design=true` returns a form's design control tree and is only valid for forms; `merged=true` is only valid for menus. For tables, set exactly one of " +
             "`relations` | `methods` | `indexes` | `deleteActions` to return just that slice instead of the full table, or " +
             "`detail=brief` for a summary (properties, field name/type/EDT, index names and fields, relation names and " +
             "related table) at a fraction of the size — read it first when you only need to know what the table holds. " +
@@ -224,7 +225,7 @@ public static class ToolCatalog
             Schema(("objectType", "string", true), ("name", "string", true),
                    ("relations", "boolean", false), ("methods", "boolean", false),
                    ("indexes", "boolean", false), ("deleteActions", "boolean", false),
-                   ("detail", "string", false)),
+                   ("detail", "string", false), ("design", "boolean", false), ("merged", "boolean", false)),
             (h, p) =>
             {
                 var name = Str(p, "name");
@@ -239,10 +240,11 @@ public static class ToolCatalog
                         return D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
                             $"detail=brief is available for objectType=table, class and form only, not '{Str(p, "objectType")}'.",
                             "Drop detail for this objectType.");
-                    if (Bool(p, "relations") || Bool(p, "methods") || Bool(p, "indexes") || Bool(p, "deleteActions"))
+                    if (Bool(p, "relations") || Bool(p, "methods") || Bool(p, "indexes") || Bool(p, "deleteActions")
+                        || Bool(p, "design") || Bool(p, "merged"))
                         return D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
-                            "detail=brief is a fixed summary shape and does not combine with a slice flag.",
-                            "Drop detail=brief to read one slice, or drop the slice flag to read the summary.");
+                            "detail=brief is a fixed summary shape and does not combine with a slice, design or merged flag.",
+                            "Drop detail=brief to read one slice, or drop the other flag to read the summary.");
                     return briefType switch
                     {
                         "class" => h.GetClassBrief(name),
@@ -250,6 +252,8 @@ public static class ToolCatalog
                         _ => h.GetTableBrief(name),
                     };
                 }
+                if (Bool(p, "design") || Bool(p, "merged"))
+                    return h.GetObjectMetadata(StrOr(p, "objectType", ""), name, Bool(p, "design"), Bool(p, "merged"));
                 return StrOr(p, "objectType", "").ToLowerInvariant() switch
                 {
                     "table" => Bool(p, "relations")     ? h.GetTableRelations(name)
@@ -261,6 +265,8 @@ public static class ToolCatalog
                     "edt"                     => h.GetEdt(name),
                     "enum"                    => h.GetEnum(name),
                     "form"                    => h.GetForm(name),
+                    "menu" or "tile"          => h.GetObjectMetadata(Str(p, "objectType"), name),
+                    "privilege"               => h.GetSecurityPrivilege(name),
                     "query"                   => h.GetQuery(name),
                     "view"                    => h.GetView(name),
                     "entity" or "data-entity" => h.GetDataEntity(name),
@@ -272,7 +278,7 @@ public static class ToolCatalog
                     "security-policy"         => h.GetSecurityPolicy(name),
                     _ => D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
                             $"Unknown objectType '{Str(p, "objectType")}'.",
-                            "Use one of: table, class, edt, enum, form, query, view, entity, report, service, service-group, menu-item, business-event, security-policy."),
+                            "Use one of: table, class, edt, enum, form, query, view, entity, report, service, service-group, menu, tile, privilege, menu-item, business-event, security-policy."),
                 };
             }),
 

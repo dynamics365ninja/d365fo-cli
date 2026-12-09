@@ -170,7 +170,7 @@ Full metadata for one named object. Returns a structured JSON envelope.
 ```
 get table|class|edt|enum|form|menu-item|query|view|entity|report
 get service|service-group|map|role|duty|privilege|label
-get business-event|security-policy
+get business-event|security-policy|menu|tile
 get method <Owner> <method>   — one method's source; also `get method <Owner>.<method>`
 ```
 
@@ -187,6 +187,31 @@ An unknown sub-command (`get metod`, `find field`) answers with the sub-commands
 `get form <F> --brief` returns the form's properties, the design's pattern, style and caption, each data source with its table, join source, link type, field count and method names, the top-level controls with how many controls each holds, and the form's method names. The full answer carries every data source field's and every control's property bag and every method body. Without the bridge the index has the data sources and their tables only. MCP: `get_object_info(objectType=form, detail=brief)` (index shape).
 
 `get table <T> --odata-metadata` emits an OData `<EntityType>` + `<EntitySet>` XML fragment for the table.
+
+`get form <F> --design` returns design properties and the nested control tree,
+including `tile`, `part`, menu-item bindings and `referenceField`. Each design
+and control also has a `properties` array preserving all other XML properties as
+`name`, `value`, `attributes`, and recursive `children` (including part links).
+`Controls` and `Methods` are exposed separately rather than duplicated there,
+including control overrides in `SourceCode/DataControls`. `--design` does not
+combine with `--brief`. `get tile` adds query, display, size and type metadata. `get menu <M> --merged` applies menu
+extension additions with parent-scoped placement and property modifications; non-empty
+`Customizations` are not supported and return an error.
+
+Query reads add ranges, sort fields (with the data source each field belongs to)
+and dynamic-field flags. Menu elements carry `menuItemName` and `menuItemType` for
+menu items and `menuName` for menu references. Entity reads keep `matchedOn` and
+add keys, public/data-management flags, staging table, methods and field edit flags.
+Privilege reads retain their flat entry-point payload and add data-entity grants.
+These reads use the enabled metadata bridge or local source XML. Query, entity
+and privilege reads still work on an index-only installation, with an explicit
+`METADATA_SOURCE_UNAVAILABLE` warning instead of fabricated rich values. Bridge,
+access and XML parse failures remain errors.
+
+`get object` supports `--design` for forms and `--merged` for menus; `get batch`
+accepts both flags and applies each only to its matching kind. The MCP
+`get_object_info` and `batch_get_info` routes expose the same options and rich
+payloads. Batch warnings and errors belong to individual items.
 
 ### `security`
 

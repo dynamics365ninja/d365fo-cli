@@ -27,6 +27,20 @@ d365fo search edt  <Edt>        --output json    # for any EDT mappings
 
 ## Scaffolding
 
+Before changing an existing entity, inspect `d365fo get entity <Name> --output json`.
+Alongside the indexed entity header and fields, source-backed reads expose `keys`,
+`isPublic`, `dataManagementEnabled`, `stagingTable`, `methods` and field `allowEdit`.
+`IsMandatory=Yes` and `Mandatory=Yes` both imply `isMandatory`; either `AllowEdit=No`
+or `IsReadOnly=Yes` implies `isReadOnly`. Use `get privilege <Name>` to inspect
+`dataEntityPermissions` alongside the existing `entryPoints`.
+
+Index-only reads return their original payload with a `METADATA_SOURCE_UNAVAILABLE`
+warning. Missing rich properties do not establish that an entity has no keys or
+that a privilege has no entity grants. An enabled bridge failure or malformed XML
+is an error; do not authorize an integration change from incomplete metadata.
+Generic/batch CLI reads and the MCP `get_object_info`, `batch_get_info` and
+`security_info` routes use the same entity/privilege projections.
+
 ```sh
 # Minimal — without --public-entity/--public-collection, PublicEntityName
 # defaults to the literal ENTITY argument and PublicCollectionName to

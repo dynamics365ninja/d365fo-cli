@@ -5,7 +5,7 @@
 
 Every tool the bundled `d365fo-cli-mcp` adapter advertises, and the `d365fo` commands that reach the same handler. Both columns are read from the running code — the command manifest (`d365fo schema --full`) and the adapter's own `tools/list` — so a tool that stops matching a command fails the generator rather than quietly outliving the mapping.
 
-**32 tools · 203 command routes · 21 commands with no MCP route.**
+**32 tools · 206 command routes · 21 commands with no MCP route.**
 
 The adapter is consolidated on purpose: one tool dispatches on a `type` / `objectType` / `mode` / `action` discriminator instead of shipping one tool per object kind. That keeps the schema payload a host injects every turn from growing with the object model — see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md) for what that payload actually measures.
 
@@ -27,7 +27,7 @@ Cross-index analysis via `mode`: integration (OData/DMF readiness of data entiti
 
 ### `batch_get_info`
 
-Fetch up to 10 objects in one call. Each spec is "<kind>:<name>" (kinds: class, table, edt, enum, form, menu-item, query, view, entity, report, service, service-group, role, duty, privilege). One failed lookup never fails the batch.
+Fetch up to 10 objects in one call. Each spec is "<kind>:<name>" (kinds: class, table, edt, enum, form, menu, tile, menu-item, query, view, entity, report, service, service-group, role, duty, privilege). `design` includes form control tr…
 
 | CLI command | Discriminator |
 |---|---|
@@ -156,7 +156,7 @@ Read X++ source from the index. `objectType` (class | table | form, default clas
 
 ### `get_object_info`
 
-Read one object's full metadata by `objectType`: table | class | edt | enum | form | query | view | entity | report | service | service-group | menu-item | business-event | security-policy. For tables, set exactly one of `relations` | `m…
+Read one object's full metadata by `objectType`: table | class | edt | enum | form | query | view | entity | report | service | service-group | menu | tile | privilege | menu-item | business-event | security-policy. `design=true` returns…
 
 | CLI command | Discriminator |
 |---|---|
@@ -168,7 +168,9 @@ Read one object's full metadata by `objectType`: table | class | edt | enum | fo
 | `d365fo get entity` | `objectType=entity` |
 | `d365fo get enum` | `objectType=enum` |
 | `d365fo get form` | `objectType=form` |
+| `d365fo get form` | `objectType=form, design=true` |
 | `d365fo get form` | `objectType=form, detail=brief` |
+| `d365fo get menu` | `objectType=menu` |
 | `d365fo get menu-item` | `objectType=menu-item` |
 | `d365fo get object` | — |
 | `d365fo get query` | `objectType=query` |
@@ -178,6 +180,7 @@ Read one object's full metadata by `objectType`: table | class | edt | enum | fo
 | `d365fo get service-group` | `objectType=service-group` |
 | `d365fo get table` | `objectType=table` |
 | `d365fo get table` | `objectType=table, detail=brief` |
+| `d365fo get tile` | `objectType=tile` |
 | `d365fo get view` | `objectType=view` |
 
 ### `get_workspace_info`

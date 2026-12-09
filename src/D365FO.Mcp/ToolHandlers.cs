@@ -292,12 +292,10 @@ public sealed partial class ToolHandlers
     }
 
     public ToolResult<object> GetQuery(string name)
-    {
-        var q = _repo.GetQuery(name);
-        return q is null
-            ? ToolResult<object>.Fail("QUERY_NOT_FOUND", $"Query '{name}' not found.")
-            : ToolResult<object>.Success(q);
-    }
+        => ObjectLookup.FetchQuery(_repo, name);
+
+    public ToolResult<object> GetObjectMetadata(string kind, string name, bool design = false, bool merged = false)
+        => ObjectLookup.FetchResult(_repo, kind, name, design, merged);
 
     public ToolResult<object> SearchViews(string query, int limit = 50)
     {
@@ -325,7 +323,7 @@ public sealed partial class ToolHandlers
         return e is null
             ? ToolResult<object>.Fail("ENTITY_NOT_FOUND", $"Data entity '{name}' not found.",
                 $"Looked for an AOT name, PublicEntityName or PublicCollectionName equal to '{name}'. For a partial name use search (type=entity, query={name}).")
-            : ToolResult<object>.Success(e);
+            : ObjectLookup.FetchEntity(e);
     }
 
     public ToolResult<object> SearchReports(string query, int limit = 50)
@@ -389,12 +387,7 @@ public sealed partial class ToolHandlers
     }
 
     public ToolResult<object> GetSecurityPrivilege(string name)
-    {
-        var p = _repo.GetSecurityPrivilege(name);
-        return p is null
-            ? ToolResult<object>.Fail("PRIVILEGE_NOT_FOUND", $"Privilege '{name}' not found.")
-            : ToolResult<object>.Success(p);
-    }
+        => ObjectLookup.FetchPrivilege(_repo, name);
 
     /// <summary>
     /// A security name of unknown kind: role, duty or privilege, else the coverage of the
@@ -1799,7 +1792,7 @@ public sealed partial class ToolHandlers
         !string.Equals(D365FoSettings.Resolve("D365FO_FORM_PATTERN_ENFORCE"), "false", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Up to 10 objects per call — parity with upstream <c>batch_get_info</c>.</summary>
-    public ToolResult<object> BatchGetInfo(string[]? objects)
+    public ToolResult<object> BatchGetInfo(string[]? objects, bool design = false, bool merged = false)
     {
         if (objects is null || objects.Length == 0)
             return ToolResult<object>.Fail("BAD_INPUT", "objects is required: array of \"<kind>:<name>\" specs.");
@@ -1818,15 +1811,16 @@ public sealed partial class ToolHandlers
             }
             var kind = spec[..idx].Trim();
             var name = spec[(idx + 1)..].Trim();
-            var (data, code, message) = ObjectLookup.Fetch(_repo, kind, name);
-            if (data is null)
+            var normalized = ObjectLookup.NormalizeKind(kind);
+            var result = ObjectLookup.FetchResult(_repo, kind, name, design && normalized == "form", merged && normalized == "menu");
+            if (!result.Ok)
             {
-                items.Add(new { spec, kind, name, ok = false, error = new { code, message } });
+                items.Add(new { spec, kind, name, ok = false, error = result.Error });
             }
             else
             {
                 found++;
-                items.Add(new { spec, kind, name, ok = true, data });
+                items.Add(new { spec, kind, name, ok = true, data = result.Data, warnings = result.Warnings });
             }
         }
         return ToolResult<object>.Success(new { requested = objects.Length, found, items });
