@@ -2,6 +2,8 @@
 // MIT
 // </copyright>
 
+#nullable disable
+
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -99,8 +101,9 @@ namespace D365FO.Bridge
                 if (v == null) continue;
 
                 var json = Serialize(v, depth + 1, visited);
-                // Drop empty arrays to keep the envelope lean.
-                if (json is JsonArray a && a.Count == 0) continue;
+                // Empty enum values distinguish a known empty enum from a provider shape we could not read.
+                if (json is JsonArray a && a.Count == 0
+                    && !string.Equals(prop.Name, "EnumValues", StringComparison.Ordinal)) continue;
                 obj[prop.Name] = json;
             }
 

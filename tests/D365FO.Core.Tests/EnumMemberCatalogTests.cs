@@ -98,6 +98,40 @@ public sealed class EnumMemberCatalogTests : IDisposable
     }
 
     [Fact]
+    public void Incomplete_enum_values_leave_members_unverified()
+    {
+        UseBridge(_ => new JsonObject
+        {
+            ["ok"] = true,
+            ["data"] = new JsonObject
+            {
+                ["Name"] = "NoYes",
+                ["EnumValues"] = new JsonArray(
+                    new JsonObject { ["Value"] = "0" },
+                    new JsonObject { ["Name"] = "Yes", ["Value"] = "1" }),
+            },
+        });
+
+        var result = ReferenceResolver.Resolve("if (NoYes::No) return;", _repo);
+
+        Assert.Contains(result.Violations, v =>
+            v.Kind == "unverified-enum-member" && v.Identifier == "NoYes::No");
+        Assert.DoesNotContain(result.Violations, v =>
+            v.Kind == "unknown-enum-member" && v.Identifier == "NoYes::No");
+    }
+
+    [Fact]
+    public void Timezone_members_are_checked_against_the_provider_catalog()
+    {
+        UseProvider(new() { ["Timezone"] = ["UTC"] });
+
+        var result = ReferenceResolver.Resolve("if (Timezone::NotAValue) return;", _repo);
+
+        Assert.Contains(result.Violations, v =>
+            v.Kind == "unknown-enum-member" && v.Identifier == "Timezone::NotAValue");
+    }
+
+    [Fact]
     public void Enum_absent_from_provider_yields_null()
     {
         UseProvider(new());

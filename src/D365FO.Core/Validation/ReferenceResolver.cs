@@ -166,7 +166,7 @@ public static partial class ReferenceResolver
         "xmlattribute", "xmlreader", "xmlwriter", "textio", "commaio", "asciiio",
         "connection", "userconnection", "statement", "resultset", "sqlsystem",
         "sqldatadictionary", "sqlstatementexecutepermission", "executepermission",
-        "fileiopermission", "runaspermission", "datetimeutil", "timezone", "random",
+        "fileiopermission", "runaspermission", "datetimeutil", "random",
         "runbase", "image", "clrinterop", "clrobject", "thread", "webrequest",
         "webresponse", "gc", "session", "infolog", "debug", "global",
         // Controls, query/reflection classes and event-handler arguments absent from the
@@ -189,7 +189,7 @@ public static partial class ReferenceResolver
         "dateday", "datemonth", "dateyear", "statementtype", "concurrencymodel",
         "isolationlevel", "utilelementtype", "tablegroup", "accessright", "accesstype",
         "sortorder", "joinmode", "menuitemtype", "messageseverity", "openmode", "units",
-        "rangestatus", "dialogbutton",
+        "rangestatus", "dialogbutton", "timezone",
     };
 
     /// <summary>

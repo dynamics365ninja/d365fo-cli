@@ -107,12 +107,19 @@ internal sealed class EnumMemberCatalog : IDisposable
             || data["EnumValues"] is not JsonArray values)
             return null;
 
-        return values
-            .OfType<JsonObject>()
-            .Select(value => (string?)value["Name"])
-            .Where(name => !string.IsNullOrWhiteSpace(name))
-            .Select(name => name!)
-            .ToArray();
+        var names = new List<string>(values.Count);
+        foreach (var value in values)
+        {
+            if (value is not JsonObject item
+                || item["Name"] is not JsonValue nameValue
+                || !nameValue.TryGetValue<string>(out var name)
+                || string.IsNullOrWhiteSpace(name))
+                return null;
+
+            names.Add(name);
+        }
+
+        return names;
     }
 
     private IReadOnlyList<string>? Unavailable()

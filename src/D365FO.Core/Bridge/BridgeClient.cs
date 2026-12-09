@@ -426,13 +426,20 @@ public sealed class BridgeClient : IDisposable
         }
         finally
         {
-            if (!options.UseInProcessStreams)
+            try
             {
-                writer?.Dispose();
-                reader?.Dispose();
+                if (!options.UseInProcessStreams)
+                {
+                    try { writer?.Dispose(); }
+                    catch (IOException) { }
+                    try { reader?.Dispose(); }
+                    catch (IOException) { }
+                }
             }
-
-            process?.Dispose();
+            finally
+            {
+                process?.Dispose();
+            }
         }
     }
 }
