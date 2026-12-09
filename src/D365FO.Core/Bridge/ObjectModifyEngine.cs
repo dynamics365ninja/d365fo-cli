@@ -107,6 +107,9 @@ public static partial class ObjectModifyEngine
         /// <summary>Set a property (AllowEdit, Mandatory, HelpText, …) on one field of a table.</summary>
         SetFieldProperty,
 
+        /// <summary>Set a property (Validate, RelatedTableCardinality, Cardinality, …) on one relation of a table.</summary>
+        SetRelationProperty,
+
         /// <summary>Add a datasource to a form.</summary>
         AddDataSource,
 
@@ -242,6 +245,33 @@ public static partial class ObjectModifyEngine
 
         /// <summary>Field on <see cref="RelatedTable"/> the relation constrains to. Defaults to <see cref="Member"/>.</summary>
         public string? RelatedField { get; init; }
+
+        /// <summary>
+        /// <see cref="Operation.AddRelation"/>: fixed-value constraints on this table's fields,
+        /// each <c>Field=Value</c>. The value is an integer, or <c>Enum::Value</c>.
+        /// </summary>
+        public IReadOnlyList<string>? FixedConstraints { get; init; }
+
+        /// <summary>
+        /// <see cref="Operation.AddRelation"/>: fixed-value constraints on the related table's fields,
+        /// each <c>RelatedField=Value</c> (<c>ModuleType=MarkupModuleType::Vend</c>).
+        /// </summary>
+        public IReadOnlyList<string>? RelatedFixedConstraints { get; init; }
+
+        /// <summary><see cref="Operation.AddRelation"/>: Cardinality. ZeroMore when not given.</summary>
+        public string? Cardinality { get; init; }
+
+        /// <summary>
+        /// <see cref="Operation.AddRelation"/>: RelatedTableCardinality. When not given: ExactlyOne
+        /// for a mandatory field, or a field not on this table's file; ZeroOne for an optional one.
+        /// </summary>
+        public string? RelatedCardinality { get; init; }
+
+        /// <summary><see cref="Operation.AddRelation"/>: RelationshipType. Association when not given.</summary>
+        public string? RelationshipType { get; init; }
+
+        /// <summary><see cref="Operation.AddRelation"/>: write <c>Validate</c> No, so the relation gives a lookup but does not reject values.</summary>
+        public bool NoValidate { get; init; }
 
         /// <summary>Cascade | Restricted | CascadeRestricted | None, for <see cref="Operation.AddDeleteAction"/>.</summary>
         public string? DeleteAction { get; init; }
@@ -845,6 +875,11 @@ public static partial class ObjectModifyEngine
                     "The property name is required for `modify field-property` (AllowEdit, AllowEditOnCreate, Mandatory, HelpText, …)."),
             Operation.SetFieldProperty when request.Value is null =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify field-property`."),
+            Operation.SetRelationProperty when string.IsNullOrWhiteSpace(request.Property) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "The property name is required for `modify relation-property` (Validate, RelatedTableCardinality, Cardinality, RelationshipType, …)."),
+            Operation.SetRelationProperty when request.Value is null =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify relation-property`."),
             Operation.SetControlProperty when kind != "form" =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify control-property` applies to forms, not {kind}."),
             Operation.SetControlProperty when string.IsNullOrWhiteSpace(request.Property) =>
@@ -907,7 +942,7 @@ public static partial class ObjectModifyEngine
         Operation.AddIndex, Operation.AddRelation, Operation.AddFieldGroup, Operation.AddDeleteAction,
         Operation.RemoveField, Operation.RemoveIndex, Operation.RemoveRelation,
         Operation.RemoveFieldGroup, Operation.RemoveDeleteAction, Operation.RenameField,
-        Operation.SetFieldProperty,
+        Operation.SetFieldProperty, Operation.SetRelationProperty,
     };
 
     /// <summary>The four delete actions the platform defines. Anything else is a typo.</summary>
@@ -982,6 +1017,7 @@ public static partial class ObjectModifyEngine
         Operation.AddEntryPoint => "add-entry-point",
         Operation.RemoveEntryPoint => "remove-entry-point",
         Operation.SetFieldProperty => "field-property",
+        Operation.SetRelationProperty => "relation-property",
         Operation.AddDataSource => "add-data-source",
         Operation.SetControlProperty => "control-property",
         Operation.AddEntityMethodGrant => "add-entity-method-grant",
@@ -1257,6 +1293,7 @@ public static partial class ObjectModifyEngine
             Operation.AddDeleteAction => AddDeleteAction(doc, request),
             Operation.RenameField => RenameField(doc, request),
             Operation.SetFieldProperty => SetFieldProperty(doc, request, target),
+            Operation.SetRelationProperty => SetRelationProperty(doc, request, target),
             Operation.RemoveControl => RemoveControl(doc, request),
             Operation.AddQueryRange => AddQueryRange(doc, request),
             Operation.RemoveQueryRange => RemoveQueryRange(doc, request),
@@ -1410,21 +1447,69 @@ public static partial class ObjectModifyEngine
                 $"Relation '{request.Member}' already exists on {request.ObjectName}."));
         }
 
+        // The values are checked against the AxTableRelation contract, so a typo such as
+        // "ZeroToOne" is refused instead of written as a value the reader rejects.
+        var contract = MetadataContracts.Find("AxTableRelation");
+        var (cardinality, cFail) = ContractValue(contract, "AxTableRelation", "Cardinality", request.Cardinality ?? "ZeroMore", "--cardinality");
+        if (cFail is not null) return (null, cFail);
+        var (relationshipType, rFail) = ContractValue(contract, "AxTableRelation", "RelationshipType", request.RelationshipType ?? "Association", "--relationship-type");
+        if (rFail is not null) return (null, rFail);
+
+        // Visual Studio's own relations on an optional field say ZeroOne: a record need not
+        // point at a related record. ExactlyOne is kept where the field is mandatory, or not in
+        // this file (a base table's field, related from an extension), as before.
+        string relatedCardinality;
+        if (request.RelatedCardinality is not null)
+        {
+            var (rc, rcFail) = ContractValue(contract, "AxTableRelation", "RelatedTableCardinality", request.RelatedCardinality, "--related-cardinality");
+            if (rcFail is not null) return (null, rcFail);
+            relatedCardinality = rc!;
+        }
+        else
+        {
+            var field = root.Elements().FirstOrDefault(e => e.Name.LocalName == "Fields")?.Elements().FirstOrDefault(e =>
+                string.Equals(LocalValue(e, "Name"), request.Member, StringComparison.OrdinalIgnoreCase));
+            relatedCardinality = field is not null && !string.Equals(LocalValue(field, "Mandatory"), "Yes", StringComparison.OrdinalIgnoreCase)
+                ? "ZeroOne"
+                : "ExactlyOne";
+        }
+
         // The constraint's concrete i:type is mandatory: AxTableRelationConstraint is abstract
         // and the metadata reader throws on it, the same way an untyped AxTableField does.
         var relatedField = string.IsNullOrWhiteSpace(request.RelatedField) ? request.Member : request.RelatedField!;
+        var constraints = new XElement(ns + "Constraints",
+            new XElement(ns + "AxTableRelationConstraint",
+                new XAttribute(xsi + "type", "AxTableRelationConstraintField"),
+                new XElement(ns + "Name", request.Member),
+                new XElement(ns + "Field", request.Member),
+                new XElement(ns + "RelatedField", relatedField)));
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { request.Member };
+
+        var fixedFields = new List<object>();
+        foreach (var (raw, related) in (request.FixedConstraints ?? []).Select(f => (f, false))
+                     .Concat((request.RelatedFixedConstraints ?? []).Select(f => (f, true))))
+        {
+            var option = related ? "--related-fixed" : "--fixed";
+            var (name, valueElement, fail) = FixedConstraint(raw, option, ns);
+            if (fail is not null) return (null, fail);
+            var constraintName = names.Add(name!) ? name! : name + (related ? "_Related" : "_Fixed");
+            names.Add(constraintName);
+            constraints.Add(new XElement(ns + "AxTableRelationConstraint",
+                new XAttribute(xsi + "type", related ? "AxTableRelationConstraintRelatedFixed" : "AxTableRelationConstraintFixed"),
+                new XElement(ns + "Name", constraintName),
+                new XElement(ns + (related ? "RelatedField" : "Field"), name),
+                valueElement));
+            fixedFields.Add(new { kind = related ? "relatedFixed" : "fixed", field = name, value = valueElement!.Value });
+        }
+
         var relation = new XElement(ns + "AxTableRelation",
             new XElement(ns + "Name", request.Member),
-            new XElement(ns + "Cardinality", "ZeroMore"),
+            new XElement(ns + "Cardinality", cardinality!),
             new XElement(ns + "RelatedTable", request.RelatedTable!),
-            new XElement(ns + "RelatedTableCardinality", "ExactlyOne"),
-            new XElement(ns + "RelationshipType", "Association"),
-            new XElement(ns + "Constraints",
-                new XElement(ns + "AxTableRelationConstraint",
-                    new XAttribute(xsi + "type", "AxTableRelationConstraintField"),
-                    new XElement(ns + "Name", request.Member),
-                    new XElement(ns + "Field", request.Member),
-                    new XElement(ns + "RelatedField", relatedField))));
+            new XElement(ns + "RelatedTableCardinality", relatedCardinality),
+            new XElement(ns + "RelationshipType", relationshipType!));
+        if (request.NoValidate) relation.Add(new XElement(ns + "Validate", "No"));
+        relation.Add(constraints);
 
         if (root.Attributes().All(a => a.Value != xsi.NamespaceName))
             root.SetAttributeValue(XNamespace.Xmlns + "i", xsi.NamespaceName);
@@ -1436,7 +1521,116 @@ public static partial class ObjectModifyEngine
             relatedTable = request.RelatedTable,
             field = request.Member,
             relatedField,
+            cardinality,
+            relatedTableCardinality = relatedCardinality,
+            relationshipType,
+            validate = request.NoValidate ? "No" : "Yes",
+            fixedConstraints = fixedFields,
         }, null);
+    }
+
+    /// <summary>
+    /// One <c>--fixed</c> / <c>--related-fixed</c> value, <c>Field=Value</c>: the field, and the
+    /// value element Visual Studio writes, <c>Value</c> for an integer or <c>ValueStr</c> for
+    /// <c>Enum::Value</c>.
+    /// </summary>
+    private static (string? Field, XElement? Value, ToolResult<object>? Failure) FixedConstraint(string raw, string option, XNamespace ns)
+    {
+        var eq = raw.IndexOf('=');
+        var field = eq > 0 ? raw[..eq].Trim() : string.Empty;
+        var value = eq > 0 ? raw[(eq + 1)..].Trim() : string.Empty;
+        if (field.Length == 0 || value.Length == 0)
+        {
+            return (null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"{option} '{raw}' is not <FIELD>=<VALUE>.",
+                $"For example {option} ModuleType=MarkupModuleType::Vend, or {option} ModuleType=2."));
+        }
+        if (int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _))
+            return (field, new XElement(ns + "Value", value), null);
+        var sep = value.IndexOf("::", StringComparison.Ordinal);
+        if (sep > 0 && sep < value.Length - 2)
+            return (field, new XElement(ns + "ValueStr", value), null);
+        return (null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+            $"{option} '{raw}': the value '{value}' is neither an integer nor <Enum>::<Value>.",
+            $"Name the enum too, as Visual Studio writes it: {option} {field}=<Enum>::{value}."));
+    }
+
+    /// <summary>
+    /// A property name and value checked against <paramref name="contract"/>: the property must be
+    /// a member, and an enum-typed value one of the enum's values (NoYes also takes true/false).
+    /// Returns the value in the contract's spelling.
+    /// </summary>
+    private static (string? Value, ToolResult<object>? Failure) ContractValue(
+        MetadataContract? contract, string axType, string property, string value, string what)
+    {
+        value = value.Trim();
+        if (contract?.EnumFor(property) is { } enumName && MetadataContracts.EnumValues(enumName) is { Count: > 0 } allowed)
+        {
+            if (enumName == "NoYes" && bool.TryParse(value, out var flag)) value = flag ? "Yes" : "No";
+            var match = allowed.FirstOrDefault(v => string.Equals(v, value, StringComparison.OrdinalIgnoreCase));
+            if (match is null)
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"{what} '{value}' is not a value of {enumName}, which {axType}.{property} takes.",
+                    $"Use one of: {string.Join(", ", allowed)}."));
+            }
+            return (match, null);
+        }
+        return (value, null);
+    }
+
+    /// <summary>
+    /// Set one property of one table relation (Validate, RelatedTableCardinality, Cardinality,
+    /// RelationshipType, …), checked against the <c>AxTableRelation</c> contract like
+    /// <see cref="SetFieldProperty"/>.
+    /// </summary>
+    private static (object?, ToolResult<object>?) SetRelationProperty(XDocument doc, ModifyRequest request, WriteTarget target)
+    {
+        var root = doc.Root!;
+        var ns = root.Name.Namespace;
+        var relation = root.Elements().FirstOrDefault(e => e.Name.LocalName == "Relations")?.Elements().FirstOrDefault(e =>
+            string.Equals(LocalValue(e, "Name"), request.Member, StringComparison.OrdinalIgnoreCase));
+        if (relation is null)
+        {
+            return (null, target.IsExtension
+                ? ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"Relation '{request.Member}' is not one the extension '{target.Name}' adds, and a relation of " +
+                    $"{request.ObjectName}'s own model cannot be changed from here.",
+                    "Only relations an extension adds can be changed through it.")
+                : ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"{request.ObjectName} has no relation named '{request.Member}'.",
+                    $"See its relations with `d365fo get table {request.ObjectName}`."));
+        }
+
+        var contract = MetadataContracts.Find("AxTableRelation");
+        var property = request.Property!.Trim();
+        if (contract is not null)
+        {
+            var canonical = contract.Members.FirstOrDefault(m => string.Equals(m, property, StringComparison.OrdinalIgnoreCase));
+            if (canonical is null)
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"AxTableRelation has no property '{property}'.",
+                    $"Settable on a relation: {string.Join(", ", contract.Members.Where(m => m is not "Name" and not "Constraints"))}."));
+            }
+            property = canonical;
+        }
+        if (property is "Name" or "Constraints")
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"A relation's {property} is not a property to overwrite.",
+                $"Remove the relation and add it again: `d365fo modify remove-relation {request.ObjectName} {request.Member}`, " +
+                $"then `d365fo modify add-relation`."));
+        }
+
+        var (value, fail) = ContractValue(contract, "AxTableRelation", property, request.Value!, "--value");
+        if (fail is not null) return (null, fail);
+
+        var existing = relation.Elements().FirstOrDefault(e => e.Name.LocalName == property);
+        var oldValue = existing?.Value;
+        if (existing is not null) existing.SetValue(value!);
+        else relation.Add(new XElement(ns + property, value));
+        return (new { relation = LocalValue(relation, "Name"), property, oldValue, newValue = value }, null);
     }
 
     /// <summary>The groups every table has, whether or not its file spells them out.</summary>
@@ -2906,6 +3100,7 @@ public static partial class ObjectModifyEngine
         Operation.AddEnumValue => $"modify add-enum-value {request.ObjectName} {request.Member}",
         Operation.AddControl => $"modify add-control {request.ObjectName} {request.Member}",
         Operation.SetFieldProperty => $"modify field-property {request.ObjectName} {request.Member} {request.Property}",
+        Operation.SetRelationProperty => $"modify relation-property {request.ObjectName} {request.Member} {request.Property}",
         Operation.AddDataSource => $"modify add-data-source {request.ObjectName} {request.Member}",
         Operation.SetControlProperty => $"modify control-property {request.ObjectName} {request.Member} {request.Property}",
         _ => $"modify {kind} {request.ObjectName}",
