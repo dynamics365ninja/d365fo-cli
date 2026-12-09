@@ -882,6 +882,9 @@ public static class ToolCatalog
             "(default) | Tile | MenuReference, `target` the object it opens (defaults to `member`), `menuItemType` " +
             "Display | Action | Output, `parent` a submenu anywhere in the menu, `after` a sibling, `label` for a submenu. " +
             "Another model's menu takes a menu extension instead (generate_object objectType=extension)\n" +
+            "• move-control — move control `member` of form `name` after `after` / before `before` a sibling, or into " +
+            "container `parent` (Design for the root). POSITION: add-control, add-field and add-field-group also take " +
+            "`after` or `before` (for an existing group: a field of the group; for a new group: another group)\n" +
             "BATCHING: `operations: [{operation, member, …}]` applies several edits to the SAME object in one " +
             "read-edit-write — one bridge round trip, one journal entry, and no intermediate state published " +
             "(a table is never briefly on disk carrying a field no index covers). Steps inherit `kind`, `name` " +
@@ -908,7 +911,7 @@ public static class ToolCatalog
                    ("alternateKey", "boolean", false), ("newName", "string", false),
                    ("dataSourceName", "string", false), ("rangeValue", "string", false),
                    ("entryPointType", "string", false), ("access", "string", false),
-                   ("target", "string", false), ("menuItemType", "string", false), ("after", "string", false),
+                   ("target", "string", false), ("menuItemType", "string", false), ("after", "string", false), ("before", "string", false),
                    ("dataEntity", "string", false), ("entityAccess", "string", false),
                    ("properties", "object", false),
                    ("operations", "object-array", false),
@@ -1315,6 +1318,7 @@ public static class ToolCatalog
             MenuTarget = StrOrNull(p, "target"),
             MenuItemType = StrOrNull(p, "menuItemType"),
             After = StrOrNull(p, "after"),
+            Before = StrOrNull(p, "before"),
             Access = StrOrNull(p, "access") ?? StrOrNull(p, "entityAccess"),
             DataEntity = StrOrNull(p, "dataEntity"),
             Properties = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("properties", out var props)

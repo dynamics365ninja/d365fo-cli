@@ -119,6 +119,9 @@ public static partial class ObjectModifyEngine
         /// <summary>Add a submenu, menu item, tile or menu reference to a menu of a custom model.</summary>
         AddMenuElement,
 
+        /// <summary>Move a control of a form to another place: after or before a sibling, or into another container.</summary>
+        MoveControl,
+
         /// <summary>Remove a data entity method grant from a security privilege.</summary>
         RemoveEntityMethodGrant,
     }
@@ -285,8 +288,17 @@ public static partial class ObjectModifyEngine
         /// <summary><see cref="Operation.AddMenuElement"/>: Display (default), Action or Output.</summary>
         public string? MenuItemType { get; init; }
 
-        /// <summary><see cref="Operation.AddMenuElement"/>: the element the new one follows in its container. Appended when not given.</summary>
+        /// <summary>
+        /// The element the new (or moved) one follows in its container: a control for
+        /// <see cref="Operation.AddControl"/> and <see cref="Operation.MoveControl"/>, a field for
+        /// <see cref="Operation.AddField"/>, a field of the group or another group for
+        /// <see cref="Operation.AddFieldGroup"/>, an element for <see cref="Operation.AddMenuElement"/>.
+        /// Appended when neither this nor <see cref="Before"/> is given.
+        /// </summary>
         public string? After { get; init; }
+
+        /// <summary>The element the new (or moved) one goes in front of. See <see cref="After"/>.</summary>
+        public string? Before { get; init; }
 
         /// <summary>Access level granted to an entry point: Read | Update | Create | Correct | Delete | Invoke.</summary>
         public string? Access { get; init; }
@@ -776,6 +788,21 @@ public static partial class ObjectModifyEngine
 
         return request.Operation switch
         {
+            _ when !string.IsNullOrWhiteSpace(request.After) && !string.IsNullOrWhiteSpace(request.Before) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "Give --after or --before, not both."),
+            _ when (!string.IsNullOrWhiteSpace(request.After) || !string.IsNullOrWhiteSpace(request.Before))
+                   && !Positioned.Contains(request.Operation) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"`modify {CommandNameFor(request.Operation)}` does not take --after or --before.",
+                    "They apply to add-control, move-control, add-field, add-field-group and add-menu-element."),
+            Operation.MoveControl when kind != "form" =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify move-control` applies to forms, not {kind}."),
+            Operation.MoveControl when string.IsNullOrWhiteSpace(request.After) && string.IsNullOrWhiteSpace(request.Before)
+                                       && string.IsNullOrWhiteSpace(request.Parent) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "`modify move-control` needs --after, --before or --parent: where the control goes."),
+            Operation.AddMenuElement when !string.IsNullOrWhiteSpace(request.Before) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "`modify add-menu-element` takes --after, not --before."),
             not Operation.AddControl when request.Properties is { Count: > 0 } =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     $"`properties` only applies to add-control, not {CommandNameFor(request.Operation)}.",
@@ -919,6 +946,12 @@ public static partial class ObjectModifyEngine
         };
     }
 
+    /// <summary>Operations that take <see cref="ModifyRequest.After"/> or <see cref="ModifyRequest.Before"/>.</summary>
+    private static readonly IReadOnlySet<Operation> Positioned = new HashSet<Operation>
+    {
+        Operation.AddControl, Operation.MoveControl, Operation.AddField, Operation.AddFieldGroup, Operation.AddMenuElement,
+    };
+
     /// <summary>Operations that only make sense on an <c>AxQuery</c>.</summary>
     private static readonly IReadOnlySet<Operation> QueryOnly = new HashSet<Operation>
     {
@@ -1017,6 +1050,7 @@ public static partial class ObjectModifyEngine
         Operation.SetControlProperty => "control-property",
         Operation.AddEntityMethodGrant => "add-entity-method-grant",
         Operation.AddMenuElement => "add-menu-element",
+        Operation.MoveControl => "move-control",
         Operation.RemoveEntityMethodGrant => "remove-entity-method-grant",
         _ => op.ToString(),
     };
@@ -1296,6 +1330,7 @@ public static partial class ObjectModifyEngine
             Operation.RemoveEntryPoint => RemoveEntryPoint(doc, request),
             Operation.AddEntityMethodGrant => AddEntityMethodGrant(doc, request, repo, warnings),
             Operation.AddMenuElement => AddMenuElement(doc, request, target),
+            Operation.MoveControl => MoveControl(doc, request, target),
             Operation.RemoveEntityMethodGrant => RemoveEntityMethodGrant(doc, request),
             Operation.RemoveFieldGroup => RemoveFieldGroup(doc, request),
             _ when Removals.TryGetValue(request.Operation, out var shape) => RemoveMember(doc, request, shape),
@@ -1496,7 +1531,15 @@ public static partial class ObjectModifyEngine
                 return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
                     $"Field group '{request.Member}' already exists on {request.ObjectName} and holds every field given."));
             }
-            members.Add(missing.Select(f => GroupField(ns, f)));
+            // Placed one after another at the anchor, in the order given.
+            XElement? previous = null;
+            foreach (var f in missing)
+            {
+                var item = GroupField(ns, f);
+                if (previous is not null) previous.AddAfterSelf(item);
+                else if (Place(members, item, request, $"field group '{request.Member}'", "DataField") is { } misplaced) return (null, misplaced);
+                previous = item;
+            }
             return (new { fieldGroup = request.Member, added = missing, existed = true }, null);
         }
 
@@ -1508,6 +1551,10 @@ public static partial class ObjectModifyEngine
             if (failure is not null) return (null, failure);
             if (baseGroup is not null)
             {
+                if (!string.IsNullOrWhiteSpace(request.After) || !string.IsNullOrWhiteSpace(request.Before))
+                    return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                        $"'{baseGroup}' is a field group of {request.ObjectName}: an extension appends its fields to it and cannot place them.",
+                        "Leave out --after and --before."));
                 EnsureCollection(root, "FieldGroupExtensions").Add(new XElement(ns + "AxTableFieldGroupExtension",
                     new XElement(ns + "Name", baseGroup),
                     new XElement(ns + "Fields", request.Fields!.Select(f => GroupField(ns, f)))));
@@ -1524,7 +1571,7 @@ public static partial class ObjectModifyEngine
             string.IsNullOrWhiteSpace(request.Label) ? null : new XElement(ns + "Label", request.Label),
             new XElement(ns + "Fields", request.Fields!.Select(f => GroupField(ns, f))));
 
-        groups.Add(group);
+        if (Place(groups, group, request, $"{request.ObjectName} field groups", "Name") is { } groupMisplaced) return (null, groupMisplaced);
         return (new { fieldGroup = request.Member, fields = request.Fields, label = request.Label }, null);
     }
 
@@ -1654,6 +1701,137 @@ public static partial class ObjectModifyEngine
             referencesRewritten = rewritten.Distinct().ToArray(),
             warning = "X++ that names this field by fieldStr()/fieldNum() is NOT rewritten — " +
                       $"check with `d365fo find refs {request.ObjectName}.{request.Member}` before you build.",
+        }, null);
+    }
+
+    /// <summary>
+    /// Put <paramref name="item"/> into <paramref name="collection"/>: after
+    /// <see cref="ModifyRequest.After"/>, before <see cref="ModifyRequest.Before"/>, or at the end.
+    /// Siblings are matched by their <paramref name="nameElement"/> child, case ignored. Null when
+    /// placed; a refusal, with the sibling names, when the anchor is not in the collection.
+    /// </summary>
+    private static ToolResult<object>? Place(XElement collection, XElement item, ModifyRequest request, string what, string nameElement)
+    {
+        var anchorName = !string.IsNullOrWhiteSpace(request.After) ? request.After : request.Before;
+        if (string.IsNullOrWhiteSpace(anchorName))
+        {
+            collection.Add(item);
+            return null;
+        }
+        var siblings = collection.Elements().Where(e => e != item).ToList();
+        var anchor = siblings.FirstOrDefault(e => string.Equals(LocalValue(e, nameElement), anchorName, StringComparison.OrdinalIgnoreCase));
+        if (anchor is null)
+        {
+            var names = siblings.Select(e => LocalValue(e, nameElement)).Where(n => !string.IsNullOrEmpty(n)).ToList();
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"{what} has no '{anchorName}' to put '{request.Member}' {(request.After is null ? "before" : "after")}.",
+                names.Count == 0 ? "It is empty: leave out --after and --before."
+                    : $"It holds: {string.Join(", ", names.Take(40))}{(names.Count > 40 ? ", …" : "")}.");
+        }
+        if (!string.IsNullOrWhiteSpace(request.After)) anchor.AddAfterSelf(item);
+        else anchor.AddBeforeSelf(item);
+        return null;
+    }
+
+    /// <summary>
+    /// <c>PositionType</c> and <c>PreviousSibling</c> for a control a form extension adds under a
+    /// container of the base form. <c>--after</c> names a control of that container (of the base
+    /// form or added by an extension); <c>--before</c> needs the base form's order, and becomes
+    /// <c>Begin</c> in front of the first control or <c>AfterItem</c> the control before it.
+    /// </summary>
+    private static (string? Position, string? Sibling, ToolResult<object>? Failure) ExtensionPosition(
+        ModifyRequest request, XElement extensionRoot, XElement? baseParent, string? parentName, BridgeClient client)
+    {
+        var anchorName = !string.IsNullOrWhiteSpace(request.After) ? request.After : request.Before;
+        if (string.IsNullOrWhiteSpace(anchorName)) return (null, null, null);
+
+        var container = baseParent;
+        if (container is null)
+        {
+            var (baseForm, _, failure) = ReadObjectDocument(client, "form", request.ObjectName);
+            if (failure is not null) return (null, null, failure);
+            container = FormDesignWalker.Child(baseForm!.Root!, "Design");
+        }
+        var baseChildren = (container?.Elements().FirstOrDefault(e => e.Name.LocalName == "Controls")?.Elements() ?? [])
+            .Select(e => LocalValue(e, "Name")).Where(n => !string.IsNullOrEmpty(n)).Select(n => n!).ToList();
+        var added = extensionRoot.Descendants().Where(e => e.Name.LocalName == "AxFormExtensionControl"
+                && string.Equals(LocalValue(e, "Parent"), parentName, StringComparison.OrdinalIgnoreCase))
+            .Select(e => e.Elements().FirstOrDefault(c => c.Name.LocalName == "FormControl") is { } c ? LocalValue(c, "Name") : null)
+            .Where(n => !string.IsNullOrEmpty(n)).Select(n => n!).ToList();
+
+        var baseIndex = baseChildren.FindIndex(n => string.Equals(n, anchorName, StringComparison.OrdinalIgnoreCase));
+        var addedName = added.FirstOrDefault(n => string.Equals(n, anchorName, StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(request.After))
+        {
+            if (baseIndex >= 0) return ("AfterItem", baseChildren[baseIndex], null);
+            if (addedName is not null) return ("AfterItem", addedName, null);
+        }
+        else if (baseIndex >= 0)
+        {
+            return baseIndex == 0 ? ("Begin", null, null) : ("AfterItem", baseChildren[baseIndex - 1], null);
+        }
+
+        var known = baseChildren.Concat(added).ToList();
+        return (null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+            $"'{parentName ?? "Design"}' has no control '{anchorName}' to put '{request.Member}' {(request.After is null ? "before" : "after")}"
+            + (request.Before is not null && addedName is not null ? " (--before takes a control of the base form; use --after)" : "") + ".",
+            known.Count == 0 ? "Leave out --after and --before." : $"It holds: {string.Join(", ", known.Take(40))}."));
+    }
+
+    /// <summary>
+    /// Move a control of a form within its container (<c>--after</c>/<c>--before</c>) or into another
+    /// container (<c>--parent</c>, at its end unless placed). Not in a form extension: there it is a
+    /// change to the base form's layout, which an extension writes differently.
+    /// </summary>
+    private static (object?, ToolResult<object>?) MoveControl(XDocument doc, ModifyRequest request, WriteTarget target)
+    {
+        if (target.IsExtension)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"Form '{request.ObjectName}' is not in a custom model, so its controls cannot be moved here.",
+                "A control your extension added can be removed with `modify remove-control` and added again with --after or --before."));
+        }
+        var root = doc.Root!;
+        var design = FormDesignWalker.Child(root, "Design") ?? root;
+        var control = FindFormControl(design, request.Member);
+        if (control is null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.ControlNotFound,
+                $"Control '{request.Member}' was not found on {request.ObjectName}.",
+                $"See the control tree with `d365fo get form {request.ObjectName}`."));
+        }
+        var from = control.Parent!.Parent!;
+        var fromName = from == design ? "Design" : LocalValue(from, "Name");
+
+        XElement destination = from;
+        if (!string.IsNullOrWhiteSpace(request.Parent))
+        {
+            var named = string.Equals(request.Parent, "Design", StringComparison.OrdinalIgnoreCase) ? design : FindFormControl(design, request.Parent);
+            if (named is null)
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.ControlNotFound,
+                    $"Container control '{request.Parent}' was not found on {request.ObjectName}."));
+            if (named == control || control.Descendants().Contains(named))
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"'{request.Member}' cannot go into '{request.Parent}': that is the control itself or one of its children."));
+            destination = named;
+        }
+        var toName = destination == design ? "Design" : LocalValue(destination, "Name");
+        if (destination != from && HasNamed(EnsureCollection(destination, "Controls"), "Name", request.Member))
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                $"'{toName}' already has a control named '{request.Member}'."));
+
+        var collection = EnsureCollection(destination, "Controls");
+        collection.Attribute(FormControlFactory.Xsi + "nil")?.Remove();
+        control.Remove();
+        if (Place(collection, control, request, $"'{toName}'", "Name") is { } misplaced) return (null, misplaced);
+
+        return (new
+        {
+            control = request.Member,
+            from = fromName,
+            to = toName,
+            after = string.IsNullOrWhiteSpace(request.After) ? null : request.After,
+            before = string.IsNullOrWhiteSpace(request.Before) ? null : request.Before,
         }, null);
     }
 
@@ -2408,7 +2586,7 @@ public static partial class ObjectModifyEngine
         if (root.Attributes().All(a => a.Value != xsi.NamespaceName))
             root.SetAttributeValue(XNamespace.Xmlns + "i", xsi.NamespaceName);
 
-        fields.Add(field);
+        if (Place(fields, field, request, $"{request.ObjectName} fields", "Name") is { } misplaced) return (null, misplaced);
         return (new
         {
             field = request.Member,
@@ -2517,7 +2695,7 @@ public static partial class ObjectModifyEngine
         if (root.Attributes().All(a => a.Value != xsi.NamespaceName))
             root.SetAttributeValue(XNamespace.Xmlns + "i", xsi.NamespaceName);
 
-        fields.Add(field);
+        if (Place(fields, field, request, $"{request.ObjectName} fields", "Name") is { } misplaced) return (null, misplaced);
 
         // DMF matches staging columns to entity fields by name, so a field the staging table
         // lacks is silently not imported or exported.
@@ -2831,15 +3009,19 @@ public static partial class ObjectModifyEngine
         {
             // A direct extension addition refers to its parent in the base form by name.
             // The wrapper has its own identity, independent of the form control's name.
+            var (position, sibling, positionFailure) = ExtensionPosition(request, root, parent, parentName, client);
+            if (positionFailure is not null) return (null, positionFailure);
             control.Name = "FormControl";
             controls.Add(new XElement("AxFormExtensionControl",
                 new XElement("Name", "FormExtensionControl" + Guid.NewGuid().ToString("N")[..12]),
                 control,
-                parentName is null ? null : new XElement("Parent", parentName)));
+                parentName is null ? null : new XElement("Parent", parentName),
+                position is null ? null : new XElement("PositionType", position),
+                sibling is null ? null : new XElement("PreviousSibling", sibling)));
         }
-        else
+        else if (Place(controls, control, request, $"'{parentName ?? "Design"}'", "Name") is { } misplaced)
         {
-            controls.Add(control);
+            return (null, misplaced);
         }
 
         return (new
@@ -3068,6 +3250,7 @@ public static partial class ObjectModifyEngine
         Operation.AddDataSource => $"modify add-data-source {request.ObjectName} {request.Member}",
         Operation.SetControlProperty => $"modify control-property {request.ObjectName} {request.Member} {request.Property}",
         Operation.AddMenuElement => $"modify add-menu-element {request.ObjectName} {request.Member}",
+        Operation.MoveControl => $"modify move-control {request.ObjectName} {request.Member}",
         _ => $"modify {kind} {request.ObjectName}",
     };
 

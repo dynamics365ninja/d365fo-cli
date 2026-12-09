@@ -1344,6 +1344,178 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("Main", written.Root!.Element("TableGroup")!.Value);
     }
 
+    // ---- --after / --before and move-control ------------------------------------------
+
+    private const string GridFormXml =
+        "<AxForm xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicleList</Name><Design><Controls>" +
+        "<AxFormControl i:type=\"AxFormGridControl\"><Name>Grid</Name><Type>Grid</Type><Controls>" +
+        "<AxFormControl i:type=\"AxFormStringControl\"><Name>Grid_A</Name><Type>String</Type></AxFormControl>" +
+        "<AxFormControl i:type=\"AxFormStringControl\"><Name>Grid_B</Name><Type>String</Type></AxFormControl>" +
+        "<AxFormControl i:type=\"AxFormStringControl\"><Name>Grid_C</Name><Type>String</Type></AxFormControl>" +
+        "</Controls></AxFormControl></Controls></Design></AxForm>";
+
+    private const string GroupTableXml =
+        "<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicle</Name>" +
+        "<FieldGroups>" +
+        "<AxTableFieldGroup><Name>Overview</Name><Fields>" +
+        "<AxTableFieldGroupField><DataField>VIN</DataField></AxTableFieldGroupField>" +
+        "<AxTableFieldGroupField><DataField>Make</DataField></AxTableFieldGroupField>" +
+        "</Fields></AxTableFieldGroup>" +
+        "<AxTableFieldGroup><Name>Details</Name><Fields /></AxTableFieldGroup>" +
+        "</FieldGroups>" +
+        "<Fields><AxTableField i:type=\"AxTableFieldString\"><Name>VIN</Name></AxTableField>" +
+        "<AxTableField i:type=\"AxTableFieldString\"><Name>Make</Name></AxTableField></Fields></AxTable>";
+
+    private (ToolResult<object> Result, BridgeCapture Capture) Positioned(
+        string xml, ObjectModifyEngine.ModifyRequest request, string? baseFormXml = null)
+    {
+        var capture = new BridgeCapture(xml) { BaseFormXml = baseFormXml };
+        using var harness = FakeBridge.Create(capture.Respond);
+        return (ObjectModifyEngine.ModifyCore(request, _repo, harness.Client, _journalDb), capture);
+    }
+
+    private static string[] Names(BridgeCapture capture, string containerName, string collection = "Controls", string nameElement = "Name")
+    {
+        var root = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!;
+        var container = containerName == "Design"
+            ? root.Elements().First(e => e.Name.LocalName == "Design")
+            : root.DescendantsAndSelf().First(e => e.Elements().Any(c => c.Name.LocalName == "Name" && c.Value == containerName)
+                                            && e.Elements().Any(c => c.Name.LocalName == collection));
+        return container.Elements().First(e => e.Name.LocalName == collection).Elements()
+            .Select(e => e.Elements().First(c => c.Name.LocalName == nameElement).Value).ToArray();
+    }
+
+    [Theory]
+    [InlineData("Grid_A", null, new[] { "Grid_A", "Grid_New", "Grid_B", "Grid_C" })]
+    [InlineData(null, "Grid_A", new[] { "Grid_New", "Grid_A", "Grid_B", "Grid_C" })]
+    [InlineData("grid_c", null, new[] { "Grid_A", "Grid_B", "Grid_C", "Grid_New" })]
+    public void Add_control_places_the_control_after_or_before_a_sibling(string? after, string? before, string[] expected)
+    {
+        var (result, capture) = Positioned(GridFormXml, AddControlStep("Grid_New", "String", "Grid") with { After = after, Before = before });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(expected, Names(capture, "Grid"));
+    }
+
+    [Theory]
+    [InlineData("Grid_B", null, "AfterItem", "Grid_B")]
+    [InlineData(null, "Grid_B", "AfterItem", "Grid_A")]
+    [InlineData(null, "Grid_A", "Begin", null)]
+    public void Add_control_in_an_extension_writes_PositionType_and_PreviousSibling(
+        string? after, string? before, string position, string? sibling)
+    {
+        var (result, capture) = Positioned(null!, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddControl, Kind = "form", ObjectName = "FmVehicleList",
+            Member = "Grid_New", Type = "String", Parent = "Grid", After = after, Before = before,
+            ExtensionModel = "FleetCustom",
+        }, baseFormXml: GridFormXml);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var wrapper = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants()
+            .Single(e => e.Name.LocalName == "AxFormExtensionControl");
+        Assert.Equal(position, wrapper.Elements().Single(e => e.Name.LocalName == "PositionType").Value);
+        Assert.Equal(sibling, wrapper.Elements().SingleOrDefault(e => e.Name.LocalName == "PreviousSibling")?.Value);
+    }
+
+    [Fact]
+    public void Add_control_refuses_an_anchor_that_is_not_in_the_container_and_lists_the_siblings()
+    {
+        var (result, capture) = Positioned(GridFormXml, AddControlStep("Grid_New", "String", "Grid") with { After = "Grid_Z" });
+
+        Assert.False(result.Ok);
+        Assert.Contains("Grid_A, Grid_B, Grid_C", result.Error!.Hint);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Move_control_reorders_within_its_container_and_moves_into_another()
+    {
+        var request = new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.MoveControl, Kind = "form", ObjectName = "FmVehicleList",
+            Member = "Grid_C", Before = "Grid_A", Model = "FleetCustom",
+        };
+        var (result, capture) = Positioned(GridFormXml, request);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(new[] { "Grid_C", "Grid_A", "Grid_B" }, Names(capture, "Grid"));
+
+        (result, capture) = Positioned(GridFormXml, request with { Before = null, Parent = "Design" });
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(new[] { "Grid", "Grid_C" }, Names(capture, "Design"));
+        Assert.Equal(new[] { "Grid_A", "Grid_B" }, Names(capture, "Grid"));
+    }
+
+    [Theory]
+    [InlineData("Grid", "Grid_A", null)]             // into its own child
+    [InlineData("Grid_B", null, null)]               // into itself (--parent Grid_B)
+    [InlineData(null, null, null)]                   // nowhere to go
+    [InlineData(null, null, "ApplicationSuite")]     // a form of another model
+    public void Move_control_refuses_what_it_cannot_do(string? member, string? parent, string? model)
+    {
+        var (result, capture) = Positioned(GridFormXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.MoveControl, Kind = "form", ObjectName = "FmVehicleList",
+            Member = member ?? "Grid_A", Parent = parent ?? (member == "Grid_B" ? "Grid_B" : null),
+            After = model is null ? null : "Grid_B", Model = model ?? "FleetCustom",
+        });
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Add_field_places_the_field_before_a_sibling()
+    {
+        var (result, capture) = Positioned(GroupTableXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddField, Kind = "table", ObjectName = "FmVehicle",
+            Member = "LicensePlate", Type = "Name", Before = "Make", Model = "FleetCustom",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(new[] { "VIN", "LicensePlate", "Make" }, Names(capture, "FmVehicle", "Fields"));
+    }
+
+    [Fact]
+    public void Add_field_group_places_new_fields_in_a_group_and_a_new_group_among_groups()
+    {
+        var (result, capture) = Positioned(GroupTableXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddFieldGroup, Kind = "table", ObjectName = "FmVehicle",
+            Member = "Overview", Fields = ["Plate", "Colour"], After = "VIN", Model = "FleetCustom",
+        });
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(new[] { "VIN", "Plate", "Colour", "Make" }, Names(capture, "Overview", "Fields", "DataField"));
+
+        (result, capture) = Positioned(GroupTableXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddFieldGroup, Kind = "table", ObjectName = "FmVehicle",
+            Member = "Identification", Fields = ["VIN"], Before = "Details", Model = "FleetCustom",
+        });
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(new[] { "Overview", "Identification", "Details" }, Names(capture, "FmVehicle", "FieldGroups"));
+    }
+
+    [Fact]
+    public void After_and_before_are_refused_together_and_on_operations_that_do_not_place()
+    {
+        var (both, _) = Positioned(GridFormXml, AddControlStep("Grid_New", "String", "Grid") with { After = "Grid_A", Before = "Grid_B" });
+        Assert.False(both.Ok);
+
+        var (index, capture) = Positioned(GroupTableXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddIndex, Kind = "table", ObjectName = "FmVehicle",
+            Member = "VinIdx", Fields = ["VIN"], After = "X", Model = "FleetCustom",
+        });
+        Assert.False(index.Ok);
+        Assert.Null(capture.WriteVerb);
+
+        var step = Assert.Single(BatchStepParser.Parse(
+            """[{"operation":"move-control","member":"Grid_C","before":"Grid_A"}]""", "form", "FmVehicleList", null));
+        Assert.Equal((ObjectModifyEngine.Operation.MoveControl, "Grid_A"), (step.Operation, step.Before));
+    }
+
     // ---- add-menu-element -----------------------------------------------------------
 
     private const string MenuXml =

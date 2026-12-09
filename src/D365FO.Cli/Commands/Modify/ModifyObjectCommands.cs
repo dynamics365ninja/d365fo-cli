@@ -146,12 +146,22 @@ public sealed class ModifyAddFieldCommand : Command<ModifyAddFieldCommand.Settin
         [CommandOption("--no-edit-on-create")]
         [System.ComponentModel.Description("Set AllowEditOnCreate=No on the new field.")]
         public bool NoEditOnCreate { get; init; }
+
+        [CommandOption("--after <NAME>")]
+        [System.ComponentModel.Description("Field the new one follows. Without --after or --before it is added at the end.")]
+        public string? After { get; init; }
+
+        [CommandOption("--before <NAME>")]
+        [System.ComponentModel.Description("Field the new one goes in front of.")]
+        public string? Before { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings) =>
         ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
         {
             Operation = ObjectModifyEngine.Operation.AddField,
+            After = settings.After,
+            Before = settings.Before,
             Kind = settings.Kind
                    ?? (settings.Virtual || !string.IsNullOrWhiteSpace(settings.DataSource) ? "dataentityview" : "table"),
             ObjectName = settings.Table,
@@ -370,6 +380,14 @@ public sealed class ModifyAddControlCommand : Command<ModifyAddControlCommand.Se
         [CommandOption("--property <NAME=VALUE>")]
         [System.ComponentModel.Description("Repeatable. Any other property of the control type, e.g. --property MenuItemName=MyMenuItem. Checked against the control type's AOT contract.")]
         public string[] Properties { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--after <NAME>")]
+        [System.ComponentModel.Description("Control of the same container the new one follows. Without --after or --before it is added at the end.")]
+        public string? After { get; init; }
+
+        [CommandOption("--before <NAME>")]
+        [System.ComponentModel.Description("Control of the same container the new one goes in front of.")]
+        public string? Before { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -399,6 +417,8 @@ public sealed class ModifyAddControlCommand : Command<ModifyAddControlCommand.Se
         {
             Properties = properties.Count > 0 ? properties : null,
             Operation = ObjectModifyEngine.Operation.AddControl,
+            After = settings.After,
+            Before = settings.Before,
             Kind = "form",
             ObjectName = settings.Form,
             Member = settings.Control,

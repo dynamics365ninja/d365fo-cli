@@ -18,6 +18,19 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `--after` / `--before` and `modify move-control`
+
+- `add-control`, `add-field` and `add-field-group` always appended, so a grid column that
+  replaced another ended up last. They now take `--after <NAME>` or `--before <NAME>`. For an
+  existing field group the anchor is a field of the group; for a new group, another group. In
+  a form extension, a control added under a container of the base form gets `PositionType`
+  and `PreviousSibling`, the way the platform writes it. A missing anchor is refused, with the
+  names that are there.
+- `modify move-control <FORM> <CONTROL> --after|--before <SIBLING> [--parent <CONTAINER>]`
+  moves a control of a form in a custom model, with everything under it.
+- The MCP `modify_object` tool takes `after`, `before` and `action=move-control`, and so do
+  `modify batch` steps.
+
 ### Added — `modify add-menu-element`
 
 - `generate menu` creates a new menu, and `generate extension Menu` adds to another model's
