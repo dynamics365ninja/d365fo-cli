@@ -18,6 +18,30 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `sync` finds `SyncEngine.exe` on a OneBox and passes the arguments it needs
+
+`d365fo sync` started a bare `SyncEngine.exe` with only `-syncmode`. On a OneBox it always failed
+with "The system cannot find the file specified": the exe is in
+`PackagesLocalDirectory\bin`, which is not on `PATH`. If it had started, SyncEngine would have
+stopped with "Metadata binary path is not specified", because no `-metadatabinaries` or
+`-connect` was passed, and the default partial sync had no `-synclist`.
+
+- **Lookup.** `--tool`, then the new `D365FO_SYNCENGINE_PATH` setting, then
+  `<D365FO_PACKAGES_PATH>\bin`, then `C:`, `K:` and `J:\AosService\PackagesLocalDirectory\bin`,
+  then `PATH`. A miss is `SYNC_ENGINE_NOT_FOUND`, which lists every path tried and how to set the
+  path. An explicit path that does not exist is an error, not a fallback. `d365fo doctor` reports
+  the same resolution.
+- **Arguments.** `-metadatabinaries=<packages root>` and
+  `-connect=Data Source=<server>;Initial Catalog=<database>;Integrated Security=True;…`, as Visual
+  Studio passes them. Server and database come from `DataAccess.DbServer` / `DataAccess.Database`
+  in the AOS `web.config`, else `localhost` / `AxDB`. New options `--packages`, `--server`,
+  `--database` (MCP `packagesPath`, `server`, `database`).
+- **Partial sync.** New `--table <NAME>` (repeatable or comma separated; MCP `tables`) sends
+  `-synclist`. A sync with neither `--table` nor `--full` is refused with `NOTHING_TO_SYNC`, and
+  both together with `BAD_INPUT`.
+- A failed sync names the exe and the database, and when SyncEngine wrote nothing to stderr, the
+  hint carries the end of its log.
+
 ### Fixed / Added — gaps an agent hit building a feature end to end on a D365 F&O VM
 
 A customer feature built entirely through the CLI on a development VM (custom model with 258
@@ -35,6 +59,19 @@ extension classes) hit the same walls over and over. Each item below is one of t
   class of another model (the build error was `ExtensionTargetClassCannotBeInternal`), private,
   internal, final-without-`[Wrappable(true)]`, `[Hookable(false)]`, `[Wrappable(false)]` and
   `[InternalUseOnly]` methods. `get class --brief` reports `visibility`/`isInternal`.
+- `generate coc` on a data entity wraps an inherited data method the entity does not declare
+  (`CustCustomerV3Entity.validateWrite`, `insert`, …) with the platform's signature, as on a table,
+  and refuses `aosValidate*` there too; it failed `COC_SIGNATURE_UNRESOLVED`. On a view or a map
+  no signature is assumed: Microsoft documents wrapping an undeclared system method for tables and
+  data entities only, so it stays `COC_SIGNATURE_UNRESOLVED` and the message names the kernel
+  signature; `insert`/`update`/`delete` on a view fail `COC_TARGET_NOT_EXTENSIBLE` (a view is
+  read-only).
+- `generate coc --allow-stub` types the stub when the signature is known: from the index's
+  signature line (an index built where the AOT files are not), the kernel's for an inherited data
+  method, or at least the return type the index has, so a non-void method gets
+  `ret = next m(…); return ret;`. It wrote `public void m() { next m(); }` whatever the method
+  returned. Only when nothing is known is the stub `public void m()`, and its warning says the
+  signature is a guess.
 - `generate coc --name <Class>` / `--suffix <S>` (`<Target>_<S>_Class_Extension`); with
   `--install-to` and neither, a warning names the suffix the model's extension classes use. MCP
   `generate_object` coc takes `name`, `suffix`, `allowStub`, and now uses `tableStr`/`formStr` for
@@ -162,8 +199,9 @@ extension classes) hit the same walls over and over. Each item below is one of t
 ### Compatibility
 
 - **`generate coc` refuses instead of writing a stub** when it cannot read the target's declaration
-  (`--allow-stub` writes the stub) or the target cannot be wrapped. A table's inherited data
-  methods (`validateWrite`, `insert`, …) are written with the platform's signature. A name that is
+  (`--allow-stub` writes the stub) or the target cannot be wrapped. A table's or data entity's
+  inherited data methods (`validateWrite`, `insert`, …) are written with the platform's signature;
+  a view's `insert`/`update`/`delete` is refused. A name that is
   both a table and a form now extends the table (`--kind form` for the form).
 - **A batch step with an unknown key is refused.**
 - **Deleting a data entity also deletes its own staging table** (`--keep-staging` keeps it), and
@@ -212,6 +250,33 @@ extension classes) hit the same walls over and over. Each item below is one of t
 - **`generate entity` (and the MCP entity generator) now writes `<SourceCode>` with a
   `<Declaration>`.** It wrote none, which is the `ENT001` shape. The `L2-virtual-entity-basic`
   golden carries it.
+
+### Added — `modify` changes an existing data entity
+
+An existing entity could not be changed at all: the bridge reads and writes `dataentityview`, but
+the `modify` engines resolved the owning model for five kinds only and admitted methods and fields
+on classes, tables and forms. Adding a field or `postLoad` to an entity meant regenerating it,
+which drops what the generator does not know, or editing the XML by hand.
+
+- **`modify add-field` on a data entity.** `--data-source <DS> [--data-field <F>]` adds a mapped
+  field. `--virtual --edt <EDT>` adds an unmapped one, typed `AxDataEntityViewUnmappedField*`
+  from the EDT as the designer writes it. `--kind entity` names the kind, and `--data-source` or
+  `--virtual` imply it. A data source the entity's query lacks (nested ones count) fails
+  `DATA_SOURCE_NOT_FOUND`; a field its indexed table lacks fails `FIELD_NOT_FOUND`, counting the
+  fields of the tables it inherits from and of their table extensions. An entity with
+  a DMF staging table warns `STAGING_FIELD_MISSING`. MCP: `modify_object` `action=add-field` with
+  `kind` `entity`, `dataSource`, `dataField` or `virtual`.
+- **`modify add-method`, `modify method` and `modify property` take an entity.** `entity` is
+  accepted for `dataentityview`, and its model is resolved from the index by AOT name only. The
+  index also matches public entity and collection names, which would send the write to an object
+  of another name. A new entity method goes into the entity's own `SourceCode`; it used to land
+  in the embedded query's under `ViewMetadata` when the entity's had no `Methods` yet.
+- `--data-source`, `--data-field` or `--virtual` on a table field are refused rather than
+  dropped, and so is `--edt` on a mapped entity field, which takes the mapped field's type.
+- **`modify method --source-file <PATH>`** reads the whole method from a file, as `add-method`
+  already could. Passed inline from Windows PowerShell 5.1, a method lost the double quotes
+  inside it on the way to the CLI: `str result = "";` arrived as `str result = ";`, and the
+  validation gate let it through.
 
 ### Added — `lint --model`, and a per-category limit
 
@@ -481,6 +546,7 @@ them:
 `notCovered` no longer names entity data sources and enum fields. Index schema v25: the next
 `d365fo index refresh` re-extracts every model that has tables, table extensions or data
 entities. Until then those rows are missing, as before.
+
 ### Added — `get` reads expose rich AOT metadata: form designs, menus, tiles, query ranges and sorts, entity keys, privilege grants
 
 Most `get` readers returned only what the index stores, so an agent that needed a form's control
@@ -501,6 +567,23 @@ source is found.
 - **`get privilege`** adds entity grants.
 - **Sources are found in every model folder of a package,** including models not named after
   their package, so merged menus do not lose extensions that live there.
+
+### Fixed — agent guidance names one way to change a method, and Claude skill names load
+
+The router, the MCP instructions, `agent-prompt` and the topics disagreed: some told the agent to
+patch method CDATA with a text editor and refresh the index, others to use `modify method`. A
+text edit skips validation and leaves the index stale for the next read.
+
+- **One rule everywhere:** change methods with `d365fo modify method` (or `add-method`), never by
+  editing AOT XML or its CDATA; validate standalone X++ before writing.
+- **Claude skill names are valid.** A skill `name` allows only lowercase letters, digits and
+  hyphens, so `x++-class-authoring` did not load. Generated Anthropic skills and their directories
+  write `++` as `pp`; topic ids and the other targets are unchanged.
+  `Install-D365FoClaudeSkills.ps1` warns about the old folder for manual review and no longer
+  deletes other skills based on their contents. `check-skill-frontmatter.py` now checks the name
+  format and that it matches its directory.
+- **Legacy instruction files are reviewed, not deleted.** The installer and `docs/SETUP.md` no
+  longer tell users to delete `.github/copilot-instructions.md`, which often holds project policy.
 
 ## [0.4.0] - 2026-11-30
 

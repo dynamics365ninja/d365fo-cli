@@ -85,10 +85,28 @@ public sealed class SyncCommand : Command<SyncCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandOption("--tool <PATH>")]
+        [System.ComponentModel.Description("Path to SyncEngine.exe. Defaults to D365FO_SYNCENGINE_PATH, then the bin folder of D365FO_PACKAGES_PATH, then the OneBox PackagesLocalDirectory on C:, K: or J:, then PATH.")]
         public string? SyncToolPath { get; init; }
 
         [CommandOption("--full")]
+        [System.ComponentModel.Description("Sync every table, view and security object (-syncmode=fullall).")]
         public bool Full { get; init; }
+
+        [CommandOption("--table <NAME>")]
+        [System.ComponentModel.Description("Repeatable or comma separated: table or view for a partial sync (-synclist). Required unless --full.")]
+        public string[] Tables { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--packages <PATH>")]
+        [System.ComponentModel.Description("Metadata binaries root (-metadatabinaries). Defaults to D365FO_PACKAGES_PATH.")]
+        public string? PackagesPath { get; init; }
+
+        [CommandOption("--server <NAME>")]
+        [System.ComponentModel.Description("SQL server. Defaults to DataAccess.DbServer in the AOS web.config, then localhost.")]
+        public string? Server { get; init; }
+
+        [CommandOption("--database <NAME>")]
+        [System.ComponentModel.Description("Business database. Defaults to DataAccess.Database in the AOS web.config, then AxDB.")]
+        public string? Database { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -97,7 +115,8 @@ public sealed class SyncCommand : Command<SyncCommand.Settings>
         var guard = SdlcRunner.WindowsGuard("d365fo sync");
         if (guard is not null) return RenderHelpers.Render(kind, guard);
 
-        return RenderHelpers.Render(kind, SdlcRunner.Sync(settings.SyncToolPath, settings.Full));
+        return RenderHelpers.Render(kind, SdlcRunner.Sync(
+            settings.SyncToolPath, settings.Full, settings.Tables, settings.PackagesPath, settings.Server, settings.Database));
     }
 }
 

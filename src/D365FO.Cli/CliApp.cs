@@ -293,13 +293,13 @@ public static class CliApp
             cfg.AddBranch("modify", b =>
             {
                 b.SetDescription("Structured, live edits to existing AOT objects via D365FO.Bridge (Windows VM). No on-disk fallback. Writes outside D365FO_CUSTOM_MODELS are redirected to an extension. Every edit is journaled for `d365fo undo`.");
-                b.AddCommand<ModifyMethodCommand>("method").WithDescription("Replace the body of an existing method on a class/table/edt/form.");
-                b.AddCommand<ModifyAddMethodCommand>("add-method").WithDescription("Add a new instance or static method to a class/table/form in a custom model.");
+                b.AddCommand<ModifyMethodCommand>("method").WithDescription("Replace the body of an existing method on a class/table/edt/form/data entity.");
+                b.AddCommand<ModifyAddMethodCommand>("add-method").WithDescription("Add a new instance or static method to a class/table/form/data entity in a custom model.");
                 b.AddCommand<ModifyDeclarationCommand>("declaration").WithDescription("Replace the declaration (doc comment, attributes, header, member variables) of a class/table/form, validated like a method edit.");
                 b.AddCommand<ModifyRemoveMethodCommand>("remove-method").WithDescription("Remove a method from a class/table/form in a custom model.");
                 b.AddCommand<ModifyRenameCommand>("rename").WithDescription("Rename a class in a custom model (file, name and self-references); lists the objects that still use the old name.");
                 b.AddCommand<ModifyPropertyCommand>("property").WithDescription("Set a property (Label, ConfigurationKey, TableGroup, …) on a live object.");
-                b.AddCommand<ModifyAddFieldCommand>("add-field").WithDescription("Add a field to a live table — concrete AxTableField subtype resolved from the EDT.");
+                b.AddCommand<ModifyAddFieldCommand>("add-field").WithDescription("Add a field to a live table — concrete AxTableField subtype resolved from the EDT — or a mapped or virtual field to a live data entity.");
                 b.AddCommand<ModifyAddEnumValueCommand>("add-enum-value").WithDescription("Add a value to a live base enum; numbered after the highest value unless the enum is positional (UseEnumValue=No).");
                 b.AddCommand<ModifyAddControlCommand>("add-control").WithDescription("Add a control to a live form's design, optionally bound to a datasource field or display method.");
                 b.AddCommand<ModifyControlPropertyCommand>("control-property").WithDescription("Set a property (Caption, Style, Pattern, MenuItemName, …) on one control of a live form, checked against the control type's AOT contract.");

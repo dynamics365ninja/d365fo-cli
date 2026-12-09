@@ -78,6 +78,40 @@ unless a parent is named. Every referenced entity must exist — generate them
 first. For analytical shapes over an aggregate measurement see
 `AxAggregateDataEntity` in `d365fo knowledge get analytics-and-er`.
 
+## Changing an existing entity
+
+Never regenerate an entity to change it: `generate entity --overwrite` rewrites
+the whole file and drops what the generator does not know (label,
+`SubscriberAccessLevel`, relations, methods). Edit the live entity through the
+bridge instead. `entity` is accepted as the kind for `dataentityview`.
+
+```sh
+# A field mapped to a data source of the entity's query (nested ones included).
+# --data-field defaults to the field's own name; the type comes from that field.
+d365fo modify add-field FmVehicleEntity Mileage --data-source FmVehicle --data-field Odometer
+
+# A virtual (unmapped) field, typed by its EDT. It is empty until postLoad sets it.
+d365fo modify add-field FmVehicleEntity OwnerName --virtual --edt Name
+
+# OData exposure and other entity properties
+d365fo modify property entity FmVehicleEntity PublicCollectionName --value FmVehicles
+
+# postLoad, mapEntityToDataSource, an OData action: the whole method as source
+d365fo modify add-method entity FmVehicleEntity postLoad --source-file postLoad.xpp
+```
+
+- A data source the entity's query does not have fails `DATA_SOURCE_NOT_FOUND`,
+  and a field its table does not have fails `FIELD_NOT_FOUND`.
+- When the entity has a DMF staging table, the result warns
+  `STAGING_FIELD_MISSING`: add a field of the same name there with
+  `modify add-field <Staging> <Field> --edt <EDT>`, because DMF matches staging
+  columns to entity fields by name.
+- An entity in a model outside `D365FO_CUSTOM_MODELS` gets fields through an
+  `AxDataEntityViewExtension`, which `modify add-field` creates. Methods cannot
+  be added there; they go on an extension class of the entity.
+- OData actions added through an extension are not supported by the platform.
+  An action for a Microsoft entity needs an entity in your own model.
+
 ## OData naming conventions (D365FO)
 
 | AOT property | Convention | Used for |

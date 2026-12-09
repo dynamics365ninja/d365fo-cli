@@ -25,7 +25,7 @@ file cannot claim coverage that no longer exists. Regenerate with
 | `AxCompositeDataEntityView` | compositedataentityview | ✅ | ✅ | ✅ | `data-entity-scaffolding` | `L2-composite-entity-basic` | generate composite-entity |
 | `AxConfigurationKey` | configurationkey | ✅ | ✅ | ✅ | `security-modeling` | `L1-configuration-key-basic` | generate configuration-key |
 | `AxDataEntityView` | dataentityview | ✅ | ✅ | ✅ | `data-entity-scaffolding`, `integration-dmf-dualwrite`, `integration-patterns`, `xpp-best-practice-rules` | `L2-virtual-entity-basic` | generate entity |
-| `AxDataEntityViewExtension` | dataentityviewextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-data-entity-extension` | generate extension |
+| `AxDataEntityViewExtension` | dataentityviewextension | ✅ | ✅ | ✅ | `data-entity-scaffolding`, `object-extension-authoring` | `L2-data-entity-extension` | generate extension |
 | `AxEdt` | edt | ✅ | ✅ | ✅ | `object-extension-authoring`, `system-objects`, `table-scaffolding` | `L0-edt-basic`, `L0-edt-extends` | generate edt |
 | `AxEdtExtension` | edtextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-edt-extension` | generate extension |
 | `AxEnum` | enum | ✅ | ✅ | ✅ | `event-handler-authoring`, `object-extension-authoring`, `report-print-destinations`, `system-objects` | `L0-enum-basic`, `L0-enum-non-extensible` | generate enum |

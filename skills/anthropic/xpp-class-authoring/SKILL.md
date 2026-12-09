@@ -1,5 +1,5 @@
 ---
-name: x++-class-authoring
+name: xpp-class-authoring
 description: Guidance for authoring or extending X++ classes in D365 Finance & Operations. Invoke whenever the user asks to "create a class", "extend a class", "add a method", or write any X++ that touches CoC.
 applies_when: User intent mentions X++ classes, Chain-of-Command, SysOperation, controller/service patterns, or method overrides.
 ---

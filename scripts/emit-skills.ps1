@@ -129,7 +129,9 @@ function Convert-TopicLinks {
     return [regex]::Replace($Body, '\]\(([A-Za-z0-9+_.-]+)\.md(#[^)]*)?\)', {
         param($m)
         if ($TopicIds -notcontains $m.Groups[1].Value) { return $m.Value }
-        return '](' + ($format -f $m.Groups[1].Value) + $m.Groups[2].Value + ')'
+        $linkId = $m.Groups[1].Value
+        if ($Target -eq 'anthropic') { $linkId = $linkId.Replace('++', 'pp') }
+        return '](' + ($format -f $linkId) + $m.Groups[2].Value + ')'
     }.GetNewClosure())
 }
 
@@ -155,12 +157,13 @@ applyTo: '$glob'
 function Emit-Anthropic {
     param($Meta, [string]$Body, [string]$OutDir)
     $id = $Meta.id
+    $name = $id.Replace('++', 'pp')
     $desc = ConvertTo-YamlScalar $Meta.description
     $appliesWhen = if ($Meta.appliesWhen) { ConvertTo-YamlScalar $Meta.appliesWhen } else { $null }
 
     $fm = @"
 ---
-name: $id
+name: $name
 description: $desc
 "@
     if ($appliesWhen) {
@@ -168,7 +171,7 @@ description: $desc
     }
     $fm += "`n---"
 
-    $dir = Join-Path $OutDir $id
+    $dir = Join-Path $OutDir $name
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $path = Join-Path $dir 'SKILL.md'
     [System.IO.File]::WriteAllText($path, "$fm`n$Body", $Utf8NoBom)

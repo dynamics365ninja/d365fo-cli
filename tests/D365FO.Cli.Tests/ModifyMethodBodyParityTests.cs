@@ -116,6 +116,51 @@ public sealed class ModifyMethodBodyParityTests : IDisposable
     }
 
     [Fact]
+    public void Source_file_is_read_byte_for_byte_with_its_quotes_intact()
+    {
+        // Found replacing a real method from Windows PowerShell 5.1: passed inline, `"";` and
+        // `"\r\n"` lost their quotes on the way to the CLI and the broken method was written.
+        // Read from a file the source never meets the shell's quoting. Naming another method in
+        // it is refused before the bridge, which proves the file's text is what was checked.
+        var good = Path.Combine(_root, "calc.xpp");
+        File.WriteAllText(good, "public str calc()\n{\n    str result = \"\";\n    return result + \"\\r\\n\";\n}\n");
+        var other = Path.Combine(_root, "other.xpp");
+        File.WriteAllText(other, "public real other()\n{\n    return 2;\n}\n");
+
+        var (_, accepted) = Cli("modify", "method", "class", "CustBalance", "calc", "--source-file", good);
+        var (_, refused) = Cli("modify", "method", "class", "CustBalance", "calc", "--source-file", other);
+
+        Assert.Equal(D365FoErrorCodes.BridgeRequired, Code(accepted));
+        Assert.Equal(D365FoErrorCodes.BadInput, Code(refused));
+    }
+
+    [Theory]
+    [InlineData("--source")]
+    [InlineData("--body")]
+    public void Source_file_with_another_source_option_is_refused(string otherOption)
+    {
+        var file = Path.Combine(_root, "calc.xpp");
+        File.WriteAllText(file, FullDeclaration);
+
+        var (exit, cli) = Cli("modify", "method", "class", "CustBalance", "calc", "--source-file", file, otherOption, "return 2;");
+
+        Assert.NotEqual(0, exit);
+        Assert.Equal(D365FoErrorCodes.BadInput, Code(cli));
+        Assert.Contains("not several", cli.GetProperty("error").GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public void A_source_file_that_does_not_exist_is_refused_by_name()
+    {
+        var missing = Path.Combine(_root, "missing.xpp");
+
+        var (_, cli) = Cli("modify", "method", "class", "CustBalance", "calc", "--source-file", missing);
+
+        Assert.Equal(D365FoErrorCodes.BadInput, Code(cli));
+        Assert.Contains("missing.xpp", cli.GetProperty("error").GetProperty("message").GetString());
+    }
+
+    [Fact]
     public void Neither_body_nor_source_is_refused_on_cli_and_mcp()
     {
         var (_, cli) = Cli("modify", "method", "class", "CustBalance", "calc");

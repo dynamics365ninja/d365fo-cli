@@ -839,7 +839,9 @@ public static class ToolCatalog
             "against the object's AOT contract. A property with child elements is set one child at a time with a " +
             "dotted `member` (`SubscriberAccessLevel.Read` = Allow)\n" +
             "• add-field / remove-field / rename-field — a field on table `name`; on add, `type` is the EDT and " +
-            "decides the concrete AxTableField subtype (`label`, `mandatory`, `noEdit`, `noEditOnCreate` optional); on rename, `newName`\n" +
+            "decides the concrete AxTableField subtype (`label`, `mandatory`, `noEdit`, `noEditOnCreate` optional); on rename, `newName`. " +
+            "add-field also takes a data entity (`kind` entity): mapped to `dataSource` (`dataField` defaults to " +
+            "`member`, no `type`), or `virtual: true` with `type` as the EDT\n" +
             "• field-property — set `property` (AllowEdit, AllowEditOnCreate, Mandatory, Visible, HelpText, " +
             "IgnoreEDTRelation, StringSize, …) of table field `member` to `value`; checked against the field's " +
             "AOT contract, NoYes properties take Yes/No\n" +
@@ -886,7 +888,8 @@ public static class ToolCatalog
                    ("member", "string", false), ("value", "string", false), ("type", "string", false),
                    ("label", "string", false), ("mandatory", "boolean", false), ("noEdit", "boolean", false),
                    ("noEditOnCreate", "boolean", false), ("property", "string", false), ("parent", "string", false),
-                   ("dataSource", "string", false), ("dataField", "string", false), ("model", "string", false),
+                   ("dataSource", "string", false), ("dataField", "string", false), ("virtual", "boolean", false),
+                   ("model", "string", false),
                    ("dataMethod", "string", false), ("table", "string", false), ("joinSource", "string", false),
                    ("linkType", "string", false),
                    ("fields", "array", false), ("relatedTable", "string", false), ("relatedField", "string", false),
@@ -1092,8 +1095,12 @@ public static class ToolCatalog
             + "not a retry). Pass `xppcLog` to also parse Dynamics.AX.<Model>.xppc.log. A failed "
             + "build still returns its diagnostics; the failure is reported as a `build-failed` "
             + "warning rather than an error envelope that would throw them away.\n"
-            + "• sync — database synchronisation (SyncEngine.exe); `full` for a full sync rather "
-            + "than the partial list.\n"
+            + "• sync — database synchronisation (SyncEngine.exe): `full` for a full sync, or "
+            + "`tables` for a partial sync of those tables and views (one of the two is required). "
+            + "SyncEngine.exe is found from `tool`, D365FO_SYNCENGINE_PATH, the bin folder of the "
+            + "packages root, the OneBox PackagesLocalDirectory on C:, K: or J:, and PATH; a miss "
+            + "lists every path tried. `server` / `database` default to the AOS web.config, then "
+            + "localhost / AxDB (Windows authentication).\n"
             + "• test — SysTestConsole.exe over `testClasses`, with `granularity` "
             + "(Default|UnitTest|ScenarioTest), `parallel`, and `resultsPath` for the runner's XML "
             + "result document. Ask for the results document: the verdict comes from it, not from "
@@ -1113,7 +1120,8 @@ public static class ToolCatalog
                    ("testClasses", "array", false), ("granularity", "string", false),
                    ("resultsPath", "string", false), ("parallel", "boolean", false),
                    ("model", "string", false), ("packagesPath", "string", false),
-                   ("metadataPath", "string", false)),
+                   ("metadataPath", "string", false), ("tables", "array", false),
+                   ("server", "string", false), ("database", "string", false)),
             (h, p) =>
             {
                 var action = StrOr(p, "action", "").ToLowerInvariant();
@@ -1127,7 +1135,9 @@ public static class ToolCatalog
                         StrOr(p, "configuration", "Debug"), StrOrNull(p, "xppcLog"),
                         StrOrNull(p, "model"), StrOr(p, "engine", "auto"), Bool(p, "incremental"),
                         StrOrNull(p, "packagesPath"), Bool(p, "xref")),
-                    "sync" or "db-sync" => D365FO.Core.Ops.SdlcRunner.Sync(StrOrNull(p, "tool"), Bool(p, "full")),
+                    "sync" or "db-sync" => D365FO.Core.Ops.SdlcRunner.Sync(
+                        StrOrNull(p, "tool"), Bool(p, "full"), StrArray(p, "tables"),
+                        StrOrNull(p, "packagesPath"), StrOrNull(p, "server"), StrOrNull(p, "database")),
                     "test" or "systest" => D365FO.Core.Ops.SdlcRunner.RunTests(
                         StrOrNull(p, "tool"), StrArray(p, "testClasses"), StrOrNull(p, "granularity"),
                         StrOrNull(p, "resultsPath"), Bool(p, "parallel")).Result,
@@ -1272,6 +1282,7 @@ public static class ToolCatalog
             Parent = StrOrNull(p, "parent"),
             DataSource = StrOrNull(p, "dataSource"),
             DataField = StrOrNull(p, "dataField"),
+            Virtual = Bool(p, "virtual"),
             DataMethod = StrOrNull(p, "dataMethod"),
             Table = StrOrNull(p, "table"),
             JoinSource = StrOrNull(p, "joinSource"),
