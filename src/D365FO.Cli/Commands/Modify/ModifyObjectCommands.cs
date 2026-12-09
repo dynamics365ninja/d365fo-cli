@@ -64,7 +64,7 @@ public sealed class ModifyPropertyCommand : Command<ModifyPropertyCommand.Settin
     public sealed class Settings : ModifyObjectSettings
     {
         [CommandArgument(0, "<KIND>")]
-        [System.ComponentModel.Description("Object kind: class, table, edt, enum, or form.")]
+        [System.ComponentModel.Description("Object kind: class, table, edt, enum, form, entity (dataentityview), or any other kind `d365fo schema` lists as writable.")]
         public string Kind { get; init; } = "";
 
         [CommandArgument(1, "<OBJECT>")]
@@ -95,13 +95,16 @@ public sealed class ModifyPropertyCommand : Command<ModifyPropertyCommand.Settin
         });
 }
 
-/// <summary><c>d365fo modify add-field</c> — add a field to a live table (or to its extension).</summary>
+/// <summary>
+/// <c>d365fo modify add-field</c> — add a field to a live table, or a mapped or virtual field to a
+/// live data entity (or to either one's extension).
+/// </summary>
 public sealed class ModifyAddFieldCommand : Command<ModifyAddFieldCommand.Settings>
 {
     public sealed class Settings : ModifyObjectSettings
     {
         [CommandArgument(0, "<TABLE>")]
-        [System.ComponentModel.Description("Table to add the field to.")]
+        [System.ComponentModel.Description("Table to add the field to, or the data entity's AOT name with --kind entity, --data-source or --virtual.")]
         public string Table { get; init; } = "";
 
         [CommandArgument(1, "<FIELD>")]
@@ -109,8 +112,24 @@ public sealed class ModifyAddFieldCommand : Command<ModifyAddFieldCommand.Settin
         public string Field { get; init; } = "";
 
         [CommandOption("--edt <EDT>")]
-        [System.ComponentModel.Description("Extended Data Type backing the field. Required — it decides the concrete AxTableField subtype.")]
+        [System.ComponentModel.Description("Extended Data Type (or base enum) backing the field. Required for a table field and a virtual entity field — it decides the concrete field subtype. A mapped entity field takes its type from the field it maps, so it refuses --edt.")]
         public string? Edt { get; init; }
+
+        [CommandOption("--kind <KIND>")]
+        [System.ComponentModel.Description("table (default) or entity. Implied as entity by --data-source or --virtual.")]
+        public string? Kind { get; init; }
+
+        [CommandOption("--data-source <NAME>")]
+        [System.ComponentModel.Description("Data entity: the entity data source the field maps to (a name in its query, nested ones included).")]
+        public string? DataSource { get; init; }
+
+        [CommandOption("--data-field <NAME>")]
+        [System.ComponentModel.Description("Data entity: the field of --data-source's table to map. Defaults to the new field's own name.")]
+        public string? DataField { get; init; }
+
+        [CommandOption("--virtual")]
+        [System.ComponentModel.Description("Data entity: add an unmapped (virtual) field typed by --edt, for postLoad or mapEntityToDataSource to fill.")]
+        public bool Virtual { get; init; }
 
         [CommandOption("--label <LABEL>")]
         [System.ComponentModel.Description("Label token (@File:Id) for the field.")]
@@ -133,10 +152,14 @@ public sealed class ModifyAddFieldCommand : Command<ModifyAddFieldCommand.Settin
         ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
         {
             Operation = ObjectModifyEngine.Operation.AddField,
-            Kind = "table",
+            Kind = settings.Kind
+                   ?? (settings.Virtual || !string.IsNullOrWhiteSpace(settings.DataSource) ? "dataentityview" : "table"),
             ObjectName = settings.Table,
             Member = settings.Field,
             Type = settings.Edt,
+            DataSource = settings.DataSource,
+            DataField = settings.DataField,
+            Virtual = settings.Virtual,
             Label = settings.Label,
             Mandatory = settings.Mandatory,
             NoEdit = settings.NoEdit,

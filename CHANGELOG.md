@@ -251,6 +251,33 @@ extension classes) hit the same walls over and over. Each item below is one of t
   `<Declaration>`.** It wrote none, which is the `ENT001` shape. The `L2-virtual-entity-basic`
   golden carries it.
 
+### Added — `modify` changes an existing data entity
+
+An existing entity could not be changed at all: the bridge reads and writes `dataentityview`, but
+the `modify` engines resolved the owning model for five kinds only and admitted methods and fields
+on classes, tables and forms. Adding a field or `postLoad` to an entity meant regenerating it,
+which drops what the generator does not know, or editing the XML by hand.
+
+- **`modify add-field` on a data entity.** `--data-source <DS> [--data-field <F>]` adds a mapped
+  field. `--virtual --edt <EDT>` adds an unmapped one, typed `AxDataEntityViewUnmappedField*`
+  from the EDT as the designer writes it. `--kind entity` names the kind, and `--data-source` or
+  `--virtual` imply it. A data source the entity's query lacks (nested ones count) fails
+  `DATA_SOURCE_NOT_FOUND`; a field its indexed table lacks fails `FIELD_NOT_FOUND`, counting the
+  fields of the tables it inherits from and of their table extensions. An entity with
+  a DMF staging table warns `STAGING_FIELD_MISSING`. MCP: `modify_object` `action=add-field` with
+  `kind` `entity`, `dataSource`, `dataField` or `virtual`.
+- **`modify add-method`, `modify method` and `modify property` take an entity.** `entity` is
+  accepted for `dataentityview`, and its model is resolved from the index by AOT name only. The
+  index also matches public entity and collection names, which would send the write to an object
+  of another name. A new entity method goes into the entity's own `SourceCode`; it used to land
+  in the embedded query's under `ViewMetadata` when the entity's had no `Methods` yet.
+- `--data-source`, `--data-field` or `--virtual` on a table field are refused rather than
+  dropped, and so is `--edt` on a mapped entity field, which takes the mapped field's type.
+- **`modify method --source-file <PATH>`** reads the whole method from a file, as `add-method`
+  already could. Passed inline from Windows PowerShell 5.1, a method lost the double quotes
+  inside it on the way to the CLI: `str result = "";` arrived as `str result = ";`, and the
+  validation gate let it through.
+
 ### Added — `lint --model`, and a per-category limit
 
 - **`--model <NAME>`** (MCP `model`) lints one model, custom or not, so a standard model no longer

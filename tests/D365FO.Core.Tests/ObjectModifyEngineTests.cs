@@ -758,6 +758,298 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Null(capture.WriteVerb);
     }
 
+    // ---- data entities ------------------------------------------------------
+
+    /// <summary>
+    /// A custom entity over FmVehicle, with FmDriver nested under it, a staging table, and a
+    /// <c>SourceCode</c> inside ViewMetadata as every designer-saved entity has.
+    /// </summary>
+    private const string EntityXml =
+        "<AxDataEntityView xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicleEntity</Name>" +
+        "<SourceCode><Declaration><![CDATA[\npublic class FmVehicleEntity extends common\n{\n}\n]]></Declaration></SourceCode>" +
+        "<DataManagementEnabled>Yes</DataManagementEnabled><DataManagementStagingTable>FmVehicleStaging</DataManagementStagingTable>" +
+        "<PublicCollectionName>FmVehicles</PublicCollectionName><PublicEntityName>FmVehicle</PublicEntityName>" +
+        "<Fields><AxDataEntityViewField i:type=\"AxDataEntityViewMappedField\"><Name>VIN</Name>" +
+        "<DataField>VIN</DataField><DataSource>FmVehicle</DataSource></AxDataEntityViewField></Fields>" +
+        "<ViewMetadata><Name>Metadata</Name><SourceCode><Methods /></SourceCode><DataSources>" +
+        "<AxQuerySimpleRootDataSource><Name>FmVehicle</Name><Table>FmVehicle</Table><DataSources>" +
+        "<AxQuerySimpleEmbeddedDataSource><Name>FmDriver</Name><Table>FmDriver</Table></AxQuerySimpleEmbeddedDataSource>" +
+        "</DataSources></AxQuerySimpleRootDataSource></DataSources></ViewMetadata></AxDataEntityView>";
+
+    private static readonly XNamespace Xsi = "http://www.w3.org/2001/XMLSchema-instance";
+
+    /// <summary>Re-seeds the custom model with FmVehicle's fields and an entity over it.</summary>
+    private void SeedEntity() =>
+        _repo.ApplyExtract(ExtractBatch.Empty("FleetCustom") with
+        {
+            Publisher = "Contoso",
+            Layer = "usr",
+            IsCustom = true,
+            Tables = new[]
+            {
+                new ExtractedTable("FmVehicle", null, "x", new[]
+                {
+                    new ExtractedTableField("VIN", "String", "Name", null, false),
+                    new ExtractedTableField("Odometer", "Real", "Qty", null, false),
+                }),
+                new ExtractedTable("FmTruck", null, "x", new[]
+                {
+                    new ExtractedTableField("Payload", "Real", "Qty", null, false),
+                }) { TableExtends = "FmVehicle" },
+            },
+            DataEntities = new[]
+            {
+                new ExtractedDataEntity("FmVehicleEntity", "FmVehicle", "FmVehicles", "FmVehicleStaging", null, null, "x",
+                    new[] { new ExtractedDataEntityField("VIN", "FmVehicle", "VIN", false, false) }),
+            },
+        });
+
+    private ToolResult<object> AddEntityField(BridgeCapture capture, string member,
+        string? dataSource = null, string? dataField = null, bool isVirtual = false, string? type = null, string? label = null,
+        string kind = "dataentityview")
+    {
+        SeedEntity();
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddField,
+            Kind = kind,
+            ObjectName = "FmVehicleEntity",
+            Member = member,
+            DataSource = dataSource,
+            DataField = dataField,
+            Virtual = isVirtual,
+            Type = type,
+            Label = label,
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    private static XElement WrittenEntityField(BridgeCapture capture, string name) =>
+        XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants("AxDataEntityViewField")
+            .Single(e => e.Element("Name")?.Value == name);
+
+    [Fact]
+    public void An_entity_resolves_its_model_from_the_index_without_a_model_override()
+    {
+        // ResolveModel knew five kinds, so every entity edit failed "not found in the SQLite
+        // index" although the bridge can read and write entities and the index holds them.
+        SeedEntity();
+        var capture = new BridgeCapture(EntityXml);
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetProperty,
+            Kind = "entity",
+            ObjectName = "FmVehicleEntity",
+            Member = "IsPublic",
+            Value = "Yes",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("dataentityview", (string?)capture.WriteArgs!["kind"]);
+        Assert.Equal("FleetCustom", (string?)capture.WriteArgs!["model"]);
+        Assert.Equal("Yes", XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("IsPublic")!.Value);
+    }
+
+    [Fact]
+    public void An_entitys_public_collection_name_is_not_taken_for_its_AOT_name()
+    {
+        // The index finds an entity by its public names too, but the bridge writes by AOT name:
+        // resolving "FmVehicles" would send the write to an object that does not exist.
+        SeedEntity();
+        var capture = new BridgeCapture(EntityXml);
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetProperty,
+            Kind = "dataentityview",
+            ObjectName = "FmVehicles",
+            Member = "IsPublic",
+            Value = "Yes",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.EntityNotFound, result.Error!.Code);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Add_field_maps_an_entity_field_with_the_discriminator_and_contract_order()
+    {
+        var capture = new BridgeCapture(EntityXml);
+
+        var result = AddEntityField(capture, "Mileage", dataSource: "FmVehicle", dataField: "Odometer", label: "@Fleet:Mileage");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var field = WrittenEntityField(capture, "Mileage");
+        Assert.Equal("AxDataEntityViewMappedField", (string?)field.Attribute(Xsi + "type"));
+        Assert.Equal("Odometer", field.Element("DataField")!.Value);
+        Assert.Equal("FmVehicle", field.Element("DataSource")!.Value);
+        // Label is a member of the base field type, so it precedes DataField: appended after it,
+        // the reader would drop it.
+        Assert.Equal(new[] { "Name", "Label", "DataField", "DataSource" },
+            field.Elements().Select(e => e.Name.LocalName).ToArray());
+    }
+
+    [Fact]
+    public void Add_field_defaults_the_data_field_to_the_field_name_and_asks_for_the_staging_field()
+    {
+        var capture = new BridgeCapture(EntityXml);
+
+        var result = AddEntityField(capture, "Odometer", dataSource: "FmVehicle");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("Odometer", WrittenEntityField(capture, "Odometer").Element("DataField")!.Value);
+        Assert.Contains(result.Warnings ?? [], w => w.StartsWith("STAGING_FIELD_MISSING", StringComparison.Ordinal)
+                                                  && w.Contains("FmVehicleStaging", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Add_field_refuses_a_data_source_the_entity_does_not_have()
+    {
+        var capture = new BridgeCapture(EntityXml);
+
+        var result = AddEntityField(capture, "Odometer", dataSource: "FmTrailer");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.DataSourceNotFound, result.Error!.Code);
+        Assert.Contains("FmVehicle, FmDriver", result.Error.Hint, StringComparison.Ordinal);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Add_field_refuses_a_data_field_the_indexed_table_does_not_have()
+    {
+        var capture = new BridgeCapture(EntityXml);
+
+        var result = AddEntityField(capture, "Colour", dataSource: "FmVehicle");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.FieldNotFound, result.Error!.Code);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Add_field_accepts_a_field_the_data_sources_table_inherits()
+    {
+        // Found on a real installation: EcoResDistinctProductVariant maps DisplayProductNumber,
+        // which EcoResProduct declares. Reading the derived table alone refused it.
+        var capture = new BridgeCapture(EntityXml.Replace("<Table>FmDriver</Table>", "<Table>FmTruck</Table>"));
+
+        var result = AddEntityField(capture, "TruckOdometer", dataSource: "FmDriver", dataField: "Odometer");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("Odometer", WrittenEntityField(capture, "TruckOdometer").Element("DataField")!.Value);
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.StartsWith("DATA_FIELD_UNCHECKED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Add_field_accepts_a_nested_data_source_and_says_its_field_went_unchecked()
+    {
+        var capture = new BridgeCapture(EntityXml);
+
+        var result = AddEntityField(capture, "DriverName", dataSource: "FmDriver", dataField: "Name");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("FmDriver", WrittenEntityField(capture, "DriverName").Element("DataSource")!.Value);
+        Assert.Contains(result.Warnings ?? [], w => w.StartsWith("DATA_FIELD_UNCHECKED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Add_virtual_field_takes_the_typed_unmapped_subtype_from_its_EDT()
+    {
+        // The designer writes AxDataEntityViewUnmappedFieldString for a string EDT; the plain
+        // AxDataEntityViewField would read back without ExtendedDataType or IsComputedField.
+        var capture = new BridgeCapture(EntityXml);
+
+        var result = AddEntityField(capture, "OwnerAccount", isVirtual: true, type: "CustAccount");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var field = WrittenEntityField(capture, "OwnerAccount");
+        Assert.Equal("AxDataEntityViewUnmappedFieldString", (string?)field.Attribute(Xsi + "type"));
+        Assert.Equal("CustAccount", field.Element("ExtendedDataType")!.Value);
+        Assert.Equal("No", field.Element("IsComputedField")!.Value);
+        Assert.Null(field.Element("DataSource"));
+        Assert.Contains(result.Warnings ?? [], w => w.StartsWith("VIRTUAL_FIELD_UNSET", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("FmVehicle", true, "CustAccount", null)]   // mapped and virtual at once
+    [InlineData(null, false, null, null)]                  // neither
+    [InlineData(null, true, null, null)]                   // virtual with nothing to type it
+    [InlineData("FmVehicle", false, "CustAccount", null)]  // mapped fields take the mapped field's type
+    [InlineData(null, true, "CustAccount", "Odometer")]    // a virtual field maps nothing
+    public void Add_field_on_an_entity_refuses_a_contradictory_request_and_writes_nothing(
+        string? dataSource, bool isVirtual, string? type, string? dataField)
+    {
+        var capture = new BridgeCapture(EntityXml);
+
+        var result = AddEntityField(capture, "Odometer", dataSource: dataSource, dataField: dataField, isVirtual: isVirtual, type: type);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Add_field_on_a_Microsoft_entity_goes_to_a_new_entity_extension()
+    {
+        _repo.ApplyExtract(ExtractBatch.Empty("ApplicationFoundation") with
+        {
+            Publisher = "Microsoft",
+            Layer = "app",
+            IsCustom = false,
+            DataEntities = new[]
+            {
+                new ExtractedDataEntity("SystemUserEntity", null, null, null, null, null, "x", Array.Empty<ExtractedDataEntityField>()),
+            },
+        });
+        // No extension exists yet: only the base entity reads back.
+        var capture = new BridgeCapture(null);
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddField,
+            Kind = "entity",
+            ObjectName = "SystemUserEntity",
+            Member = "FleetDepot",
+            Virtual = true,
+            Type = "Name",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("dataentityviewextension", (string?)capture.WriteArgs!["kind"]);
+        Assert.Equal("FleetCustom", (string?)capture.WriteArgs!["model"]);
+        var root = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!;
+        Assert.Equal("AxDataEntityViewExtension", root.Name.LocalName);
+        Assert.Equal("AxDataEntityViewUnmappedFieldString",
+            (string?)root.Descendants("AxDataEntityViewField").Single().Attribute(Xsi + "type"));
+    }
+
+    [Fact]
+    public void Add_field_on_a_table_refuses_entity_options_instead_of_dropping_them()
+    {
+        var capture = new BridgeCapture(CustomTableXml);
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddField,
+            Kind = "table",
+            ObjectName = "FmVehicle",
+            Member = "Mileage",
+            Type = "Qty",
+            DataSource = "FmVehicle",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Null(capture.WriteVerb);
+    }
+
     // ---- field properties (#232) --------------------------------------------
 
     private ToolResult<object> ModifyField(BridgeCapture capture, string field, string property, string value)
