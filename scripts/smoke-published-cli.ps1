@@ -193,6 +193,7 @@ $cases = @(
     @('get', 'enum', 'FmVehicleStatus', '--output', 'json'),
     @('get', 'query', 'FmVehicleQuery', '--output', 'json'),
     @('schema', '--output', 'json'),
+    @('get', 'form', 'FmVehicleList', '--design', '--output', 'json'),
     @('suggest', 'edt', 'Vin', '--output', 'json'),
     @('prepare', 'create', 'ConFmVehicleProbe', '--type', 'table', '--output', 'json'),
     @('prepare', 'change', 'FmVehicle', '--output', 'json'),
@@ -216,6 +217,28 @@ foreach ($case in $cases) {
         Add-Failure $label
         Write-Host "      baseline : $(Get-Excerpt $expected)"
         Write-Host "      published: $(Get-Excerpt $actual)"
+    }
+}
+
+Write-Step 'The form-design reader retains controls, bindings and methods'
+foreach ($build in @('baseline', 'published')) {
+    $form = (Invoke-Cli $build @('get', 'form', 'FmVehicleList', '--design', '--output', 'json')) | ConvertFrom-Json
+    if (-not $form.ok) {
+        Add-Failure "[$build] form-design read failed"
+        continue
+    }
+
+    $actions = @($form.data.controls | Where-Object { $_.name -eq 'ActionPane' })
+    $groups = @($actions | ForEach-Object { $_.children } | Where-Object { $_.name -eq 'ButtonGroup' })
+    $buttons = @($groups | ForEach-Object { $_.children } | Where-Object { $_.name -eq 'RunServiceButton' })
+    $grids = @($form.data.controls | Where-Object { $_.name -eq 'Grid' })
+    $vin = @($grids | ForEach-Object { $_.children } | Where-Object { $_.name -eq 'Grid_VIN' })
+    if ($form.data.pattern -ne 'SimpleList' -or $form.data.controlCount -lt 1 -or
+        $buttons.Count -ne 1 -or -not ($buttons[0].methods -contains 'clicked') -or
+        $vin.Count -ne 1 -or $vin[0].dataSource -ne 'FmVehicle' -or $vin[0].dataField -ne 'VIN') {
+        Add-Failure "[$build] form-design controls, bindings or methods were lost"
+    } else {
+        Write-Ok "[$build] form-design controls, bindings and methods"
     }
 }
 

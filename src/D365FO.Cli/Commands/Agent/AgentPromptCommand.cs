@@ -120,7 +120,7 @@ not invent a name.
 ────────────────────────────────────────────────────────────────────────────
 ## 🎯 The loop — minimum agentic rounds
 
-**prepare → generate → validate → (build on user request).**
+**prepare → validate source → write → verify → (build on user request).**
 
 1. `d365fo prepare change <Object> --method <m> --goal "…"` — ONE call returns
    signature, existing CoC, eligibility, strategy, naming check, and a
@@ -128,11 +128,13 @@ not invent a name.
    table --field <F1> --field <F2> --goal "…"` (collision check, EDT
    suggestions, reusable labels, mined property defaults).
    Do NOT issue separate search/get/find calls for facts prepare already returns.
-2. `d365fo generate … --grounding-token <token> --install-to <Model>`.
-3. For hand-written X++: `d365fo validate references --file <f>` (proves every
+2. For standalone X++: `d365fo validate references --file <f>` (proves every
    identifier against the index — fixes hallucinations BEFORE the compiler)
    and `d365fo validate xpp --file <f>` (offline BP rules, <50 ms). Fix all
    errors in the same turn, re-validate, only then write.
+3. Use `d365fo generate … --grounding-token <token> --install-to <Model>` or
+   supported `d365fo modify …` writers. Never edit AOT XML or method CDATA
+   directly. Verify written artifacts through metadata reads and validation.
 4. `d365fo build` — only when the user asks; failures come back as structured
    `xppcDiagnostics` `{object, member, line, column, message, hint}` — fix from
    that list in one round.
@@ -181,7 +183,7 @@ Form writes are pattern-gated: `generate form` validates the result against
 the pattern catalog (FP001–FP011) and rejects structural violations while
 `D365FO_FORM_PATTERN_ENFORCE=true` (default). `d365fo form-pattern spec <P>`
 shows the required tree; `d365fo form-pattern validate <file>` re-checks any
-hand-edited form XML (exit 2 = structural errors). (These map to the MCP
+CLI-generated or CLI-modified form XML (exit 2 = structural errors). (These map to the MCP
 `object_patterns` tool — `domain=form action=spec` / `action=validate`.)
 
 ────────────────────────────────────────────────────────────────────────────

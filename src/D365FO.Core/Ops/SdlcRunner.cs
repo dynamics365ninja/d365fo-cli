@@ -252,20 +252,148 @@ public static class SdlcRunner
 
     // ------------------------------------------------------------------ sync
 
-    public static ToolResult<object> Sync(string? syncToolPath, bool full)
+    /// <summary>Default SQL server of a OneBox business database.</summary>
+    public const string DefaultSyncServer = "localhost";
+
+    /// <summary>Default business database of a OneBox.</summary>
+    public const string DefaultSyncDatabase = "AxDB";
+
+    /// <summary>
+    /// Database synchronisation through <c>SyncEngine.exe</c>, as Visual Studio's
+    /// <i>Synchronize database</i> runs it.
+    /// </summary>
+    /// <remarks>
+    /// This used to start a bare <c>SyncEngine.exe</c> with only <c>-syncmode</c>. That failed
+    /// twice on a OneBox: the exe is not on PATH (it is in <c>PackagesLocalDirectory\bin</c>), and
+    /// SyncEngine refuses to run without <c>-metadatabinaries</c> ("Metadata binary path is not
+    /// specified") and <c>-connect</c>. A partial sync with no <c>-synclist</c> also had nothing
+    /// to sync. The exe is now resolved by <see cref="BuildTooling.ResolveSyncEngine(string?, string?)"/>
+    /// and the arguments are those Visual Studio passes.
+    /// </remarks>
+    /// <param name="syncToolPath">Explicit <c>SyncEngine.exe</c>; omitted, it is resolved.</param>
+    /// <param name="full">Sync everything (<c>-syncmode=fullall</c>).</param>
+    /// <param name="tables">Tables or views for a partial sync (<c>-synclist</c>).</param>
+    /// <param name="packagesPath">Metadata binaries root; defaults to D365FO_PACKAGES_PATH, then the exe's own root.</param>
+    /// <param name="server">SQL server; defaults to the AOS web.config, then <see cref="DefaultSyncServer"/>.</param>
+    /// <param name="database">Business database; defaults to the AOS web.config, then <see cref="DefaultSyncDatabase"/>.</param>
+    public static ToolResult<object> Sync(
+        string? syncToolPath, bool full, IReadOnlyList<string>? tables = null,
+        string? packagesPath = null, string? server = null, string? database = null)
     {
-        var sync = string.IsNullOrWhiteSpace(syncToolPath) ? "SyncEngine.exe" : syncToolPath!;
+        var list = (tables ?? []).SelectMany(t => t.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (!full && list.Count == 0)
+        {
+            return ToolResult<object>.Fail("NOTHING_TO_SYNC",
+                "A partial sync needs the tables or views to sync.",
+                "Pass --table <Name> (repeatable, or comma separated) for a partial sync, or --full to sync everything.");
+        }
+        if (full && list.Count > 0)
+        {
+            return ToolResult<object>.Fail("BAD_INPUT",
+                "--full syncs everything, so --table has no effect with it.",
+                "Pass either --full or --table, not both.");
+        }
+
+        var configuredPackages = packagesPath ?? D365FoSettings.FromEnvironment().PackagesPath;
+        var resolved = BuildTooling.ResolveSyncEngine(syncToolPath, configuredPackages);
+        if (!resolved.Tool.Ok)
+        {
+            return ToolResult<object>.Fail("SYNC_ENGINE_NOT_FOUND",
+                resolved.Tool.Problem ?? "SyncEngine.exe not found.",
+                $"Tried: {string.Join("; ", resolved.Tried)}. Pass --tool <path to SyncEngine.exe>, set " +
+                $"{BuildTooling.SyncEngineEnvVar} (env var or settings.json), or set D365FO_PACKAGES_PATH " +
+                @"to the PackagesLocalDirectory (on a OneBox: C:\AosService\PackagesLocalDirectory).");
+        }
+
+        var metadata = !string.IsNullOrWhiteSpace(configuredPackages) ? configuredPackages! : resolved.PackagesRoot;
+        if (string.IsNullOrWhiteSpace(metadata))
+        {
+            return ToolResult<object>.Fail("PACKAGES_PATH_NOT_SET",
+                $"SyncEngine.exe was found at {resolved.Tool.Path}, but not inside a PackagesLocalDirectory, and D365FO_PACKAGES_PATH is not set.",
+                "SyncEngine needs the metadata binaries root. Set D365FO_PACKAGES_PATH, or pass --packages <PackagesLocalDirectory>.");
+        }
+
+        var fromConfig = ReadAosDatabase(AosWebConfigPath(metadata!));
+        var db = new SyncDatabase(
+            !string.IsNullOrWhiteSpace(server) ? server! : fromConfig?.Server ?? DefaultSyncServer,
+            !string.IsNullOrWhiteSpace(database) ? database! : fromConfig?.Database ?? DefaultSyncDatabase);
+
+        var args = SyncArguments(full, list, metadata!, db);
+        var (exit, stdout, stderr, elapsed) = Run(resolved.Tool.Path!, args);
+        var tail = stdout.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).TakeLast(20).ToArray();
+
+        if (exit != 0)
+        {
+            var detail = string.IsNullOrWhiteSpace(stderr) ? string.Join('\n', tail.TakeLast(10)) : string.Join('\n', stderr.Split('\n').TakeLast(5));
+            return ToolResult<object>.Fail("SYNC_FAILED",
+                $"SyncEngine exited with {exit} ({resolved.Tool.Path}, {db.Server}/{db.Database}).",
+                detail);
+        }
+
+        return ToolResult<object>.Success(new
+        {
+            exitCode = exit,
+            elapsedMs = (long)elapsed.TotalMilliseconds,
+            tool = resolved.Tool.Path,
+            toolSource = resolved.Tool.Source,
+            syncMode = full ? "fullall" : "partiallist",
+            syncList = list,
+            metadataBinaries = metadata,
+            server = db.Server,
+            database = db.Database,
+            tail,
+        });
+    }
+
+    /// <summary>The business database a sync connects to.</summary>
+    public sealed record SyncDatabase(string Server, string Database);
+
+    /// <summary>
+    /// The arguments Visual Studio passes to <c>SyncEngine.exe</c>. Windows authentication: a
+    /// OneBox's developer account is a SQL sysadmin, and no password goes on a command line.
+    /// </summary>
+    public static IReadOnlyList<string> SyncArguments(bool full, IReadOnlyList<string> tables, string metadataBinaries, SyncDatabase db)
+    {
         var args = new List<string> { "-syncmode=" + (full ? "fullall" : "partiallist") };
-        var (exit, stdout, stderr, elapsed) = Run(sync, args);
-        return exit == 0
-            ? ToolResult<object>.Success(new
-            {
-                exitCode = exit,
-                elapsedMs = (long)elapsed.TotalMilliseconds,
-                tail = stdout.Split('\n').TakeLast(20).ToArray(),
-            })
-            : ToolResult<object>.Fail("SYNC_FAILED", $"SyncEngine exited with {exit}.",
-                string.Join('\n', stderr.Split('\n').TakeLast(5)));
+        if (!full && tables.Count > 0) args.Add("-synclist=" + string.Join(',', tables));
+        args.Add("-metadatabinaries=" + metadataBinaries);
+        args.Add("-connect=" + SyncConnectionString(db));
+        return args;
+    }
+
+    /// <summary>The connection string Visual Studio builds for a OneBox sync.</summary>
+    public static string SyncConnectionString(SyncDatabase db) =>
+        $"Data Source={db.Server};Initial Catalog={db.Database};Integrated Security=True;Enlist=True;Application Name=SyncEngine";
+
+    /// <summary><c>&lt;AosService&gt;\webroot\web.config</c>, next to <c>PackagesLocalDirectory</c>.</summary>
+    public static string AosWebConfigPath(string packagesRoot) =>
+        Path.Combine(Path.GetDirectoryName(packagesRoot.TrimEnd('\\', '/')) ?? packagesRoot, "webroot", "web.config");
+
+    /// <summary>
+    /// <c>DataAccess.DbServer</c> and <c>DataAccess.Database</c> from the AOS web.config, or
+    /// <c>null</c> when the file is missing, unreadable, or names neither.
+    /// </summary>
+    public static SyncDatabase? ReadAosDatabase(string webConfigPath)
+    {
+        try
+        {
+            if (!File.Exists(webConfigPath)) return null;
+            var doc = System.Xml.Linq.XDocument.Load(webConfigPath);
+            string? Value(string key) => doc.Descendants("add")
+                .FirstOrDefault(e => string.Equals((string?)e.Attribute("key"), key, StringComparison.OrdinalIgnoreCase))
+                ?.Attribute("value")?.Value;
+            var server = Value("DataAccess.DbServer");
+            var database = Value("DataAccess.Database");
+            if (string.IsNullOrWhiteSpace(server) && string.IsNullOrWhiteSpace(database)) return null;
+            return new SyncDatabase(
+                string.IsNullOrWhiteSpace(server) ? DefaultSyncServer : server!,
+                string.IsNullOrWhiteSpace(database) ? DefaultSyncDatabase : database!);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            return null;
+        }
     }
 
     // ------------------------------------------------------------ SysTest run

@@ -139,8 +139,8 @@ Copilot: "Since I cannot access the codebase, I'll provide generic guidance…"
 | Form pattern spec (required structure) | `d365fo form-pattern spec <Pattern> --output json` |
 | Validate form XML against its pattern | `d365fo form-pattern validate <file> --output json` |
 | Create new AOT object | `d365fo generate table\|class\|form\|coc\|entity\|edt\|enum … --install-to <Model>` |
-| Edit method body (CDATA only) | `replace_string_in_file` — then `d365fo index refresh --model <Model>` |
-| Structural change (add field, index, relation) | `d365fo generate … --overwrite` — NEVER `replace_string_in_file` on XML structure |
+| Edit existing method body | `d365fo modify method …` — the tool preserves the AOT XML and CDATA |
+| Structural change (add field, index, relation) | Use the matching `d365fo modify …` command; never edit XML structure directly |
 | Discover all CLI commands | `d365fo schema --output json` |
 | Index health check | `d365fo doctor --output json` |
 
@@ -155,8 +155,8 @@ from the `d365fo agent-prompt` / MCP server instructions.
 
 1. **Never create/edit AOT XML by hand or via scripts** (`Set-Content`, `Out-File`, `New-Item`, PS/Python scripts). If `d365fo` fails, stop and report — do not fall back to scripts.
 2. **Never use code search / `@workspace` / `file_search` / `grep_search` on AOT XML.** Always `d365fo search`.
-3. **Never use `replace_string_in_file` on `.xml` AOT files without running `d365fo index refresh` after** — a stale index returns pre-edit data.
-4. **Form writes are pattern-gated.** `d365fo generate form` validates the generated XML against the pattern catalog (FP001–FP010) and **rejects structural violations** while `D365FO_FORM_PATTERN_ENFORCE=true` (default). Consult `d365fo form-pattern spec <Pattern>` for the required tree, and run `d365fo form-pattern validate <file>` after any manual form-XML edit.
+3. **Write X++ in standalone source files, not inside AOT XML.** Validate the source before passing it to supported CLI writers. Refresh the owning model's index after writes when needed; refreshing never authorizes direct XML edits.
+4. **Form writes are pattern-gated.** `d365fo generate form` validates the generated XML against the pattern catalog (FP001–FP010) and **rejects structural violations** while `D365FO_FORM_PATTERN_ENFORCE=true` (default). Consult `d365fo form-pattern spec <Pattern>` for the required tree, and run `d365fo form-pattern validate <file>` on CLI-generated or CLI-modified form XML.
 5. **For new forms based on an existing example, preserve the pattern contract.** Read the example with `d365fo get form <Example> --output json`, scaffold with `d365fo generate form --pattern ...`, then verify the required datasources, design pattern/version and ActionPane/Body/Tab/FastTab/grid/QuickFilter elements survived. Never drop required pattern elements just because the prompt did not mention them.
 6. **Triage build output with `d365fo explain-error`** rather than reading the log by eye — it returns the ranked cause plus the knowledge topic behind each message.
 
@@ -172,7 +172,7 @@ from the `d365fo agent-prompt` / MCP server instructions.
 
 - NEVER auto-run `d365fo build`, `sync`, `bp check`, `test run`. Slow + Windows-only.
   Say *"Changes scaffolded. Run `d365fo build` when you're ready."*
-- NEVER hand-edit AOT XML when `index refresh` hasn't been run.
+- NEVER hand-edit AOT XML, including method CDATA. Write standalone X++ source, validate it, and use supported CLI/MCP writers. Refresh the index after writes when needed; refreshing does not authorize direct XML edits.
 - NEVER infer the target model from search results — ask.
 
 ### Non-negotiable X++ rules

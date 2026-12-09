@@ -93,6 +93,7 @@ public static class BatchStepParser
                 Parent = Str(element, "parent"),
                 DataSource = Str(element, "dataSource"),
                 DataField = Str(element, "dataField"),
+                Virtual = Bool(element, "virtual"),
                 DataMethod = Str(element, "dataMethod"),
                 Table = Str(element, "table"),
                 JoinSource = Str(element, "joinSource"),

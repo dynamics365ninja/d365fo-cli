@@ -173,7 +173,10 @@ public sealed class DoctorCommand : Command<DoctorCommand.Settings>
 
             foreach (var exe in BuildTooling.PackageBinTools)
             {
-                var t = BuildTooling.ResolvePackageBinTool(exe, cfg.PackagesPath);
+                // SyncEngine has its own lookup (override, OneBox roots, PATH) — report what `sync` would run.
+                var t = exe.Equals("SyncEngine.exe", StringComparison.OrdinalIgnoreCase)
+                    ? BuildTooling.ResolveSyncEngine(null, cfg.PackagesPath).Tool
+                    : BuildTooling.ResolvePackageBinTool(exe, cfg.PackagesPath);
                 Add($"build.tooling ({exe})",
                     t.Ok ? DoctorSeverity.Ok : DoctorSeverity.Warn,
                     t.Ok ? t.Path : t.Problem);

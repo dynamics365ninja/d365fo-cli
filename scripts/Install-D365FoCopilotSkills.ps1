@@ -38,8 +38,8 @@
     of the same corpus into .claude/skills/.
 
     Legacy note: previous versions deployed .github/copilot-instructions.md and
-    .github/instructions/*.instructions.md. Those files are no longer needed. If
-    they exist in your X++ repo you can safely delete them.
+    .github/instructions/*.instructions.md. Review those files for duplicated
+    tooling guidance, but preserve project-specific policies.
 
 .PARAMETER CliRepo
     Absolute path to your d365fo-cli clone.
@@ -172,11 +172,9 @@ if ((Test-Path $legacyCanon) -or (Test-Path $legacyInstrDir)) {
     Write-Host "!  Legacy files detected in your X++ repo:"
     if (Test-Path $legacyCanon)   { Write-Host "     .github\copilot-instructions.md" }
     if (Test-Path $legacyInstrDir) { Write-Host "     .github\instructions\" }
-    Write-Host "   The skill supersedes them and does not conflict with them. Delete them"
-    Write-Host "   unless you deliberately want the deterministic applyTo scoping of the"
-    Write-Host "   legacy instruction files (see docs/SETUP.md):"
-    if (Test-Path $legacyCanon)    { Write-Host "     Remove-Item '$legacyCanon'" }
-    if (Test-Path $legacyInstrDir) { Write-Host "     Remove-Item -Recurse '$legacyInstrDir'" }
+    Write-Host "   Review duplicated tooling guidance for stale or conflicting rules."
+    Write-Host "   Preserve project-specific policies; do not delete these files blindly."
+    Write-Host "   Keep applyTo-scoped rules if deliberately required (see docs/SETUP.md)."
 }
 
 # -- Summary -------------------------------------------------------------------

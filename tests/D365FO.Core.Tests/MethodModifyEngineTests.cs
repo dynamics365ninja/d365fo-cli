@@ -390,6 +390,11 @@ public sealed class MethodModifyEngineTests : IDisposable
             IsCustom = true,
             Classes = new[] { new ExtractedClass("ContosoHelper", null, false, false, "x", Array.Empty<ExtractedMethod>()) },
             Tables = new[] { new ExtractedTable("ContosoTable", null, "x", Array.Empty<ExtractedTableField>()) },
+            DataEntities = new[]
+            {
+                new ExtractedDataEntity("ContosoTableEntity", "ContosoTable", "ContosoTables", null, null, null, "x",
+                    Array.Empty<ExtractedDataEntityField>()),
+            },
         });
 
     private (ToolResult<object> Result, string? WrittenXml, string Journal) RunAdd(
@@ -457,6 +462,59 @@ public sealed class MethodModifyEngineTests : IDisposable
         var stored = string.Join("\n", source.Split('\n').Select(l => l.Length == 0 ? l : "    " + l));
         Assert.Equal(stored, WrittenSource(xml!, "construct"));
         Assert.Equal(stored, System.Text.Json.JsonSerializer.SerializeToElement(result.Data).GetProperty("newBody").GetString());
+    }
+
+    /// <summary>
+    /// An entity whose own <c>SourceCode</c> has no <c>Methods</c> yet, while its embedded query's
+    /// does, as a designer-saved entity often has.
+    /// </summary>
+    private const string EntityWithoutMethodsXml =
+        "<AxDataEntityView xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoTableEntity</Name>" +
+        "<SourceCode><Declaration><![CDATA[\npublic class ContosoTableEntity extends common\n{\n}\n]]></Declaration></SourceCode>" +
+        "<Fields /><ViewMetadata><Name>Metadata</Name><SourceCode><Methods /></SourceCode><DataSources>" +
+        "<AxQuerySimpleRootDataSource><Name>ContosoTable</Name><Table>ContosoTable</Table></AxQuerySimpleRootDataSource>" +
+        "</DataSources></ViewMetadata></AxDataEntityView>";
+
+    [Fact]
+    public void Add_to_an_entity_lands_in_its_own_SourceCode_not_its_querys()
+    {
+        // A document-order walk for the first SourceCode/Methods found the query's under
+        // ViewMetadata whenever the entity's own had none, and the method went to the query.
+        const string source = "public void postLoad()\n{\n    super();\n}\n";
+
+        var (result, xml, _) = RunAdd(EntityWithoutMethodsXml,
+            new MethodModifyEngine.AddRequest("entity", "ContosoTableEntity", "postLoad", source));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var root = System.Xml.Linq.XDocument.Parse(xml!).Root!;
+        var own = root.Element("SourceCode")!.Element("Methods")!;
+        Assert.Equal("postLoad", own.Element("Method")!.Element("Name")!.Value);
+        Assert.Empty(root.Element("ViewMetadata")!.Element("SourceCode")!.Element("Methods")!.Elements());
+    }
+
+    [Fact]
+    public void Add_to_an_entity_in_a_model_that_is_not_custom_is_refused()
+    {
+        _repo.ApplyExtract(ExtractBatch.Empty("ApplicationFoundation") with
+        {
+            IsCustom = false,
+            DataEntities = new[]
+            {
+                new ExtractedDataEntity("SystemUserEntity", null, null, null, null, null, "x", Array.Empty<ExtractedDataEntityField>()),
+            },
+        });
+
+        const string source = "public void postLoad()\n{\n}\n";
+
+        // The kind itself is accepted; it is the owning model that refuses.
+        Assert.Null(MethodModifyEngine.CheckAddInput(
+            new MethodModifyEngine.AddRequest("dataentityview", "SystemUserEntity", "postLoad", source)));
+
+        var (added, xml, _) = RunAdd(EntityWithoutMethodsXml,
+            new MethodModifyEngine.AddRequest("dataentityview", "SystemUserEntity", "postLoad", source));
+        Assert.False(added.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, added.Error!.Code);
+        Assert.Null(xml);
     }
 
     [Theory]
