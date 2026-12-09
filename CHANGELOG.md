@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `generate class --access internal` and `--abstract`
+
+- `generate class` always wrote `public final class` or `public class`. A class that
+  extends an internal class must be internal, so such a class needed a hand-edit of
+  its declaration. `--access public|internal` and `--abstract` now set the header
+  (`internal abstract class X extends Y`). The MCP `generate_object` tool takes
+  `access` and `abstract` for `objectType=class`.
+- When the `--extends` base class is final, internal (in another model, or with a
+  public new class) or `[InternalUseOnly]`, `generate class` returns a warning,
+  because the new class does not compile as it is.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,

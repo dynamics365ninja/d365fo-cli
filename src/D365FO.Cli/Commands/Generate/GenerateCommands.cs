@@ -93,7 +93,7 @@ internal static class GenerateInstaller
     /// holds an open connection and Core has no <c>RepoFactory</c>. A missing index degrades the
     /// checks to warnings inside the gate — it never fails a write on gate infrastructure.
     /// </remarks>
-    private static D365FO.Core.Index.MetadataRepository? TryRepo()
+    internal static D365FO.Core.Index.MetadataRepository? TryRepo()
     {
         try { return RepoFactory.Create(); }
         catch { return null; }
@@ -947,6 +947,14 @@ public sealed class GenerateClassCommand : Command<GenerateClassCommand.Settings
         [CommandOption("--non-final")]
         public bool NonFinal { get; init; }
 
+        [CommandOption("--access <ACCESS>")]
+        [System.ComponentModel.Description("public (default) or internal. A class that extends an internal class must be internal too.")]
+        public string? Access { get; init; }
+
+        [CommandOption("--abstract")]
+        [System.ComponentModel.Description("Declare the class abstract. An abstract class is never final, so --non-final is not needed.")]
+        public bool Abstract { get; init; }
+
         [CommandOption("--summary <TEXT>")]
         [System.ComponentModel.Description("/// <summary> doc comment written over the class declaration (BPXmlDocNoHelpfulInformation).")]
         public string? Summary { get; init; }
@@ -966,13 +974,19 @@ public sealed class GenerateClassCommand : Command<GenerateClassCommand.Settings
         if (string.IsNullOrWhiteSpace(settings.Name))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail("BAD_INPUT", "Class name required."));
 
+        if (!XppScaffolder.TryParseClassAccess(settings.Access, out var isInternal))
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail("BAD_INPUT",
+                $"--access '{settings.Access}' is not valid. Use public or internal."));
+
         var doc = XppScaffolder.Class(settings.Name, settings.Extends, !settings.NonFinal,
-            settings.Summary, settings.Attributes, settings.Members);
+            settings.Summary, settings.Attributes, settings.Members, isInternal, settings.Abstract);
 
         var gate = GenerateInstaller.Gate(
             settings, settings.Name, doc,
             requiredSymbols: string.IsNullOrWhiteSpace(settings.Extends) ? null : new[] { settings.Extends! });
         if (gate.Failure is not null) return RenderHelpers.Render(kind, gate.Failure);
+        gate.Warnings.AddRange(ClassBaseRules.Check(
+            GenerateInstaller.TryRepo(), settings.Name, settings.Extends, isInternal, settings.InstallTo));
 
         return GenerateInstaller.Emit(
             kind, gate, settings, "class", Folders.Class, settings.Name,

@@ -597,7 +597,7 @@ public static class ToolCatalog
             + "identifier cannot be proved. Two families share this one tool:\n" +
             "• WRITE to disk (requires `installTo` model name — resolves the path from the configured packages " +
             "paths — or `out` explicit path): table (pattern-aware, `fields` \"<name>:<edt>[:mandatory]\", " +
-            "`pattern` main|transaction|parameter|group|reference|miscellaneous) · class (`extends`, `nonFinal`, `summary` doc comment, `attributes`, `members` member variables) · " +
+            "`pattern` main|transaction|parameter|group|reference|miscellaneous) · class (`extends`, `nonFinal`, `access` public|internal, `abstract`, `summary` doc comment, `attributes`, `members` member variables) · " +
             "coc (`target` + `methods`; each wrapper copies the target's declaration, and a target that is internal, " +
             "private, Hookable/Wrappable(false) or unreadable is refused; `name` or `suffix` names the class " +
             "<target>_<suffix>_Class_Extension, default <target>_Extension; `allowStub` writes an unchecked stub " +
@@ -649,7 +649,7 @@ public static class ToolCatalog
             "\"<field>:<group>:<measure>:<edt>\", `dimensions` \"<field>:<group>:<dimension>:<attribute>:<edt>\").",
             Schema(("objectType", "string", true), ("name", "string", false), ("label", "string", false),
                    ("fields", "array", false), ("pattern", "string", false),
-                   ("extends", "string", false), ("nonFinal", "boolean", false), ("summary", "string", false),
+                   ("extends", "string", false), ("nonFinal", "boolean", false), ("access", "string", false), ("abstract", "boolean", false), ("summary", "string", false),
                    ("attributes", "array", false), ("members", "array", false),
                    ("target", "string", false), ("methods", "array", false), ("allowStub", "boolean", false), ("targetKind", "string", false),
                    ("table", "string", false), ("caption", "string", false), ("linesTable", "string", false),
@@ -705,7 +705,8 @@ public static class ToolCatalog
                 "class" => h.GenerateClass(Str(p, "name"), StrOrNull(p, "extends"), Bool(p, "nonFinal"),
                             StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"),
                             StrOrNull(p, "groundingToken"), StrOrNull(p, "summary"),
-                            StrArray(p, "attributes"), StrArray(p, "members")),
+                            StrArray(p, "attributes"), StrArray(p, "members"),
+                            StrOrNull(p, "access"), Bool(p, "abstract")),
                 "coc"   => h.GenerateCoc(Str(p, "target"), StrArray(p, "methods") ?? Array.Empty<string>(),
                             StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"),
                             StrOrNull(p, "groundingToken"), StrOrNull(p, "name"), StrOrNull(p, "suffix"),

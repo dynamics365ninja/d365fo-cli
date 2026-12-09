@@ -363,6 +363,15 @@ public static class XppScaffolder
                 fields.Select(f => new XElement("AxTableFieldGroupField",
                     new XElement("DataField", f.Name)))));
 
+    /// <summary>Reads a class access modifier: null, empty or <c>public</c> is public, <c>internal</c> is internal.</summary>
+    /// <returns>False when the value is neither.</returns>
+    public static bool TryParseClassAccess(string? access, out bool isInternal)
+    {
+        var value = access?.Trim() ?? string.Empty;
+        isInternal = string.Equals(value, "internal", StringComparison.OrdinalIgnoreCase);
+        return isInternal || value.Length == 0 || string.Equals(value, "public", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static XDocument Class(string name, string? extends = null, bool isFinal = true)
         => Class(name, extends, isFinal, summary: null, attributes: null, members: null);
 
@@ -372,11 +381,16 @@ public static class XppScaffolder
     /// <param name="summary">Text of a <c>/// &lt;summary&gt;</c> doc comment over the declaration.</param>
     /// <param name="attributes">Attributes as written between the brackets, e.g. <c>ExportMetadata("x", "y")</c>.</param>
     /// <param name="members">Member variable declarations, e.g. <c>CustAccount custAccount</c>; a trailing semicolon is added.</param>
+    /// <param name="isInternal">Declare the class <c>internal</c> instead of <c>public</c>.</param>
+    /// <param name="isAbstract">Declare the class <c>abstract</c>. An abstract class is never <c>final</c>, so this wins over <paramref name="isFinal"/>.</param>
     public static XDocument Class(
         string name, string? extends, bool isFinal, string? summary,
-        IReadOnlyList<string>? attributes, IReadOnlyList<string>? members)
+        IReadOnlyList<string>? attributes, IReadOnlyList<string>? members,
+        bool isInternal = false, bool isAbstract = false)
     {
-        var decl = isFinal ? "public final class" : "public class";
+        var access = isInternal ? "internal" : "public";
+        var modifier = isAbstract ? " abstract" : isFinal ? " final" : string.Empty;
+        var decl = $"{access}{modifier} class";
         var extendsClause = string.IsNullOrEmpty(extends) ? string.Empty : $" extends {extends}";
         var text = new System.Text.StringBuilder();
         if (!string.IsNullOrWhiteSpace(summary))
