@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `index extract` / `index refresh` read a linked model twice
+
+- On a developer VM the packages root often holds links to the custom models' source
+  (`PackagesLocalDirectory\Model` → `C:\Repos\…\metadata\Model`), and that source root is also
+  configured in `D365FO_CUSTOM_PACKAGES_PATH`. The duplicate check compared path text, so the
+  model was extracted twice and reported twice (`modelsProcessed: 2` and two `perModel`
+  entries for one `--model`). Model folders are now compared by their resolved path, and the
+  first path stays, as before.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,

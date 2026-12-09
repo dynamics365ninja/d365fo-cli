@@ -271,11 +271,9 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
             validExtraRoots.Add(extra);
             modelDirs.AddRange(EnumerateModelDirs(extra, onlyModel));
         }
-        // Deduplicate: same model dir from overlapping roots should only extract once.
-        modelDirs = modelDirs
-            .GroupBy(d => d, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.First())
-            .ToList();
+        // Deduplicate: the same model folder reached from two roots is extracted once. Compared
+        // by resolved path, because the packages root often links to a custom root's folders.
+        modelDirs = IndexSync.DistinctModelDirs(modelDirs);
 
         // Largest models first: with bounded parallelism, starting the big
         // models (ApplicationSuite & co.) early shortens the overall makespan —

@@ -270,6 +270,56 @@ public static class IndexSync
     }
 
     /// <summary>
+    /// <paramref name="modelDirs"/> with each folder kept once, in the order given: two paths that
+    /// reach the same folder through a symbolic link or junction count as one.
+    /// </summary>
+    /// <remarks>
+    /// On a developer VM the packages root often holds links to the custom models' source
+    /// (<c>PackagesLocalDirectory\Model</c> → <c>C:\Repos\…\metadata\Model</c>), and the source root
+    /// is configured as a custom packages root too. Compared by path text, the one model was
+    /// extracted and reported twice.
+    /// </remarks>
+    public static List<string> DistinctModelDirs(IEnumerable<string> modelDirs)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var kept = new List<string>();
+        foreach (var dir in modelDirs)
+        {
+            if (seen.Add(RealPath(dir))) kept.Add(dir);
+        }
+        return kept;
+    }
+
+    /// <summary>
+    /// The full path of <paramref name="path"/> with every directory link on the way resolved.
+    /// A path that cannot be resolved is returned in full form as it is.
+    /// </summary>
+    internal static string RealPath(string path)
+    {
+        string full;
+        try { full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
+        catch { return path; }
+        return Resolve(full, depth: 0);
+
+        static string Resolve(string p, int depth)
+        {
+            if (depth > 32) return p;     // a link loop: stop rather than recurse for ever
+            var parent = Path.GetDirectoryName(p);
+            var name = Path.GetFileName(p);
+            var here = parent is null || name.Length == 0 ? p : Path.Combine(Resolve(parent, depth), name);
+            try
+            {
+                if (new DirectoryInfo(here).LinkTarget is not null
+                    && Directory.ResolveLinkTarget(here, returnFinalTarget: true) is { } target)
+                    return Resolve(target.FullName.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), depth + 1);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return here;
+        }
+    }
+
+    /// <summary>
     /// Model directories under a packages root, optionally narrowed to one model.
     /// </summary>
     /// <remarks>
