@@ -162,6 +162,12 @@ public static partial class ObjectModifyEngine
         /// <summary>Value for <see cref="Operation.SetProperty"/>.</summary>
         public string? Value { get; init; }
 
+        /// <summary>
+        /// <see cref="Operation.SetProperty"/>: remove the property element instead of setting it,
+        /// which puts the property back to its default. Not with <see cref="Value"/>.
+        /// </summary>
+        public bool Clear { get; init; }
+
         /// <summary>EDT for <see cref="Operation.AddField"/>; normalized control type for <see cref="Operation.AddControl"/>.</summary>
         public string? Type { get; init; }
 
@@ -760,8 +766,14 @@ public static partial class ObjectModifyEngine
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     $"`properties` only applies to add-control, not {CommandNameFor(request.Operation)}.",
                     "Set a property of an existing control with control-property."),
-            Operation.SetProperty when request.Value is null =>
-                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify property`."),
+            Operation.SetProperty when request.Clear && request.Value is not null =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "`modify property` takes --value or --clear, not both.",
+                    "--clear removes the property, which puts it back to its default. --value sets it."),
+            Operation.SetProperty when request.Value is null && !request.Clear =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "--value is required for `modify property`.",
+                    "To put the property back to its default, pass --clear instead."),
             Operation.AddField when kind != "table" && kind != "dataentityview" =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     $"`modify add-field` applies to tables and data entities, not {kind}.",
@@ -2085,6 +2097,19 @@ public static partial class ObjectModifyEngine
 
             if (i == path.Length - 1)
             {
+                if (request.Clear)
+                {
+                    if (held is not null || existing?.HasElements == true)
+                    {
+                        return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                            $"{dotted} holds child elements, not a value, so --clear does not apply to it.",
+                            held is not null && !IsCollectionMember(held, existing)
+                                ? $"Clear one child at a time: `d365fo modify property {request.Kind} {request.ObjectName} {dotted}.<CHILD> --clear`."
+                                : "Change its items with the dedicated `d365fo modify` operations (remove-field, remove-index, remove-control, …)."));
+                    }
+                    return (ClearProperty(root, existing, dotted), null);
+                }
+
                 if (held is not null || existing?.HasElements == true)
                     return (null, HoldsChildElements(request, dotted, held));
 
@@ -2128,6 +2153,9 @@ public static partial class ObjectModifyEngine
 
             if (existing is null)
             {
+                // Nothing to clear under a property that is not there: it is at its default already.
+                if (request.Clear)
+                    return (ClearProperty(root, null, string.Join('.', walked.Concat(path.Skip(i + 1)))), null);
                 existing = new XElement(ns + segment);
                 owner.Add(existing);
             }
@@ -2137,6 +2165,29 @@ public static partial class ObjectModifyEngine
 
         // Unreachable: the loop returns on the last segment.
         return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"'{request.Member}' is not a property path."));
+    }
+
+    /// <summary>
+    /// <c>modify property --clear</c>: remove the property element, then each parent it leaves
+    /// empty (<c>SubscriberAccessLevel</c> with no child left), so the object reads as if the
+    /// property was never set. An element that is not there is reported as unchanged.
+    /// </summary>
+    private static object ClearProperty(XElement root, XElement? existing, string dotted)
+    {
+        if (existing is null)
+            return new { property = dotted, oldValue = (string?)null, newValue = (string?)null, cleared = false, note = "The property is not set, so it is at its default already." };
+
+        var oldValue = existing.Value;
+        var parent = existing.Parent;
+        existing.Remove();
+        while (parent is not null && parent != root && !parent.HasElements && !parent.HasAttributes
+               && string.IsNullOrWhiteSpace(parent.Value))
+        {
+            var up = parent.Parent;
+            parent.Remove();
+            parent = up;
+        }
+        return new { property = dotted, oldValue, newValue = (string?)null, cleared = true };
     }
 
     /// <summary>
@@ -2901,7 +2952,7 @@ public static partial class ObjectModifyEngine
 
     private static string DescribeCommand(ModifyRequest request, string kind) => request.Operation switch
     {
-        Operation.SetProperty => $"modify property {kind} {request.ObjectName} {request.Member}",
+        Operation.SetProperty => $"modify property {kind} {request.ObjectName} {request.Member}{(request.Clear ? " --clear" : "")}",
         Operation.AddField => $"modify add-field {request.ObjectName} {request.Member}",
         Operation.AddEnumValue => $"modify add-enum-value {request.ObjectName} {request.Member}",
         Operation.AddControl => $"modify add-control {request.ObjectName} {request.Member}",

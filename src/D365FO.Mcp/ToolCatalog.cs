@@ -840,7 +840,8 @@ public static class ToolCatalog
             "modify` sub-commands carry:\n" +
             "• property — set `member` (Label, ConfigurationKey, TableGroup, …) to `value` on any kind; checked " +
             "against the object's AOT contract. A property with child elements is set one child at a time with a " +
-            "dotted `member` (`SubscriberAccessLevel.Read` = Allow)\n" +
+            "dotted `member` (`SubscriberAccessLevel.Read` = Allow). `clear: true` instead of `value` removes the property, " +
+            "which puts it back to its default\n" +
             "• add-field / remove-field / rename-field — a field on table `name`; on add, `type` is the EDT and " +
             "decides the concrete AxTableField subtype (`label`, `mandatory`, `noEdit`, `noEditOnCreate` optional); on rename, `newName`. " +
             "add-field also takes a data entity (`kind` entity): mapped to `dataSource` (`dataField` defaults to " +
@@ -892,7 +893,7 @@ public static class ToolCatalog
             "in-place path entirely with `requireExtension`. Every write is journaled — revert with " +
             "undo_last_modification. No on-disk fallback: fails BRIDGE_REQUIRED when the bridge is unavailable.",
             Schema(("action", "string", false), ("kind", "string", false), ("name", "string", false),
-                   ("member", "string", false), ("value", "string", false), ("type", "string", false),
+                   ("member", "string", false), ("value", "string", false), ("clear", "boolean", false), ("type", "string", false),
                    ("label", "string", false), ("mandatory", "boolean", false), ("noEdit", "boolean", false),
                    ("noEditOnCreate", "boolean", false), ("property", "string", false), ("parent", "string", false),
                    ("dataSource", "string", false), ("dataField", "string", false), ("virtual", "boolean", false),
@@ -1281,6 +1282,7 @@ public static class ToolCatalog
             ObjectName = name,
             Member = Str(p, "member"),
             Value = StrOrNull(p, "value"),
+            Clear = Bool(p, "clear"),
             Type = StrOrNull(p, "type"),
             Label = StrOrNull(p, "label"),
             Mandatory = Bool(p, "mandatory"),

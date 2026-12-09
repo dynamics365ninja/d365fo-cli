@@ -76,8 +76,12 @@ public sealed class ModifyPropertyCommand : Command<ModifyPropertyCommand.Settin
         public string Property { get; init; } = "";
 
         [CommandOption("--value <VALUE>")]
-        [System.ComponentModel.Description("New value. Required.")]
+        [System.ComponentModel.Description("New value. Required, unless --clear is given.")]
         public string? Value { get; init; }
+
+        [CommandOption("--clear")]
+        [System.ComponentModel.Description("Remove the property instead of setting it, which puts it back to its default (for example ClusteredIndex). Not with --value.")]
+        public bool Clear { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings) =>
@@ -88,6 +92,7 @@ public sealed class ModifyPropertyCommand : Command<ModifyPropertyCommand.Settin
             ObjectName = settings.ObjectName,
             Member = settings.Property,
             Value = settings.Value,
+            Clear = settings.Clear,
             Model = settings.Model,
             ExtensionSuffix = settings.ResolvedExtensionSuffix,
             ExtensionModel = settings.ExtensionModel,

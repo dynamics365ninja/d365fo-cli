@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `modify property --clear`
+
+- There was no way to put a property back to its default. Setting it to an empty value
+  failed on Windows PowerShell 5.1, which drops an empty `--value ""` argument, so the
+  command said "--value is required". Through `cmd /c` the empty value reached the CLI,
+  but it left an empty element (`<ClusteredIndex></ClusteredIndex>`) instead of removing it.
+  `modify property <KIND> <OBJECT> <PROPERTY> --clear` now removes the element, and a parent
+  it leaves empty (`SubscriberAccessLevel`). A property that is not set is reported unchanged,
+  and a property with child elements or items is refused. The MCP `modify_object` tool
+  (`action=property`) and `modify batch` steps take `clear: true`.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,
