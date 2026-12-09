@@ -878,6 +878,10 @@ public static class ToolCatalog
             "entity `dataEntity` (an OData action) in security privilege `name`. `member` is the X++ method name, not " +
             "the action name in [SysODataActionAttribute]. The entity grant alone does not let a caller invoke an action. " +
             "When the privilege does not grant the entity yet, pass `entityAccess` (view | maintain) to add that grant too\n" +
+            "• add-menu-element — element `member` on menu `name` (`kind` menu) of a custom model: `type` SubMenu | MenuItem " +
+            "(default) | Tile | MenuReference, `target` the object it opens (defaults to `member`), `menuItemType` " +
+            "Display | Action | Output, `parent` a submenu anywhere in the menu, `after` a sibling, `label` for a submenu. " +
+            "Another model's menu takes a menu extension instead (generate_object objectType=extension)\n" +
             "BATCHING: `operations: [{operation, member, …}]` applies several edits to the SAME object in one " +
             "read-edit-write — one bridge round trip, one journal entry, and no intermediate state published " +
             "(a table is never briefly on disk carrying a field no index covers). Steps inherit `kind`, `name` " +
@@ -904,6 +908,7 @@ public static class ToolCatalog
                    ("alternateKey", "boolean", false), ("newName", "string", false),
                    ("dataSourceName", "string", false), ("rangeValue", "string", false),
                    ("entryPointType", "string", false), ("access", "string", false),
+                   ("target", "string", false), ("menuItemType", "string", false), ("after", "string", false),
                    ("dataEntity", "string", false), ("entityAccess", "string", false),
                    ("properties", "object", false),
                    ("operations", "object-array", false),
@@ -1306,6 +1311,10 @@ public static class ToolCatalog
             DataSourceName = StrOrNull(p, "dataSourceName") ?? StrOrNull(p, "dataSource"),
             RangeValue = StrOrNull(p, "rangeValue"),
             EntryPointType = StrOrNull(p, "entryPointType") ?? StrOrNull(p, "type"),
+            MenuElementType = StrOrNull(p, "menuElementType") ?? StrOrNull(p, "type"),
+            MenuTarget = StrOrNull(p, "target"),
+            MenuItemType = StrOrNull(p, "menuItemType"),
+            After = StrOrNull(p, "after"),
             Access = StrOrNull(p, "access") ?? StrOrNull(p, "entityAccess"),
             DataEntity = StrOrNull(p, "dataEntity"),
             Properties = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("properties", out var props)

@@ -320,6 +320,7 @@ public static class CliApp
                 b.AddCommand<ModifyAddQueryRangeCommand>("add-query-range").WithDescription("Add a range to an AOT query's datasource.");
                 b.AddCommand<ModifyRemoveQueryRangeCommand>("remove-query-range").WithDescription("Remove a range from an AOT query's datasource.");
                 b.AddCommand<ModifyAddEntryPointCommand>("add-entry-point").WithDescription("Grant an entry point on a security privilege.");
+                b.AddCommand<ModifyAddMenuElementCommand>("add-menu-element").WithDescription("Add a submenu, menu item, tile or menu reference to a menu of a custom model, optionally inside a submenu and after an element.");
                 b.AddCommand<ModifyAddEntityMethodGrantCommand>("add-entity-method-grant").WithDescription("Grant Invoke on a data entity method (OData action) in a security privilege.");
                 b.AddCommand<ModifyRemoveEntityMethodGrantCommand>("remove-entity-method-grant").WithDescription("Remove a data entity method grant from a security privilege.");
                 b.AddCommand<ModifyRemoveEntryPointCommand>("remove-entry-point").WithDescription("Revoke an entry point from a security privilege.");

@@ -212,6 +212,67 @@ public sealed class ModifyFieldPropertyCommand : Command<ModifyFieldPropertyComm
         });
 }
 
+/// <summary>
+/// <c>d365fo modify add-menu-element</c> — add a submenu, menu item, tile or menu reference to a
+/// menu of a custom model.
+/// </summary>
+public sealed class ModifyAddMenuElementCommand : Command<ModifyAddMenuElementCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<MENU>")]
+        [System.ComponentModel.Description("Menu to add the element to. It must be in a custom model; for another model's menu use `generate extension Menu`.")]
+        public string Menu { get; init; } = "";
+
+        [CommandArgument(1, "<NAME>")]
+        [System.ComponentModel.Description("Element name. For a menu item, tile or menu reference it is also the object it opens, unless --target says otherwise.")]
+        public string Name { get; init; } = "";
+
+        [CommandOption("--type <TYPE>")]
+        [System.ComponentModel.Description("SubMenu, MenuItem (default), Tile or MenuReference.")]
+        public string? Type { get; init; }
+
+        [CommandOption("--target <OBJECT>")]
+        [System.ComponentModel.Description("The menu item, tile or menu the element opens. Defaults to <NAME>.")]
+        public string? Target { get; init; }
+
+        [CommandOption("--menu-item-type <TYPE>")]
+        [System.ComponentModel.Description("For a menu item: Display (default), Action or Output.")]
+        public string? MenuItemType { get; init; }
+
+        [CommandOption("--parent <SUBMENU>")]
+        [System.ComponentModel.Description("Submenu to add the element to, found anywhere in the menu. Without it the element goes on the menu itself.")]
+        public string? Parent { get; init; }
+
+        [CommandOption("--after <ELEMENT>")]
+        [System.ComponentModel.Description("Element of the same container the new one follows. Without it the element is added at the end.")]
+        public string? After { get; init; }
+
+        [CommandOption("--label <LABEL>")]
+        [System.ComponentModel.Description("For a submenu: its label token (@File:Id) or text.")]
+        public string? Label { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddMenuElement,
+            Kind = "menu",
+            ObjectName = settings.Menu,
+            Member = settings.Name,
+            MenuElementType = settings.Type,
+            MenuTarget = settings.Target,
+            MenuItemType = settings.MenuItemType,
+            Parent = settings.Parent,
+            After = settings.After,
+            Label = settings.Label,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
+}
+
 /// <summary><c>d365fo modify add-enum-value</c> — add a value to a live base enum (or its extension).</summary>
 public sealed class ModifyAddEnumValueCommand : Command<ModifyAddEnumValueCommand.Settings>
 {
