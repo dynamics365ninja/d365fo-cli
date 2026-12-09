@@ -495,6 +495,22 @@ them:
 `notCovered` no longer names entity data sources and enum fields. Index schema v25: the next
 `d365fo index refresh` re-extracts every model that has tables, table extensions or data
 entities. Until then those rows are missing, as before.
+### Fixed — agent guidance names one way to change a method, and Claude skill names load
+
+The router, the MCP instructions, `agent-prompt` and the topics disagreed: some told the agent to
+patch method CDATA with a text editor and refresh the index, others to use `modify method`. A
+text edit skips validation and leaves the index stale for the next read.
+
+- **One rule everywhere:** change methods with `d365fo modify method` (or `add-method`), never by
+  editing AOT XML or its CDATA; validate standalone X++ before writing.
+- **Claude skill names are valid.** A skill `name` allows only lowercase letters, digits and
+  hyphens, so `x++-class-authoring` did not load. Generated Anthropic skills and their directories
+  write `++` as `pp`; topic ids and the other targets are unchanged.
+  `Install-D365FoClaudeSkills.ps1` warns about the old folder for manual review and no longer
+  deletes other skills based on their contents. `check-skill-frontmatter.py` now checks the name
+  format and that it matches its directory.
+- **Legacy instruction files are reviewed, not deleted.** The installer and `docs/SETUP.md` no
+  longer tell users to delete `.github/copilot-instructions.md`, which often holds project policy.
 
 ## [0.4.0] - 2026-11-30
 

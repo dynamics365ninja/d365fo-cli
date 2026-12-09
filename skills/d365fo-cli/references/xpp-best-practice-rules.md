@@ -27,7 +27,7 @@ If no match → create the label via your model's labels file, then reference it
 
 ### `BPErrorEDTNotMigrated` — modern EDT relations
 
-EDT relations must use the `EDT.Relations` element, **not** the legacy table-level relations on the EDT. The CLI's `d365fo generate edt` and `d365fo generate extension edt` already emit the modern shape — preserve it when hand-editing.
+EDT relations must use the `EDT.Relations` element, **not** the legacy table-level relations on the EDT. The CLI's `d365fo generate edt` and `d365fo generate extension edt` already emit the modern shape. Use supported writers for subsequent changes; never hand-edit the AOT XML.
 
 ### `BPCheckNestedLoopinCode` — no nested data-access loops
 

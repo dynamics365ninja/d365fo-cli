@@ -61,14 +61,15 @@ public static class ServerInstructions
         hundreds of thousands of tables, classes, EDTs and labels, most of them custom.
         **Never guess a name or a signature — query the index first.**
 
-        The loop is **prepare → generate → validate → (build only on request)**:
+        The loop is **prepare → validate source → write → verify → (build only on request)**:
 
         1. `prepare` returns signature, existing CoC, eligibility, naming check and a
            grounding token in one call. Do not issue separate search/get calls for facts
            `prepare` already returned.
-        2. `generate_object` scaffolds the artifact; pass the grounding token.
-        3. `validate_code` proves hand-written X++ against the index and the offline BP
-           rules before anything is written.
+        2. `validate_code` proves standalone X++ against the index and the offline BP
+           rules before installing it. Never edit AOT XML or method CDATA directly.
+        3. `generate_object` or supported modification tools write the artifact; pass
+           the grounding token. Verify the result through metadata reads and validation.
         4. `get_knowledge` serves the verified topic corpus — prefer
            `action=search` then `action=get` with a `section` over fetching whole topics.
 

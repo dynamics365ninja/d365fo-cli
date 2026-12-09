@@ -77,8 +77,9 @@ they report in the same turn, re-run, and only then write.
   literal angle brackets.
 - Edit an already-generated method body with `d365fo modify method` rather than
   a plain text editor: it writes through the Bridge and preserves the CDATA
-  wrapper. Hand-editing the raw XML is fine too, but keep the
-  `<![CDATA[ ... ]]>` in place — replacing it with XML-escaped text puts a
+  wrapper. Never hand-edit the raw XML, including its CDATA. Write X++ in a
+  standalone source file and pass it to the supported writer. The tool preserves
+  `<![CDATA[ ... ]]>` — replacing it with XML-escaped text puts a
   literal `&lt;summary&gt;` into Visual Studio and into the compiled X++,
   because D365FO does not decode those entities back.
 - X++ has **no mocking framework**. Isolate dependencies by extracting an

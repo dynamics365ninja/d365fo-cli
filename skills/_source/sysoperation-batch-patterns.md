@@ -61,7 +61,7 @@ d365fo generate sysoperation FmInvoiceBatch \
 
 **`--execution-mode` values this CLI accepts:** `Synchronous` (default, blocks until done) | `Asynchronous` (requires the controller to be exposed as a service; not a general-purpose fire-and-forget mode) | `ScheduledBatch` (adds to batch framework queue).
 
-The `SysOperationExecutionMode` enum in the platform also has a fourth member, `ReliableAsynchronous` (runs on a batch-server thread with a tracked client poll — commonly used for "fire off and keep a Batch Job History record"), but this CLI's `--execution-mode` flag does not currently emit it; passing it is rejected. If you need `ReliableAsynchronous`, scaffold with `Synchronous` and hand-edit the generated `mainOperation`/`new` code afterward.
+The `SysOperationExecutionMode` enum in the platform also has a fourth member, `ReliableAsynchronous` (runs on a batch-server thread with a tracked client poll — commonly used for "fire off and keep a Batch Job History record"), but this CLI's `--execution-mode` flag does not currently emit it; passing it is rejected. If you need `ReliableAsynchronous`, scaffold with `Synchronous`, then use supported method writers to update `mainOperation`/`new` from validated standalone X++ source. Never edit the generated AOT XML directly.
 
 **Dialog layout from the contract — attributes, not dialog code** (all
 xppc-verified together, stacked comma-separated in one bracket on the parm

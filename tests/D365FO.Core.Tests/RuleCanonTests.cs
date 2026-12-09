@@ -61,7 +61,7 @@ public class RuleCanonTests
     /// </summary>
     [Theory]
     [InlineData("skills/d365fo-cli/SKILL.md", "| [`{0}`](references/{0}.md) |")]
-    [InlineData("skills/anthropic/d365fo-cli/SKILL.md", "| [`{0}`](../{0}/SKILL.md) |")]
+    [InlineData("skills/anthropic/d365fo-cli/SKILL.md", "| [`{0}`](../{1}/SKILL.md) |")]
     [InlineData("skills/copilot/d365fo-cli.instructions.md", "| [`{0}`]({0}.instructions.md) |")]
     public void Skill_md_carries_the_generated_canon_verbatim(string relativePath, string rowFormat)
     {
@@ -80,7 +80,7 @@ public class RuleCanonTests
         // otherwise be invisible to the skill.
         var references = Region(text, "references");
         Assert.All(KnowledgeBase.Topics, t =>
-            Assert.True(references.Contains(string.Format(rowFormat, t.Id), StringComparison.Ordinal),
+            Assert.True(references.Contains(string.Format(rowFormat, t.Id, t.Id.Replace("++", "pp")), StringComparison.Ordinal),
                 $"{relativePath}'s topic table does not list '{t.Id}' — run `python scripts/emit-skills.py`."));
     }
 
@@ -96,7 +96,23 @@ public class RuleCanonTests
 
         // The narrative lead-in is what makes the rules actionable for a client that has not
         // called a tool yet; losing it would leave a wall of rules with no loop to apply them in.
-        Assert.Contains("prepare → generate → validate", instructions, StringComparison.Ordinal);
+        Assert.Contains("prepare → validate source → write → verify", instructions, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("skills/d365fo-cli/SKILL.md")]
+    [InlineData("skills/anthropic/d365fo-cli/SKILL.md")]
+    [InlineData("skills/copilot/d365fo-cli.instructions.md")]
+    public void Guidance_prohibits_direct_xml_edits_without_editor_exceptions(string relativePath)
+    {
+        Assert.Contains("NEVER hand-edit AOT XML, including method CDATA.", RuleCanon.Require("never-auto"));
+        var skill = File.ReadAllText(Path.Combine(RepoRoot, relativePath));
+        Assert.DoesNotContain("`replace_string_in_file`", skill);
+        Assert.DoesNotContain("Edit tool", skill);
+        Assert.DoesNotContain("after any manual form-XML edit", skill);
+        Assert.DoesNotContain("when `index refresh` hasn't been run", skill);
+        Assert.Contains("Never hand-edit the raw XML, including its CDATA.",
+            KnowledgeBase.Get("testing-and-quality")!.Body);
     }
 
     private static string Region(string text, string name)

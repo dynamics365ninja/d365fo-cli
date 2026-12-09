@@ -14,6 +14,7 @@ Usage: python scripts/check-skill-frontmatter.py [root]
 """
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -84,6 +85,12 @@ def check(path: Path) -> list[str]:
             )
         elif not value.strip():
             problems.append(f"'{key}' is empty")
+        elif key == "name":
+            if len(value) > 64 or re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", value) is None:
+                problems.append("'name' must be 1-64 lowercase ASCII letters, numbers, or single "
+                                "hyphens between alphanumeric segments")
+            if value != path.parent.name:
+                problems.append("'name' must match the parent directory name")
     return problems
 
 
