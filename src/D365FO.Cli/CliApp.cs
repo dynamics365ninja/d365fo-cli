@@ -1,4 +1,4 @@
-﻿using D365FO.Cli.Commands;
+using D365FO.Cli.Commands;
 using D365FO.Cli.Commands.Agent;
 using D365FO.Cli.Commands.Analyze;
 using D365FO.Cli.Commands.Daemon;
@@ -374,6 +374,7 @@ public static class CliApp
             });
 
             cfg.AddCommand<D365FO.Cli.Commands.Journal.UndoCommand>("undo").WithDescription("Revert the last N modification-journal entries (create removed, update/delete restored to their exact pre-image).");
+            cfg.AddCommand<D365FO.Cli.Commands.Journal.MoveObjectCommand>("move").WithDescription("Move an object's file to another custom model (tf rename / git mv keep its history); --rename gives a class a new name.");
             cfg.AddCommand<D365FO.Cli.Commands.Journal.DeleteObjectCommand>("delete").WithDescription("Delete an AOT object (bridge or on-disk), journaled for `d365fo undo`.");
 
             cfg.AddBranch("journal", b =>

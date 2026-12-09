@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `move <KIND> <NAME> --to-model <M>`
+
+- Moving test classes to a new test model was a hand move of the files, a hand-edit of
+  each `<Name>` and declaration, and then a repair of the TFVC pending changes, which showed
+  an add and a delete instead of a rename. `move` moves the file with `git mv` or
+  `tf rename` (found automatically, or `--vcs`), keeps the file's layout, and with
+  `--rename` gives a class a new name in its `<Name>`, declaration and self-references.
+  `--dry-run` shows the move and the metadata references to the object first.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,

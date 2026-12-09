@@ -1,4 +1,4 @@
-﻿using D365FO.Core;
+using D365FO.Core;
 using Spectre.Console.Cli;
 
 namespace D365FO.Cli.Commands.Agent;
@@ -236,6 +236,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("generate role", "Scaffold or merge a security role.", ["<NAME>"], ["--duty", "--privilege", "--label", "--description", "--add-to", "--out", "--overwrite", "--install-to", "--project", "--output"], ["generate_object (objectType=role)"]),
         C("generate report", "Scaffold AxReport and RDP skeleton.", ["<NAME>"], ["--dp", "--tmp", "--dataset", "--caption", "--field", "--parameter", "--extra-dataset", "--out-dp", "--out-contract", "--out", "--overwrite", "--install-to", "--project", "--output"], ["generate_object (objectType=report)"]),
 
+        C("move", "Move an object's file to another custom model, keeping its version-control history; --rename gives a class a new name.", ["<KIND>", "<NAME>"], ["--to-model", "--from-model", "--rename", "--vcs", "--dry-run", "--output"], []),
         C("delete", "Delete an AOT object (bridge or on-disk), journaled for `undo`.", [], ["--kind", "--name", "--install-to", "--path", "--model", "--project", "--output"], ["delete_object"]),
 
         C("analyze completeness", "Cross-check a workspace folder's AOT XML against the index: broken EDT, label and security-role references.", ["<PATH>"], ["--skip-labels", "--skip-edts", "--skip-security", "--output"], ["analyze (mode=completeness)"]),
