@@ -17,7 +17,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandOption("--category <NAMES>")]
-        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, entity-no-declaration, entity-relation-not-written, staging-index-shape.")]
+        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, entity-no-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted.")]
         public string? Category { get; init; }
 
         [CommandOption("--all-models")]
@@ -178,6 +178,8 @@ public sealed class LintCommand : Command<LintCommand.Settings>
             "A joined data source with UseRelations=Yes and no <Relations> is left out of the generated persister, so imports silently skip it."),
         ["staging-index-shape"] = ("warning", "StagingIndexWithoutExecution",
             "A DMF staging table needs an index that starts with DefinitionGroup, ExecutionId, or imports collide on \"The record already exists\"."),
+        ["entity-action-not-granted"] = ("warning", "DataEntityActionWithoutInvokeGrant",
+            "An entity OData action needs an Invoke grant (AxSecurityDataEntityMethodPermission) in a privilege. The entity grant does not cover it, and the call fails at run time with a permission error."),
     };
 
     private static object BuildSarif(Dictionary<string, IReadOnlyList<LintHit>> hitsByCat)

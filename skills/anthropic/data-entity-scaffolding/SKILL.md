@@ -124,6 +124,29 @@ d365fo modify add-method entity FmVehicleEntity postLoad --source-file postLoad.
 If the singular ends in `s`, set the plural explicitly (`FleetStatus` →
 `FleetStatuses`).
 
+## OData actions need an Invoke grant
+
+An entity method with `[SysODataActionAttribute]` is an OData action. The privilege that grants
+the entity does NOT let a caller invoke its actions. Each action needs its own
+`AxSecurityDataEntityMethodPermission` with `Invoke` = Allow, under the privilege's grant of the
+entity. Without it the build is clean and the call fails at run time with a permission error.
+
+```sh
+# New privilege: grant the entity and its actions ('*' = every action in the entity file).
+d365fo generate privilege FmVehicleEntityMaintain --data-entity FmVehicleEntity     --data-entity-access maintain --data-entity-method resetCounter --install-to FleetManagement
+
+# Action added later (also for the View/Maintain privileges `generate entity` writes):
+d365fo modify add-entity-method-grant FmVehicleEntityMaintain FmVehicleEntity resetCounter
+
+# Check: actions that no privilege of the entity grants.
+d365fo lint --category entity-action-not-granted
+```
+
+- The grant names the X++ METHOD, not the OData action name in the attribute.
+- `generate privilege --data-entity` warns `ENTITY_ACTION_NOT_GRANTED` for each action it leaves out.
+  Decide per privilege: a view privilege usually should not invoke an action that writes.
+- After you add an action to an entity, add its grant in the same change.
+
 ## Hard rules
 
 - Never expose a table without confirming `IsPublic = Yes` on the entity (the

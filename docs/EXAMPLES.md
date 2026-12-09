@@ -502,6 +502,22 @@ d365fo generate duty FmReportingDuty --privilege FmReportsViewPriv \
   --into-role src/MyModel/AxSecurityRole/FmVehicleAdminRole.xml
 ```
 
+An entity with OData actions (`[SysODataActionAttribute]` methods) needs an Invoke grant on each
+action. The entity grant does not cover them:
+
+```sh
+# Grant the entity and two of its actions; '*' grants every action the entity file has.
+d365fo generate privilege FmVehicleEntityMaintain   --data-entity FmVehicleEntity --data-entity-access maintain   --data-entity-method resetCounter --data-entity-method closeTrip   --install-to FleetManagement
+
+# An action added later: grant it in the privilege that already grants the entity.
+d365fo modify add-entity-method-grant FmVehicleEntityMaintain FmVehicleEntity recalculate
+
+# Find actions that no privilege of the entity grants.
+d365fo lint --category entity-action-not-granted
+```
+
+The method name is the X++ method, not the action name in the attribute.
+
 Both `generate privilege` and `generate duty` accept `--into-role <PATH>`; after the scaffold file is written, the role XML is updated idempotently with a `.bak` sibling (same merge path as `generate role --add-to`).
 
 ### SysOperation — batch operation with parameters

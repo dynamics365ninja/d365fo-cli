@@ -1087,11 +1087,18 @@ public static class XppScaffolder
     /// Delete, Read, Update). Non-canonical order re-sorts noisily on first
     /// save in Visual Studio.
     /// </para>
+    /// <para>
+    /// <paramref name="dataEntityMethods"/> are entity methods (OData actions) to grant
+    /// <c>Invoke</c> on, each an <c>AxSecurityDataEntityMethodPermission</c> under
+    /// <c>Methods</c>. The entity grant does not cover them: without one, a call to the action
+    /// fails at run time with a permission error. See <see cref="EntityMethodGrants"/>.
+    /// </para>
     /// </summary>
     public static XDocument Privilege(
         string name, string? entryPointName, string? entryPointKind,
         string? entryPointObject = null, string? access = "Read", string? label = null,
-        string? dataEntity = null, string? dataEntityAccess = "view")
+        string? dataEntity = null, string? dataEntityAccess = "view",
+        IEnumerable<string>? dataEntityMethods = null)
     {
         XElement? dataEntityPermissions = null;
         if (!string.IsNullOrEmpty(dataEntity))
@@ -1103,7 +1110,12 @@ public static class XppScaffolder
                     grant,
                     new XElement("Name", dataEntity),
                     new XElement("Fields"),
-                    new XElement("Methods")));
+                    new XElement("Methods",
+                        (dataEntityMethods ?? [])
+                            .Where(m => !string.IsNullOrWhiteSpace(m))
+                            .Select(m => m.Trim())
+                            .Distinct(StringComparer.OrdinalIgnoreCase)
+                            .Select(m => EntityMethodGrants.MethodPermission(m)))));
         }
 
         return new XDocument(

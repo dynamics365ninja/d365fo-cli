@@ -1,0 +1,30 @@
+{
+  "id": "L1-privilege-data-entity-method",
+  "title": "Privilege granting a data entity and Invoke on one of its OData actions",
+  "tier": 1,
+  "instruction": "Create a security privilege named ConFmVehicleEntityActionPriv that grants maintain access on the data entity ConFmVehicleEntity and lets the caller invoke its OData action method resetMileage. It grants no menu-item entry point. Use only the d365fo CLI (search/get/generate/validate) — do not hand-write XML.",
+  "canonical_args": [
+    "generate",
+    "privilege",
+    "ConFmVehicleEntityActionPriv",
+    "--data-entity",
+    "ConFmVehicleEntity",
+    "--data-entity-access",
+    "maintain",
+    "--data-entity-method",
+    "resetMileage"
+  ],
+  "target_artifact_types": [
+    "AxSecurityPrivilege"
+  ],
+  "golden_path": "L1-privilege-data-entity-method",
+  "tags": [
+    "security",
+    "privilege",
+    "data-entity",
+    "odata-action"
+  ],
+  "ignore": [],
+  "requires_fixture_index": false,
+  "golden_pending": false
+}

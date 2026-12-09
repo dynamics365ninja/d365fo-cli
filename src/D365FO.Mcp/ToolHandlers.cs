@@ -1321,7 +1321,8 @@ public sealed partial class ToolHandlers
     }
 
     public ToolResult<object> GeneratePrivilege(
-        string name, string? entryPoint, string? entryKind, string? access, string? label, string? dataEntity)
+        string name, string? entryPoint, string? entryKind, string? access, string? label, string? dataEntity,
+        string? dataEntityAccess = null, string[]? dataEntityMethods = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             return ToolResult<object>.Fail("BAD_INPUT", "name is required.");
@@ -1329,10 +1330,30 @@ public sealed partial class ToolHandlers
             return ToolResult<object>.Fail("BAD_INPUT",
                 "A privilege needs something to grant access to: pass entryPoint or dataEntity.");
 
+        if (dataEntityMethods is { Length: > 0 } && string.IsNullOrWhiteSpace(dataEntity))
+            return ToolResult<object>.Fail("BAD_INPUT",
+                "dataEntityMethods needs dataEntity: a method grant sits under the grant of its entity.");
+        if (dataEntityAccess is not null
+            && !string.Equals(dataEntityAccess, "view", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(dataEntityAccess, "maintain", StringComparison.OrdinalIgnoreCase))
+            return ToolResult<object>.Fail("BAD_INPUT", "dataEntityAccess must be view or maintain.");
+
+        IReadOnlyList<string> methods = [];
+        var warnings = new List<string>();
+        if (!string.IsNullOrWhiteSpace(dataEntity))
+        {
+            IReadOnlyList<D365FO.Core.Scaffolding.EntityMethodGrants.ODataAction>? actions = null;
+            try { actions = D365FO.Core.Scaffolding.EntityMethodGrants.FromFile(_repo.GetDataEntity(dataEntity)?.Entity.SourcePath); }
+            catch (Exception) { /* no index: the actions are unknown */ }
+            (methods, warnings) = D365FO.Core.Scaffolding.EntityMethodGrants.Plan(dataEntity, dataEntityMethods ?? [], actions);
+        }
+
         var doc = D365FO.Core.Scaffolding.XppScaffolder.Privilege(
             name, entryPoint, entryKind, entryPointObject: null, access: access ?? "Read",
-            label: label, dataEntity: dataEntity);
-        return ToolResult<object>.Success(new { name, xml = Aot(doc) });
+            label: label, dataEntity: dataEntity, dataEntityAccess: dataEntityAccess ?? "view",
+            dataEntityMethods: methods);
+        return ToolResult<object>.Success(new { name, dataEntityMethods = methods, xml = Aot(doc) },
+            warnings.Count > 0 ? warnings : null);
     }
 
     public ToolResult<object> GenerateDuty(string name, string[]? privileges, string? label)

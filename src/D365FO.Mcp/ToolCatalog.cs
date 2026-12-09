@@ -610,7 +610,8 @@ public static class ToolCatalog
             "business-event (`contractName`, `category`) · runbase (`batch`) · security-policy (`constrainedTable`, " +
             "`policyQuery`) · menu-item (`objectName`, `menuKind` Display|Action|Output, `objectTypeTarget` " +
             "Form|Class|Report|Query, `neededPermission`) · privilege (`entryPoint` + `entryKind`, or `dataEntity`; " +
-            "`access` Read|Update|Create|Correct|Delete) · duty (`privileges`) · role (`duties`, `privileges`) · " +
+            "`access` Read|Update|Create|Correct|Delete; `dataEntityAccess` view|maintain; `dataEntityMethods` = entity " +
+            "methods (OData actions) to grant Invoke on, by X++ method name, \"*\" = every action the entity has) · duty (`privileges`) · role (`duties`, `privileges`) · " +
             "entity (`table`, `fields` \"<entityField>[:<tableField>]\", `entityCategory`) · extension " +
             "(`extensionKind` table|form|edt|enum|view|query|dataEntityView|map|menu, `target`, `suffix`; a menu extension " +
             "takes the menu spellings — `submenus`, `items` \"[<parent>/]<menuItem>\" where <parent> is a new submenu or " +
@@ -658,7 +659,8 @@ public static class ToolCatalog
                    ("constrainedTable", "string", false), ("policyQuery", "string", false),
                    ("objectName", "string", false), ("menuKind", "string", false), ("objectTypeTarget", "string", false),
                    ("neededPermission", "string", false), ("entryPoint", "string", false), ("entryKind", "string", false),
-                   ("access", "string", false), ("dataEntity", "string", false), ("privileges", "array", false),
+                   ("access", "string", false), ("dataEntity", "string", false),
+                   ("dataEntityAccess", "string", false), ("dataEntityMethods", "array", false), ("privileges", "array", false),
                    ("duties", "array", false), ("entityCategory", "string", false),
                    ("extensionKind", "string", false), ("suffix", "string", false),
                    ("sourceKind", "string", false), ("sourceObject", "string", false), ("event", "string", false),
@@ -726,7 +728,8 @@ public static class ToolCatalog
                 "menu-item"       => h.GenerateMenuItem(Str(p, "name"), Str(p, "objectName"), StrOr(p, "menuKind", "Display"),
                                         StrOr(p, "objectTypeTarget", "Form"), StrOrNull(p, "label"), StrOrNull(p, "neededPermission")),
                 "privilege"       => h.GeneratePrivilege(Str(p, "name"), StrOrNull(p, "entryPoint"), StrOrNull(p, "entryKind"),
-                                        StrOrNull(p, "access"), StrOrNull(p, "label"), StrOrNull(p, "dataEntity")),
+                                        StrOrNull(p, "access"), StrOrNull(p, "label"), StrOrNull(p, "dataEntity"),
+                                        StrOrNull(p, "dataEntityAccess"), StrArray(p, "dataEntityMethods")),
                 "duty"            => h.GenerateDuty(Str(p, "name"), StrArray(p, "privileges"), StrOrNull(p, "label")),
                 "role"            => h.GenerateRole(Str(p, "name"), StrArray(p, "duties"), StrArray(p, "privileges"), StrOrNull(p, "label")),
                 "entity"          => h.GenerateEntity(Str(p, "name"), Str(p, "table"), StrArray(p, "fields"), StrOrNull(p, "entityCategory")),
@@ -833,7 +836,7 @@ public static class ToolCatalog
 
         new Descriptor("modify_object", ToolEffect.Destructive,
             "Structured edits to an EXISTING object beyond its method bodies, via D365FO.Bridge (Windows VM, " +
-            "requires D365FO_BRIDGE_ENABLED=1). `action` names the edit — the same twenty-three the CLI's `d365fo " +
+            "requires D365FO_BRIDGE_ENABLED=1). `action` names the edit — the same twenty-five the CLI's `d365fo " +
             "modify` sub-commands carry:\n" +
             "• property — set `member` (Label, ConfigurationKey, TableGroup, …) to `value` on any kind; checked " +
             "against the object's AOT contract. A property with child elements is set one child at a time with a " +
@@ -871,6 +874,10 @@ public static class ToolCatalog
             "• add-entry-point / remove-entry-point — grant/revoke `member` on security privilege `name`, " +
             "with `entryPointType` (MenuItemDisplay, Form, …) and `access` (Read | Update | Create | Correct | " +
             "Delete | Invoke)\n" +
+            "• add-entity-method-grant / remove-entity-method-grant — grant/revoke Invoke on method `member` of data " +
+            "entity `dataEntity` (an OData action) in security privilege `name`. `member` is the X++ method name, not " +
+            "the action name in [SysODataActionAttribute]. The entity grant alone does not let a caller invoke an action. " +
+            "When the privilege does not grant the entity yet, pass `entityAccess` (view | maintain) to add that grant too\n" +
             "BATCHING: `operations: [{operation, member, …}]` applies several edits to the SAME object in one " +
             "read-edit-write — one bridge round trip, one journal entry, and no intermediate state published " +
             "(a table is never briefly on disk carrying a field no index covers). Steps inherit `kind`, `name` " +
@@ -897,6 +904,7 @@ public static class ToolCatalog
                    ("alternateKey", "boolean", false), ("newName", "string", false),
                    ("dataSourceName", "string", false), ("rangeValue", "string", false),
                    ("entryPointType", "string", false), ("access", "string", false),
+                   ("dataEntity", "string", false), ("entityAccess", "string", false),
                    ("properties", "object", false),
                    ("operations", "object-array", false),
                    ("extensionSuffix", "string", false), ("extensionModel", "string", false),
@@ -984,7 +992,7 @@ public static class ToolCatalog
             "ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, " +
             "insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, " +
             "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, entity-no-declaration, " +
-            "entity-relation-not-written, staging-index-shape. An unknown category is refused. " +
+            "entity-relation-not-written, staging-index-shape, entity-action-not-granted. An unknown category is refused. " +
             "`model` lints one model, custom or not; `objects` keeps only the findings on those objects. " +
             "Each section counts every finding and lists the first `limit` (default 20, 0 = all).",
             Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false), ("model", "string", false),
@@ -1298,7 +1306,8 @@ public static class ToolCatalog
             DataSourceName = StrOrNull(p, "dataSourceName") ?? StrOrNull(p, "dataSource"),
             RangeValue = StrOrNull(p, "rangeValue"),
             EntryPointType = StrOrNull(p, "entryPointType") ?? StrOrNull(p, "type"),
-            Access = StrOrNull(p, "access"),
+            Access = StrOrNull(p, "access") ?? StrOrNull(p, "entityAccess"),
+            DataEntity = StrOrNull(p, "dataEntity"),
             Properties = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("properties", out var props)
                          && props.ValueKind == JsonValueKind.Object
                 ? props.EnumerateObject().ToDictionary(

@@ -143,6 +143,77 @@ public sealed class ModifyRemoveEntryPointCommand : Command<ModifyRemoveEntryPoi
         });
 }
 
+/// <summary><c>d365fo modify add-entity-method-grant</c> — grant Invoke on a data entity method (OData action).</summary>
+public sealed class ModifyAddEntityMethodGrantCommand : Command<ModifyAddEntityMethodGrantCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<PRIVILEGE>")]
+        [System.ComponentModel.Description("Security privilege to grant on.")]
+        public string Privilege { get; init; } = "";
+
+        [CommandArgument(1, "<ENTITY>")]
+        [System.ComponentModel.Description("Data entity the method belongs to. The privilege must grant it, or pass --entity-access.")]
+        public string Entity { get; init; } = "";
+
+        [CommandArgument(2, "<METHOD>")]
+        [System.ComponentModel.Description("X++ method name of the OData action, not the action name given in its SysODataActionAttribute.")]
+        public string Method { get; init; } = "";
+
+        [CommandOption("--entity-access <LEVEL>")]
+        [System.ComponentModel.Description("view | maintain. When the privilege does not grant the entity yet, add that grant on it too. Without it, such a privilege is refused.")]
+        public string? EntityAccess { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddEntityMethodGrant,
+            Kind = "securityprivilege",
+            ObjectName = settings.Privilege,
+            Member = settings.Method,
+            DataEntity = settings.Entity,
+            Access = settings.EntityAccess,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
+}
+
+/// <summary><c>d365fo modify remove-entity-method-grant</c> — remove a data entity method grant from a privilege.</summary>
+public sealed class ModifyRemoveEntityMethodGrantCommand : Command<ModifyRemoveEntityMethodGrantCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<PRIVILEGE>")]
+        [System.ComponentModel.Description("Security privilege holding the grant.")]
+        public string Privilege { get; init; } = "";
+
+        [CommandArgument(1, "<ENTITY>")]
+        [System.ComponentModel.Description("Data entity the method belongs to.")]
+        public string Entity { get; init; } = "";
+
+        [CommandArgument(2, "<METHOD>")]
+        [System.ComponentModel.Description("X++ method name of the OData action.")]
+        public string Method { get; init; } = "";
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.RemoveEntityMethodGrant,
+            Kind = "securityprivilege",
+            ObjectName = settings.Privilege,
+            Member = settings.Method,
+            DataEntity = settings.Entity,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
+}
+
 /// <summary>
 /// <c>d365fo modify batch</c> — several changes to one object in a single read-edit-write, or,
 /// when the steps name their objects, to many objects in one process (issue #268).

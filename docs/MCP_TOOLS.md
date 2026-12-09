@@ -5,7 +5,7 @@
 
 Every tool the bundled `d365fo-cli-mcp` adapter advertises, and the `d365fo` commands that reach the same handler. Both columns are read from the running code — the command manifest (`d365fo schema --full`) and the adapter's own `tools/list` — so a tool that stops matching a command fails the generator rather than quietly outliving the mapping.
 
-**32 tools · 206 command routes · 21 commands with no MCP route.**
+**32 tools · 208 command routes · 21 commands with no MCP route.**
 
 The adapter is consolidated on purpose: one tool dispatches on a `type` / `objectType` / `mode` / `action` discriminator instead of shipping one tool per object kind. That keeps the schema payload a host injects every turn from growing with the object model — see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md) for what that payload actually measures.
 
@@ -277,13 +277,14 @@ Replace the body of an EXISTING method on a live class/table/edt/form, or add a 
 
 ### `modify_object`
 
-Structured edits to an EXISTING object beyond its method bodies, via D365FO.Bridge (Windows VM, requires D365FO_BRIDGE_ENABLED=1). `action` names the edit — the same twenty-three the CLI's `d365fo modify` sub-commands carry:
+Structured edits to an EXISTING object beyond its method bodies, via D365FO.Bridge (Windows VM, requires D365FO_BRIDGE_ENABLED=1). `action` names the edit — the same twenty-five the CLI's `d365fo modify` sub-commands carry:
 
 | CLI command | Discriminator |
 |---|---|
 | `d365fo modify add-control` | `action=add-control` |
 | `d365fo modify add-data-source` | `action=add-data-source` |
 | `d365fo modify add-delete-action` | `action=add-delete-action` |
+| `d365fo modify add-entity-method-grant` | `action=add-entity-method-grant` |
 | `d365fo modify add-entry-point` | `action=add-entry-point` |
 | `d365fo modify add-enum-value` | `action=add-enum-value` |
 | `d365fo modify add-field` | `action=add-field` |
@@ -297,6 +298,7 @@ Structured edits to an EXISTING object beyond its method bodies, via D365FO.Brid
 | `d365fo modify property` | `action=property` |
 | `d365fo modify remove-control` | `action=remove-control` |
 | `d365fo modify remove-delete-action` | `action=remove-delete-action` |
+| `d365fo modify remove-entity-method-grant` | `action=remove-entity-method-grant` |
 | `d365fo modify remove-entry-point` | `action=remove-entry-point` |
 | `d365fo modify remove-enum-value` | `action=remove-enum-value` |
 | `d365fo modify remove-field` | `action=remove-field` |

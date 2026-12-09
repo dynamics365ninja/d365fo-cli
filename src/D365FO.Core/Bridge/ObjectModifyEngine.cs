@@ -112,6 +112,12 @@ public static partial class ObjectModifyEngine
 
         /// <summary>Set a property (Caption, Style, MenuItemName, …) on one control of a form.</summary>
         SetControlProperty,
+
+        /// <summary>Grant Invoke on a data entity method (OData action) in a security privilege.</summary>
+        AddEntityMethodGrant,
+
+        /// <summary>Remove a data entity method grant from a security privilege.</summary>
+        RemoveEntityMethodGrant,
     }
 
     /// <summary>
@@ -264,6 +270,12 @@ public static partial class ObjectModifyEngine
 
         /// <summary>Access level granted to an entry point: Read | Update | Create | Correct | Delete | Invoke.</summary>
         public string? Access { get; init; }
+
+        /// <summary>
+        /// Data entity whose method <see cref="Operation.AddEntityMethodGrant"/> and
+        /// <see cref="Operation.RemoveEntityMethodGrant"/> address; the method is <see cref="Member"/>.
+        /// </summary>
+        public string? DataEntity { get; init; }
 
         /// <summary>
         /// Several operations against the SAME object, applied in order to one in-memory
@@ -861,6 +873,17 @@ public static partial class ObjectModifyEngine
             Operation.AddEntryPoint when string.IsNullOrWhiteSpace(request.EntryPointType) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "--type is required for `modify add-entry-point` (MenuItemDisplay, MenuItemAction, MenuItemOutput, Form, …)."),
+            Operation.AddEntityMethodGrant or Operation.RemoveEntityMethodGrant when string.IsNullOrWhiteSpace(request.DataEntity) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"The data entity is required for `modify {CommandNameFor(request.Operation)}`: a method grant sits under the grant of its entity."),
+            Operation.AddEntityMethodGrant or Operation.RemoveEntityMethodGrant when string.IsNullOrWhiteSpace(request.Member) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"The method name is required for `modify {CommandNameFor(request.Operation)}` (the X++ method, not the OData action name)."),
+            Operation.AddEntityMethodGrant when request.Access is not null
+                && !string.Equals(request.Access, "view", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(request.Access, "maintain", StringComparison.OrdinalIgnoreCase) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "--entity-access must be view or maintain (the grant written on the entity when the privilege does not grant it yet)."),
             _ => null,
         };
     }
@@ -875,6 +898,7 @@ public static partial class ObjectModifyEngine
     private static readonly IReadOnlySet<Operation> PrivilegeOnly = new HashSet<Operation>
     {
         Operation.AddEntryPoint, Operation.RemoveEntryPoint,
+        Operation.AddEntityMethodGrant, Operation.RemoveEntityMethodGrant,
     };
 
     /// <summary>Operations that only make sense on an <c>AxTable</c>.</summary>
@@ -960,6 +984,8 @@ public static partial class ObjectModifyEngine
         Operation.SetFieldProperty => "field-property",
         Operation.AddDataSource => "add-data-source",
         Operation.SetControlProperty => "control-property",
+        Operation.AddEntityMethodGrant => "add-entity-method-grant",
+        Operation.RemoveEntityMethodGrant => "remove-entity-method-grant",
         _ => op.ToString(),
     };
 
@@ -1236,6 +1262,8 @@ public static partial class ObjectModifyEngine
             Operation.RemoveQueryRange => RemoveQueryRange(doc, request),
             Operation.AddEntryPoint => AddEntryPoint(doc, request),
             Operation.RemoveEntryPoint => RemoveEntryPoint(doc, request),
+            Operation.AddEntityMethodGrant => AddEntityMethodGrant(doc, request, repo, warnings),
+            Operation.RemoveEntityMethodGrant => RemoveEntityMethodGrant(doc, request),
             Operation.RemoveFieldGroup => RemoveFieldGroup(doc, request),
             _ when Removals.TryGetValue(request.Operation, out var shape) => RemoveMember(doc, request, shape),
             _ => (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Unhandled operation {request.Operation}.")),
@@ -1776,6 +1804,139 @@ public static partial class ObjectModifyEngine
         var objectType = LocalValue(entryPoint, "ObjectType");
         entryPoint.Remove();
         return (new { removedEntryPoint = request.Member, objectType }, null);
+    }
+
+    /// <summary>
+    /// Grant Invoke on an entity method (an OData action) in a privilege.
+    /// </summary>
+    /// <remarks>
+    /// The method grant sits in the <c>Methods</c> of the privilege's
+    /// <c>AxSecurityDataEntityPermission</c> for the entity. A grant on the entity alone — Read, or
+    /// the full CRUD set — does not let a caller invoke an action, and nothing at build time says
+    /// so: the call fails at run time with a permission error. When the privilege does not grant
+    /// the entity yet, the entity grant is only added when <c>--entity-access</c> says which,
+    /// because adding Read in silence would widen the privilege beyond what was asked.
+    /// </remarks>
+    private static (object?, ToolResult<object>?) AddEntityMethodGrant(
+        XDocument doc, ModifyRequest request, MetadataRepository? repo, List<string> warnings)
+    {
+        var root = doc.Root!;
+        var ns = root.Name.Namespace;
+        var entity = request.DataEntity!.Trim();
+        var method = request.Member.Trim();
+
+        var permission = EntityMethodGrants.EntityPermission(root, entity);
+        var addedEntityGrant = false;
+        if (permission is null)
+        {
+            if (request.Access is null)
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.MemberNotFound,
+                    $"Privilege '{request.ObjectName}' does not grant data entity '{entity}', so it cannot grant one of its methods.",
+                    "Pass --entity-access view|maintain to add the entity grant as well, or add the method to the privilege that grants the entity " +
+                    $"(`d365fo get security {entity} --type DataEntity` names them)."));
+            }
+
+            // Contract order of AxSecurityDataEntityPermission is Grant, Name, Fields, Methods.
+            permission = new XElement(ns + "AxSecurityDataEntityPermission",
+                RetagNamespace(XppScaffolder.SecurityGrant(
+                    string.Equals(request.Access, "maintain", StringComparison.OrdinalIgnoreCase) ? "Delete" : "Read"), ns),
+                new XElement(ns + "Name", entity),
+                new XElement(ns + "Fields"),
+                new XElement(ns + "Methods"));
+            EnsureCollection(root, "DataEntityPermissions").Add(permission);
+            addedEntityGrant = true;
+        }
+
+        var methods = permission.Elements().FirstOrDefault(e => e.Name.LocalName == "Methods");
+        if (methods is null)
+        {
+            methods = new XElement(ns + "Methods");
+            permission.Add(methods);
+        }
+
+        var existing = methods.Elements().FirstOrDefault(m =>
+            string.Equals(LocalValue(m, "Name"), method, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            var invoke = existing.Elements().FirstOrDefault(e => e.Name.LocalName == "Grant")
+                ?.Elements().FirstOrDefault(e => e.Name.LocalName == "Invoke")?.Value.Trim();
+            if (string.Equals(invoke, "Allow", StringComparison.OrdinalIgnoreCase))
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                    $"Privilege '{request.ObjectName}' already grants Invoke on '{entity}.{method}'.",
+                    "Nothing was changed."));
+            }
+
+            // Listed but without Invoke (Deny or unset): set Invoke and keep the rest of its grant.
+            var grant = existing.Elements().FirstOrDefault(e => e.Name.LocalName == "Grant");
+            if (grant is null)
+            {
+                grant = new XElement(ns + "Grant");
+                existing.AddFirst(grant);
+            }
+            var invokeElement = grant.Elements().FirstOrDefault(e => e.Name.LocalName == "Invoke");
+            if (invokeElement is null) grant.Add(new XElement(ns + "Invoke", "Allow"));
+            else invokeElement.Value = "Allow";
+        }
+        else
+        {
+            methods.Add(EntityMethodGrants.MethodPermission(method, ns));
+        }
+
+        // Name a method that is not an action of the entity: a grant names the X++ method, and the
+        // OData action name in the attribute is the usual wrong guess. Unknown is not wrong.
+        IReadOnlyList<EntityMethodGrants.ODataAction>? actions = null;
+        try { actions = EntityMethodGrants.FromFile(repo?.GetDataEntity(entity)?.Entity.SourcePath); }
+        catch (Exception) { /* no index: the actions are unknown */ }
+        if (actions is not null && !actions.Any(a => string.Equals(a.Method, method, StringComparison.OrdinalIgnoreCase)))
+        {
+            var byAction = actions.FirstOrDefault(a => string.Equals(a.ActionName, method, StringComparison.OrdinalIgnoreCase));
+            warnings.Add(byAction is not null
+                ? $"ENTITY_METHOD_NOT_ACTION: '{method}' is the OData action name of method '{byAction.Method}' on '{entity}'. " +
+                  $"A grant names the X++ method: remove this one and grant '{byAction.Method}'."
+                : $"ENTITY_METHOD_NOT_ACTION: '{method}' is not a [SysODataActionAttribute] method in the file of '{entity}'" +
+                  (actions.Count > 0 ? $" (its actions: {string.Join(", ", actions.Select(a => a.Method))})" : "") +
+                  ". An action that a class extension adds is not seen here.");
+        }
+
+        if (addedEntityGrant)
+            warnings.Add($"Privilege '{request.ObjectName}' did not grant data entity '{entity}'; added a " +
+                         $"{request.Access!.ToLowerInvariant()} grant on it to hold the method grant.");
+
+        return (new
+        {
+            dataEntity = entity,
+            method,
+            grant = "Invoke",
+            addedEntityGrant,
+            updatedExisting = existing is not null,
+        }, null);
+    }
+
+    private static XElement RetagNamespace(XElement element, XNamespace ns)
+    {
+        foreach (var e in element.DescendantsAndSelf()) e.Name = ns + e.Name.LocalName;
+        return element;
+    }
+
+    private static (object?, ToolResult<object>?) RemoveEntityMethodGrant(XDocument doc, ModifyRequest request)
+    {
+        var entity = request.DataEntity!.Trim();
+        var permission = EntityMethodGrants.EntityPermission(doc.Root!, entity);
+        var grant = permission?.Elements().FirstOrDefault(e => e.Name.LocalName == "Methods")
+            ?.Elements().FirstOrDefault(m => string.Equals(LocalValue(m, "Name"), request.Member, StringComparison.OrdinalIgnoreCase));
+        if (grant is null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.MemberNotFound,
+                permission is null
+                    ? $"Privilege '{request.ObjectName}' does not grant data entity '{entity}'."
+                    : $"Privilege '{request.ObjectName}' has no grant on method '{entity}.{request.Member}'.",
+                $"See what it grants with `d365fo get privilege {request.ObjectName}`."));
+        }
+
+        grant.Remove();
+        return (new { dataEntity = entity, removedMethodGrant = request.Member }, null);
     }
 
     /// <summary>

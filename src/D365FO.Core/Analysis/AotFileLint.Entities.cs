@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using D365FO.Core.Index;
+using D365FO.Core.Scaffolding;
 using D365FO.Core.Validation;
 
 namespace D365FO.Core.Analysis;
@@ -15,8 +16,15 @@ public static partial class AotFileLint
     /// <summary>Lint category: a DMF staging table with no index led by DefinitionGroup, ExecutionId.</summary>
     public const string StagingIndexShape = "staging-index-shape";
 
+    /// <summary>
+    /// Lint category: an entity OData action that no privilege granting the entity grants
+    /// <c>Invoke</c> on. The entity grant alone does not cover an action: the call fails at run
+    /// time with a permission error, and the build says nothing.
+    /// </summary>
+    public const string EntityActionNotGranted = "entity-action-not-granted";
+
     /// <summary>What one pass over the data entity files found, per category.</summary>
-    /// <param name="Hits">Findings keyed by the three category names above.</param>
+    /// <param name="Hits">Findings keyed by the category names above.</param>
     /// <param name="StagingNotChecked">
     /// Staging tables named by an entity that the index does not have, as <c>Entity → Staging</c>.
     /// <c>staging-index-shape</c> could not judge them.
@@ -47,9 +55,25 @@ public static partial class AotFileLint
         var noDeclaration = new List<LintHit>();
         var notWritten = new List<LintHit>();
         var staged = new List<(string Entity, string Model, string Staging)>();
+        var actions = new List<(string Entity, string Model, IReadOnlyList<EntityMethodGrants.ODataAction> Actions)>();
+        var privileges = new List<XElement>();
 
         foreach (var (model, dir) in models)
         {
+            var privilegeFolder = Path.Combine(dir, "AxSecurityPrivilege");
+            if (Directory.Exists(privilegeFolder))
+            {
+                foreach (var file in Directory.EnumerateFiles(privilegeFolder, "*.xml"))
+                {
+                    try
+                    {
+                        var privilege = XElement.Load(file);
+                        if (privilege.Name.LocalName == "AxSecurityPrivilege") privileges.Add(privilege);
+                    }
+                    catch { }
+                }
+            }
+
             var folder = Path.Combine(dir, "AxDataEntityView");
             if (!Directory.Exists(folder)) continue;
             foreach (var file in Directory.EnumerateFiles(folder, "*.xml"))
@@ -65,6 +89,9 @@ public static partial class AotFileLint
 
                 foreach (var dataSource in EntityShapeRules.WrittenDynamicRelationDataSources(root))
                     notWritten.Add(new LintHit(entity, model, EntityShapeRules.DynamicRelationFix(Value(dataSource, "Name") ?? "?")));
+
+                var entityActions = EntityMethodGrants.Find(root);
+                if (entityActions.Count > 0) actions.Add((entity, model, entityActions));
 
                 var staging = Value(root, "DataManagementStagingTable");
                 if (staging is not null
@@ -98,8 +125,45 @@ public static partial class AotFileLint
                 [EntityNoDeclaration] = noDeclaration,
                 [EntityRelationNotWritten] = notWritten,
                 [StagingIndexShape] = stagingHits,
+                [EntityActionNotGranted] = ActionsNotGranted(actions, privileges),
             },
             notChecked);
+    }
+
+    /// <summary>
+    /// One finding per OData action that the privileges granting its entity do not grant Invoke on.
+    /// </summary>
+    /// <remarks>
+    /// Only privileges read in the same run are judged, and an entity that none of them grants is
+    /// not reported: its privileges are somewhere this run did not read, or it has none, which the
+    /// build already refuses for a public entity. An action that one privilege grants is enough —
+    /// a view privilege that leaves an action out is a choice, and a privilege per action is common.
+    /// </remarks>
+    internal static IReadOnlyList<LintHit> ActionsNotGranted(
+        IEnumerable<(string Entity, string Model, IReadOnlyList<EntityMethodGrants.ODataAction> Actions)> actions,
+        IReadOnlyList<XElement> privileges)
+    {
+        var hits = new List<LintHit>();
+        foreach (var (entity, model, entityActions) in actions)
+        {
+            var granting = privileges
+                .Select(p => (Name: Value(p, "Name") ?? "?", Granted: EntityMethodGrants.InvokeGranted(p, entity)))
+                .Where(p => p.Granted is not null)
+                .ToList();
+            if (granting.Count == 0) continue;
+
+            foreach (var action in entityActions)
+            {
+                if (granting.Any(p => p.Granted!.Contains(action.Method))) continue;
+                var names = string.Join(", ", granting.Select(p => p.Name));
+                hits.Add(new LintHit($"{entity}::{action.Method}", model,
+                    $"OData action '{action.Method}'" + (action.ActionName is { } a && !string.Equals(a, action.Method, StringComparison.OrdinalIgnoreCase) ? $" (action name '{a}')" : "")
+                    + $" has no Invoke grant in a privilege that grants '{entity}' ({names}). The entity grant does not cover "
+                    + "an action, so a caller gets a permission error. Grant it with "
+                    + $"`d365fo modify add-entity-method-grant {granting[^1].Name} {entity} {action.Method}`."));
+            }
+        }
+        return hits;
     }
 
     /// <summary>True when the index field list starts with DefinitionGroup, ExecutionId.</summary>
