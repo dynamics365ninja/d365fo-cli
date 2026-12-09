@@ -91,8 +91,8 @@ public class FailureHandlingGuidanceTests
     public void Skill_md_rule_three_forbids_text_editing_and_names_the_supported_route()
     {
         var skill = Surface("SKILL.md");
-        Assert.Contains("**Never edit `.xml` AOT files with text-editing tools**", skill, StringComparison.Ordinal);
-        Assert.Contains("not even for a method body", skill, StringComparison.Ordinal);
+        Assert.Contains("**Write X++ in standalone source files, not inside AOT XML.**", skill, StringComparison.Ordinal);
+        Assert.Contains("refreshing never authorizes direct XML edits", skill, StringComparison.Ordinal);
         Assert.Contains("d365fo modify method", skill, StringComparison.Ordinal);
     }
 

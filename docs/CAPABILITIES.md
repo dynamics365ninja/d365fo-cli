@@ -1099,14 +1099,15 @@ d365fo-cli-mcp --http --port 8080
 
 ## Copilot Skills
 
-The `d365fo-cli` agent skill (`skills/d365fo-cli/`) covers the full X++ authoring and review canon: `SKILL.md` holds the rule canon and tool mapping, and 43 topic files in `references/` are loaded on demand. `d365fo skills install <repository> --for copilot` deploys it to `.github/skills/d365fo-cli/` (see [SETUP.md](SETUP.md)).
+The `d365fo-cli` agent skill (`skills/d365fo-cli/`) covers the full X++ authoring and review canon: `SKILL.md` holds the rule canon and tool mapping, and 44 topic files in `references/` are loaded on demand. `d365fo skills install <repository> --for copilot` deploys it to `.github/skills/d365fo-cli/` (see [SETUP.md](SETUP.md)).
 
-The same 43 topics are also emitted as `skills/copilot/*.instructions.md` (legacy `applyTo` format) and `skills/anthropic/<id>/SKILL.md` (Claude Code / Claude Desktop). For Claude, `skills/anthropic/d365fo-cli/SKILL.md` plays the role of the Copilot `SKILL.md`: the same rule canon and tool mapping, with a table linking the sibling topic skills.
+The same 44 topics are also emitted as `skills/copilot/*.instructions.md` (legacy `applyTo` format) and `skills/anthropic/<id>/SKILL.md` (Claude Code / Claude Desktop). For Claude, `skills/anthropic/d365fo-cli/SKILL.md` plays the role of the Copilot `SKILL.md`: the same rule canon and tool mapping, with a table linking the sibling topic skills.
 
 | Skill | Covers |
 |-------|--------|
 | `coc-extension-authoring` | Chain-of-Command patterns, wrapping rules, extension naming |
 | `data-entity-scaffolding` | OData entities, staging tables, field mapping |
+| `discovery-and-failure-recovery` | Discover before use; recover from `*_NOT_FOUND` / `BAD_INPUT`; which failures block |
 | `event-handler-authoring` | Pre/post event subscribers, delegate pattern |
 | `form-pattern-scaffolding` | 9 form patterns, datasource setup, controls |
 | `label-translation` | Label file format, BOM, multi-language workflow |
