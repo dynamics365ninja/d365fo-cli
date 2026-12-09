@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+### Changed — `modify add-control` works out `--type` from the bound field
+
+- `add-control --datasource X --datafield F` still asked for `--type`, although the type
+  follows from the field. Without `--type`, the control now takes the type `generate form`
+  writes for that field: from its EDT or enum in the index, through a table it extends and
+  the fields table extensions add (CheckBox for NoYes, ComboBox for another enum, Date, Real,
+  …). The result's `typeFrom` names the field. A field the index does not have, or a
+  datasource that cannot be found, is refused with the hint to pass `--type`. The MCP
+  `modify_object` tool and `modify batch` steps work the same way.
+
 ### Fixed — `generate form` gives NoYes fields a CheckBox
 
 - A field typed by an enum EDT such as `NoYesId` got a `ComboBox`: the EDT's base type is

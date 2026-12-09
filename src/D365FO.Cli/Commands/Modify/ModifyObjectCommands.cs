@@ -259,7 +259,7 @@ public sealed class ModifyAddControlCommand : Command<ModifyAddControlCommand.Se
         public string Control { get; init; } = "";
 
         [CommandOption("--type <TYPE>")]
-        [System.ComponentModel.Description("Normalized control type: Grid, Group, Tab, TabPage, ActionPane, ButtonGroup, String, Int, CheckBox, … Required.")]
+        [System.ComponentModel.Description("Normalized control type: Grid, Group, Tab, TabPage, ActionPane, ButtonGroup, String, Int, CheckBox, … Required, unless --datasource and --datafield are given: then the type follows from the field's EDT or enum in the index (CheckBox for NoYes, ComboBox for another enum, Date, Real, …).")]
         public string? Type { get; init; }
 
         [CommandOption("--parent <CONTROL>")]
