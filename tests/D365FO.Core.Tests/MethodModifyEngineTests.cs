@@ -47,7 +47,13 @@ public sealed class MethodModifyEngineTests : IDisposable
             CocExtensions: Array.Empty<ExtractedCoc>(),
             Labels: Array.Empty<ExtractedLabel>());
         _repo.ApplyExtract(batch);
+        // `modify method` changes an object in place only in a custom model, so the tests that
+        // replace a method name this one with --model. CustBalance itself stays in ApplicationSuite
+        // for the tests that check the refusal.
+        _repo.ApplyExtract(ExtractBatch.Empty(CustomModel) with { IsCustom = true });
     }
+
+    private const string CustomModel = "ContosoCustom";
 
     public void Dispose()
     {
@@ -83,12 +89,12 @@ public sealed class MethodModifyEngineTests : IDisposable
             throw new InvalidOperationException("unexpected method: " + method);
         });
 
-        var req = new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: "ApplicationSuite");
+        var req = new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: CustomModel);
         var result = MethodModifyEngine.ModifyCore(req, _repo, harness.Client);
 
         Assert.True(result.Ok);
         Assert.NotNull(capturedUpdateArgs);
-        Assert.Equal("ApplicationSuite", (string?)capturedUpdateArgs!["model"]);
+        Assert.Equal(CustomModel, (string?)capturedUpdateArgs!["model"]);
         // The whole method, not just the statements: the signature and braces survive (#231).
         Assert.Equal("\n    real calc()\n    {\n        return 2;\n    }\n",
             WrittenSource(capturedUpdateArgs["xml"]!.GetValue<string>(), "calc"));
@@ -100,7 +106,7 @@ public sealed class MethodModifyEngineTests : IDisposable
         using var harness = FakeBridge.Create(request =>
             Response(request, new JsonObject { ["ok"] = true, ["xml"] = ClassXmlWithMethod }));
 
-        var req = new MethodModifyEngine.ModifyRequest("class", "CustBalance", "doesNotExist", "return 2;", Model: "ApplicationSuite");
+        var req = new MethodModifyEngine.ModifyRequest("class", "CustBalance", "doesNotExist", "return 2;", Model: CustomModel);
         var result = MethodModifyEngine.ModifyCore(req, _repo, harness.Client);
 
         Assert.False(result.Ok);
@@ -138,7 +144,7 @@ public sealed class MethodModifyEngineTests : IDisposable
         using var harness = FakeBridge.Create(request =>
             Response(request, new JsonObject { ["ok"] = false, ["error"] = "NOT_FOUND", ["message"] = "no such object" }));
 
-        var req = new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: "ApplicationSuite");
+        var req = new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: CustomModel);
         var result = MethodModifyEngine.ModifyCore(req, _repo, harness.Client);
 
         Assert.False(result.Ok);
@@ -211,7 +217,7 @@ public sealed class MethodModifyEngineTests : IDisposable
     public void Body_replaced_inside_braces_keeps_doc_comment_attributes_and_signature()
     {
         var (result, xml, _) = RunModify(DocumentedClassXml,
-            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "real x = 2;\nreturn x;", Model: "ApplicationSuite"));
+            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "real x = 2;\nreturn x;", Model: CustomModel));
 
         Assert.True(result.Ok, result.Error?.Message);
         Assert.Equal(
@@ -248,7 +254,7 @@ public sealed class MethodModifyEngineTests : IDisposable
             "</Methods></SourceCode></AxClass>";
 
         var (result, xml, _) = RunModify(xmlWithTrickyBody,
-            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: "ApplicationSuite"));
+            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: CustomModel));
 
         Assert.True(result.Ok, result.Error?.Message);
         Assert.Equal("\n    public real calc()\n    {\n        return 2;\n    }\n", WrittenSource(xml!, "calc"));
@@ -264,7 +270,7 @@ public sealed class MethodModifyEngineTests : IDisposable
         using var harness = FakeBridge.Create(_ => throw new InvalidOperationException("bridge should not be called"));
 
         var result = MethodModifyEngine.ModifyCore(
-            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", body, Model: "ApplicationSuite"),
+            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", body, Model: CustomModel),
             _repo, harness.Client);
 
         Assert.False(result.Ok);
@@ -290,7 +296,7 @@ public sealed class MethodModifyEngineTests : IDisposable
                        "</Methods></SourceCode></AxClass>";
 
         var (result, written, writeCalled) = RunModify(classXml,
-            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: "ApplicationSuite"));
+            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: CustomModel));
 
         Assert.True(result.Ok, result.Error?.Message);
         Assert.True(writeCalled);
@@ -309,7 +315,7 @@ public sealed class MethodModifyEngineTests : IDisposable
                        "</Methods></SourceCode></AxClass>";
 
         var (result, _, writeCalled) = RunModify(classXml,
-            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: "ApplicationSuite"));
+            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: CustomModel));
 
         Assert.False(result.Ok, why);
         Assert.False(writeCalled, why);
@@ -327,7 +333,7 @@ public sealed class MethodModifyEngineTests : IDisposable
             "</Methods></SourceCode></AxClass>";
 
         var (result, _, writeCalled) = RunModify(interfaceXml,
-            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: "ApplicationSuite"));
+            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: CustomModel));
 
         Assert.False(result.Ok);
         Assert.False(writeCalled);
@@ -339,7 +345,7 @@ public sealed class MethodModifyEngineTests : IDisposable
     {
         const string source = "    public real calc(real _factor = 1)\n    {\n        return 2 * _factor;\n    }\n";
         var (result, xml, _) = RunModify(DocumentedClassXml,
-            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", null, Model: "ApplicationSuite", NewSource: source));
+            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", null, Model: CustomModel, NewSource: source));
 
         Assert.True(result.Ok, result.Error?.Message);
         Assert.Equal(source, WrittenSource(xml!, "calc"));
@@ -354,7 +360,7 @@ public sealed class MethodModifyEngineTests : IDisposable
         using var harness = FakeBridge.Create(_ => throw new InvalidOperationException("bridge should not be called"));
 
         var result = MethodModifyEngine.ModifyCore(
-            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", null, Model: "ApplicationSuite", NewSource: source),
+            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", null, Model: CustomModel, NewSource: source),
             _repo, harness.Client);
 
         Assert.False(result.Ok);
@@ -368,7 +374,7 @@ public sealed class MethodModifyEngineTests : IDisposable
         using var harness = FakeBridge.Create(_ => throw new InvalidOperationException("bridge should not be called"));
 
         var result = MethodModifyEngine.ModifyCore(
-            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: "ApplicationSuite",
+            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: CustomModel,
                 NewSource: "real calc() { return 2; }"),
             _repo, harness.Client);
 
@@ -613,6 +619,80 @@ public sealed class MethodModifyEngineTests : IDisposable
         Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
         Assert.Contains("ApplicationSuite", result.Error.Message);
         Assert.Contains("generate coc CustBalance", result.Error.Hint);
+    }
+
+    [Theory]
+    [InlineData(null)]                // owning model from the index
+    [InlineData("ApplicationSuite")]  // the same model named with --model
+    public void Modify_of_a_method_of_a_model_that_is_not_custom_is_refused_before_the_bridge(string? model)
+    {
+        // modify method replaced the source in place and wrote it to the owning model, so it
+        // could overlayer a Microsoft class. The other method commands already refused that.
+        using var harness = FakeBridge.Create(_ => throw new InvalidOperationException("bridge should not be called"));
+
+        var result = MethodModifyEngine.ModifyCore(
+            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", "return 2;", Model: model),
+            _repo, harness.Client);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Contains("ApplicationSuite", result.Error.Message);
+        Assert.Contains("generate coc CustBalance", result.Error.Hint);
+    }
+
+    [Fact]
+    public void Modify_of_a_whole_source_in_a_model_that_is_not_custom_is_refused_before_the_bridge()
+    {
+        // --source and --source-file take the same path as --body, and are refused the same way.
+        using var harness = FakeBridge.Create(_ => throw new InvalidOperationException("bridge should not be called"));
+
+        var result = MethodModifyEngine.ModifyCore(
+            new MethodModifyEngine.ModifyRequest("class", "CustBalance", "calc", null,
+                NewSource: "real calc()\n{\n    return 2;\n}\n"),
+            _repo, harness.Client);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+    }
+
+    [Fact]
+    public void Modify_of_an_entity_method_in_a_model_that_is_not_custom_is_refused_before_the_bridge()
+    {
+        // Accepting the entity kind (PR #333) let modify method change a Microsoft entity in place.
+        _repo.ApplyExtract(ExtractBatch.Empty("ApplicationFoundation") with
+        {
+            IsCustom = false,
+            DataEntities = new[]
+            {
+                new ExtractedDataEntity("SystemUserEntity", null, null, null, null, null, "x", Array.Empty<ExtractedDataEntityField>()),
+            },
+        });
+        using var harness = FakeBridge.Create(_ => throw new InvalidOperationException("bridge should not be called"));
+
+        var result = MethodModifyEngine.ModifyCore(
+            new MethodModifyEngine.ModifyRequest("entity", "SystemUserEntity", "postLoad", "super();"),
+            _repo, harness.Client);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Contains("ApplicationFoundation", result.Error.Message);
+    }
+
+    [Fact]
+    public void Modify_of_an_entity_method_in_a_custom_model_is_written_in_place()
+    {
+        SeedCustomModel();
+        const string entityXml =
+            "<AxDataEntityView><Name>ContosoTableEntity</Name><SourceCode><Methods>" +
+            "<Method><Name>postLoad</Name><Source><![CDATA[\n    public void postLoad()\n    {\n        super();\n    }\n]]></Source></Method>" +
+            "</Methods></SourceCode></AxDataEntityView>";
+
+        var (result, written, writeCalled) = RunModify(entityXml,
+            new MethodModifyEngine.ModifyRequest("entity", "ContosoTableEntity", "postLoad", "super();\nint counter = 1;"));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.True(writeCalled);
+        Assert.Contains("int counter = 1;", WrittenSource(written!, "postLoad"));
     }
 
     [Fact]

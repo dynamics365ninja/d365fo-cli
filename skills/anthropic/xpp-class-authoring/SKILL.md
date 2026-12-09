@@ -62,7 +62,9 @@ Two commands, one per case. Sort the methods into ones that already exist and
 new ones before the edit starts:
 
 - `d365fo modify method <kind> <Name> <method> --body …` changes a method that
-  **already exists**. A new name fails with `METHOD_NOT_FOUND`.
+  **already exists** on an object of your own model. A new name fails with
+  `METHOD_NOT_FOUND`. An object of a Microsoft or ISV model is refused: wrap
+  the method with Chain of Command (`d365fo generate coc`) instead.
 - `d365fo modify add-method <kind> <Name> <method> --source-file m.xpp` adds a
   **new** method to a class, table or form of your own model. The source is the
   whole method; `static` in the signature makes it a class method

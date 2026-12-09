@@ -132,6 +132,21 @@ public static partial class MethodModifyEngine
         if (string.IsNullOrWhiteSpace(model))
             return ModelNotResolved(kind, request.ObjectName);
 
+        // A method of an object in a Microsoft or ISV model is changed through an extension,
+        // never in place. add-method, declaration, remove-method and rename already refused
+        // such an object; this path wrote the new source into the owning model (PR #333 review).
+        if (!ObjectModifyEngine.IsCustomModel(model!, repo))
+        {
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"{kind} '{request.ObjectName}' belongs to model '{model}', which is not a configured custom model, " +
+                $"so its method '{request.MethodName}' cannot be changed in place.",
+                kind is "class" or "table" or "form"
+                    ? $"Wrap the method with Chain of Command in an extension class in your model instead " +
+                      $"(`d365fo generate coc {request.ObjectName}` creates one), or add the model to D365FO_CUSTOM_MODELS if you own it."
+                    : $"Change the behaviour from an extension class in your model instead, " +
+                      "or add the model to D365FO_CUSTOM_MODELS if you own it.");
+        }
+
         // ---- 2-3. Read the live object via the bridge, then locate the target method ----
         var (xml, doc, readFailure) = ReadLive(client, kind, request.ObjectName);
         if (readFailure is not null) return readFailure;

@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`modify method` refuses an object of a model that is not custom.** It replaced the method
+  source in place and wrote it to the owning model, so it could change a method of a Microsoft
+  or ISV class, table, form or data entity. `modify add-method`, `modify declaration`,
+  `modify remove-method` and `modify rename` already refused such an object. Now `modify method`
+  fails with `BAD_INPUT` before it reads the object, and tells you to use a Chain of Command
+  extension class (`d365fo generate coc`). A model you own must be in `D365FO_CUSTOM_MODELS`.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,
