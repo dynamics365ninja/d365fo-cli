@@ -575,33 +575,22 @@ public static partial class ReferenceResolver
 
             if (locals.DeclaredNames.Contains(target) && !MemberIntrinsics.ContainsKey(fn)) { verifiedCount++; continue; }
             // A kernel class declares its members in binary: nothing here can judge them.
-            if (MemberIntrinsics.ContainsKey(fn) && IsKernel(target)) { verifiedCount++; continue; }
+            if (MemberIntrinsics.ContainsKey(fn) && IsKernel(target)
+                && !KernelTableCatalog.IsKernelTable(target))
+            {
+                verifiedCount++;
+                continue;
+            }
 
             var kinds = LookupKinds(target);
+            var catalogKernelTable = kinds.Count == 0 && KernelTableCatalog.IsKernelTable(target);
+            if (catalogKernelTable) kinds = ["table"];
             // A class declared in this snippet is not in the index yet.
             if (kinds.Count == 0 && locals.DeclaredNames.Contains(target)) { verifiedCount++; continue; }
             bool targetOk = expected is null
                 ? (kinds.Count > 0 || SafeMenuItemExists(index, target))
                 : kinds.Any(t => expected.Contains(t, StringComparer.OrdinalIgnoreCase))
                   || (expected.Contains("edt") && Knowledge.KernelEdts.Contains(target));
-
-            // A kernel table has no index row. The index still wins for application tables;
-            // the catalog is consulted only on a miss and only where a table is expected.
-            if (!targetOk && expected is not null
-                && expected.Contains("table", StringComparer.OrdinalIgnoreCase)
-                && KernelTableCatalog.IsKernelTable(target))
-            {
-                var fnLower = fn.ToLowerInvariant();
-                if (member is not null && fnLower is "fieldstr" or "fieldnum"
-                    && !TableSystemFields.Contains(member) && !KernelTableCatalog.HasField(target, member))
-                {
-                    violations.Add(new ReferenceViolation("unknown-field", "error", line, $"{target}.{member}",
-                        $"Field \"{member}\" is not a field of kernel table {target} (checked its complete field list and the system fields)."));
-                    continue;
-                }
-                verifiedCount++;
-                continue;
-            }
 
             if (!targetOk)
             {
@@ -619,7 +608,10 @@ public static partial class ReferenceResolver
                 var fnLower = fn.ToLowerInvariant();
                 if (fnLower is "fieldstr" or "fieldnum")
                 {
-                    if (SafeFieldExists(index, target, member))
+                    var fieldExists = catalogKernelTable
+                        ? TableSystemFields.Contains(member) || KernelTableCatalog.HasField(target, member)
+                        : SafeFieldExists(index, target, member);
+                    if (fieldExists)
                     {
                         verifiedCount++;
                     }
@@ -758,7 +750,8 @@ public static partial class ReferenceResolver
         foreach (var (varName, typeName) in locals.Bindings)
         {
             var kinds = LookupKinds(typeName);
-            bool isTableLike = kinds.Any(t => TableLikeTypes.Contains(t));
+            bool catalogKernelTable = kinds.Count == 0 && KernelTableCatalog.IsKernelTable(typeName);
+            bool isTableLike = kinds.Any(t => TableLikeTypes.Contains(t)) || catalogKernelTable;
             bool isClass = !isTableLike && kinds.Contains("class", StringComparer.OrdinalIgnoreCase);
             if (!isTableLike && !isClass) continue;
 
@@ -792,7 +785,10 @@ public static partial class ReferenceResolver
                 }
                 else if (isTableLike)
                 {
-                    if (SafeFieldExists(index, typeName, member))
+                    var fieldExists = catalogKernelTable
+                        ? TableSystemFields.Contains(member) || KernelTableCatalog.HasField(typeName, member)
+                        : SafeFieldExists(index, typeName, member);
+                    if (fieldExists)
                     {
                         verifiedCount++;
                     }

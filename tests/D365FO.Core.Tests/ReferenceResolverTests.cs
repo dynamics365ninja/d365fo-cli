@@ -248,6 +248,44 @@ public class ReferenceResolverTests : IDisposable
     }
 
     [Fact]
+    public void Kernel_table_buffer_fields_use_the_catalog_when_not_indexed()
+    {
+        var r = Resolve("UserInfo ui; ui.id = 1; ui.idd = 1;");
+
+        var finding = Assert.Single(r.Violations);
+        Assert.Equal("unknown-field", finding.Kind);
+        Assert.Equal("UserInfo.idd", finding.Identifier);
+    }
+
+    [Fact]
+    public void Indexed_table_fields_take_precedence_over_the_kernel_catalog()
+    {
+        _repo.ApplyExtract(new ExtractBatch(
+            Model: "TestModel",
+            Publisher: "SamplePublisher",
+            Layer: "usr",
+            IsCustom: true,
+            Tables: new[]
+            {
+                new ExtractedTable("UserInfo", null, "UserInfo.xml", new[]
+                {
+                    new ExtractedTableField("accountType", "String", null, null, false),
+                }),
+            },
+            Classes: Array.Empty<ExtractedClass>(),
+            Edts: Array.Empty<ExtractedEdt>(),
+            Enums: Array.Empty<ExtractedEnum>(),
+            MenuItems: Array.Empty<ExtractedMenuItem>(),
+            CocExtensions: Array.Empty<ExtractedCoc>(),
+            Labels: Array.Empty<ExtractedLabel>()));
+
+        var r = Resolve("UserInfo ui; ui.id = 1;");
+
+        Assert.Contains(r.Violations, v =>
+            v.Kind == "unknown-field" && v.Identifier == "UserInfo.id");
+    }
+
+    [Fact]
     public void Index_hit_wins_over_kernel_catalog_for_application_objects()
     {
         var r = Resolve("str s = fieldStr(CustTable, CustomerName);");
