@@ -5,7 +5,7 @@
 
 Every tool the bundled `d365fo-cli-mcp` adapter advertises, and the `d365fo` commands that reach the same handler. Both columns are read from the running code — the command manifest (`d365fo schema --full`) and the adapter's own `tools/list` — so a tool that stops matching a command fails the generator rather than quietly outliving the mapping.
 
-**32 tools · 213 command routes · 22 commands with no MCP route.**
+**32 tools · 213 command routes · 25 commands with no MCP route.**
 
 The adapter is consolidated on purpose: one tool dispatches on a `type` / `objectType` / `mode` / `action` discriminator instead of shipping one tool per object kind. That keeps the schema payload a host injects every turn from growing with the object model — see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md) for what that payload actually measures.
 
@@ -459,6 +459,7 @@ Not an oversight, and not a gap in the adapter: these are operator and introspec
 | `d365fo agent-prompt` | Emit the CLI-first LLM system prompt. |
 | `d365fo config current` | The active profile, where it came from, and its index DB. |
 | `d365fo config list` | List named configuration profiles and which one is active (flag/env/settings). Select one per call with the global `d365fo --profile <name> <command>`. |
+| `d365fo config set` | Change one setting in settings.json (or a profile with --profile): a value, --add/--remove for list settings, or --unset. |
 | `d365fo config show` | Every resolved setting with its source (env, profile:<name>, settings, default). |
 | `d365fo config use` | Persist the default profile in settings.json. |
 | `d365fo daemon start` | Start warm JSON-RPC daemon. |
@@ -469,6 +470,8 @@ Not an oversight, and not a gap in the adapter: these are operator and introspec
 | `d365fo index extract` | Walk PackagesLocalDirectory and ingest AOT metadata. |
 | `d365fo index refresh` | Incremental extract using model fingerprints. |
 | `d365fo init` | Quickstart index/profile setup. With the global --profile <name>, writes that named profile instead of settings.json. |
+| `d365fo models create` | Create a model: package folder, model folder and descriptor; optionally linked into PackagesLocalDirectory and added to D365FO_CUSTOM_MODELS. |
+| `d365fo models descriptor` | Add or remove module references and InternalsVisibleTo entries in a custom model's descriptor. |
 | `d365fo move` | Move an object's file to another custom model, keeping its version-control history; --rename gives a class a new name. |
 | `d365fo platform bind` | UDE: write D365FO_PACKAGES_PATH, D365FO_BIN_PATH, the model store (custom packages / workspace) and D365FO_XREF_CONNECTIONSTRING of an XPP config into the active profile, plus a version stamp. Keeps every other key. Then run `index refresh --force --prune`. |
 | `d365fo platform status` | UDE: the newest XPP config (<environment>___<version>.json) against the platform the active profile points at, and the XRef database name. Reads only. |
