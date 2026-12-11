@@ -50,7 +50,8 @@ namespace D365FO.Bridge
 
         // The provider-deserialised AxSecurityPolicy, so the JSON carries the effective value of
         // every property — including the ones the on-disk XML omits because they equal the default.
-        internal JsonObject ReadSecurityPolicy(JsonObject args) { return ReadArtifact(args, "SecurityPolicies", "security-policy"); }
+        internal JsonObject ReadSecurityPolicy(JsonObject args) =>
+            ReadArtifact(args, "SecurityPolicies", "security-policy", AxSerializer.ToSecurityPolicyJson);
 
         /// <summary>
         /// Read an artefact and hand back its <b>raw XmlSerializer XML</b> (not the
@@ -687,7 +688,7 @@ namespace D365FO.Bridge
             };
         }
 
-        private JsonObject ReadArtifact(JsonObject args, string collectionName, string kind)
+        private JsonObject ReadArtifact(JsonObject args, string collectionName, string kind, Func<object, JsonNode> project = null)
         {
             string name = args != null ? (string)args["name"] : null;
             if (string.IsNullOrWhiteSpace(name))
@@ -738,7 +739,7 @@ namespace D365FO.Bridge
             JsonNode body;
             try
             {
-                body = AxSerializer.ToJson(artifact);
+                body = project != null ? project(artifact) : AxSerializer.ToJson(artifact);
             }
             catch (Exception ex)
             {

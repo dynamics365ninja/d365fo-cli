@@ -33,12 +33,8 @@ public static class SecurityPolicyReader
         var enabled = Str(node, "Enabled");
         var operation = Str(node, "Operation");
         var contextType = Str(node, "ContextType");
-
-        var unspecified = new List<string>();
-        if (constrainedTable is null) unspecified.Add("ConstrainedTable");
-        if (enabled is null) unspecified.Add("Enabled");
-        if (operation is null) unspecified.Add("Operation");
-        if (contextType is null) unspecified.Add("ContextType");
+        var tree = ReadTree(Get(node, "ConstrainedTables"));
+        var unspecified = SecurityPolicyDetails.CollectUnspecified(constrainedTable, enabled, operation, contextType, tree);
 
         return new SecurityPolicyDetails(
             Source: "bridge",
@@ -54,7 +50,7 @@ public static class SecurityPolicyReader
             Query: Str(node, "Query"),
             UseNotExistJoin: Str(node, "UseNotExistJoin"),
             Label: Str(node, "Label"),
-            ConstrainedTables: ReadTree(Get(node, "ConstrainedTables")),
+            ConstrainedTables: tree,
             Unspecified: unspecified,
             Model: Str(node, "Model") ?? Str(node, "_model"),
             SourcePath: null,

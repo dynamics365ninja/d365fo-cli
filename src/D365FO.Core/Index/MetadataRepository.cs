@@ -1220,36 +1220,28 @@ public sealed partial class MetadataRepository
     {
         bool Is(string? a) => string.Equals(a, table, StringComparison.OrdinalIgnoreCase);
 
-        var nodes = new List<PolicyConstrainedTableInfo>();
+        // One entry per way the policy reaches the table: true = restricts it, false = does not,
+        // null = the source omitted the flag, so the provider default decides.
+        var constrains = new List<bool?>();
+        bool primary = Is(policy.PrimaryTable);
+        if (primary) constrains.Add(FlagToBool(policy.ConstrainedTable));
+
         void Collect(IEnumerable<PolicyConstrainedTableInfo> level)
         {
             foreach (var n in level)
             {
-                if (Is(n.Name)) nodes.Add(n);
+                if (Is(n.Name)) constrains.Add(FlagToBool(n.Constrained));
                 Collect(n.Children);
             }
         }
         Collect(tree);
 
-        // One entry per way the policy reaches the table: true = restricts it, false = does not,
-        // null = the source omitted the flag, so the provider default decides.
-        var constrains = new List<bool?>();
-        string? appliesAs = null;
-        if (Is(policy.PrimaryTable))
-        {
-            appliesAs = "Primary";
-            constrains.Add(FlagToBool(policy.ConstrainedTable));
-        }
-        foreach (var n in nodes)
-        {
-            var c = FlagToBool(n.Constrained);
-            constrains.Add(c);
-            appliesAs ??= c switch { true => "Constrained", false => "Traversed", _ => "Referenced" };
-        }
-
         bool? reaches = constrains.Any(c => c == true) ? true
                       : constrains.Any(c => c is null) ? null
                       : false;
+        string? appliesAs = primary ? "Primary"
+                          : constrains.Count == 0 ? null
+                          : reaches switch { true => "Constrained", false => "Traversed", _ => "Referenced" };
         var enabled = FlagToBool(policy.Enabled);
         bool? inForce = reaches == false || enabled == false ? false
                       : reaches == true && enabled == true ? true

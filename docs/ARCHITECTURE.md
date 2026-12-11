@@ -114,6 +114,8 @@ Extensible Data Security (XDS) policies restrict which rows a user can read or w
 
 Members the provider omits (default-valued) are stored as NULL and reported as undetermined, not defaulted. `get security-policy` reads the bridge first (effective values) and falls back to the index; `security coverage` returns `Unknown` rather than `NotConstrained` when evidence is incomplete.
 
+Policy details list omitted `Constrained` flags with tree paths such as `ConstrainedTables[0].Constrained` and report `Partial` evidence. Coverage labels a table `Primary` when applicable; otherwise repeated appearances are ranked `Constrained`, `Referenced`, then `Traversed`.
+
 Commands:
 - `d365fo search security-policy <query>` — find policies by name or constrained table
 - `d365fo get security-policy <name>` — inspect full policy metadata

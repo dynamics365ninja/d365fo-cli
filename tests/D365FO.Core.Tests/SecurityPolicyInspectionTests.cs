@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using D365FO.Bridge;
 using D365FO.Core.Extract;
 using D365FO.Core.Index;
 using Microsoft.Data.Sqlite;
@@ -238,6 +239,48 @@ public class SecurityPolicyInspectionTests : IDisposable
         Assert.Null(p.InForce);
     }
 
+    [Theory]
+    [InlineData("No", "Yes", false, "Constrained", true)]
+    [InlineData("Yes", "No", false, "Constrained", true)]
+    [InlineData("No", null, false, "Referenced", null)]
+    [InlineData(null, "No", false, "Referenced", null)]
+    [InlineData(null, "Yes", false, "Constrained", true)]
+    [InlineData("No", "Yes", true, "Primary", true)]
+    public void Coverage_uses_strongest_matching_occurrence(
+        string? first, string? second, bool isPrimary, string appliesAs, bool? inForce)
+    {
+        var repo = NewRepo();
+        Apply(repo, Policy(primary: isPrimary ? "FmDriver" : "FmVehicle", constrained: "No", tree:
+        [
+            new("FmDriver", first, null, null, []),
+            new("FmGarage", "No", null, null, [new("FmDriver", second, null, null, [])]),
+        ]));
+
+        var policy = Assert.Single(repo.GetSecurityCoverage("FmDriver", "Table").RowLevel.Policies);
+        Assert.Equal(appliesAs, policy.AppliesAs);
+        Assert.Equal(inForce, policy.InForce);
+    }
+
+    [Fact]
+    public void Indexed_details_report_missing_flags_at_each_tree_level()
+    {
+        var repo = NewRepo();
+        Apply(repo, Policy(tree:
+        [
+            new("FmDriver", null, null, null, []),
+            new("FmGarage", "No", null, null, [new("FmServiceLine", null, null, null, [])]),
+        ]));
+
+        var details = repo.GetSecurityPolicyDetails("FmVehicleAccessPolicy")!;
+
+        Assert.Equal("Partial", details.Evidence);
+        Assert.Equal(new[]
+        {
+            "ConstrainedTables[0].Constrained",
+            "ConstrainedTables[1].ConstrainedTables[0].Constrained",
+        }, details.Unspecified);
+    }
+
     [Fact]
     public void Coverage_for_a_table_no_policy_mentions_is_confirmed_when_the_index_is_complete()
     {
@@ -447,6 +490,50 @@ public class SecurityPolicyInspectionTests : IDisposable
     // ---- bridge normalizer ----
 
     [Fact]
+    public void Bridge_projection_preserves_three_child_levels_and_their_relations()
+    {
+        var policy = new
+        {
+            PrimaryTable = "FmVehicle",
+            ConstrainedTable = "No",
+            Enabled = "Yes",
+            Operation = "Select",
+            ContextType = "RoleName",
+            ConstrainedTables = new[]
+            {
+                new BridgePolicyTable("FmGarage", "No", "Vehicle",
+                    new BridgePolicyTable("FmVehicleService", "Yes", "Garage",
+                        new BridgePolicyTable("FmServiceLine", "No", "Service",
+                            new BridgePolicyTable("FmServiceDetail", "Yes", "Line")))),
+            },
+        };
+        var payload = JsonNode.Parse(AxSerializer.ToSecurityPolicyJson(policy).ToJsonString())!.AsObject();
+        var details = SecurityPolicyReader.FromBridge(payload, "FmVehicleAccessPolicy");
+
+        Assert.Equal("Complete", details.Evidence);
+        var tables = details.ConstrainedTables;
+        foreach (var expected in new[]
+        {
+            ("FmGarage", "No", "Vehicle"), ("FmVehicleService", "Yes", "Garage"),
+            ("FmServiceLine", "No", "Service"), ("FmServiceDetail", "Yes", "Line"),
+        })
+        {
+            var table = Assert.Single(tables);
+            Assert.Equal(expected, (table.Name, table.Constrained, table.TableRelation));
+            tables = table.Children;
+        }
+        Assert.Empty(tables);
+    }
+
+    private sealed class BridgePolicyTable(string name, string constrained, string relation, params BridgePolicyTable[] children)
+    {
+        public string Name { get; } = name;
+        public string Constrained { get; } = constrained;
+        public string TableRelation { get; } = relation;
+        public BridgePolicyTable[] ConstrainedTables { get; } = children;
+    }
+
+    [Fact]
     public void FromBridge_complete_policy_carries_effective_values_and_tree()
     {
         var node = JsonNode.Parse("""
@@ -497,6 +584,31 @@ public class SecurityPolicyInspectionTests : IDisposable
         Assert.Null(d.Enabled);
         Assert.Null(d.Operation);
         Assert.NotNull(d.Note);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FromBridge_reports_missing_tree_flags_with_or_without_a_missing_policy_flag(bool omitEnabled)
+    {
+        var node = JsonNode.Parse("""
+            { "ConstrainedTable": "Yes", "Enabled": "Yes", "Operation": "Select", "ContextType": "RoleName",
+              "ConstrainedTables": [
+                { "Name": "FmGarage" },
+                { "Name": "FmVehicleService", "Constrained": "No",
+                  "ConstrainedTables": [ { "Name": "FmServiceLine" } ] }
+              ] }
+            """)!.AsObject();
+        if (omitEnabled) node.Remove("Enabled");
+
+        var d = SecurityPolicyReader.FromBridge(node, "FmVehicleAccessPolicy");
+
+        List<string> expected = omitEnabled ? ["Enabled"] : [];
+        expected.Add("ConstrainedTables[0].Constrained");
+        expected.Add("ConstrainedTables[1].ConstrainedTables[0].Constrained");
+        Assert.Equal("Partial", d.Evidence);
+        Assert.Equal(expected, d.Unspecified);
+        Assert.Contains(expected[^1], d.Note);
     }
 
     [Fact]

@@ -484,19 +484,9 @@ public sealed record SecurityPolicyInfo(
     /// them. Empty for a legacy row (<see cref="ExtractVersion"/> 0), whose evidence is unknown
     /// altogether rather than merely sparse.
     /// </summary>
-    public IReadOnlyList<string> Unspecified
-    {
-        get
-        {
-            if (ExtractVersion < 1) return Array.Empty<string>();
-            var list = new List<string>();
-            if (ConstrainedTable is null) list.Add("ConstrainedTable");
-            if (Enabled is null)          list.Add("Enabled");
-            if (OperationType is null)    list.Add("Operation");
-            if (ContextType is null)      list.Add("ContextType");
-            return list;
-        }
-    }
+    public IReadOnlyList<string> Unspecified => ExtractVersion < 1
+        ? Array.Empty<string>()
+        : SecurityPolicyDetails.CollectUnspecified(ConstrainedTable, Enabled, OperationType, ContextType, ConstrainedTables);
 }
 
 /// <summary>One node of an indexed policy's <c>ConstrainedTables</c> tree.</summary>
@@ -534,7 +524,7 @@ public sealed record PolicyConstrainedTableInfo(
 /// <param name="SourcePath">The policy's source XML file.</param>
 /// <param name="Note">A caveat about the evidence, when one applies.</param>
 /// <param name="Unspecified">
-/// Property names the source did not state. For the index these take the metadata provider's
+/// Property names or tree paths the source did not state. For the index these take the metadata provider's
 /// default, which only the bridge can report — they are never assumed to mean "not enforced".
 /// </param>
 public sealed record SecurityPolicyDetails(
@@ -555,7 +545,32 @@ public sealed record SecurityPolicyDetails(
     IReadOnlyList<string> Unspecified,
     string? Model,
     string? SourcePath,
-    string? Note);
+    string? Note)
+{
+    internal static IReadOnlyList<string> CollectUnspecified(
+        string? constrainedTable, string? enabled, string? operation, string? contextType,
+        IReadOnlyList<PolicyConstrainedTableInfo> tree)
+    {
+        var missing = new List<string>();
+        if (constrainedTable is null) missing.Add("ConstrainedTable");
+        if (enabled is null) missing.Add("Enabled");
+        if (operation is null) missing.Add("Operation");
+        if (contextType is null) missing.Add("ContextType");
+        CollectTree(tree, "ConstrainedTables");
+        return missing;
+
+        void CollectTree(IReadOnlyList<PolicyConstrainedTableInfo> level, string path)
+        {
+            for (int i = 0; i < level.Count; i++)
+            {
+                var node = level[i];
+                var nodePath = $"{path}[{i}]";
+                if (node.Constrained is null) missing.Add($"{nodePath}.Constrained");
+                CollectTree(node.Children, $"{nodePath}.ConstrainedTables");
+            }
+        }
+    }
+}
 
 public sealed record ConfigurationKeyInfo(
     long Id,
