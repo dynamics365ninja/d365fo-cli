@@ -92,4 +92,27 @@ public sealed class FieldControlTypesIndexTests : IDisposable
         Assert.Contains("i:type=\"AxFormCheckBoxControl\"", xml);
         Assert.Contains("i:type=\"AxFormComboBoxControl\"", xml);
     }
+
+    [Fact]
+    public void For_field_reads_inherited_and_extension_fields_and_is_null_for_an_unknown_field()
+    {
+        _repo.ApplyExtract(ExtractBatch.Empty("ConExt") with
+        {
+            Tables = new[] { new ExtractedTable("ConWebStoreTable", null, "x", Array.Empty<ExtractedTableField>()) { TableExtends = "ConStore" } },
+            Extensions = new[]
+            {
+                new ExtractedObjectExtension("Table", "ConStore", "ConStore.ConExt", null)
+                {
+                    AddedFields = new[] { new ExtractedTableField("ConActive", "ExtendedDataType", "NoYesId", null, false) },
+                },
+            },
+        });
+
+        Assert.Equal("CheckBox", FieldControlTypes.ForField(_repo, "ConStore", "webstore")!.Value.TypeElement);
+        Assert.Equal("Real", FieldControlTypes.ForField(_repo, "ConWebStoreTable", "Qty")!.Value.TypeElement);   // inherited
+        Assert.Equal("CheckBox", FieldControlTypes.ForField(_repo, "ConStore", "ConActive")!.Value.TypeElement); // table extension
+        Assert.Equal("ComboBox", FieldControlTypes.ForField(_repo, "ConStore", "Kind")!.Value.TypeElement);
+        Assert.Null(FieldControlTypes.ForField(_repo, "ConStore", "NoSuchField"));
+        Assert.Null(FieldControlTypes.ForField(_repo, "NoSuchTable", "Qty"));
+    }
 }

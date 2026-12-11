@@ -1,3 +1,4 @@
+using System.Text.Json;
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
@@ -1342,6 +1343,68 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.True(result.Ok, result.Error?.Message);
         var written = XDocument.Parse((string)capture.WriteArgs!["xml"]!);
         Assert.Equal("Main", written.Root!.Element("TableGroup")!.Value);
+    }
+
+    // ---- add-control without --type ----------------------------------------------------
+
+    private const string StoreFormXml =
+        "<AxForm xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ConStoreForm</Name><DataSources>" +
+        "<AxFormDataSource><Name>Store</Name><Table>ConStore</Table></AxFormDataSource>" +
+        "</DataSources><Design><Controls>" +
+        "<AxFormControl i:type=\"AxFormGridControl\"><Name>Grid</Name><Type>Grid</Type><Controls /></AxFormControl>" +
+        "</Controls></Design></AxForm>";
+
+    private (ToolResult<object> Result, BridgeCapture Capture) AddInferredControl(string? dataSource, string dataField)
+    {
+        _repo.ApplyExtract(ExtractBatch.Empty("ConStoreModel") with
+        {
+            Edts = new[] { new ExtractedEdt("ConFlag", null, "Enum", null, null) { EnumType = "NoYes" } },
+            Tables = new[]
+            {
+                new ExtractedTable("ConStore", null, "x", new[]
+                {
+                    new ExtractedTableField("WebStore", "ExtendedDataType", "ConFlag", null, false),
+                    new ExtractedTableField("Kind", null, null, null, false, EnumType: "ConStoreKind"),
+                }),
+            },
+        });
+        var capture = new BridgeCapture(StoreFormXml);
+        using var harness = FakeBridge.Create(capture.Respond);
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddControl, Kind = "form", ObjectName = "ConStoreForm",
+            Member = "Grid_" + dataField, Parent = "Grid", DataSource = dataSource, DataField = dataField,
+            Model = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+        return (result, capture);
+    }
+
+    [Theory]
+    [InlineData("WebStore", "AxFormCheckBoxControl")]  // EDT on NoYes
+    [InlineData("Kind", "AxFormComboBoxControl")]      // another enum
+    public void Add_control_without_a_type_takes_it_from_the_bound_field(string field, string axType)
+    {
+        var (result, capture) = AddInferredControl("store", field);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var control = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants()
+            .Single(e => e.Elements().Any(c => c.Name.LocalName == "Name" && c.Value == "Grid_" + field));
+        Assert.Equal(axType, (string?)control.Attribute(Xsi + "type"));
+        Assert.Equal(field, control.Elements().Single(e => e.Name.LocalName == "DataField").Value);
+        Assert.Contains("ConStore." + field, JsonSerializer.Serialize(result.Data, D365Json.Options));
+    }
+
+    [Theory]
+    [InlineData(null, "WebStore")]        // no datasource to find the table
+    [InlineData("Store", "NoSuchField")]  // field not in the index
+    [InlineData("Other", "WebStore")]     // no such datasource
+    public void Add_control_without_a_type_refuses_when_the_field_cannot_be_read(string? dataSource, string field)
+    {
+        var (result, capture) = AddInferredControl(dataSource, field);
+
+        Assert.False(result.Ok);
+        Assert.Contains("--type", result.Error!.Hint);
+        Assert.Null(capture.WriteVerb);
     }
 
     // ---- properties with child elements (SubscriberAccessLevel) ------------------

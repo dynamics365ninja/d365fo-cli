@@ -184,6 +184,44 @@ public static partial class ObjectModifyEngine
             .FirstOrDefault(d => string.Equals(d.Name, dataSourceName, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// The control type for a control bound to <see cref="ModifyRequest.DataField"/> when no type
+    /// was given: the one <c>generate form</c> writes for that field (CheckBox for NoYes, ComboBox
+    /// for another enum, Date, Real, …), from the field's EDT or enum in the index. Also says where
+    /// it came from. Refused when the datasource or the field cannot be found, rather than writing
+    /// a string control the field does not want.
+    /// </summary>
+    private static (string? Type, string? From, ToolResult<object>? Failure) InferControlType(
+        XDocument doc, ModifyRequest request, WriteTarget target, MetadataRepository? repo, BridgeClient client)
+    {
+        const string hint = "Pass --type (String, CheckBox, ComboBox, Integer, Real, Date, DateTime, …).";
+        var dataSourceName = string.IsNullOrWhiteSpace(request.DataSource) ? null : request.DataSource.Trim();
+        if (dataSourceName is null)
+            return (null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "--datasource is needed to work out the control type from --datafield.", hint));
+        if (repo is null)
+            return (null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "There is no index to read the field's type from.", hint));
+
+        var (roots, readFailure) = FormRoots(doc, request, target, client);
+        if (readFailure is not null) return (null, null, readFailure);
+        var dataSource = roots!.SelectMany(DataSourcesIn)
+            .FirstOrDefault(d => string.Equals(d.Name, dataSourceName, StringComparison.OrdinalIgnoreCase));
+        // A datasource of another extension, or none at all: ControlBinding gives the full answer
+        // for a missing one, so only the type question is answered here.
+        if (dataSource?.Table is not { Length: > 0 } table)
+            return (null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"The table of datasource '{dataSourceName}' could not be found on {request.ObjectName}, so the control type cannot follow from the field.",
+                hint));
+
+        var control = FieldControlTypes.ForField(repo, table, request.DataField!);
+        if (control is null)
+            return (null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"The index has no field '{request.DataField}' on {table}, so the control type cannot follow from it.",
+                $"{hint} If the field is new, run `d365fo index refresh --model <MODEL>` first."));
+        return (control.Value.TypeElement, $"{table}.{request.DataField}", null);
+    }
+
     private static bool ControlAccepts(string type, string member)
         => MetadataContracts.Find(FormControlFactory.AxTypeFor(type)) is { } contract
            && MetadataContracts.AcceptsMember(contract, member);

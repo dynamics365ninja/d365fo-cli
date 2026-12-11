@@ -797,9 +797,9 @@ public static partial class ObjectModifyEngine
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify add-enum-value` applies to enums, not {kind}."),
             Operation.AddControl when kind != "form" =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify add-control` applies to forms, not {kind}."),
-            Operation.AddControl when string.IsNullOrWhiteSpace(request.Type) =>
+            Operation.AddControl when string.IsNullOrWhiteSpace(request.Type) && string.IsNullOrWhiteSpace(request.DataField) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                    "--type is required for `modify add-control` (Grid, Group, TabPage, String, …)."),
+                    "--type is required for `modify add-control` (Grid, Group, TabPage, String, …), unless --datafield names the field to bind: then it follows from the field."),
             Operation.AddControl when !string.IsNullOrWhiteSpace(request.DataMethod)
                                       && !string.IsNullOrWhiteSpace(request.DataField) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
@@ -2643,6 +2643,15 @@ public static partial class ObjectModifyEngine
                 $"Control '{request.Member}' already exists under {request.Parent ?? "Design"}."));
         }
 
+        string? inferredFrom = null;
+        if (string.IsNullOrWhiteSpace(request.Type))
+        {
+            var (inferred, from, inferFailure) = InferControlType(doc, request, target, repo, client);
+            if (inferFailure is not null) return (null, inferFailure);
+            request = request with { Type = inferred };
+            inferredFrom = from;
+        }
+
         var (binding, bindingFailure) = ControlBinding(doc, request, target, repo, warnings, client);
         if (bindingFailure is not null) return (null, bindingFailure);
 
@@ -2688,6 +2697,7 @@ public static partial class ObjectModifyEngine
             control = request.Member,
             type = FormControlFactory.CanonicalType(request.Type!),
             axType = FormControlFactory.AxTypeFor(request.Type!),
+            typeFrom = inferredFrom,
             parent = parentName ?? "Design",
             bound = !string.IsNullOrWhiteSpace(request.DataField) || !string.IsNullOrWhiteSpace(request.DataMethod),
             dataSource = binding!.GetValueOrDefault("DataSource"),
