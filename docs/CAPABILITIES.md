@@ -396,7 +396,7 @@ files changed against HEAD plus the untracked ones.
 
 ## Scaffolding (`generate`)
 
-All scaffolders write atomically (`.tmp` + move, `.bak` on overwrite). Pass `--install-to <Model>` to drop straight into a model folder. The model folder is looked up under `D365FO_CUSTOM_PACKAGES_PATH` on disk first, then through the Bridge, then under `D365FO_PACKAGES_PATH`, so a custom model in a separate model store (a UDE, a repo's `Metadata` folder) installs without repointing the standard packages path.
+All scaffolders write atomically (`.tmp` + move). An overwrite journals the previous file for `d365fo undo` and leaves no `.bak` in the model folder; only when the journal cannot be written is the `.bak` kept, and the result names it. Pass `--install-to <Model>` to drop straight into a model folder. The model folder is looked up under `D365FO_CUSTOM_PACKAGES_PATH` on disk first, then through the Bridge, then under `D365FO_PACKAGES_PATH`, so a custom model in a separate model store (a UDE, a repo's `Metadata` folder) installs without repointing the standard packages path.
 
 Commands that write more than one object (`workflow`, `custom-service`, `number-sequence`, `report`, `entity` with its staging table, `business-event`, `sysoperation`, `report-extension`) put each object in its own `Ax*` folder, both under `--install-to` and when `--out` points inside a model's `Ax*` folder. An `--out` anywhere else (a staging directory) keeps every object next to the first one.
 

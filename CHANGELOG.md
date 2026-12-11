@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `generate … --overwrite` leaves no `.bak` in the model folder
+
+- Regenerating three entities with `--overwrite` left `<file>.xml.bak` beside each entity and
+  privilege (nine files) in the version-controlled model folder, where they show up as
+  candidate adds. The shared scaffold writer already journals the pre-image, so the `.bak`
+  (the swap's rollback copy) is now deleted once the journal entry is written; `d365fo undo`
+  is the way back. When the journal cannot be written, the `.bak` stays and the result names
+  it. The review skill no longer says that `.bak` files are kept.
+
 ### Fixed — `index extract` / `index refresh` read a linked model twice
 
 - On a developer VM the packages root often holds links to the custom models' source

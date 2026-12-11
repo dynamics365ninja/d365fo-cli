@@ -34,8 +34,10 @@ wait, then execute.
 
 ## 2. During the task
 
-Every `d365fo generate … --overwrite` writes a `.bak` next to the original
-so you can recover the previous version if Git history isn't enough.
+Every `d365fo generate … --overwrite` journals the previous version, so
+`d365fo undo` restores it if Git history isn't enough. No `.bak` is left in
+the model folder (only when the journal cannot be written, and then the
+result names it).
 
 After each scaffold or edit, run a quick `git diff` to confirm the change is
 contained.
@@ -110,7 +112,7 @@ whole work tree.
 
 - **Accept** — `git add -A && git commit && git switch main && git merge <branch>`.
 - **Reject** — `git restore` (working-tree changes) or `git branch -D` (whole branch).
-  The `.bak` files remain to recover individual files.
+  `d365fo undo` restores individual files from the journal.
 
 ## Hard rules
 
@@ -119,8 +121,8 @@ whole work tree.
 - Never run `d365fo build` / `bp check` automatically as part of the review
   flow — they block the user. Say *"Diff summarised. Run `d365fo build`
   when you're ready."*
-- Always include the `.bak` files in `.gitignore` for the user's repo so
-  scaffold-overwrite backups don't pollute commits.
+- Before a commit or shelveset, check that no `*.bak` file is in the change
+  (an older CLI, or a write whose journal failed, leaves one).
 - Always show `d365fo review diff` output BEFORE asking the user to accept
   — they need the heuristic-probe summary to make a decision.
 
