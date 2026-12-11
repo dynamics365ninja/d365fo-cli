@@ -60,12 +60,20 @@ public sealed record TableInfo(
     string? ListPageRef = null,
     bool SystemTable = false);
 
+/// <param name="Name">Field name.</param>
+/// <param name="Type">"ExtendedDataType" for an EDT-typed field, as the extractor records it.</param>
+/// <param name="EdtName">The field's EDT.</param>
+/// <param name="Label">The field's label token.</param>
+/// <param name="Mandatory">The field is mandatory.</param>
+/// <param name="EnumType">The enum of a field typed directly by an enum (<c>AxTableFieldEnum</c> with
+/// <c>&lt;EnumType&gt;</c>, no EDT). Null for an EDT-typed field, and in an index older than schema v25.</param>
 public sealed record TableFieldInfo(
     string Name,
     string? Type,
     string? EdtName,
     string? Label,
-    bool Mandatory);
+    bool Mandatory,
+    string? EnumType = null);
 
 /// <summary>
 /// A table that has a field whose name or EDT matches a lookup — used by
