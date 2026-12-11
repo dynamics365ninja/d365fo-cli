@@ -86,8 +86,9 @@ was ported from.
 
 - **`generate find-methods --apply-to` repairs the table the way `modify` method edits do.** A
   `<SourceCode>` without its class declaration gets one, and `<Methods>` at the root move into
-  `<SourceCode>`, so an existing `find`/`exist`/`findRecId` there is seen and not duplicated. It
-  only added a declaration when `<SourceCode>` was missing entirely, and left root methods stranded.
+  `<SourceCode>`, so an existing `find`/`exist`/`findRecId` there is seen and not duplicated.
+  Repairs are saved even when no methods are added. Conflicting definitions stop the command
+  without writing the table.
 
 ### Fixed — the declarations Visual Studio writes on tables and data entities
 

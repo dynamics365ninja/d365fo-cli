@@ -70,13 +70,15 @@ internal static class TableAugment
         }
 
         IReadOnlyList<string> added;
+        var changed = false;
+        doc.Changed += (_, _) => changed = true;
         try { added = mutate(doc); }
         catch (InvalidOperationException ex)
         {
             return (null, RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.WriteFailed, ex.Message)));
         }
 
-        if (added.Count == 0)
+        if (!changed)
         {
             return (new
             {

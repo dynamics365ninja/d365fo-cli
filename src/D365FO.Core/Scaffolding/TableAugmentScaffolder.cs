@@ -310,8 +310,21 @@ public static class TableAugmentScaffolder
         if (root.Name.LocalName != "AxTable")
             throw new InvalidOperationException($"Expected an <AxTable> root, found <{root.Name.LocalName}>.");
 
-        // Same repair as every `modify` method edit: a missing declaration is added and
-        // root-level <Methods> move into <SourceCode>, so existing names are seen below.
+        var ns = root.Name.Namespace;
+        if (root.Element(ns + "Methods") is { } stray)
+        {
+            var existingMethods = root.Element(ns + "SourceCode")?.Element(ns + "Methods")?.Elements(ns + "Method") ?? [];
+            var names = existingMethods.Select(m => m.Element(ns + "Name")?.Value.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var method in stray.Elements(ns + "Method"))
+            {
+                var name = method.Element(ns + "Name")?.Value.Trim();
+                if (!string.IsNullOrEmpty(name) && !names.Add(name))
+                    throw new InvalidOperationException(
+                        $"Cannot repair table '{tableName}': method '{name}' has multiple definitions. Reconcile them before retrying.");
+            }
+        }
+
         MethodModifyEngine.RepairSourceCode("table", root, tableName);
         var sourceCode = root.Element("SourceCode")!;
 
