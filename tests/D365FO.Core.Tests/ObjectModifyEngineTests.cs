@@ -1215,6 +1215,78 @@ public sealed class ObjectModifyEngineTests : IDisposable
     public void Kinds_take_the_names_the_other_commands_use(string given, string expected)
         => Assert.Equal(expected, ObjectModifyEngine.NormalizeKind(given));
 
+    private ToolResult<object> ModifyEntity(BridgeCapture capture, ObjectModifyEngine.Operation operation, string member,
+        string? table = null, string? joinSource = null, string? joinMode = null, string[]? links = null, bool readOnly = false,
+        string? property = null, string? value = null)
+    {
+        SeedEntity();
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation,
+            Kind = "entity",
+            ObjectName = "FmVehicleEntity",
+            Member = member,
+            Table = table,
+            JoinSource = joinSource,
+            LinkType = joinMode,
+            Fields = links,
+            NoEdit = readOnly,
+            Property = property,
+            Value = value,
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    [Fact]
+    public void Add_data_source_joins_a_table_into_the_entity_query()
+    {
+        var capture = new BridgeCapture(EntityXml);
+
+        var result = ModifyEntity(capture, ObjectModifyEngine.Operation.AddDataSource, "FmTruck",
+            table: "FmTruck", joinMode: "outerjoin", links: ["VIN=Payload"], readOnly: true);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var root = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!;
+        var added = root.Descendants("AxQuerySimpleEmbeddedDataSource").Single(e => e.Element("Name")?.Value == "FmTruck");
+        // Under the root data source, the default join source.
+        Assert.Equal("FmVehicle", added.Parent!.Parent!.Element("Name")!.Value);
+        Assert.Equal("OuterJoin", added.Element("JoinMode")!.Value);
+        Assert.Equal("Yes", added.Element("IsReadOnly")!.Value);
+        var relation = added.Element("Relations")!.Element("AxQuerySimpleDataSourceRelation")!;
+        Assert.Equal("VIN", relation.Element("Field")!.Value);
+        Assert.Equal("FmVehicle", relation.Element("JoinDataSource")!.Value);
+        Assert.Equal("Payload", relation.Element("RelatedField")!.Value);
+    }
+
+    [Theory]
+    [InlineData("FmDriver", "FmTruck", "VIN=Payload", null, D365FoErrorCodes.AlreadyExists)]
+    [InlineData("FmTruck", "FmTruck", "VIN=Payload", "Sideways", D365FoErrorCodes.BadInput)]
+    [InlineData("FmTruck", "FmTruck", "VIN=Nothing", null, D365FoErrorCodes.FieldNotFound)]
+    [InlineData("FmTruck", "FmTruck", null, null, D365FoErrorCodes.BadInput)]
+    public void Add_data_source_on_an_entity_refuses_what_would_not_build(string name, string table, string? link, string? mode, string code)
+    {
+        var capture = new BridgeCapture(EntityXml);
+
+        var result = ModifyEntity(capture, ObjectModifyEngine.Operation.AddDataSource, name,
+            table: table, joinMode: mode, links: link is null ? [] : [link]);
+
+        Assert.False(result.Ok);
+        Assert.Equal(code, result.Error!.Code);
+        Assert.Equal(0, capture.WriteCount);
+    }
+
+    [Fact]
+    public void Field_property_sets_a_property_of_an_entity_field()
+    {
+        var capture = new BridgeCapture(EntityXml);
+
+        var result = ModifyEntity(capture, ObjectModifyEngine.Operation.SetFieldProperty, "VIN",
+            property: "allowEditOnCreate", value: "true");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("Yes", WrittenEntityField(capture, "VIN").Element("AllowEditOnCreate")!.Value);
+    }
+
     [Fact]
     public void Add_field_refuses_a_data_source_the_entity_does_not_have()
     {
