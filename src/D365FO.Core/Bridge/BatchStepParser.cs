@@ -84,6 +84,7 @@ public static class BatchStepParser
                 Model = Str(element, "model") ?? model,
                 Member = Str(element, "member") ?? Str(element, "name") ?? Str(element, "control") ?? "",
                 Value = Str(element, "value"),
+                Clear = Bool(element, "clear"),
                 Type = Str(element, "type") ?? Str(element, "edt"),
                 Label = Str(element, "label"),
                 Mandatory = Bool(element, "mandatory"),
@@ -137,7 +138,7 @@ public static class BatchStepParser
     /// <summary>Every key a step may carry; anything else is refused.</summary>
     private static readonly IReadOnlySet<string> KnownKeys = new HashSet<string>(StringComparer.Ordinal)
     {
-        "operation", "op", "kind", "object", "objectName", "model", "member", "name", "control", "value",
+        "operation", "op", "kind", "object", "objectName", "model", "member", "name", "control", "value", "clear",
         "type", "edt", "label", "mandatory", "noEdit", "noEditOnCreate", "property", "parent", "dataSource",
         "dataField", "dataMethod", "table", "joinSource", "linkType", "fields", "relatedTable", "relatedField",
         "action", "deleteAction", "allowDuplicates", "alternateKey", "newName", "dataSourceName", "rangeValue",
