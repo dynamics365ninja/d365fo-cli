@@ -121,6 +121,30 @@ public sealed class ArgumentShapesTests : IDisposable
     }
 
     [Fact]
+    public void Bare_find_name_runs_find_object_with_kind_model_and_path()
+    {
+        Assert.Equal(new[] { "find", "object", "ContosoDealTable", "--output", "json" },
+            ArgumentShapes.Normalize(["find", "ContosoDealTable", "--output", "json"]));
+
+        var (exit, envelope) = Run("find", "contosodealtable");
+
+        Assert.Equal(0, exit);
+        var item = Assert.Single(envelope.GetProperty("data").GetProperty("items").EnumerateArray(),
+            i => i.GetProperty("kind").GetString() == "table");
+        Assert.Equal("ContosoDealTable", item.GetProperty("name").GetString());
+        Assert.False(string.IsNullOrEmpty(item.GetProperty("model").GetString()));
+    }
+
+    [Fact]
+    public void Find_object_for_an_unknown_name_points_at_search()
+    {
+        var (exit, envelope) = Run("find", "NoSuchContosoThing");
+
+        Assert.NotEqual(0, exit);
+        Assert.Contains("d365fo search NoSuchContosoThing", envelope.GetProperty("error").GetProperty("hint").GetString());
+    }
+
+    [Fact]
     public void Without_the_rewrite_a_bare_search_is_still_a_parse_error()
     {
         // Documents why ArgumentShapes exists: Spectre 0.49 cannot run a branch default
@@ -139,6 +163,8 @@ public sealed class ArgumentShapesTests : IDisposable
     [InlineData("security", "coverage", "CustTable", "--type", "MenuItemDisplay")]
     [InlineData("get", "ContosoDealTable")]           // only the two forgiving branches are rewritten
     [InlineData("validate", "references", "--file", "x.xpp")]
+    [InlineData("find", "coc", "ContosoDealTable")]
+    [InlineData("find", "field", "DealId")]           // a mistyped sub-command keeps its hint
     public void Strict_forms_are_left_exactly_as_typed(params string[] args)
     {
         Assert.Equal(args, ArgumentShapes.Normalize(args));
@@ -151,6 +177,7 @@ public sealed class ArgumentShapesTests : IDisposable
     [Theory]
     [InlineData("search")]
     [InlineData("security")]
+    [InlineData("find")]
     public void Every_registered_sub_command_of_a_forgiving_branch_is_known_to_the_rewrite(string branch)
     {
         var registered = CliSurface.Leaves()

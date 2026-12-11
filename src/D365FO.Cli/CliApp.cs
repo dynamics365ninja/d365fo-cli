@@ -115,6 +115,7 @@ public static class CliApp
             cfg.AddBranch("find", b =>
             {
                 b.SetDescription("Discover cross-references.");
+                b.AddCommand<FindObjectCommand>("object").WithDescription("What an object name is: kind, model and file of every indexed object with that exact name. A bare `find <NAME>` runs this.");
                 b.AddCommand<FindCocCommand>("coc").WithDescription("Find Chain-of-Command extensions.");
                 b.AddCommand<FindRelationsCommand>("relations").WithDescription("Find table relations.");
                 b.AddCommand<FindUsagesCommand>("usages").WithDescription("Find index entities whose name contains a substring.");
