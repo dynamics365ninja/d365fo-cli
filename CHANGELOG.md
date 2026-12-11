@@ -73,6 +73,17 @@ was ported from.
   journaled like the other `modify` operations. The MCP `modify_object` tool
   (`action=add-menu-element`) and `modify batch` steps take it too.
 
+### Fixed
+
+- **`modify method` refuses an object of a model that is not custom.** It replaced the method
+  source in place and wrote it to the owning model, so it could change a method of a Microsoft
+  or ISV class, table, form or data entity. `modify add-method`, `modify declaration`,
+  `modify remove-method` and `modify rename` already refused such an object. Now `modify method`
+  fails with `BAD_INPUT` before it reads the object, and tells you to use a Chain of Command
+  extension class (`d365fo generate coc`). A model you own must be in `D365FO_CUSTOM_MODELS`.
+  `--model` does not open a way round: when the index knows the object's own model, that model
+  must be custom too, for `modify method` and `modify add-method` alike.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,
