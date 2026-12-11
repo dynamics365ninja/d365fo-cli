@@ -1,3 +1,5 @@
+using D365FO.Core.Index;
+
 namespace D365FO.Core.FormPatterns;
 
 /// <summary>
@@ -110,6 +112,71 @@ public static class FieldControlTypes
     /// </remarks>
     public static (string AxType, string TypeElement) ForEdtBaseType(string? edtBaseType, string? enumType = null)
         => For(edtBaseType is null ? null : "AxTableField" + NormalizeBaseType(edtBaseType), enumType);
+
+    /// <summary>
+    /// The control for a field typed by an EDT: its base type, and for an enum EDT the enum at
+    /// the end of its <c>Extends</c> chain.
+    /// </summary>
+    /// <remarks>
+    /// A field typed by <c>NoYesId</c> is an EDT field in the index, not an enum field. Its base
+    /// type is <c>Enum</c>, and the enum (<c>NoYes</c>) is on the EDT or one of its parents. Read
+    /// without the enum, it was a <c>ComboBox</c>, where every shipped form has a <c>CheckBox</c>.
+    /// When no EDT on the chain names an enum, the EDT's own name decides (<c>NoYesId</c>).
+    /// </remarks>
+    public static (string AxType, string TypeElement) ForEdt(MetadataRepository repo, string edt)
+    {
+        string? baseType = null;
+        try { baseType = repo.GetEdtBaseType(edt); }
+        catch { /* index hiccup: fall back below */ }
+        if (!string.Equals(baseType?.Trim(), "Enum", StringComparison.OrdinalIgnoreCase))
+            return ForEdtBaseType(baseType);
+
+        string? enumType = null;
+        try { enumType = repo.GetEdtEnumType(edt); }
+        catch { /* the EDT's name still decides */ }
+        return For("AxTableFieldEnum", enumType ?? edt);
+    }
+
+    /// <summary>
+    /// Field name → control, for the fields of <paramref name="tables"/> in the index. The first
+    /// table that has a field wins: the header's fields are the ones a pattern's primary controls
+    /// bind to. Null when there is no index, or none of the tables is in it; the templates then
+    /// write string controls, as they always did.
+    /// </summary>
+    public static Func<string, (string AxType, string TypeElement)>? Resolver(MetadataRepository? repo, params string?[] tables)
+    {
+        if (repo is null) return null;
+        var byField = new Dictionary<string, (string? Edt, string? EnumType)>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var t in tables.Where(t => !string.IsNullOrWhiteSpace(t)))
+            {
+                var details = repo.GetTableDetails(t!);
+                if (details is null) continue;
+                foreach (var f in details.Fields)
+                {
+                    if (byField.ContainsKey(f.Name)) continue;
+                    // The index records the field's kind in Type ("ExtendedDataType" /
+                    // "EnumType") and the name of that type in EdtName — one column doing two
+                    // jobs, so which job it is doing has to be read off Type.
+                    // Since schema v25 a field typed directly by an enum carries it in EnumType,
+                    // with no Type and no EdtName: read that way, it was a String control.
+                    var isEnum = string.Equals(f.Type, "EnumType", StringComparison.OrdinalIgnoreCase);
+                    var enumType = !string.IsNullOrWhiteSpace(f.EnumType) ? f.EnumType : isEnum ? f.EdtName : null;
+                    byField[f.Name] = (enumType is null ? f.EdtName : null, enumType);
+                }
+            }
+        }
+        catch { return null; }
+        if (byField.Count == 0) return null;
+
+        return field =>
+        {
+            if (!byField.TryGetValue(field, out var info)) return (DefaultControl, "String");
+            if (info.EnumType is not null) return For("AxTableFieldEnum", info.EnumType);
+            return info.Edt is null ? (DefaultControl, "String") : ForEdt(repo, info.Edt);
+        };
+    }
 
     private static string NormalizeBaseType(string baseType) => baseType.Trim() switch
     {
