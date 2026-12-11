@@ -178,6 +178,23 @@ public static class FieldControlTypes
         };
     }
 
+    /// <summary>
+    /// The control for one field of a table, from the index: by its enum, or by its EDT. Null when
+    /// the index does not know the field, so a caller can ask for the type instead of writing a
+    /// string control for a field it could not see.
+    /// </summary>
+    public static (string AxType, string TypeElement)? ForField(MetadataRepository repo, string table, string field)
+    {
+        MetadataRepository.FieldTypeRow? row;
+        try { row = repo.GetFieldType(table, field); }
+        catch { return null; }
+        if (row is null) return null;
+        var isEnum = string.Equals(row.Type, "EnumType", StringComparison.OrdinalIgnoreCase);
+        var enumType = !string.IsNullOrWhiteSpace(row.EnumType) ? row.EnumType : isEnum ? row.EdtName : null;
+        if (enumType is not null) return For("AxTableFieldEnum", enumType);
+        return string.IsNullOrWhiteSpace(row.EdtName) ? (DefaultControl, "String") : ForEdt(repo, row.EdtName!);
+    }
+
     private static string NormalizeBaseType(string baseType) => baseType.Trim() switch
     {
         "Integer" => "Int",

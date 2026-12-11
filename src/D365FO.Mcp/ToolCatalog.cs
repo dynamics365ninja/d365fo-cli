@@ -857,7 +857,8 @@ public static class ToolCatalog
             "(Cascade | Restricted | CascadeRestricted | None); the remove form is addressed by that table\n" +
             "• add-enum-value / remove-enum-value — a value `member` on base enum `name`; numbered after the highest " +
             "value, or left unnumbered where the platform numbers it (UseEnumValue=No, an enum extension)\n" +
-            "• add-control / remove-control — control `member` of `type` (Grid, Group, TabPage, String, …) on " +
+            "• add-control / remove-control — control `member` of `type` (Grid, Group, TabPage, String, …; leave it out with " +
+            "`dataSource` + `dataField` and it follows from the field: CheckBox for NoYes, ComboBox for an enum, Date, Real, …) on " +
             "form `name`, optionally inside `parent` and bound to `dataSource` plus `dataField` or " +
             "`dataMethod` (a display/edit method, `Class.method` for one an extension class adds); " +
             "remove takes everything nested under it too. A `type` the parent cannot take fails " +
