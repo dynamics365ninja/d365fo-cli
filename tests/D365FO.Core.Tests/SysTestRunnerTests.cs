@@ -13,9 +13,14 @@ public sealed class SysTestRunnerTests : IDisposable
         try { Directory.Delete(_root, recursive: true); } catch { }
     }
 
+    // Paths built with Path.Combine, so the lookup is tested with this platform's separators.
+    private static readonly string OneBox = Path.Combine(Path.GetTempPath(), "onebox", "PackagesLocalDirectory");
+    private static readonly string Pkg = Path.Combine(Path.GetTempPath(), "pkg");
+    private static string Bin(string root, string exe) => Path.Combine(root, "bin", exe);
+
     private static SysTestRunner.Resolution Resolve(string? explicitPath, string? configured, string? packages,
         string[] files, string? onPath = null) =>
-        SysTestRunner.Resolve(explicitPath, configured, packages, [@"C:\AosService\PackagesLocalDirectory"],
+        SysTestRunner.Resolve(explicitPath, configured, packages, [OneBox],
             f => files.Contains(f, StringComparer.OrdinalIgnoreCase),
             dir => files.Where(f => string.Equals(Path.GetDirectoryName(f), dir, StringComparison.OrdinalIgnoreCase)),
             () => onPath);
@@ -23,33 +28,33 @@ public sealed class SysTestRunnerTests : IDisposable
     [Fact]
     public void Finds_the_versioned_runner_in_the_OneBox_bin_folder()
     {
-        var result = Resolve(null, null, null,
-            [@"C:\AosService\PackagesLocalDirectory\bin\SysTestConsole.16.0.exe", @"C:\AosService\PackagesLocalDirectory\bin\SysTestConsole.17.0.exe"]);
+        var result = Resolve(null, null, null, [Bin(OneBox, "SysTestConsole.16.0.exe"), Bin(OneBox, "SysTestConsole.17.0.exe")]);
         Assert.True(result.Tool.Ok);
-        Assert.Equal(@"C:\AosService\PackagesLocalDirectory\bin\SysTestConsole.17.0.exe", result.Tool.Path);
+        Assert.Equal(Bin(OneBox, "SysTestConsole.17.0.exe"), result.Tool.Path);
     }
 
     [Fact]
     public void Prefers_the_plain_name_and_the_packages_root()
     {
-        var result = Resolve(null, null, @"D:\Pkg",
-            [@"D:\Pkg\bin\SysTestConsole.exe", @"D:\Pkg\bin\SysTestConsole.17.0.exe", @"C:\AosService\PackagesLocalDirectory\bin\SysTestConsole.17.0.exe"]);
-        Assert.Equal(@"D:\Pkg\bin\SysTestConsole.exe", result.Tool.Path);
+        var result = Resolve(null, null, Pkg,
+            [Bin(Pkg, "SysTestConsole.exe"), Bin(Pkg, "SysTestConsole.17.0.exe"), Bin(OneBox, "SysTestConsole.17.0.exe")]);
+        Assert.Equal(Bin(Pkg, "SysTestConsole.exe"), result.Tool.Path);
         Assert.Equal(@"packages\bin", result.Tool.Source);
     }
 
     [Fact]
     public void An_explicit_path_that_does_not_exist_is_an_error_and_a_miss_lists_what_was_tried()
     {
-        var bad = Resolve(@"X:\nope.exe", null, null, [@"C:\AosService\PackagesLocalDirectory\bin\SysTestConsole.17.0.exe"]);
+        var bad = Resolve(Path.Combine(Pkg, "nope.exe"), null, null, [Bin(OneBox, "SysTestConsole.17.0.exe")]);
         Assert.False(bad.Tool.Ok);
         Assert.Contains("--runner", bad.Tool.Problem);
 
-        var none = Resolve(null, null, @"D:\Pkg", []);
+        var none = Resolve(null, null, Pkg, []);
         Assert.False(none.Tool.Ok);
-        Assert.Contains(@"D:\Pkg\bin", none.Tool.Problem);
+        Assert.Contains(Path.Combine(Pkg, "bin"), none.Tool.Problem);
         Assert.Contains("PATH", none.Tool.Problem);
-        Assert.Equal(@"Y:\SysTestConsole.exe", Resolve(null, null, null, [], onPath: @"Y:\SysTestConsole.exe").Tool.Path);
+        var onPath = Path.Combine(Pkg, "SysTestConsole.exe");
+        Assert.Equal(onPath, Resolve(null, null, null, [], onPath: onPath).Tool.Path);
     }
 
     [Theory]
