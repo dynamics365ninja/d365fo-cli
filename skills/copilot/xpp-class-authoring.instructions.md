@@ -49,11 +49,18 @@ d365fo generate class FmVehicleLogHelper --out c:/AOT/MyModel/AxClass/FmVehicleL
 
 # Derive from a base class, and drop the default `final`
 d365fo generate class FmVehicleImportJob --extends RunBaseBatch --non-final   --install-to FleetManagement
+
+# An internal, abstract class: only its own model can use or extend it
+d365fo generate class FmImportLine --access internal --abstract --install-to FleetManagement
 ```
 
-The scaffold is `final` by default, because a class nobody has a reason to
+The scaffold is `public final` by default, because a class nobody has a reason to
 inherit from is the safer default in a model others extend; `--non-final` opts
-out where inheritance is actually intended. Add methods with
+out where inheritance is actually intended. `--access internal` keeps the class
+inside its model, and a class that extends an internal class must be internal
+too. `--abstract` declares an abstract base, which is never final. When the base
+class is final, internal or marked for internal use only, `generate class` writes the
+class and returns a warning, because the class does not compile as it is. Add methods with
 `d365fo modify add-method`, `generate event-handler` or `generate coc` —
 never by rewriting the file wholesale.
 

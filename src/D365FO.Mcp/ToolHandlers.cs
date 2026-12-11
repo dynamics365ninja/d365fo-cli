@@ -1704,13 +1704,18 @@ public sealed partial class ToolHandlers
     public ToolResult<object> GenerateClass(
         string name, string? extends, bool nonFinal,
         string? installTo, string? outPath, bool overwrite, string? groundingToken = null,
-        string? summary = null, string[]? attributes = null, string[]? members = null)
+        string? summary = null, string[]? attributes = null, string[]? members = null,
+        string? access = null, bool isAbstract = false)
     {
         if (string.IsNullOrWhiteSpace(name))
             return ToolResult<object>.Fail("BAD_INPUT", "name is required.");
-        var doc = D365FO.Core.Scaffolding.XppScaffolder.Class(name, extends, !nonFinal, summary, attributes, members);
+        if (!D365FO.Core.Scaffolding.XppScaffolder.TryParseClassAccess(access, out var isInternal))
+            return ToolResult<object>.Fail("BAD_INPUT", $"access '{access}' is not valid. Use public or internal.");
+        var doc = D365FO.Core.Scaffolding.XppScaffolder.Class(
+            name, extends, !nonFinal, summary, attributes, members, isInternal, isAbstract);
         return WriteScaffold(doc, name, "AxClass", "AxClass", installTo, outPath, overwrite, new { extends },
-            groundingToken);
+            groundingToken,
+            warnings: D365FO.Core.Scaffolding.ClassBaseRules.Check(_repo, name, extends, isInternal, installTo));
     }
 
     public ToolResult<object> GenerateCoc(
