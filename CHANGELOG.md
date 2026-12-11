@@ -18,6 +18,21 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `generate entity` fills in what a model's entities have
+
+- `--label`. A `@File:Key` token also labels the View and Maintain privileges with
+  `@File:KeyView` / `@File:KeyMaintain` when those labels exist; otherwise the privilege has no
+  label and `PRIVILEGE_LABEL_MISSING` says which label to create.
+- `PrimaryCompanyContext=DataAreaId` is written when the root table saves data per company (read
+  from the index). `--primary-company-context <FIELD>` sets another value, `none` leaves it out,
+  and `COMPANY_CONTEXT_UNKNOWN` is given when the table is not indexed.
+- `--set-based` writes `SupportsSetBasedSqlOperations=Yes`.
+- Without `--staging-table`, the staging table is named `<X>Staging` for `<X>Entity` when the
+  `--install-to` model's entities clearly name theirs that way; otherwise `<ENTITY>Staging` as
+  before. The payload says which (`stagingTable.nameSource`).
+- `--overwrite` warns `OVERWRITE_DROPS` with the properties and methods the old file had and the
+  new one does not, such as a `Label` set later with `modify property`.
+
 ### Fixed — `generate entity` keys, fields and relations; `modify` on entities and privileges
 
 - `--key A,B` wrote one key field named "A B", and the build failed. Comma-separated keys are
