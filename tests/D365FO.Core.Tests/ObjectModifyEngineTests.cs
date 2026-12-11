@@ -711,6 +711,170 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("AccountNum", constraint.Element("RelatedField")!.Value);
     }
 
+    // ---- add-relation options and relation-property ------------------------------
+
+    private const string ChargeTableXml =
+        "<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicle</Name><Fields>" +
+        "<AxTableField i:type=\"AxTableFieldString\"><Name>MarkupCode</Name></AxTableField>" +
+        "<AxTableField i:type=\"AxTableFieldString\"><Name>VIN</Name><Mandatory>Yes</Mandatory></AxTableField>" +
+        "</Fields><Relations><AxTableRelation><Name>VinLookup</Name><Cardinality>ZeroMore</Cardinality>" +
+        "<RelatedTable>FmVin</RelatedTable><RelatedTableCardinality>ExactlyOne</RelatedTableCardinality>" +
+        "<RelationshipType>Association</RelationshipType><Constraints /></AxTableRelation></Relations></AxTable>";
+
+    private (ToolResult<object> Result, BridgeCapture Capture) AddRelation(
+        string field, Func<ObjectModifyEngine.ModifyRequest, ObjectModifyEngine.ModifyRequest>? with = null)
+    {
+        var capture = new BridgeCapture(ChargeTableXml);
+        using var harness = FakeBridge.Create(capture.Respond);
+        var request = new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddRelation,
+            Kind = "table",
+            ObjectName = "FmVehicle",
+            Member = field,
+            RelatedTable = "MarkupTable",
+            RelatedField = field,
+            Model = "FleetCustom",
+        };
+        return (ObjectModifyEngine.ModifyCore(with?.Invoke(request) ?? request, _repo, harness.Client, _journalDb), capture);
+    }
+
+    private static XElement WrittenRelation(BridgeCapture capture, string name) =>
+        XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants("AxTableRelation")
+            .Single(r => r.Element("Name")?.Value == name);
+
+    [Fact]
+    public void Add_relation_writes_fixed_and_related_fixed_constraints_as_Visual_Studio_does()
+    {
+        var (result, capture) = AddRelation("MarkupCode", r => r with
+        {
+            RelatedFixedConstraints = new[] { "ModuleType=MarkupModuleType::Vend" },
+            FixedConstraints = new[] { "VIN=2" },
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var xsi = XNamespace.Get("http://www.w3.org/2001/XMLSchema-instance");
+        var constraints = WrittenRelation(capture, "MarkupCode").Element("Constraints")!.Elements().ToList();
+        Assert.Equal(new[] { "AxTableRelationConstraintField", "AxTableRelationConstraintFixed", "AxTableRelationConstraintRelatedFixed" },
+            constraints.Select(c => (string?)c.Attribute(xsi + "type")).ToArray());
+        Assert.Equal("VIN", constraints[1].Element("Field")!.Value);
+        Assert.Equal("2", constraints[1].Element("Value")!.Value);
+        Assert.Equal("ModuleType", constraints[2].Element("RelatedField")!.Value);
+        Assert.Equal("MarkupModuleType::Vend", constraints[2].Element("ValueStr")!.Value);
+    }
+
+    [Theory]
+    [InlineData("ModuleType")]          // no value
+    [InlineData("=2")]                  // no field
+    [InlineData("ModuleType=Vend")]     // an enum value without its enum
+    public void Add_relation_refuses_a_fixed_constraint_it_cannot_write(string raw)
+    {
+        var (result, capture) = AddRelation("MarkupCode", r => r with { RelatedFixedConstraints = new[] { raw } });
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Contains("--related-fixed", result.Error.Hint);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Theory]
+    [InlineData("MarkupCode", "ZeroOne")]   // optional field
+    [InlineData("VIN", "ExactlyOne")]       // mandatory field
+    [InlineData("NotInFile", "ExactlyOne")] // a field this file does not hold
+    public void Add_relation_defaults_the_related_cardinality_from_the_field(string field, string expected)
+    {
+        var (result, capture) = AddRelation(field);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(expected, WrittenRelation(capture, field).Element("RelatedTableCardinality")!.Value);
+    }
+
+    [Fact]
+    public void Add_relation_takes_cardinalities_relationship_type_and_no_validate()
+    {
+        var (result, capture) = AddRelation("MarkupCode", r => r with
+        {
+            Cardinality = "zeroone",
+            RelatedCardinality = "ExactlyOne",
+            RelationshipType = "composition",
+            NoValidate = true,
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var relation = WrittenRelation(capture, "MarkupCode");
+        Assert.Equal("ZeroOne", relation.Element("Cardinality")!.Value);
+        Assert.Equal("ExactlyOne", relation.Element("RelatedTableCardinality")!.Value);
+        Assert.Equal("Composition", relation.Element("RelationshipType")!.Value);
+        Assert.Equal("No", relation.Element("Validate")!.Value);
+    }
+
+    [Fact]
+    public void Add_relation_refuses_a_cardinality_outside_its_enum()
+    {
+        var (result, capture) = AddRelation("MarkupCode", r => r with { RelatedCardinality = "ZeroToOne" });
+
+        Assert.False(result.Ok);
+        Assert.Contains("ZeroOne", result.Error!.Hint);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    private (ToolResult<object> Result, BridgeCapture Capture) SetRelationProperty(string relation, string property, string value)
+    {
+        var capture = new BridgeCapture(ChargeTableXml);
+        using var harness = FakeBridge.Create(capture.Respond);
+        return (ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetRelationProperty,
+            Kind = "table",
+            ObjectName = "FmVehicle",
+            Member = relation,
+            Property = property,
+            Value = value,
+            Model = "FleetCustom",
+        }, _repo, harness.Client, _journalDb), capture);
+    }
+
+    [Theory]
+    [InlineData("validate", "false", "Validate", "No")]
+    [InlineData("RelatedTableCardinality", "zeroone", "RelatedTableCardinality", "ZeroOne")]
+    public void Relation_property_sets_a_value_in_the_contracts_spelling(string property, string value, string element, string expected)
+    {
+        var (result, capture) = SetRelationProperty("vinlookup", property, value);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(expected, WrittenRelation(capture, "VinLookup").Element(element)!.Value);
+    }
+
+    [Theory]
+    [InlineData("VinLookup", "Validat", "Yes")]                     // not a relation property
+    [InlineData("VinLookup", "Cardinality", "Lots")]                // not a Cardinality value
+    [InlineData("VinLookup", "Constraints", "x")]                   // a collection
+    [InlineData("VinLookup", "Name", "Other")]                      // the name
+    [InlineData("NoSuchRelation", "Validate", "No")]          // no such relation
+    public void Relation_property_refuses_what_it_cannot_write(string relation, string property, string value)
+    {
+        var (result, capture) = SetRelationProperty(relation, property, value);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.False(string.IsNullOrWhiteSpace(result.Error.Hint));
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void A_batch_step_takes_the_relation_options()
+    {
+        var step = Assert.Single(BatchStepParser.Parse(
+            """[{"operation":"add-relation","member":"MarkupCode","relatedTable":"MarkupTable","relatedFixed":["ModuleType=2"],"relatedCardinality":"ZeroOne","noValidate":true}]""",
+            "table", "FmVehicle", null));
+
+        Assert.Equal(new[] { "ModuleType=2" }, step.RelatedFixedConstraints);
+        Assert.Equal("ZeroOne", step.RelatedCardinality);
+        Assert.True(step.NoValidate);
+        Assert.True(ObjectModifyEngine.TryParseOperation("relation-property", out var op));
+        Assert.Equal(ObjectModifyEngine.Operation.SetRelationProperty, op);
+    }
+
     [Fact]
     public void Add_delete_action_refuses_an_action_the_platform_does_not_define()
     {

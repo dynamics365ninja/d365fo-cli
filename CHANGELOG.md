@@ -254,6 +254,22 @@ not checked against the indexed values, so values added by enum extensions still
   model that is not custom (an extension cannot put a base property back). The MCP `modify_object` tool
   (`action=property`) and `modify batch` steps take `clear: true`.
 
+### Added — relation options on `add-relation`, and `modify relation-property`
+
+- `modify add-relation` always wrote one field constraint, `RelatedTableCardinality`
+  ExactlyOne and no `Validate`. A relation with a fixed value (`ModuleType ==
+  MarkupModuleType::Vend`), a relation for an optional field, or an import-table relation
+  that must not reject unknown codes needed a hand-edit of the XML. New options:
+  `--fixed <Field>=<Value>`, `--related-fixed <RelatedField>=<Value>` (repeatable; an integer
+  or `<Enum>::<Value>`), `--cardinality`, `--related-cardinality`, `--relationship-type` and
+  `--no-validate`. When `--related-cardinality` is not given, an optional field now gets
+  `ZeroOne`, as Visual Studio's relations have; a mandatory field keeps `ExactlyOne`.
+- `modify relation-property <TABLE> <RELATION> <PROPERTY> --value <V>` changes a property
+  of an existing relation, checked against the `AxTableRelation` contract.
+- The MCP `modify_object` tool and `modify batch` steps take the same options
+  (`fixed`, `relatedFixed`, `cardinality`, `relatedCardinality`, `relationshipType`,
+  `noValidate`, and `action=relation-property`).
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,
