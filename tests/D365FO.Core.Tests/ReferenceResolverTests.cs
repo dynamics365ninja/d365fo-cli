@@ -79,6 +79,9 @@ public class ReferenceResolverTests : IDisposable
             {
                 new ExtractedLabel("MyModel", "en-us", "CustomerCreated", "Customer was created."),
                 new ExtractedLabel("SYS", "en-us", "12345", "Some standard text"),
+                new ExtractedLabel("SampleLabels", "en-US",
+                    "@SampleLabels:TextInvalid",
+                    "Enter a message containing between 1 and 60 characters."),
             });
         _repo.ApplyExtract(batch);
 
@@ -184,11 +187,98 @@ public class ReferenceResolverTests : IDisposable
         Assert.Contains(r.Violations, v => v.Kind == "unknown-type" && v.Severity == "error");
     }
 
-    [Fact]
-    public void Enum_value_access_verifies_enum_type()
+    [Theory]
+    [InlineData("No")]
+    [InlineData("SampleExtensionValue")]
+    public void Enum_value_access_verifies_enum_type(string member)
     {
-        var r = Resolve("if (blocked == CustVendorBlocked::No) return;");
+        var r = Resolve($"if (blocked == CustVendorBlocked::{member}) return;");
         Assert.DoesNotContain(r.Violations, v => v.Identifier.StartsWith("CustVendorBlocked"));
+    }
+
+    [Fact]
+    public void Kernel_enum_member_from_provider_catalog_verifies()
+    {
+        var index = new EnumCatalogReferenceIndex(_repo, new Dictionary<string, string[]>
+        {
+            ["SecurableType"] = ["MenuItemDisplay", "MenuItemAction"],
+        });
+
+        var result = ReferenceResolver.Resolve(
+            "SecurableType kind = SecurableType::MenuItemDisplay;", index);
+
+        Assert.DoesNotContain(result.Violations, v => v.Severity == "error");
+        Assert.True(result.VerifiedCount > 0);
+    }
+
+    [Fact]
+    public void Invalid_kernel_enum_member_is_error()
+    {
+        var index = new EnumCatalogReferenceIndex(_repo, new Dictionary<string, string[]>
+        {
+            ["SecurableType"] = ["MenuItemDisplay", "MenuItemAction"],
+        });
+
+        var result = ReferenceResolver.Resolve(
+            "return SecurableType::NotAValue;", index);
+
+        Assert.Contains(result.Violations, v =>
+            v.Kind == "unknown-enum-member" &&
+            v.Severity == "error" &&
+            v.Identifier == "SecurableType::NotAValue");
+    }
+
+    [Fact]
+    public void Empty_authoritative_enum_catalog_rejects_all_members()
+    {
+        var index = new EnumCatalogReferenceIndex(_repo, new Dictionary<string, string[]>
+        {
+            ["SecurableType"] = [],
+        });
+
+        var result = ReferenceResolver.Resolve("return SecurableType::NotAValue;", index);
+
+        Assert.Contains(result.Violations, v => v.Kind == "unknown-enum-member" && v.Severity == "error");
+        Assert.DoesNotContain(result.Violations, v => v.Kind == "unverified-enum-member");
+    }
+
+    [Fact]
+    public void Kernel_enum_without_provider_catalog_is_reported_unverified()
+    {
+        var index = new EnumCatalogReferenceIndex(_repo, new Dictionary<string, string[]>());
+
+        var result = ReferenceResolver.Resolve("return NoYes::Yes;", index);
+
+        Assert.Contains(result.Violations, v =>
+            v.Kind == "unverified-enum-member" &&
+            v.Severity == "warning" &&
+            v.Identifier == "NoYes::Yes");
+    }
+
+    [Fact]
+    public void Unknown_enum_type_remains_error()
+    {
+        var index = new EnumCatalogReferenceIndex(_repo, new Dictionary<string, string[]>());
+
+        var result = ReferenceResolver.Resolve(
+            "return InventedKernelEnum::SomeValue;", index);
+
+        Assert.Contains(result.Violations, v =>
+            v.Kind == "unknown-type" &&
+            v.Severity == "error" &&
+            v.Identifier == "InventedKernelEnum::SomeValue");
+    }
+
+    [Fact]
+    public void Enum_catalog_failure_is_not_downgraded_to_unverified()
+    {
+        var index = new EnumCatalogReferenceIndex(
+            _repo, new Dictionary<string, string[]>(), FailLookup: true);
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => ReferenceResolver.Resolve("return NoYes::Yes;", index));
+
+        Assert.Equal("Enum catalog failed.", exception.Message);
     }
 
     [Fact]
@@ -210,6 +300,24 @@ public class ReferenceResolverTests : IDisposable
     {
         var r = Resolve("CustBalanceSub::construct();");
         Assert.DoesNotContain(r.Violations, v => v.Kind == "unknown-static-member");
+    }
+
+    private sealed class EnumCatalogReferenceIndex(
+        IReferenceIndex inner,
+        IReadOnlyDictionary<string, string[]> enumValues,
+        bool FailLookup = false) : IReferenceIndex
+    {
+        public IReadOnlyList<string> SymbolKinds(string name) => inner.SymbolKinds(name);
+        public bool MenuItemExists(string name) => inner.MenuItemExists(name);
+        public MethodLookup? FindMethod(string ownerName, string methodName) => inner.FindMethod(ownerName, methodName);
+        public MemberResolution LookupMember(string ownerName, string memberName, DeclaringKind kind, string? ignoreExtensionClass = null)
+            => inner.LookupMember(ownerName, memberName, kind, ignoreExtensionClass);
+        public bool FieldExists(string tableName, string fieldName) => inner.FieldExists(tableName, fieldName);
+        public bool LabelExists(string key, string? labelFile) => inner.LabelExists(key, labelFile);
+        public bool LabelFileExists(string fileId) => inner.LabelFileExists(fileId);
+        public IReadOnlyList<string>? EnumMemberNames(string enumName) =>
+            FailLookup ? throw new InvalidOperationException("Enum catalog failed.") :
+            enumValues.TryGetValue(enumName, out var names) ? names : inner.EnumMemberNames(enumName);
     }
 
     // ── Buffer field access ──────────────────────────────────────────────────
@@ -359,7 +467,12 @@ public class ReferenceResolverTests : IDisposable
                 }
             }
             """;
-        var r = Resolve(code);
+        var index = new EnumCatalogReferenceIndex(_repo, new Dictionary<string, string[]>
+        {
+            ["RangeStatus"] = ["Hidden"],
+            ["DialogButton"] = ["No", "Yes"],
+        });
+        var r = ReferenceResolver.Resolve(code, index);
         Assert.Empty(r.Violations);
     }
 
@@ -387,6 +500,14 @@ public class ReferenceResolverTests : IDisposable
             var after = Resolve(code);
             Assert.Empty(after.Violations);
             Assert.True(ReferenceResolver.IsKernelType("ISSUE230KERNELENUM"));
+
+            Environment.SetEnvironmentVariable(ReferenceResolver.ExtraKernelTypesKey, "NoYes");
+            var index = new EnumCatalogReferenceIndex(_repo, new Dictionary<string, string[]>
+            {
+                ["NoYes"] = ["No", "Yes"],
+            });
+            var invalid = ReferenceResolver.Resolve("return NoYes::NotAValue;", index);
+            Assert.Contains(invalid.Violations, v => v.Kind == "unknown-enum-member" && v.Severity == "error");
         }
         finally
         {
@@ -395,6 +516,24 @@ public class ReferenceResolverTests : IDisposable
     }
 
     // ── Labels ───────────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("Entry")]
+    [InlineData("@Entry")]
+    [InlineData("SampleTokens:Entry")]
+    [InlineData("@SampleTokens:Entry")]
+    public void Indexed_label_key_formats_verify(string storedKey)
+    {
+        _repo.ApplyExtract(new ExtractBatch(
+            Model: "SampleModel", Publisher: null, Layer: "usr", IsCustom: true,
+            Tables: [], Classes: [], Edts: [], Enums: [], MenuItems: [], CocExtensions: [],
+            Labels: [new ExtractedLabel("SampleTokens", "en-us", storedKey, "Sample text.")]));
+
+        var result = Resolve("info(\"@SampleTokens:Entry\");");
+
+        Assert.DoesNotContain(result.Violations, v => v.Kind == "unknown-label");
+        Assert.True(result.VerifiedCount > 0);
+    }
 
     [Fact]
     public void Known_modern_label_verifies()
@@ -408,6 +547,24 @@ public class ReferenceResolverTests : IDisposable
     {
         var r = Resolve("info(\"@MyModel:DoesNotExist\");");
         Assert.Contains(r.Violations, v => v.Kind == "unknown-label" && v.Severity == "error");
+    }
+
+    [Fact]
+    public void Full_modern_label_token_stored_as_key_verifies()
+    {
+        var result = Resolve("return checkFailed(\"@SampleLabels:TextInvalid\");");
+        Assert.DoesNotContain(result.Violations, v => v.Kind == "unknown-label");
+        Assert.True(result.VerifiedCount > 0);
+    }
+
+    [Fact]
+    public void Missing_full_token_label_in_known_file_is_error()
+    {
+        var result = Resolve("return checkFailed(\"@SampleLabels:MissingLabel\");");
+        Assert.Contains(result.Violations, v =>
+            v.Kind == "unknown-label" &&
+            v.Severity == "error" &&
+            v.Identifier == "@SampleLabels:MissingLabel");
     }
 
     [Fact]
