@@ -32,6 +32,10 @@ public sealed class GenerateFormCloneCommand : Command<GenerateFormCloneCommand.
         [CommandOption("--rebind <SPEC>")]
         [System.ComponentModel.Description("Repeatable: <OldTable>=<NewTable>. Moves the datasource, its name when it matched the table, and every control that references it.")]
         public string[] Rebind { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--caption <CAPTION>")]
+        [System.ComponentModel.Description("Caption of the clone's design (a label token such as @MyModel:MyForm, or text). Without it the clone keeps the source form's caption.")]
+        public string? Caption { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -63,7 +67,13 @@ public sealed class GenerateFormCloneCommand : Command<GenerateFormCloneCommand.
         }
 
         FormCloneResult clone;
-        try { clone = FormCloner.Clone(sourceXml!, settings.Name, rebinds); }
+        var repo = TryRepo();
+        try
+        {
+            clone = FormCloner.Clone(sourceXml!, settings.Name, rebinds,
+                fieldsOf: t => D365FO.Core.Bridge.ObjectModifyEngine.FieldsThroughInheritance(t, repo),
+                caption: settings.Caption);
+        }
         catch (FormCloneException ex)
         {
             return RenderHelpers.Render(kind, ToolResult<object>.Fail("CLONE_FAILED", ex.Message));
@@ -90,6 +100,8 @@ public sealed class GenerateFormCloneCommand : Command<GenerateFormCloneCommand.
                 from = settings.From,
                 rebound = clone.Rebound,
                 renamedDataSources = clone.RenamedDataSources,
+                droppedFields = clone.DroppedFields,
+                staleControls = clone.StaleControls,
                 path = res.Path,
                 bytes = res.Bytes,
                 backup = res.BackupPath,

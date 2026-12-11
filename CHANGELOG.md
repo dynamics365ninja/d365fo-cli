@@ -198,6 +198,19 @@ not checked against the indexed values, so values added by enum extensions still
   public new class) or `[InternalUseOnly]`, `generate class` returns a warning,
   because the new class does not compile as it is.
 
+### Fixed — `generate form-clone --rebind` keeps the old table's datasource fields
+
+- A clone with `--rebind Old=New` kept every `AxFormDataSourceField` of the old table, and
+  only warned about `<DataField>` on controls. In one case that was 24 fields on a header
+  datasource and 23 on its lines that the new tables did not have. Now the rebound
+  datasource loses the entries its new table does not have (checked through the index,
+  inherited and extension fields included; `droppedFields` in the result), and the controls
+  still bound to such a field are listed (`staleControls`) with the commands that fix them.
+  A table that is not in the index is reported, and its fields are left as they are.
+- New `--caption` sets the clone's design caption. Before, the clone kept the source form's
+  caption, and no command could change it. The MCP `generate_object` tool takes `caption`
+  for `objectType=form-clone`.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,
