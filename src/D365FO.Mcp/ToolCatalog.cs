@@ -1020,11 +1020,14 @@ public static class ToolCatalog
 
         new Descriptor("models", ToolEffect.Read,
             "Model inspection via `action`: list (every indexed model — name/publisher/layer/custom) · " +
-            "deps (dependsOn / dependedBy for `name`) · coupling (fan-in / fan-out / instability + dependency cycles; `topN`, `onlyCycles`).",
-            Schema(("action", "string", true), ("name", "string", false), ("topN", "integer", false), ("onlyCycles", "boolean", false)),
+            "deps (dependsOn / dependedBy for `name`) · objects (every indexed object of model `name`; `kind` for one kind, " +
+            "`withMethods` adds each class's access modifier and methods with line counts) · coupling (fan-in / fan-out / instability + dependency cycles; `topN`, `onlyCycles`).",
+            Schema(("action", "string", true), ("name", "string", false), ("kind", "string", false), ("withMethods", "boolean", false),
+                ("topN", "integer", false), ("onlyCycles", "boolean", false)),
             (h, p) => StrOr(p, "action", "list").ToLowerInvariant() switch
             {
                 "deps"     => h.GetModelDependencies(Str(p, "name")),
+                "objects"  => h.ListModelObjects(Str(p, "name"), StrOrNull(p, "kind"), Bool(p, "withMethods")),
                 "coupling" => h.ModelsCoupling(Int(p, "topN", 20), Bool(p, "onlyCycles")),
                 _          => h.ListModels(),
             }),
