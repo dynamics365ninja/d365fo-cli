@@ -249,8 +249,8 @@ flowchart LR
 >
 > | Layout | What it is | When you want it |
 > |---|---|---|
-> | `.github/skills/d365fo-cli/` | SKILL.md + 43 topic references, loaded on demand | **the default** — cheapest by far (see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md)), the agent decides when it is relevant |
-> | `.github/instructions/*.instructions.md` | the same 43 topics as per-file rules with `applyTo` globs | when you want rules to fire deterministically by file pattern, or your Copilot build doesn't discover skills |
+> | `.github/skills/d365fo-cli/` | SKILL.md + 44 topic references, loaded on demand | **the default** — cheapest by far (see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md)), the agent decides when it is relevant |
+> | `.github/instructions/*.instructions.md` | the same 44 topics as per-file rules with `applyTo` globs | when you want rules to fire deterministically by file pattern, or your Copilot build doesn't discover skills |
 > | `.github/copilot-instructions.md` | always-on project policies, or legacy bundled guidance | Retain project-specific policies; remove only reviewed, duplicated tooling guidance |
 >
 > The first two coexist — they do not clobber each other — but running both means paying for the instruction files in every request. Start with the skill alone.

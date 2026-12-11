@@ -23,7 +23,7 @@ public class RuleCanonTests
 
     /// <summary>Canon ids at least one consumer depends on; losing one silently empties a rule section.</summary>
     private static readonly string[] RequiredIds =
-        ["never-auto", "core", "queries", "coc", "aot-xml-safety", "classes", "statements", "bp"];
+        ["never-auto", "failure-handling", "core", "queries", "coc", "aot-xml-safety", "classes", "statements", "bp"];
 
     [Fact]
     public void Every_required_canon_id_is_declared_exactly_once()
@@ -69,7 +69,7 @@ public class RuleCanonTests
         var text = File.ReadAllText(path).Replace("\r\n", "\n");
 
         var canonRegion = Region(text, "canon");
-        foreach (var id in new[] { "never-auto", "core", "coc", "aot-xml-safety", "bp" })
+        foreach (var id in new[] { "never-auto", "failure-handling", "core", "coc", "aot-xml-safety", "bp" })
         {
             Assert.True(canonRegion.Contains(RuleCanon.Require(id), StringComparison.Ordinal),
                 $"SKILL.md's canon region is missing (or has a stale copy of) '{id}' — " +
@@ -89,7 +89,7 @@ public class RuleCanonTests
     {
         var instructions = D365FO.Mcp.ServerInstructions.Text;
 
-        foreach (var id in new[] { "never-auto", "core", "queries", "coc", "aot-xml-safety", "bp" })
+        foreach (var id in new[] { "never-auto", "failure-handling", "core", "queries", "coc", "aot-xml-safety", "bp" })
         {
             Assert.Contains(RuleCanon.Require(id), instructions, StringComparison.Ordinal);
         }

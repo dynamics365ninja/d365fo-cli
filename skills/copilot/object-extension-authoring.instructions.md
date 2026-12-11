@@ -154,8 +154,9 @@ model name (or `Extension`).
 
 The scaffold emits a minimal `<AxXxxExtension>` element with the
 `<Name>Target.Suffix</Name>` shape Visual Studio expects. After scaffolding,
-hand-edit the XML to add `<Fields>`, `<Controls>`, `<EnumValues>`, etc.
-Re-run `d365fo index refresh --model <Model>` so subsequent
+add `<Fields>`, `<Controls>`, `<EnumValues>`, etc. with
+`d365fo modify add-field|add-enum-value|property …` — never by editing the XML
+text. Re-run `d365fo index refresh --model <Model>` so subsequent
 `d365fo get` calls reflect the changes.
 
 ## Scaffolding new EDTs and enums

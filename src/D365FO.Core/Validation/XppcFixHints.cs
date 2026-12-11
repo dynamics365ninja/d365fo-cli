@@ -178,12 +178,12 @@ public static class XppcFixHints
             AllOf: [], AnyOf: [@"is not a valid method", @"method .* not found", @"no such method", @"does not contain a definition for"],
             NoneOf: [], Weight: 8,
             Hint: "Method missing on the type. Check the real method list with `d365fo get class <name>` or `d365fo get table <name>`.",
-            Knowledge: "x++-class-authoring"),
+            Knowledge: "xpp-class-authoring"),
 
         new("XPPC-ARITY-MISMATCH",
             AllOf: [], AnyOf: [@"number of arguments", @"argument count", @"no overload .* takes"], NoneOf: [], Weight: 8,
             Hint: "Argument count mismatch — `d365fo validate references` reports the indexed signature arity before the compiler does.",
-            Knowledge: "x++-class-authoring"),
+            Knowledge: "xpp-class-authoring"),
 
         new("XPPC-STALE-SYMBOLS",
             AllOf: [], AnyOf: [@"has not been successfully compiled since it was last changed", @"do a full build"],

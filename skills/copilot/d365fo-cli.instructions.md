@@ -133,7 +133,7 @@ These are the rules about *how to use the tooling*. The X++ rule canon itself is
 generated below from `skills/_source`, so it cannot drift from the topic instruction files or
 from the `d365fo agent-prompt` / MCP server instructions.
 
-1. **Never create/edit AOT XML by hand or via scripts** (`Set-Content`, `Out-File`, `New-Item`, PS/Python scripts). If `d365fo` fails, stop and report — do not fall back to scripts.
+1. **Never create/edit AOT XML by hand or via scripts** (`Set-Content`, `Out-File`, `New-Item`, PS/Python scripts). A failed read-only lookup is a probe: report it in one line and continue with grounded discovery. Configuration, validation, bridge and write failures block the affected operation; never fall back to scripts.
 2. **Never use code search / `@workspace` / `file_search` / `grep_search` on AOT XML.** Always `d365fo search`.
 3. **Write X++ in standalone source files, not inside AOT XML.** Validate the source before passing it to supported CLI writers. Refresh the owning model's index after writes when needed; refreshing never authorizes direct XML edits.
 4. **Form writes are pattern-gated.** `d365fo generate form` validates the generated XML against the pattern catalog (FP001–FP010) and **rejects structural violations** while `D365FO_FORM_PATTERN_ENFORCE=true` (default). Consult `d365fo form-pattern spec <Pattern>` for the required tree, and run `d365fo form-pattern validate <file>` on CLI-generated or CLI-modified form XML.
@@ -154,6 +154,26 @@ from the `d365fo agent-prompt` / MCP server instructions.
   Say *"Changes scaffolded. Run `d365fo build` when you're ready."*
 - NEVER hand-edit AOT XML, including method CDATA. Write standalone X++ source, validate it, and use supported CLI/MCP writers. Refresh the index after writes when needed; refreshing does not authorize direct XML edits.
 - NEVER infer the target model from search results — ask.
+
+### Discovery and failure handling
+
+- Discover before use: inspect commands and options with `d365fo schema` or `--help`;
+  inspect an object's methods, fields and signatures with `d365fo get class|table|form`;
+  read declarations and method source with `d365fo read`. Never invent a method name or signature.
+- A failed read-only discovery or usage call is a probe, not a stop: report it in one line, then
+  continue with a grounded alternative. Never repeat an unchanged call, and never ask the user's
+  permission just to correct a read-only discovery command.
+- `METHOD_NOT_FOUND` — read the method list and the base classes (`get class`: `methods`,
+  `inheritedMethods`, `class.extends`). An object-not-found code — verify kind and spelling
+  (`search any`), index freshness (`index status` / `index refresh`) and whether it is a kernel
+  type before concluding it is missing. `BAD_INPUT` — read `schema` or `--help`, correct the call.
+  An unknown error code needs investigation (`error.message`, `error.hint`), not a guess.
+- Configuration, validation, bridge and write failures block the affected operation: relay
+  `error.message` and `error.hint` to the user. Independent supported read-only investigation
+  may continue. Never bypass a validation or write gate, never treat an error as success.
+- Never read, search or edit AOT XML directly, and never use generated `XppSource` as a
+  metadata-discovery workaround — only CLI-returned metadata and X++ source. Never fall back to
+  scripts.
 
 ### Non-negotiable X++ rules
 
@@ -242,6 +262,7 @@ yourself for tasks where no such file is (bug investigation, questions, reviews)
 | [`coc-extension-authoring`](coc-extension-authoring.instructions.md) | CoC wrapper rules, `next` placement, signature matching, `[Hookable]`/`[Wrappable]` |
 | [`custom-service-authoring`](custom-service-authoring.instructions.md) | JSON/SOAP custom service scaffolding |
 | [`data-entity-scaffolding`](data-entity-scaffolding.instructions.md) | Data entity (`AxDataEntityView`) patterns, OData exposure |
+| [`discovery-and-failure-recovery`](discovery-and-failure-recovery.instructions.md) | discover before use, recovering from METHOD_NOT_FOUND / *_NOT_FOUND / BAD_INPUT, which failures genuinely block |
 | [`document-attachments`](document-attachments.instructions.md) | DocuRef, DocuValue, DocuType, DocumentManagement::attachFile, attachment retrieval |
 | [`event-handler-authoring`](event-handler-authoring.instructions.md) | `[DataEventHandler]`, `[SubscribesTo]`, pre/post handlers |
 | [`form-pattern-scaffolding`](form-pattern-scaffolding.instructions.md) | FormRun lifecycle, 9 form patterns, Display/Action/Output menu items |
@@ -270,9 +291,9 @@ yourself for tasks where no such file is (bug investigation, questions, reviews)
 | [`transactions-and-concurrency`](transactions-and-concurrency.instructions.md) | tts scoping, OCC retry, `UnitOfWork`, error handling |
 | [`warehouse-mobile-app`](warehouse-mobile-app.instructions.md) | warehouse-app screens, ProcessGuide flows, legacy WHSWorkExecuteDisplay, work execution |
 | [`workflow-authoring`](workflow-authoring.instructions.md) | `AxWorkflowTemplate`, document class, approvals and tasks |
-| [`x++-class-authoring`](x++-class-authoring.instructions.md) | Class hierarchy, CoC, access modifiers, constructor patterns |
 | [`xpp-best-practice-rules`](xpp-best-practice-rules.instructions.md) | BP rules: `today()`, labels, nested loops, alternate keys, `[SysObsolete]` |
 | [`xpp-class-and-method-rules`](xpp-class-and-method-rules.instructions.md) | Method modifiers, override visibility, optional params, `this` |
+| [`xpp-class-authoring`](xpp-class-authoring.instructions.md) | Class hierarchy, CoC, access modifiers, constructor patterns |
 | [`xpp-data-access-apis`](xpp-data-access-apis.instructions.md) | `Query`/`QueryRun`, SysDa, direct SQL |
 | [`xpp-database-queries`](xpp-database-queries.instructions.md) | `select` grammar, `crossCompany`, `in`, joins, aggregates |
 | [`xpp-runtime-functions`](xpp-runtime-functions.instructions.md) | predefined function catalog, arities, gone/obsolete names |

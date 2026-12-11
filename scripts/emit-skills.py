@@ -205,6 +205,7 @@ CANON_RX = re.compile(r"<!--\s*canon:([a-z0-9-]+)\s*-->\n(.*?)\n<!--\s*/canon\s*
 # Canon blocks written into SKILL.md, in reading order, with the heading each gets.
 SKILL_CANON = [
     ("never-auto", "Never-auto"),
+    ("failure-handling", "Discovery and failure handling"),
     ("core", "Non-negotiable X++ rules"),
     ("coc", "Chain of Command"),
     ("aot-xml-safety", "AOT XML safety"),

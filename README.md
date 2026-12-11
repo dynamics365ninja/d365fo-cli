@@ -254,8 +254,11 @@ judgement behind it: **[docs/CAPABILITIES.md](docs/CAPABILITIES.md)**.
 
 > [!IMPORTANT]
 > If a file ends in `.xml` and is an AOT object, it goes through `d365fo`. When `d365fo` answers
-> `ok: false`, the agent reports it and stops — reading open XML files does not substitute for the
-> index, and AOT XML is never written by ad-hoc scripts.
+> `ok: false` to a read-only lookup (`METHOD_NOT_FOUND`, `*_NOT_FOUND`, `BAD_INPUT`), that is a probe:
+> the agent reads the method list, `schema` or `--help`, corrects the call and continues. A
+> configuration, validation, bridge or write failure blocks the affected operation, and the agent
+> reports `error.message` and `error.hint`. Reading open XML files does not substitute for the
+> index, AOT XML is never written by ad-hoc scripts, and no validation or write gate is bypassed.
 
 ---
 

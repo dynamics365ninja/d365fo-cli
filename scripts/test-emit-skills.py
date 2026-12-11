@@ -96,11 +96,11 @@ assert parsed["description"] == description
 assert parsed["applies_when"] == applies_when
 
 # Issue #216: a topic link is renamed per target, and only topic links are.
-ids = {"system-objects", "x++-class-authoring"}
-src = "see [a](system-objects.md#kernel), [b](x++-class-authoring.md), [c](other.md)"
+ids = {"system-objects", "xpp-class-authoring"}
+src = "see [a](system-objects.md#kernel), [b](xpp-class-authoring.md), [c](other.md)"
 assert emit.rewrite_topic_links(src, "copilot", ids) == (
     "see [a](system-objects.instructions.md#kernel), "
-    "[b](x++-class-authoring.instructions.md), [c](other.md)"
+    "[b](xpp-class-authoring.instructions.md), [c](other.md)"
 )
 assert emit.rewrite_topic_links(src, "anthropic", ids) == (
     "see [a](../system-objects/SKILL.md#kernel), [b](../xpp-class-authoring/SKILL.md), [c](other.md)"
