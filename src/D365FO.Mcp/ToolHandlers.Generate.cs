@@ -494,7 +494,7 @@ public sealed partial class ToolHandlers
 
     // ------------------------------------------------------------ form clone
 
-    public ToolResult<object> GenerateFormClone(string name, string? from, string[]? rebind)
+    public ToolResult<object> GenerateFormClone(string name, string? from, string[]? rebind, string? caption = null)
     {
         if (string.IsNullOrWhiteSpace(name)) return Required("name", "objectType=form-clone");
         if (string.IsNullOrWhiteSpace(from)) return Required("from", "objectType=form-clone",
@@ -516,12 +516,16 @@ public sealed partial class ToolHandlers
 
         try
         {
-            var clone = FormCloner.Clone(sourceXml!, name, rebinds);
+            var clone = FormCloner.Clone(sourceXml!, name, rebinds,
+                fieldsOf: t => D365FO.Core.Bridge.ObjectModifyEngine.FieldsThroughInheritance(t, _repo),
+                caption: caption);
             return ToolResult<object>.Success(new
             {
                 name,
                 source = from,
                 rebound = rebinds.Count,
+                droppedFields = clone.DroppedFields,
+                staleControls = clone.StaleControls,
                 xml = clone.Xml,
             }, clone.Warnings.Count > 0 ? clone.Warnings.ToList() : null);
         }

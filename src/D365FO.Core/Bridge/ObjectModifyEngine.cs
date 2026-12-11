@@ -2778,7 +2778,7 @@ public static partial class ObjectModifyEngine
     /// <c>DisplayProductNumber</c>, declared on <c>EcoResProduct</c>. Reading the table alone
     /// refused it.
     /// </remarks>
-    private static HashSet<string>? FieldsThroughInheritance(string table, MetadataRepository? repo)
+    public static HashSet<string>? FieldsThroughInheritance(string table, MetadataRepository? repo)
     {
         if (repo is null) return null;
 
