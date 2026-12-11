@@ -84,6 +84,13 @@ public interface IReferenceIndex
     /// one time budget, for the length of a validation run. Null when there is nothing to share.
     /// </summary>
     IDisposable? BeginEnumMemberScope() => null;
+
+    /// <summary>
+    /// True when <see cref="EnumMemberNames"/> answered <paramref name="enumName"/> with the field
+    /// names of its CLR enum rather than an AxEnum's values. They can differ from the X++ member
+    /// names, so a name missing from that list is unverified, not wrong.
+    /// </summary>
+    bool EnumMembersAreClrNames(string enumName) => false;
 }
 
 /// <summary>
@@ -543,6 +550,15 @@ public static partial class ReferenceResolver
             if (members.Contains(member, StringComparer.OrdinalIgnoreCase))
             {
                 verifiedCount++;
+                return true;
+            }
+            if (index.EnumMembersAreClrNames(typeName))
+            {
+                // Shipped, compiled X++ writes ConcurrencyModel::Optimistic; the CLR enum says OptimisticLock.
+                violations.Add(new ReferenceViolation("unverified-enum-member", "warning", line,
+                    $"{typeName}::{member}",
+                    $"\"{member}\" is not among the CLR names of kernel enum {typeName} ({string.Join(", ", members.Take(20))}{(members.Count > 20 ? ", …" : "")}), " +
+                    "which do not always match the X++ names. Check the value, for example in shipped code that uses it."));
                 return true;
             }
 

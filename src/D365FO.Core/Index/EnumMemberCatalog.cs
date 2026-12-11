@@ -28,6 +28,8 @@ internal sealed class EnumMemberCatalog : IDisposable
     // A miss is kept under its exact spelling only: it must not answer for another spelling.
     private readonly Dictionary<string, IReadOnlyList<string>> found = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> missed = new(StringComparer.Ordinal);
+    // Lists the bridge built from the CLR enum (source "bridge-kernel"), not from an AxEnum.
+    private readonly HashSet<string> clrSourced = new(StringComparer.OrdinalIgnoreCase);
     private BridgeClient? client;
     private bool started;
     private bool unavailable;
@@ -59,6 +61,13 @@ internal sealed class EnumMemberCatalog : IDisposable
         else found[enumName] = members;
         return members;
     }
+
+    /// <summary>
+    /// True when the members of <paramref name="enumName"/> are the field names of its CLR enum.
+    /// They are not always the X++ member names: X++ writes <c>ConcurrencyModel::Optimistic</c>,
+    /// and the CLR enum has <c>OptimisticLock</c>. A name missing from such a list is not proof.
+    /// </summary>
+    internal bool IsClrSourced(string enumName) => clrSourced.Contains(enumName);
 
     private IReadOnlyList<string>? Read(string enumName)
     {
@@ -106,6 +115,9 @@ internal sealed class EnumMemberCatalog : IDisposable
             || !string.Equals((string?)data["Name"], enumName, StringComparison.OrdinalIgnoreCase)
             || data["EnumValues"] is not JsonArray values)
             return null;
+
+        if (string.Equals((string?)reply["source"], "bridge-kernel", StringComparison.Ordinal))
+            clrSourced.Add(enumName);
 
         var names = new List<string>(values.Count);
         foreach (var value in values)

@@ -28,7 +28,12 @@ its CLR fallback for enums compiled into the X++ runtime). AOT enums are unchang
 not checked against the indexed values, so values added by enum extensions still pass.
 
 - **A member the catalog does not list is an `unknown-enum-member` error.** An enum the catalog
-  knows with no members rejects every member.
+  knows with no members rejects every member. This holds for an enum read as an AxEnum. For a
+  kernel enum the provider gives only the CLR fallback, and the CLR field names are not always
+  the X++ names: shipped, compiled X++ writes `ConcurrencyModel::Optimistic`, the CLR enum has
+  `OptimisticLock`. A member missing from a CLR list is therefore an `unverified-enum-member`
+  warning that lists the CLR names, so `NoYes::NotAValue` is a warning (it used to pass as
+  verified), and shipped code raises no error.
 - **When the catalog cannot answer, the member is an `unverified-enum-member` warning**, not an
   error and not a verified reference: bridge off or missing, startup or transport failure, a
   timeout, the metadata provider unavailable, `READ_FAILED`, or the enum not found. A name that

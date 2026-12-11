@@ -36,8 +36,12 @@ public sealed class EnumMemberCatalogTests : IDisposable
         }
     }
 
-    /// <summary>A provider that knows <paramref name="enums"/> under exactly these names, any case.</summary>
-    private void UseProvider(Dictionary<string, string[]> enums, StringComparer? comparer = null)
+    /// <summary>
+    /// A provider that knows <paramref name="enums"/> under exactly these names, any case. The
+    /// members come from an AxEnum (source "bridge"), unless <paramref name="clr"/>: then they are
+    /// the CLR field names the bridge falls back to (source "bridge-kernel").
+    /// </summary>
+    private void UseProvider(Dictionary<string, string[]> enums, StringComparer? comparer = null, bool clr = false)
         => UseBridge(name =>
         {
             var match = enums.Keys.FirstOrDefault(k => (comparer ?? StringComparer.OrdinalIgnoreCase).Equals(k, name));
@@ -48,7 +52,7 @@ public sealed class EnumMemberCatalogTests : IDisposable
                 ["ok"] = true,
                 ["kind"] = "enum",
                 ["name"] = name,
-                ["source"] = "bridge-kernel",
+                ["source"] = clr ? "bridge-kernel" : "bridge",
                 ["data"] = new JsonObject
                 {
                     ["Name"] = match,
@@ -129,6 +133,22 @@ public sealed class EnumMemberCatalogTests : IDisposable
 
         Assert.Contains(result.Violations, v =>
             v.Kind == "unknown-enum-member" && v.Identifier == "Timezone::NotAValue");
+    }
+
+    [Fact]
+    public void A_member_missing_from_the_CLR_names_of_a_kernel_enum_is_unverified_not_wrong()
+    {
+        // Measured with the live bridge: the CLR enum has OptimisticLock/PessimisticLock, while
+        // shipped, compiled X++ (EventJobCUDTask) writes ConcurrencyModel::Optimistic.
+        UseProvider(new() { ["ConcurrencyModel"] = ["Auto", "OptimisticLock", "PessimisticLock"] }, clr: true);
+
+        var result = ReferenceResolver.Resolve(
+            "if (ConcurrencyModel::Optimistic == ConcurrencyModel::Auto) return;", _repo);
+
+        Assert.DoesNotContain(result.Violations, v => v.Severity == "error");
+        var warning = Assert.Single(result.Violations, v => v.Identifier == "ConcurrencyModel::Optimistic");
+        Assert.Equal("unverified-enum-member", warning.Kind);
+        Assert.Contains("OptimisticLock", warning.Detail);
     }
 
     [Fact]

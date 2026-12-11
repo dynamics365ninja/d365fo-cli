@@ -102,6 +102,10 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
     /// <c>unknown-type</c> as an error for any other name; a member missing from a list that was
     /// read is an <c>unknown-enum-member</c> error.
     /// </remarks>
+    public bool EnumMembersAreClrNames(string enumName)
+        => GetEnum(enumName) is null && _enumCatalog.Value?.IsClrSourced(enumName) == true;
+
+    /// <inheritdoc />
     public IReadOnlyList<string>? EnumMemberNames(string enumName)
     {
         var indexed = GetEnum(enumName);
