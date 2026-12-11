@@ -117,12 +117,22 @@ public sealed class ModifyAddFieldGroupCommand : Command<ModifyAddFieldGroupComm
         [CommandOption("--label <LABEL>")]
         [System.ComponentModel.Description("Label token (@File:Id) for the group.")]
         public string? Label { get; init; }
+
+        [CommandOption("--after <NAME>")]
+        [System.ComponentModel.Description("For an existing group: the field of the group the new fields follow. For a new group: the group it follows.")]
+        public string? After { get; init; }
+
+        [CommandOption("--before <NAME>")]
+        [System.ComponentModel.Description("For an existing group: the field of the group the new fields go in front of. For a new group: the group it goes in front of.")]
+        public string? Before { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings) =>
         ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
         {
             Operation = ObjectModifyEngine.Operation.AddFieldGroup,
+            After = settings.After,
+            Before = settings.Before,
             Kind = "table",
             ObjectName = settings.Table,
             Member = settings.Group,
@@ -286,6 +296,49 @@ public sealed class ModifyRemoveEnumValueCommand : Command<ModifyRemoveSettings>
 {
     public override int Execute(CommandContext ctx, ModifyRemoveSettings settings) =>
         RemoveRunner.Run(settings, ObjectModifyEngine.Operation.RemoveEnumValue, "enum");
+}
+
+/// <summary><c>d365fo modify move-control</c> — move a control of a form to another place.</summary>
+public sealed class ModifyMoveControlCommand : Command<ModifyMoveControlCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<FORM>")]
+        [System.ComponentModel.Description("Form that holds the control. It must be in a custom model.")]
+        public string Form { get; init; } = "";
+
+        [CommandArgument(1, "<CONTROL>")]
+        [System.ComponentModel.Description("Control to move, with everything nested under it.")]
+        public string Control { get; init; } = "";
+
+        [CommandOption("--after <CONTROL>")]
+        [System.ComponentModel.Description("Control the moved one follows, in the target container.")]
+        public string? After { get; init; }
+
+        [CommandOption("--before <CONTROL>")]
+        [System.ComponentModel.Description("Control the moved one goes in front of, in the target container.")]
+        public string? Before { get; init; }
+
+        [CommandOption("--parent <CONTAINER>")]
+        [System.ComponentModel.Description("Container to move the control into (Design for the design root). Without it the control stays in its container.")]
+        public string? Parent { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.MoveControl,
+            Kind = "form",
+            ObjectName = settings.Form,
+            Member = settings.Control,
+            After = settings.After,
+            Before = settings.Before,
+            Parent = settings.Parent,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
 }
 
 /// <summary><c>d365fo modify remove-control</c> — remove a control, and its children, from a live form.</summary>
