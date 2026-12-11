@@ -26,7 +26,8 @@ was ported from.
   but it left an empty element (`<ClusteredIndex></ClusteredIndex>`) instead of removing it.
   `modify property <KIND> <OBJECT> <PROPERTY> --clear` now removes the element, and a parent
   it leaves empty (`SubscriberAccessLevel`). A property that is not set is reported unchanged,
-  and a property with child elements or items is refused. The MCP `modify_object` tool
+  and a property with child elements or items is refused, as is `--clear` on an object of a
+  model that is not custom (an extension cannot put a base property back). The MCP `modify_object` tool
   (`action=property`) and `modify batch` steps take `clear: true`.
 
 ## [0.5.0] - 2026-12-09

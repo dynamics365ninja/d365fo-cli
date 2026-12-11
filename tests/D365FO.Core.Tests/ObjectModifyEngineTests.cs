@@ -1469,6 +1469,26 @@ public sealed class ObjectModifyEngineTests : IDisposable
     }
 
     [Fact]
+    public void Clear_on_an_object_changed_through_an_extension_is_refused_before_any_write()
+    {
+        // CustTable is ApplicationSuite's, so the change would go to an extension, where removing
+        // an element reports "not set" while the table keeps its value.
+        var capture = new BridgeCapture("<AxTableExtension><Name>CustTable.Extension</Name></AxTableExtension>");
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetProperty,
+            Kind = "table", ObjectName = "CustTable", Member = "ClusteredIndex", Clear = true,
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Contains("--clear removes a property of the object itself", result.Error.Message);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
     public void A_batch_step_takes_clear()
     {
         var step = Assert.Single(BatchStepParser.Parse(

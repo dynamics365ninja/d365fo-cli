@@ -2064,6 +2064,16 @@ public static partial class ObjectModifyEngine
                 "Name a property (Label) or one child of a property (SubscriberAccessLevel.Read)."));
         }
 
+        // An extension cannot put a property of the base object back to its default: removing an
+        // element from the extension would report "not set" while the base object keeps its value.
+        if (request.Clear && target.IsExtension)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"--clear removes a property of the object itself, and {request.ObjectName} is changed through " +
+                $"the extension '{target.Name}' here, which cannot put a base property back to its default.",
+                "Clear the property only on an object of a configured custom model."));
+        }
+
         // An extension's root holds the extension's own members (PropertyModifications, …), not
         // the base object's, so there is no contract to check a base property name against.
         var contracts = target.IsExtension ? null : RootContracts(root);
