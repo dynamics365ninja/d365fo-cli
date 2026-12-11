@@ -1,3 +1,14 @@
+---
+id: xpp-class-authoring
+description: Guidance for authoring or extending X++ classes in D365 Finance & Operations. Invoke whenever the user asks to "create a class", "extend a class", "add a method", or write any X++ that touches CoC.
+covers: Class hierarchy, CoC, access modifiers, constructor patterns
+applyTo:
+  - "**/*.xpp"
+  - "**/AxClass/**"
+  - "**/*Class.xml"
+appliesWhen: User intent mentions X++ classes, Chain-of-Command, SysOperation, controller/service patterns, or method overrides.
+---
+
 > ⛔ **NEVER write X++ AOT XML files directly** via PowerShell, terminal file commands (`Set-Content`, `Out-File`, `New-Item`), editor write tools, or any raw text approach. The XML schema (`<AxClass>`, `<AxTable>`, `<AxForm>`, `<Methods>`, `<SourceCode>`) is proprietary — LLMs have not been trained on it reliably. **ALWAYS use `d365fo generate …` commands** to produce correct AOT XML. If `d365fo` is unavailable in PATH, stop and ask the user to install it.
 
 # Authoring X++ classes with the d365fo index
@@ -77,8 +88,11 @@ d365fo modify add-method class FmVehicleLogHelper construct --source "public sta
   `d365fo get table <Name>`.
 - **Never** create a CoC wrapper without first running `d365fo find coc`.
 - **Prefer** EDTs over primitive types — resolve with `d365fo get edt <Name>`.
-- **Expect** a `ToolResult` envelope on every command. On `ok:false`, surface
-  `error.message` to the user and stop the task.
+- **Expect** a `ToolResult` envelope on every command. On `ok:false`, read
+  `error.code`, `error.message` and `error.hint`: a failed read-only lookup is a
+  probe — recover as described in [discovery-and-failure-recovery](discovery-and-failure-recovery.md);
+  a configuration, validation, bridge or write failure blocks the affected
+  operation, so surface `error.message` to the user.
 
 ---
 

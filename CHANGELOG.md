@@ -103,6 +103,45 @@ returned RecId 0"; no `INSERT` reached SQL.
   an entity (`modify method`, `add-method`, `remove-method`) adds them too and warns that it did,
   as it already did for tables.
 
+### Fixed — portable file names, and no guidance may tell an agent to text-edit AOT XML
+
+- **The X++ class-authoring topic was named `x++-class-authoring`,** and the id doubles as a
+  physical file and directory name (`skills/_source/`, `skills/copilot/`, `skills/anthropic/`,
+  `skills/d365fo-cli/references/`). `+` is not safe in every shell, URL, archive or file system.
+  The topic is now `xpp-class-authoring`; every reference (docs, `XppcFixHints`, the eval
+  coverage table, the knowledge-audit snapshot, the emit-skills test) follows.
+  `PortableFileNameTests` fails the build if any tracked path segment leaves `[A-Za-z0-9._-]`,
+  is a Windows reserved device name, ends in a dot or differs from another path only by case,
+  or if a knowledge topic id is not lowercase `[a-z0-9-]`.
+- **`docs/CAPABILITIES.md` and `object-extension-authoring` still allowed editing AOT XML as
+  text** ("allowed for method bodies only", "hand-edit the XML to add `<Fields>`"), which
+  contradicted the ban on direct AOT XML access. They now route a method body through
+  `d365fo modify method <kind> <Object> <Method> --body …` and structure through
+  `d365fo modify add-field|add-enum-value|property …` or `d365fo generate … --overwrite`.
+  Editing non-AOT files (scripts, docs, JSON) with text tools is unchanged.
+  `FailureHandlingGuidanceTests` pins this across all generated variants.
+
+### Fixed — contradictory failure-handling guidance halted agents at the first `METHOD_NOT_FOUND`
+
+- **The guidance contradicted itself.** `SKILL.md` said "If `d365fo` fails, stop and report", the
+  agent prompt and MCP server instructions said a `*_NOT_FOUND` means "stop and ask", and the
+  README / `docs/CAPABILITIES.md` said "report the error to the user and stop" — while the workflow
+  itself depends on discovering methods and recovering from a wrong guess. Agents stopped after a
+  harmless `METHOD_NOT_FOUND` instead of reading the method list and continuing.
+- **One source, one policy.** New topic `discovery-and-failure-recovery` carries a
+  `failure-handling` canon block, emitted into `SKILL.md`, composed into `d365fo agent-prompt` and
+  the MCP `initialize` instructions: discover before use (`schema` / `--help`, `get`, `read`; never
+  invent a method name or signature); treat a failed read-only call as a probe (`METHOD_NOT_FOUND` →
+  methods and base classes; an object-not-found code → kind, spelling, index freshness, kernel
+  type; `BAD_INPUT` → schema / help); only configuration, validation, bridge and write failures
+  block the affected operation, and independent read-only investigation may continue.
+- **Unchanged boundaries.** No direct AOT XML access and no `XppSource` as a metadata workaround,
+  no script fallback, no bypassing validation or write gates, unknown errors are investigated
+  rather than assumed recoverable.
+- `xpp-class-authoring`'s "on `ok:false`, stop the task" rule and the README / CAPABILITIES notes
+  were reworded to match. `FailureHandlingGuidanceTests` and the canon tests fail if a surface
+  drifts or the blanket-stop wording returns.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,

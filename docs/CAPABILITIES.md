@@ -1116,14 +1116,15 @@ d365fo-cli-mcp --http --port 8080
 
 ## Copilot Skills
 
-The `d365fo-cli` agent skill (`skills/d365fo-cli/`) covers the full X++ authoring and review canon: `SKILL.md` holds the rule canon and tool mapping, and 43 topic files in `references/` are loaded on demand. `d365fo skills install <repository> --for copilot` deploys it to `.github/skills/d365fo-cli/` (see [SETUP.md](SETUP.md)).
+The `d365fo-cli` agent skill (`skills/d365fo-cli/`) covers the full X++ authoring and review canon: `SKILL.md` holds the rule canon and tool mapping, and 44 topic files in `references/` are loaded on demand. `d365fo skills install <repository> --for copilot` deploys it to `.github/skills/d365fo-cli/` (see [SETUP.md](SETUP.md)).
 
-The same 43 topics are also emitted as `skills/copilot/*.instructions.md` (legacy `applyTo` format) and `skills/anthropic/<id>/SKILL.md` (Claude Code / Claude Desktop). For Claude, `skills/anthropic/d365fo-cli/SKILL.md` plays the role of the Copilot `SKILL.md`: the same rule canon and tool mapping, with a table linking the sibling topic skills.
+The same 44 topics are also emitted as `skills/copilot/*.instructions.md` (legacy `applyTo` format) and `skills/anthropic/<id>/SKILL.md` (Claude Code / Claude Desktop). For Claude, `skills/anthropic/d365fo-cli/SKILL.md` plays the role of the Copilot `SKILL.md`: the same rule canon and tool mapping, with a table linking the sibling topic skills.
 
 | Skill | Covers |
 |-------|--------|
 | `coc-extension-authoring` | Chain-of-Command patterns, wrapping rules, extension naming |
 | `data-entity-scaffolding` | OData entities, staging tables, field mapping |
+| `discovery-and-failure-recovery` | Discover before use; recover from `*_NOT_FOUND` / `BAD_INPUT`; which failures block |
 | `event-handler-authoring` | Pre/post event subscribers, delegate pattern |
 | `form-pattern-scaffolding` | 9 form patterns, datasource setup, controls |
 | `label-translation` | Label file format, BOM, multi-language workflow |
@@ -1132,7 +1133,7 @@ The same 43 topics are also emitted as `skills/copilot/*.instructions.md` (legac
 | `review-and-checkpoint-workflow` | PR review rules, BP check integration |
 | `security-hierarchy-trace` | Role → duty → privilege → entry-point chain |
 | `table-scaffolding` | TableGroup, indexes, relation, delete actions |
-| `x++-class-authoring` | Class hierarchy, CoC, access modifiers |
+| `xpp-class-authoring` | Class hierarchy, CoC, access modifiers |
 | `xpp-best-practice-rules` | CAR rule set cross-reference |
 | `xpp-class-and-method-rules` | Method-level BP rules |
 | `xpp-database-queries` | `select`/`while select`, `forUpdate`, TTS scope |
@@ -1175,8 +1176,8 @@ The same 43 topics are also emitted as `skills/copilot/*.instructions.md` (legac
 | Form pattern structure / requirements | ❌ | ✅ `d365fo form-pattern spec <Pattern> --output json` |
 | Validate a form against its pattern | ❌ | ✅ `d365fo form-pattern validate <file> --output json` |
 | Create a new AOT object (class, table, form…) | ❌ `create_file` — wrong location, wrong XML schema | ✅ `d365fo generate class/table/form … --install-to <Model>` |
-| Modify existing AOT XML — targeted method body edit (inside CDATA) | ⚠️ `replace_string_in_file` / `multi_replace_string_in_file` — allowed for method bodies only; run `d365fo index refresh` after | ✅ `d365fo generate … --overwrite` for full-file replace |
-| Modify existing AOT XML — structural change (add field, index, relation…) | ❌ `replace_string_in_file` — corrupts XML structure | ✅ `d365fo generate extension … --overwrite` or VS AOT |
+| Modify existing AOT XML — method body edit | ❌ `replace_string_in_file` / `multi_replace_string_in_file` — text-editing AOT XML is never allowed, method bodies included | ✅ `d365fo modify method <kind> <Object> <Method> --body …` |
+| Modify existing AOT XML — structural change (add field, enum value, property…) | ❌ `replace_string_in_file` — corrupts XML structure | ✅ `d365fo modify add-field\|add-enum-value\|property …`, `d365fo generate … --overwrite`, or VS AOT |
 | Search for a label | ❌ | ✅ `d365fo labels search "<text>" --output json` |
 | Resolve a label key | ❌ | ✅ `d365fo labels resolve @SYS12345 --lang en-us,cs` |
 | Trace security (Role → Duty → Privilege) | ❌ | ✅ `d365fo security coverage <Role> --type Role --output json` |
@@ -1192,7 +1193,7 @@ The same 43 topics are also emitted as `skills/copilot/*.instructions.md` (legac
 
 **One-line rule:** if the file ends in `.xml` and is an AOT object → always `d365fo`. Everything else (config, scripts, docs) → standard editor tools.
 
-> ⛔ **When `d365fo` returns `ok: false`** — report the error to the user and stop. Metadata read from open XML files does **not** substitute for the CLI. Never fall back to PowerShell / Python scripts to write AOT XML: spawned processes hang forever in VS 2022 (no interactive terminal).
+> ⛔ **When `d365fo` returns `ok: false`** — a failed read-only lookup (`METHOD_NOT_FOUND`, `*_NOT_FOUND`, `BAD_INPUT`) is a probe: read the method list / `schema` / `--help`, correct the call and continue. A configuration, validation, bridge or write failure blocks the affected operation: report `error.message` and `error.hint` to the user. Metadata read from open XML files does **not** substitute for the CLI. Never fall back to PowerShell / Python scripts to write AOT XML (spawned processes hang forever in VS 2022 — no interactive terminal), and never bypass a validation or write gate.
 
 ---
 

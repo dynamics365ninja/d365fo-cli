@@ -38,6 +38,7 @@ internal static class PromptGenerator
     public static string Build() => string.Concat(
         Head,
         Section("🚫 Never-auto rules", "never-auto", null),
+        Section("🧭 Discovery & failure handling", "failure-handling", null),
         Section("📜 Non-negotiable X++ rules", "core", null),
         Section("📐 X++ database query rules (`select` / `while select`)", "queries", """
 Source: <https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-data/xpp-select-statement>.
@@ -96,8 +97,9 @@ The CLI consults sources in this order:
 3. **Filesystem parse** — last resort.
 
 If a result has `warnings: ["served-from-index"]` the bridge was offline and
-the CLI fell back. If `ok:false` with `*_NOT_FOUND`, **stop and ask** — do
-not invent a name.
+the CLI fell back. An `ok:false` from a read-only lookup is a probe, not a
+stop — follow the discovery and failure-handling rules below, and never invent
+a name.
 
 ────────────────────────────────────────────────────────────────────────────
 ## 🏁 Mandatory first steps

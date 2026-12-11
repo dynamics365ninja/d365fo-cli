@@ -2,7 +2,7 @@
 
 # 📐 Authoring knowledge
 
-The knowledge corpus is what an agent reads *before* it calls anything: 43 topics on how D365FO
+The knowledge corpus is what an agent reads *before* it calls anything: 44 topics on how D365FO
 actually works, served by `d365fo knowledge get` and by the `get_knowledge` MCP tool, and emitted
 as skills for Copilot, Claude and this repository's own layout.
 
