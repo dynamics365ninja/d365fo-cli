@@ -135,10 +135,10 @@ public static partial class MethodModifyEngine
         // A method of an object in a Microsoft or ISV model is changed through an extension,
         // never in place. add-method, declaration, remove-method and rename already refused
         // such an object; this path wrote the new source into the owning model (PR #333 review).
-        if (!ObjectModifyEngine.IsCustomModel(model!, repo))
+        if (NotCustomModel(kind, request.ObjectName, model!, repo) is { } notCustom)
         {
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"{kind} '{request.ObjectName}' belongs to model '{model}', which is not a configured custom model, " +
+                $"{kind} '{request.ObjectName}' belongs to model '{notCustom}', which is not a configured custom model, " +
                 $"so its method '{request.MethodName}' cannot be changed in place.",
                 kind is "class" or "table" or "form"
                     ? $"Wrap the method with Chain of Command in an extension class in your model instead " +
@@ -313,10 +313,10 @@ public static partial class MethodModifyEngine
         // A new method on an object of a Microsoft or ISV model is an overlayering change. The
         // modify family redirects such writes to an extension, but a method added there is a
         // member of the extension class, written in a different way: refuse rather than guess.
-        if (!ObjectModifyEngine.IsCustomModel(model!, repo))
+        if (NotCustomModel(kind, request.ObjectName, model!, repo) is { } notCustom)
         {
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"{kind} '{request.ObjectName}' belongs to model '{model}', which is not a configured custom model, " +
+                $"{kind} '{request.ObjectName}' belongs to model '{notCustom}', which is not a configured custom model, " +
                 "so a method cannot be added to it.",
                 kind == "class"
                     ? $"Add the method to an extension class in your model instead (`d365fo generate coc {request.ObjectName}` " +
@@ -473,6 +473,22 @@ public static partial class MethodModifyEngine
             "dataentityview" => ObjectModifyEngine.DataEntityModel(repo, objectName),
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// The model that keeps the object from being changed in place, or null when it may be. Both
+    /// the target model and the owner the index knows must be custom: --model names where to
+    /// write, so naming a custom model must not open a Microsoft or ISV object.
+    /// </summary>
+    private static string? NotCustomModel(string kind, string objectName, string model, MetadataRepository? repo)
+    {
+        if (!ObjectModifyEngine.IsCustomModel(model, repo)) return model;
+        var owner = ResolveModel(kind, objectName, null, repo);
+        return !string.IsNullOrWhiteSpace(owner)
+               && !string.Equals(owner, model, StringComparison.OrdinalIgnoreCase)
+               && !ObjectModifyEngine.IsCustomModel(owner!, repo)
+            ? owner
+            : null;
     }
 
     private static ToolResult<object> ModelNotResolved(string kind, string objectName)

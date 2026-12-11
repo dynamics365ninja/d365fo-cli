@@ -26,6 +26,8 @@ was ported from.
   `modify remove-method` and `modify rename` already refused such an object. Now `modify method`
   fails with `BAD_INPUT` before it reads the object, and tells you to use a Chain of Command
   extension class (`d365fo generate coc`). A model you own must be in `D365FO_CUSTOM_MODELS`.
+  `--model` does not open a way round: when the index knows the object's own model, that model
+  must be custom too, for `modify method` and `modify add-method` alike.
 
 ## [0.5.0] - 2026-12-09
 
