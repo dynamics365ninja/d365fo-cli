@@ -12,6 +12,7 @@
     "DictTable": "Kernel class — lives in the AOS binaries, not in PackagesLocalDirectory metadata XML.",
     "Exception": "Kernel enum (Exception::Error / ::CLRError). Not an AxEnum on disk.",
     "ExportAttribute": "System.ComponentModel.Composition.ExportAttribute, written unqualified after a `using`. The Feature Management registration attribute is a .NET type, not an AxClass.",
+    "FormStringControl": "Kernel form-control class — lives in the AOS binaries, not in PackagesLocalDirectory metadata XML (methodStr(FormStringControl, lookup)).",
     "IFeatureMetadata": "Microsoft.Dynamics.ApplicationPlatform.FeatureExposure.IFeatureMetadata — a .NET interface X++ implements, not an AOT element.",
     "InteropKind": "Kernel enum — lives in the AOS binaries, not as an AxEnum on disk.",
     "InteropPermission": "Kernel class — lives in the AOS binaries, not in PackagesLocalDirectory metadata XML.",
@@ -41,6 +42,9 @@
     "Timezone": "Kernel enum — lives in the AOS binaries, not as an AxEnum on disk.",
     "Types": "Kernel enum — lives in the AOS binaries, not as an AxEnum on disk.",
     "UnitOfWork": "Kernel class — lives in the AOS binaries, not in PackagesLocalDirectory metadata XML.",
+    "UserId": "Kernel EDT — lives in the AOS binaries, not as an AxEdt on disk (Knowledge.KernelEdts).",
+    "UserInfo": "Kernel system table — lives in the AOS binaries, not as an AxTable on disk (KernelTableCatalog).",
+    "UserInfoo": "Named by system-objects only as a deliberately misspelled kernel name that validate references must reject. The corpus is right precisely because this does not resolve.",
     "UtilElementType": "Kernel enum (AOT element kinds) — no AOT artifact; SysTestTarget's second argument. Verified against xppc by the upstream sibling repo.",
     "WorkbookPart": "A .NET type written unqualified after a `using` declaration; only fully-qualified names match the System./Microsoft. prefix rule.",
     "WorksheetPart": "A .NET type written unqualified after a `using` declaration; only fully-qualified names match the System./Microsoft. prefix rule."

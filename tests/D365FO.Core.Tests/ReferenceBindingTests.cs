@@ -134,6 +134,7 @@ public sealed class ReferenceBindingTests : IDisposable
     [InlineData("staticDelegateStr(Poster, posted)", "wrong-member-kind")]
     [InlineData("tableMethodStr(OrderTable, find)", "wrong-member-kind")]
     [InlineData("methodStr(OrderTable, validateWrite)", "wrong-member-kind")] // a table takes tableMethodStr
+    [InlineData("methodStr(UserInfo, validateWrite)", "wrong-member-kind")] // catalog-backed tables also take tableMethodStr
     [InlineData("tableMethodStr(NoSuchTable, validateWrite)", "unknown-intrinsic-target")]
     public void Intrinsic_member_the_compiler_rejects_is_an_error(string call, string kind)
     {

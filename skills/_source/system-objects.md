@@ -1,7 +1,7 @@
 ---
 id: system-objects
 description: The kernel (system) types X++ has that no AOT file declares — xRecord, Common, xSession, xApplication, Args, ClassFactory, the collection and reflection classes — why the metadata index cannot see them, and what that means for validation. Invoke when a type resolves at compile time but not in the index, when `validate references` warns about a declared type, or when reasoning about what every table buffer or object inherits.
-covers: kernel types, xRecord/Common members, system fields, why the index cannot carry them
+covers: kernel types, xRecord/Common members, system fields, kernel names in intrinsics (tableNum/fieldNum on UserInfo), why the index cannot carry them
 applyTo:
   - "**/*.xpp"
 appliesWhen: User intent involves a type with no AOT file (xRecord, Common, xSession, Args, Map, List, DictTable, Query…), an unknown-declared-type warning, or the methods and fields every table buffer already has.
@@ -79,6 +79,25 @@ index-only answer would say it does not exist.
 `notify`, `wait`, `usageCount`, `owner`, `equal`. A class that "overrides
 `toString()`" is overriding a kernel method, not one its own hierarchy
 declares.
+
+## Intrinsics on kernel names
+
+`tableNum(UserInfo)`, `fieldNum(UserInfo, id)`, `extendedTypeNum(UserId)` and
+`methodStr(FormStringControl, lookup)` are valid X++ even though no AOT file
+declares the target. `d365fo validate references` resolves an intrinsic target
+from a local declaration first, then the index — **an index hit always wins**, so
+an application object keeps strict checking. Only on a miss does it fall back to
+what it knows about the kernel:
+
+- kernel classes (`methodStr(FormStringControl, lookup)`) and kernel EDTs
+  (`extendedTypeNum(UserId)`);
+- kernel tables (`UserInfo`) with their complete field list, for `tableNum`,
+  `tableStr`, `fieldNum` and `fieldStr`. Because the list is complete,
+  `fieldNum(UserInfo, idd)` is an `unknown-field` **error**.
+
+The kind must still fit the intrinsic: `extendedTypeNum(UserInfo)` and
+`tableNum(UserId)` are errors, and so is a misspelled kernel name such as
+`tableNum(UserInfoo)`.
 
 ## Checks
 

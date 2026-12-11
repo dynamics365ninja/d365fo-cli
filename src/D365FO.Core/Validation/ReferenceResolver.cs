@@ -230,7 +230,7 @@ public static partial class ReferenceResolver
     /// </summary>
     public static bool IsKernelType(string name)
         => KernelTypes.Contains(name) || KernelEnums.Contains(name) || Knowledge.KernelEdts.Contains(name)
-           || ExtraKernelTypes().Contains(name);
+           || ExtraKernelTypes().Contains(name) || KernelTableCatalog.IsKernelTable(name);
 
     /// <summary>Methods available on every table buffer via the kernel xRecord/Common base.</summary>
     private static readonly HashSet<string> TableBuiltinMethods = new(StringComparer.OrdinalIgnoreCase)
@@ -571,6 +571,7 @@ public static partial class ReferenceResolver
         bool IsKnownType(string name)
             => XppBuiltinTypes.Contains(name)
                || IsKernel(name)
+               || KernelTableCatalog.IsKernelTable(name)
                || locals.DeclaredNames.Contains(name)
                || LookupKinds(name).Count > 0
                || LookupEnumMembers(name) is not null;
@@ -641,15 +642,23 @@ public static partial class ReferenceResolver
 
             if (locals.DeclaredNames.Contains(target) && !MemberIntrinsics.ContainsKey(fn)) { verifiedCount++; continue; }
             // A kernel class declares its members in binary: nothing here can judge them.
-            if (MemberIntrinsics.ContainsKey(fn) && IsKernel(target)) { verifiedCount++; continue; }
+            if (MemberIntrinsics.ContainsKey(fn) && IsKernel(target)
+                && !KernelTableCatalog.IsKernelTable(target))
+            {
+                verifiedCount++;
+                continue;
+            }
 
             var kinds = LookupKinds(target);
+            var catalogKernelTable = kinds.Count == 0 && KernelTableCatalog.IsKernelTable(target);
+            if (catalogKernelTable) kinds = ["table"];
             // A class declared in this snippet is not in the index yet.
             if (kinds.Count == 0 && locals.DeclaredNames.Contains(target)) { verifiedCount++; continue; }
             bool targetOk = expected is null
                 ? (kinds.Count > 0 || SafeMenuItemExists(index, target))
                 : kinds.Any(t => expected.Contains(t, StringComparer.OrdinalIgnoreCase))
                   || (expected.Contains("edt") && Knowledge.KernelEdts.Contains(target));
+
             if (!targetOk)
             {
                 violations.Add(new ReferenceViolation("unknown-intrinsic-target", "error", line,
@@ -666,7 +675,10 @@ public static partial class ReferenceResolver
                 var fnLower = fn.ToLowerInvariant();
                 if (fnLower is "fieldstr" or "fieldnum")
                 {
-                    if (SafeFieldExists(index, target, member))
+                    var fieldExists = catalogKernelTable
+                        ? TableSystemFields.Contains(member) || KernelTableCatalog.HasField(target, member)
+                        : SafeFieldExists(index, target, member);
+                    if (fieldExists)
                     {
                         verifiedCount++;
                     }
@@ -815,7 +827,8 @@ public static partial class ReferenceResolver
         foreach (var (varName, typeName) in locals.Bindings)
         {
             var kinds = LookupKinds(typeName);
-            bool isTableLike = kinds.Any(t => TableLikeTypes.Contains(t));
+            bool catalogKernelTable = kinds.Count == 0 && KernelTableCatalog.IsKernelTable(typeName);
+            bool isTableLike = kinds.Any(t => TableLikeTypes.Contains(t)) || catalogKernelTable;
             bool isClass = !isTableLike && kinds.Contains("class", StringComparer.OrdinalIgnoreCase);
             if (!isTableLike && !isClass) continue;
 
@@ -849,7 +862,10 @@ public static partial class ReferenceResolver
                 }
                 else if (isTableLike)
                 {
-                    if (SafeFieldExists(index, typeName, member))
+                    var fieldExists = catalogKernelTable
+                        ? TableSystemFields.Contains(member) || KernelTableCatalog.HasField(typeName, member)
+                        : SafeFieldExists(index, typeName, member);
+                    if (fieldExists)
                     {
                         verifiedCount++;
                     }
