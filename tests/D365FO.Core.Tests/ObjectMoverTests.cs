@@ -64,6 +64,21 @@ public sealed class ObjectMoverTests : IDisposable
         Assert.DoesNotContain("\n", text.Replace("\r\n", ""));    // CRLF kept
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Rename_keeps_the_byte_order_mark_state_of_the_file(bool bom)
+    {
+        // The BOM was read from the old path after the move, so a renamed file always lost it.
+        File.WriteAllText(ClassPath("ConCore", "ConHelper"), ClassXml, new System.Text.UTF8Encoding(bom));
+
+        var result = Move("ConHelper", "ConTests", rename: "ConHelperTest");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var head = File.ReadAllBytes(ClassPath("ConTests", "ConHelperTest")).Take(3).ToArray();
+        Assert.Equal(bom, head.SequenceEqual(new byte[] { 0xEF, 0xBB, 0xBF }));
+    }
+
     [Fact]
     public void Dry_run_changes_nothing()
     {

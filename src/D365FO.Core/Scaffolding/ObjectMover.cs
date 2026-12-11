@@ -97,6 +97,8 @@ public static class ObjectMover
 
         // The text to write, worked out before anything moves.
         var original = File.ReadAllText(fromPath);
+        // Read now: once the file has moved, fromPath no longer exists.
+        var hasBom = HasBom(fromPath);
         var (text, selfReferences) = newName is null ? (original, 0) : RenameClassText(original, request.Name, newName);
 
         var vcs = ChooseVcs(request.Vcs, fromPath, toPath);
@@ -121,7 +123,7 @@ public static class ObjectMover
                 File.Move(fromPath, toPath);
             }
             if (!ReferenceEquals(text, original))
-                File.WriteAllText(toPath, text, new UTF8Encoding(HasBom(fromPath, original)));
+                File.WriteAllText(toPath, text, new UTF8Encoding(hasBom));
         }
 
         var warnings = new List<string>
@@ -270,7 +272,7 @@ public static class ObjectMover
         return full;
     }
 
-    private static bool HasBom(string path, string _)
+    private static bool HasBom(string path)
     {
         try
         {
