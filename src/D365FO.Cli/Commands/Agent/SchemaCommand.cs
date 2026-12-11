@@ -212,6 +212,8 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("index history", "Show recent extraction telemetry.", [], ["--db", "--model", "--limit", "--output"], ["index_history"]),
         C("models list", "List indexed models.", [], ["--output"], ["models (action=list)"]),
         C("models objects", "List every indexed object of a model, optionally of one kind; --with-methods adds each class's access and methods with line counts.", ["<MODEL>"], ["--kind", "--with-methods", "--output"], ["models (action=objects)"]),
+        C("models create", "Create a model: package folder, model folder and descriptor; optionally linked into PackagesLocalDirectory and added to D365FO_CUSTOM_MODELS.", ["<NAME>"], ["--publisher", "--layer", "--reference", "--description", "--root", "--link", "--add-to-custom-models", "--output"], []),
+        C("models descriptor", "Add or remove module references and InternalsVisibleTo entries in a custom model's descriptor.", ["<MODEL>"], ["--add-reference", "--remove-reference", "--add-internals-visible-to", "--remove-internals-visible-to", "--output"], []),
         C("models deps", "Show dependencies for a model.", ["<NAME>"], ["--output"], ["models (action=deps)"]),
         C("models coupling", "Show fan-in/fan-out/instability/cycles.", [], ["--top", "--only-cycles", "--output"], ["models (action=coupling)"]),
 
@@ -262,6 +264,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("init", "Quickstart index/profile setup. With the global --profile <name>, writes that named profile instead of settings.json.", [], ["--packages", "--extra-packages", "--db", "--run-extract", "--dry-run", "--persist-profile", "--label-languages", "--no-wizard", "--output"], []),
         C("config list", "List named configuration profiles and which one is active (flag/env/settings). Select one per call with the global `d365fo --profile <name> <command>`.", [], ["--output"], []),
         C("config show", "Every resolved setting with its source (env, profile:<name>, settings, default).", ["[NAME]"], ["--output"], []),
+        C("config set", "Change one setting in settings.json (or a profile with --profile): a value, --add/--remove for list settings, or --unset.", ["<KEY>", "[VALUE]"], ["--add", "--remove", "--unset", "--profile", "--output"], []),
         C("config use", "Persist the default profile in settings.json.", ["[NAME]"], ["--clear", "--create", "--output"], []),
         C("config current", "The active profile, where it came from, and its index DB.", [], ["--output"], []),
         C("platform status", "UDE: the newest XPP config (<environment>___<version>.json) against the platform the active profile points at, and the XRef database name. Reads only.", [], ["--output"], []),

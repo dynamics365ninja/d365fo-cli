@@ -345,3 +345,88 @@ public sealed class ConfigUseCommand : Command<ConfigUseCommand.Settings>
         });
     }
 }
+
+/// <summary>
+/// <c>d365fo config set &lt;KEY&gt; [VALUE]</c>: change one setting in settings.json (or a profile
+/// with <c>--profile</c>), with <c>--add</c>/<c>--remove</c> for the list settings and
+/// <c>--unset</c> to delete it.
+/// </summary>
+public sealed class ConfigSetCommand : Command<ConfigSetCommand.Settings>
+{
+    public sealed class Settings : D365OutputSettings
+    {
+        [CommandArgument(0, "<KEY>")]
+        [Description("Setting to change, such as D365FO_CUSTOM_MODELS. `config show` lists them.")]
+        public string Key { get; init; } = "";
+
+        [CommandArgument(1, "[VALUE]")]
+        [Description("New value. Replaces the one stored.")]
+        public string? Value { get; init; }
+
+        [CommandOption("--add <ITEM>")]
+        [Description("For a list setting (D365FO_CUSTOM_MODELS, D365FO_CUSTOM_PACKAGES_PATH, D365FO_LABEL_LANGUAGES): add this item, unless it is there.")]
+        public string? Add { get; init; }
+
+        [CommandOption("--remove <ITEM>")]
+        [Description("For a list setting: remove this item.")]
+        public string? Remove { get; init; }
+
+        [CommandOption("--unset")]
+        [Description("Delete the setting from the file.")]
+        public bool Unset { get; init; }
+
+        [CommandOption("--profile <NAME>")]
+        [Description("Write the profile file instead of settings.json. The profile must exist.")]
+        public string? Profile { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings)
+    {
+        var kind = OutputMode.Resolve(settings.Output);
+        var key = ConfigCommandSupport.KnownKeys.FirstOrDefault(k => string.Equals(k, settings.Key?.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (key is null)
+            return ConfigCommandSupport.Fail(kind, new ToolError(D365FoErrorCodes.BadInput,
+                $"'{settings.Key}' is not a d365fo setting.",
+                $"Settings: {string.Join(", ", ConfigCommandSupport.KnownKeys)}."));
+
+        var given = new[] { settings.Value is not null, settings.Add is not null, settings.Remove is not null, settings.Unset }.Count(g => g);
+        if (given != 1)
+            return ConfigCommandSupport.Fail(kind, new ToolError(D365FoErrorCodes.BadInput,
+                "Give exactly one of VALUE, --add, --remove and --unset.",
+                $"Usage: d365fo config set {key} <VALUE> | --add <ITEM> | --remove <ITEM> | --unset [--profile <NAME>]"));
+
+        if (settings.Profile is not null && ConfigCommandSupport.ValidateExisting(settings.Profile.Trim()) is { } profileError)
+            return ConfigCommandSupport.Fail(kind, profileError);
+
+        var action = settings.Unset ? SettingsEditor.Action.Unset
+            : settings.Add is not null ? SettingsEditor.Action.Add
+            : settings.Remove is not null ? SettingsEditor.Action.Remove
+            : SettingsEditor.Action.Set;
+        SettingsEditor.Result result;
+        try
+        {
+            result = SettingsEditor.Apply(key, action, settings.Value ?? settings.Add ?? settings.Remove, settings.Profile?.Trim());
+        }
+        catch (ArgumentException ex)
+        {
+            return ConfigCommandSupport.Fail(kind, new ToolError(D365FoErrorCodes.BadInput, ex.Message, null));
+        }
+
+        // The file written is not always the one in effect: an environment variable or the active
+        // profile wins over settings.json. Said here, or the change looks like it did nothing.
+        var writtenSource = settings.Profile is null ? "settings" : "profile:" + settings.Profile.Trim();
+        var warnings = result.EffectiveSource is not null && !string.Equals(result.EffectiveSource, writtenSource, StringComparison.OrdinalIgnoreCase)
+            ? new[] { $"{key} is taken from {result.EffectiveSource}, not from {result.File}, so commands still use '{result.Effective}'." }
+            : null;
+        return RenderHelpers.Render(kind, ToolResult<object>.Success(new
+        {
+            key,
+            file = result.File,
+            before = result.Before,
+            after = result.After,
+            changed = result.Changed,
+            effective = result.Effective,
+            effectiveSource = result.EffectiveSource,
+        }, warnings));
+    }
+}
