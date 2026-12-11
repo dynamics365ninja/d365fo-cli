@@ -116,6 +116,9 @@ public static partial class ObjectModifyEngine
         /// <summary>Grant Invoke on a data entity method (OData action) in a security privilege.</summary>
         AddEntityMethodGrant,
 
+        /// <summary>Add a submenu, menu item, tile or menu reference to a menu of a custom model.</summary>
+        AddMenuElement,
+
         /// <summary>Remove a data entity method grant from a security privilege.</summary>
         RemoveEntityMethodGrant,
     }
@@ -267,6 +270,23 @@ public static partial class ObjectModifyEngine
 
         /// <summary>AOT type of an entry point: MenuItemDisplay, MenuItemAction, MenuItemOutput, Form, …</summary>
         public string? EntryPointType { get; init; }
+
+        /// <summary>
+        /// <see cref="Operation.AddMenuElement"/>: SubMenu, MenuItem (default), Tile or MenuReference.
+        /// </summary>
+        public string? MenuElementType { get; init; }
+
+        /// <summary>
+        /// <see cref="Operation.AddMenuElement"/>: the menu item, tile or menu the element opens.
+        /// Defaults to <see cref="Member"/>.
+        /// </summary>
+        public string? MenuTarget { get; init; }
+
+        /// <summary><see cref="Operation.AddMenuElement"/>: Display (default), Action or Output.</summary>
+        public string? MenuItemType { get; init; }
+
+        /// <summary><see cref="Operation.AddMenuElement"/>: the element the new one follows in its container. Appended when not given.</summary>
+        public string? After { get; init; }
 
         /// <summary>Access level granted to an entry point: Read | Update | Create | Correct | Delete | Invoke.</summary>
         public string? Access { get; init; }
@@ -867,6 +887,17 @@ public static partial class ObjectModifyEngine
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "The range's field name is required for `modify add-query-range`."),
 
+            Operation.AddMenuElement when kind != "menu" =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify add-menu-element` applies to menus, not {kind}."),
+            Operation.AddMenuElement when !MenuElementTypes.ContainsKey(request.MenuElementType ?? "MenuItem") =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"--type '{request.MenuElementType}' is not a menu element type.",
+                    $"Use one of: {string.Join(", ", MenuElementTypes.Keys)}."),
+            Operation.AddMenuElement when request.MenuItemType is not null
+                && !NavigationScaffolder.MenuItemTypes.Contains(request.MenuItemType, StringComparer.OrdinalIgnoreCase) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"--menu-item-type '{request.MenuItemType}' is not valid.",
+                    $"Use one of: {string.Join(", ", NavigationScaffolder.MenuItemTypes)}."),
             _ when PrivilegeOnly.Contains(request.Operation) && kind != "securityprivilege" =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     $"`modify {CommandNameFor(request.Operation)}` applies to security privileges, not {kind}."),
@@ -985,6 +1016,7 @@ public static partial class ObjectModifyEngine
         Operation.AddDataSource => "add-data-source",
         Operation.SetControlProperty => "control-property",
         Operation.AddEntityMethodGrant => "add-entity-method-grant",
+        Operation.AddMenuElement => "add-menu-element",
         Operation.RemoveEntityMethodGrant => "remove-entity-method-grant",
         _ => op.ToString(),
     };
@@ -1263,6 +1295,7 @@ public static partial class ObjectModifyEngine
             Operation.AddEntryPoint => AddEntryPoint(doc, request),
             Operation.RemoveEntryPoint => RemoveEntryPoint(doc, request),
             Operation.AddEntityMethodGrant => AddEntityMethodGrant(doc, request, repo, warnings),
+            Operation.AddMenuElement => AddMenuElement(doc, request, target),
             Operation.RemoveEntityMethodGrant => RemoveEntityMethodGrant(doc, request),
             Operation.RemoveFieldGroup => RemoveFieldGroup(doc, request),
             _ when Removals.TryGetValue(request.Operation, out var shape) => RemoveMember(doc, request, shape),
@@ -2139,6 +2172,132 @@ public static partial class ObjectModifyEngine
         return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"'{request.Member}' is not a property path."));
     }
 
+    /// <summary>The menu element types and the <c>i:type</c> each is written with.</summary>
+    private static readonly IReadOnlyDictionary<string, string> MenuElementTypes =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["SubMenu"] = "AxMenuElementSubMenu",
+            ["MenuItem"] = "AxMenuElementMenuItem",
+            ["Tile"] = "AxMenuElementTile",
+            ["MenuReference"] = "AxMenuElementMenuReference",
+        };
+
+    /// <summary>
+    /// Add one element to a menu of a custom model: in the menu's own <c>Elements</c>, or in the
+    /// submenu <see cref="ModifyRequest.Parent"/> names (anywhere in the tree), after
+    /// <see cref="ModifyRequest.After"/> or at the end. The element is written as
+    /// <see cref="NavigationScaffolder"/> writes it for <c>generate menu</c>.
+    /// </summary>
+    /// <remarks>
+    /// A menu of another model is changed through a menu extension, which
+    /// <c>generate extension Menu</c> already writes (<c>--submenu</c>, <c>--item</c>,
+    /// <c>--after</c>), so that case is refused here with the command to use.
+    /// </remarks>
+    private static (object?, ToolResult<object>?) AddMenuElement(XDocument doc, ModifyRequest request, WriteTarget target)
+    {
+        if (target.IsExtension)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"Menu '{request.ObjectName}' is not in a custom model, so it is changed through a menu extension.",
+                $"Use `d365fo generate extension Menu {request.ObjectName} --suffix <SUFFIX> --submenu … --item … --install-to <MODEL>`."));
+        }
+
+        var root = doc.Root!;
+        var ns = root.Name.Namespace;
+        XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
+
+        XElement container;
+        string? parentName = null;
+        if (string.IsNullOrWhiteSpace(request.Parent))
+        {
+            container = EnsureCollection(root, "Elements");
+        }
+        else
+        {
+            var parent = root.Descendants().FirstOrDefault(e =>
+                e.Name.LocalName == "AxMenuElement"
+                && (string?)e.Attribute(xsi + "type") == "AxMenuElementSubMenu"
+                && string.Equals(LocalValue(e, "Name"), request.Parent, StringComparison.OrdinalIgnoreCase));
+            if (parent is null)
+            {
+                var submenus = root.Descendants()
+                    .Where(e => e.Name.LocalName == "AxMenuElement" && (string?)e.Attribute(xsi + "type") == "AxMenuElementSubMenu")
+                    .Select(e => LocalValue(e, "Name")).Where(n => n is not null).ToList();
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"Menu '{request.ObjectName}' has no submenu named '{request.Parent}'.",
+                    submenus.Count > 0 ? $"Its submenus: {string.Join(", ", submenus)}." : "It has no submenus. Add one first with --type SubMenu."));
+            }
+            parentName = LocalValue(parent, "Name");
+            container = parent.Elements().FirstOrDefault(e => e.Name.LocalName == "Elements") ?? AddChild(parent, ns + "Elements");
+        }
+
+        var siblings = container.Elements().Where(e => e.Name.LocalName == "AxMenuElement").ToList();
+        if (siblings.Any(e => string.Equals(LocalValue(e, "Name"), request.Member, StringComparison.OrdinalIgnoreCase)))
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                $"'{parentName ?? request.ObjectName}' already has an element named '{request.Member}'."));
+        }
+
+        XElement? after = null;
+        if (!string.IsNullOrWhiteSpace(request.After))
+        {
+            after = siblings.FirstOrDefault(e => string.Equals(LocalValue(e, "Name"), request.After, StringComparison.OrdinalIgnoreCase));
+            if (after is null)
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"'{parentName ?? request.ObjectName}' has no element named '{request.After}' to put the new one after.",
+                    siblings.Count > 0 ? $"Its elements: {string.Join(", ", siblings.Select(e => LocalValue(e, "Name")))}." : "It has no elements yet: leave out --after."));
+            }
+        }
+
+        var type = MenuElementTypes.Keys.First(k => string.Equals(k, request.MenuElementType ?? "MenuItem", StringComparison.OrdinalIgnoreCase));
+        var targetName = string.IsNullOrWhiteSpace(request.MenuTarget) ? request.Member : request.MenuTarget!.Trim();
+        var element = new XElement(ns + "AxMenuElement",
+            new XAttribute(xsi + "type", MenuElementTypes[type]),
+            new XElement(ns + "Name", request.Member));
+        switch (type)
+        {
+            case "SubMenu":
+                if (!string.IsNullOrWhiteSpace(request.Label)) element.Add(new XElement(ns + "Label", request.Label));
+                element.Add(new XElement(ns + "Elements"));
+                break;
+            case "MenuItem":
+                element.Add(new XElement(ns + "MenuItemName", targetName));
+                // Display is the contract default and the platform omits it; Action/Output are written.
+                if (request.MenuItemType is not null && !string.Equals(request.MenuItemType, "Display", StringComparison.OrdinalIgnoreCase))
+                    element.Add(new XElement(ns + "MenuItemType",
+                        NavigationScaffolder.MenuItemTypes.First(t => string.Equals(t, request.MenuItemType, StringComparison.OrdinalIgnoreCase))));
+                break;
+            case "Tile":
+                element.Add(new XElement(ns + "Tile", targetName));
+                break;
+            case "MenuReference":
+                element.Add(new XElement(ns + "MenuName", targetName));
+                break;
+        }
+
+        if (root.Attributes().All(a => a.Value != xsi.NamespaceName))
+            root.SetAttributeValue(XNamespace.Xmlns + "i", xsi.NamespaceName);
+        if (after is not null) after.AddAfterSelf(element);
+        else container.Add(element);
+
+        return (new
+        {
+            element = request.Member,
+            type,
+            target = type == "SubMenu" ? null : targetName,
+            parent = parentName,
+            after = after is null ? null : LocalValue(after, "Name"),
+        }, null);
+    }
+
+    private static XElement AddChild(XElement parent, XName name)
+    {
+        var child = new XElement(name);
+        parent.Add(child);
+        return child;
+    }
+
     /// <summary>
     /// The contracts a root element's members may come from: its own, or, for an abstract root
     /// that pins no <c>i:type</c>, also every concrete type derived from it. Null when unknown.
@@ -2918,6 +3077,7 @@ public static partial class ObjectModifyEngine
         Operation.SetFieldProperty => $"modify field-property {request.ObjectName} {request.Member} {request.Property}",
         Operation.AddDataSource => $"modify add-data-source {request.ObjectName} {request.Member}",
         Operation.SetControlProperty => $"modify control-property {request.ObjectName} {request.Member} {request.Property}",
+        Operation.AddMenuElement => $"modify add-menu-element {request.ObjectName} {request.Member}",
         _ => $"modify {kind} {request.ObjectName}",
     };
 
@@ -2936,10 +3096,35 @@ public static partial class ObjectModifyEngine
                 "enum" => repo.GetEnum(name)?.Enum.Model,
                 "form" => repo.GetForm(name)?.Form.Model,
                 "dataentityview" => DataEntityModel(repo, name),
+                "menu" => MenuModel(name),
                 _ => null,
             };
         }
         catch { return null; }
+    }
+
+    /// <summary>
+    /// The model whose folder holds <c>AxMenu\&lt;name&gt;.xml</c>. Menus are not in the index, so
+    /// the model roots are searched, custom-model roots first. Null when no model has the menu.
+    /// </summary>
+    private static string? MenuModel(string name)
+    {
+        foreach (var root in D365FoSettings.FromEnvironment().ModelRoots)
+        {
+            if (!Directory.Exists(root)) continue;
+            foreach (var package in Directory.EnumerateDirectories(root))
+            {
+                IEnumerable<string> models;
+                try { models = Directory.EnumerateDirectories(package); }
+                catch { continue; }
+                foreach (var model in models)
+                {
+                    if (File.Exists(Path.Combine(model, "AxMenu", name + ".xml")))
+                        return Path.GetFileName(model);
+                }
+            }
+        }
+        return null;
     }
 
     private static string? LocalValue(XElement parent, string localName)

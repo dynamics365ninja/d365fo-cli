@@ -1407,6 +1407,127 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Null(capture.WriteVerb);
     }
 
+
+    // ---- add-menu-element -----------------------------------------------------------
+
+    private const string MenuXml =
+        "<AxMenu xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ConMenu</Name><Label>@Con:Menu</Label><Elements>" +
+        "<AxMenuElement i:type=\"AxMenuElementSubMenu\"><Name>Imports</Name><Elements>" +
+        "<AxMenuElement i:type=\"AxMenuElementMenuItem\"><Name>ConImportA</Name><MenuItemName>ConImportA</MenuItemName></AxMenuElement>" +
+        "<AxMenuElement i:type=\"AxMenuElementMenuItem\"><Name>ConImportB</Name><MenuItemName>ConImportB</MenuItemName></AxMenuElement>" +
+        "</Elements></AxMenuElement>" +
+        "<AxMenuElement i:type=\"AxMenuElementSubMenu\"><Name>Setup</Name><Elements /></AxMenuElement>" +
+        "</Elements></AxMenu>";
+
+    private (ToolResult<object> Result, BridgeCapture Capture) AddMenuElement(
+        string name, Func<ObjectModifyEngine.ModifyRequest, ObjectModifyEngine.ModifyRequest>? with = null, string model = "FleetCustom")
+    {
+        var capture = new BridgeCapture(MenuXml);
+        using var harness = FakeBridge.Create(capture.Respond);
+        var request = new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddMenuElement,
+            Kind = "menu",
+            ObjectName = "ConMenu",
+            Member = name,
+            Model = model,
+        };
+        return (ObjectModifyEngine.ModifyCore(with?.Invoke(request) ?? request, _repo, harness.Client, _journalDb), capture);
+    }
+
+    private static XElement WrittenMenuContainer(BridgeCapture capture, string? submenu)
+    {
+        var root = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!;
+        return submenu is null
+            ? root.Element("Elements")!
+            : root.Descendants("AxMenuElement").Single(e => e.Element("Name")?.Value == submenu).Element("Elements")!;
+    }
+
+    [Fact]
+    public void Add_menu_element_puts_an_action_item_in_a_submenu_after_a_sibling()
+    {
+        var (result, capture) = AddMenuElement("ConImportNew", r => r with
+        {
+            Parent = "imports", After = "ConImportA", MenuItemType = "action",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var items = WrittenMenuContainer(capture, "Imports").Elements().ToList();
+        Assert.Equal(new[] { "ConImportA", "ConImportNew", "ConImportB" }, items.Select(e => e.Element("Name")!.Value).ToArray());
+        var added = items[1];
+        Assert.Equal("AxMenuElementMenuItem", (string?)added.Attribute(Xsi + "type"));
+        Assert.Equal("ConImportNew", added.Element("MenuItemName")!.Value);
+        Assert.Equal("Action", added.Element("MenuItemType")!.Value);
+    }
+
+    [Fact]
+    public void Add_menu_element_adds_a_labelled_submenu_at_the_end_of_the_menu()
+    {
+        var (result, capture) = AddMenuElement("Exports", r => r with { MenuElementType = "submenu", Label = "@Con:Exports" });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var added = WrittenMenuContainer(capture, null).Elements().Last();
+        Assert.Equal("AxMenuElementSubMenu", (string?)added.Attribute(Xsi + "type"));
+        Assert.Equal("@Con:Exports", added.Element("Label")!.Value);
+        Assert.NotNull(added.Element("Elements"));
+    }
+
+    [Theory]
+    [InlineData("Tile", "Tile")]
+    [InlineData("MenuReference", "MenuName")]
+    public void Add_menu_element_writes_tiles_and_menu_references_with_their_target(string type, string element)
+    {
+        var (result, capture) = AddMenuElement("Dashboard", r => r with { MenuElementType = type, MenuTarget = "ConTarget", Parent = "Setup" });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var added = WrittenMenuContainer(capture, "Setup").Elements().Single();
+        Assert.Equal("ConTarget", added.Element(element)!.Value);
+        Assert.Equal("Dashboard", added.Element("Name")!.Value);
+    }
+
+    [Theory]
+    [InlineData("ConImportA", "Imports", null, null)]        // name taken in that container
+    [InlineData("ConNew", "NoSuchSubmenu", null, null)]      // no such submenu
+    [InlineData("ConNew", "Imports", "NoSuchSibling", null)] // no such sibling
+    [InlineData("ConNew", null, null, "Button")]             // not an element type
+    public void Add_menu_element_refuses_what_it_cannot_place(string name, string? parent, string? after, string? type)
+    {
+        var (result, capture) = AddMenuElement(name, r => r with { Parent = parent, After = after, MenuElementType = type });
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Add_menu_element_on_a_menu_of_another_model_points_at_a_menu_extension()
+    {
+        var (result, capture) = AddMenuElement("ConNew", model: "ApplicationSuite");
+
+        Assert.False(result.Ok);
+        Assert.Contains("generate extension Menu", result.Error!.Hint);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Add_menu_element_applies_to_menus_only_and_batches_take_its_keys()
+    {
+        var capture = new BridgeCapture(CustomTableXml);
+        using var harness = FakeBridge.Create(capture.Respond);
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddMenuElement,
+            Kind = "table", ObjectName = "FmVehicle", Member = "X", Model = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteVerb);
+
+        var step = Assert.Single(BatchStepParser.Parse(
+            """[{"operation":"add-menu-element","member":"ConNew","type":"MenuItem","target":"ConMI","menuItemType":"Output","parent":"Imports","after":"ConImportA"}]""",
+            "menu", "ConMenu", null));
+        Assert.Equal(("MenuItem", "ConMI", "Output", "Imports", "ConImportA"),
+            (step.MenuElementType, step.MenuTarget, step.MenuItemType, step.Parent, step.After));
+    }
+
     // ---- properties with child elements (SubscriberAccessLevel) ------------------
 
     private ToolResult<object> SetTableProperty(BridgeCapture capture, string member, string value)
