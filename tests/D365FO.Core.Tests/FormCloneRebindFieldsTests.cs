@@ -31,6 +31,9 @@ public class FormCloneRebindFieldsTests
         				<AxFormDataSourceField>
         					<DataField>RecId</DataField>
         				</AxFormDataSourceField>
+        				<AxFormDataSourceField>
+        					<DataField>TableId</DataField>
+        				</AxFormDataSourceField>
         			</Fields>
         			<ReferencedDataSources>
         				<AxFormReferencedDataSource>
@@ -100,7 +103,8 @@ public class FormCloneRebindFieldsTests
 
         var fields = DataSource(result.Xml, "NewHeader").Element("Fields")!.Elements()
             .Select(f => f.Element("DataField")!.Value).ToArray();
-        Assert.Equal(new[] { "ImportId", "RecId" }, fields);
+        // TableId is a kernel field the table does not declare: it stays, as on every shipped datasource.
+        Assert.Equal(new[] { "ImportId", "RecId", "TableId" }, fields);
         Assert.Equal(new[] { "NewHeader.OldOnly" }, result.DroppedFields);
         Assert.Contains(result.Warnings, w => w.Contains("Removed 1 datasource field"));
         Assert.DoesNotContain(result.Warnings, w => w.Contains("were not checked"));
@@ -134,7 +138,7 @@ public class FormCloneRebindFieldsTests
     {
         var result = FormCloner.Clone(Source, "NewImportForm", new Dictionary<string, string> { ["OldHeader"] = "Unknown" }, Fields);
 
-        Assert.Equal(3, DataSource(result.Xml, "Unknown").Element("Fields")!.Elements().Count());
+        Assert.Equal(4, DataSource(result.Xml, "Unknown").Element("Fields")!.Elements().Count());
         Assert.Empty(result.DroppedFields!);
         Assert.Contains(result.Warnings, w => w.Contains("'Unknown' is not in the index"));
     }
@@ -144,7 +148,7 @@ public class FormCloneRebindFieldsTests
     {
         var result = FormCloner.Clone(Source, "NewImportForm", Rebind);
 
-        Assert.Equal(3, DataSource(result.Xml, "NewHeader").Element("Fields")!.Elements().Count());
+        Assert.Equal(4, DataSource(result.Xml, "NewHeader").Element("Fields")!.Elements().Count());
         Assert.Contains(result.Warnings, w => w.Contains("were not checked"));
     }
 

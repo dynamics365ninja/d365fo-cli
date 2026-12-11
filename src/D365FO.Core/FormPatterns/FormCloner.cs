@@ -230,7 +230,7 @@ public static class FormCloner
                 field =>
                 {
                     var dataField = Regex.Match(field.Groups["body"].Value, @"<DataField>(?<f>[^<]+)</DataField>").Groups["f"].Value.Trim();
-                    if (dataField.Length == 0 || fields.Contains(dataField)) return field.Value;
+                    if (dataField.Length == 0 || HasField(fields, dataField)) return field.Value;
                     dropped.Add($"{name}.{dataField}");
                     return string.Empty;
                 },
@@ -265,7 +265,7 @@ public static class FormCloner
             var source = control.AncestorsAndSelf().Where(e => e.Name.LocalName == "AxFormControl")
                 .Select(e => e.Elements().FirstOrDefault(c => c.Name.LocalName == "DataSource")?.Value.Trim())
                 .FirstOrDefault(s => !string.IsNullOrEmpty(s)) ?? designSource;
-            if (source is null || !checkedSources.TryGetValue(source, out var bound) || bound.Fields.Contains(dataField)) continue;
+            if (source is null || !checkedSources.TryGetValue(source, out var bound) || HasField(bound.Fields, dataField)) continue;
             var controlName = control.Elements().FirstOrDefault(e => e.Name.LocalName == "Name")?.Value.Trim() ?? "?";
             stale.Add($"{controlName} ({source}.{dataField})");
         }
@@ -277,6 +277,19 @@ public static class FormCloner
                          "(`d365fo modify control-property <FORM> <CONTROL> DataField --value <FIELD>`).");
         }
     }
+
+    /// <summary>
+    /// Fields the kernel puts on every table, which no table declares. Visual Studio lists them
+    /// on a datasource too: <c>TableId</c> and <c>RecId</c> are on every shipped datasource.
+    /// </summary>
+    private static readonly HashSet<string> KernelFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "TableId", "RecId", "RecVersion", "DataAreaId", "Partition", "createdBy", "createdDateTime",
+        "modifiedBy", "modifiedDateTime", "createdTransactionId", "modifiedTransactionId",
+    };
+
+    private static bool HasField(IReadOnlySet<string> fields, string field)
+        => fields.Contains(field) || KernelFields.Contains(field);
 
     /// <summary>The <c>AxFormDesign</c> members that come before <c>Caption</c> in contract order.</summary>
     private static readonly HashSet<string> BeforeCaption = new(StringComparer.Ordinal)
