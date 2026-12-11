@@ -142,7 +142,9 @@ Commands:
 | `missing-delete-action` | Table relations without `DeleteAction` or `OnDelete` configured (`BPCheckMissingDeleteActions`) | warning |
 | `no-alternate-key` | Tables with unique indexes but no `AlternateKey = Yes` index (`BPCheckAlternateKeyAbsent`) | warning |
 | `interface-method-no-body` | Interface method declared with `;` instead of an empty `{ }` body. Read from the model's `AxClass` files, not the index | error |
+| `table-no-declaration` | `AxTable`, not a staging table, without a `<Declaration>` (TBL001). Read from the model's `AxTable` files | warning |
 | `entity-no-declaration` | `AxDataEntityView` without a `<Declaration>`: builds and reads, never writes a row (ENT001). Read from the model's `AxDataEntityView` files | error |
+| `entity-no-query-declaration` | `AxDataEntityView` whose `ViewMetadata` has no `classDeclaration` (ENT003). Read from the files | warning |
 | `entity-relation-not-written` | Joined data source with `UseRelations=Yes` and no `<Relations>` on a writable entity: the generated persister never saves it (ENT002). Read from the files | warning |
 | `staging-index-shape` | DMF staging table with no index that starts with `DefinitionGroup, ExecutionId`. Entity read from the files, staging indexes from the index. A staging table the index lacks is named in `warnings` | warning |
 

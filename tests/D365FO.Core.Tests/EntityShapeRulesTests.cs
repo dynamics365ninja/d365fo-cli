@@ -66,6 +66,31 @@ public sealed class EntityShapeRulesTests : IDisposable
 
         Assert.DoesNotContain(Validate(xml), v => v.Rule.StartsWith("ENT"));
         Assert.Contains("public class FleetVehicleEntity extends common", xml);
+        // ENT003: the embedded query carries its own declaration, as Visual Studio writes it.
+        Assert.Contains("public class Metadata extends QueryRun", xml);
+    }
+
+    // ── ENT003 ───────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void An_entity_query_without_a_class_declaration_is_a_warning_with_the_fix()
+    {
+        var violation = Assert.Single(Validate(Entity("FleetVehicleEntity", queryDeclaration: false)), v => v.Rule == "ENT003");
+
+        Assert.Equal("warning", violation.Severity);
+        Assert.Contains("extends QueryRun", violation.Fix);
+        Assert.Contains("modify declaration entity FleetVehicleEntity", violation.Fix);
+    }
+
+    [Theory]
+    [InlineData("<SourceCode><Methods /></SourceCode>")]
+    [InlineData("<SourceCode><Methods><Method><Name>classDeclaration</Name><Source><![CDATA[ ]]></Source></Method></Methods></SourceCode>")]
+    public void An_empty_query_source_code_counts_as_missing(string sourceCode)
+    {
+        var xml = Entity("FleetVehicleEntity", queryDeclaration: false)
+            .Replace("<ViewMetadata><Name>Metadata</Name>", "<ViewMetadata><Name>Metadata</Name>" + sourceCode);
+
+        Assert.Contains(Validate(xml), v => v.Rule == "ENT003");
     }
 
     // ── ENT002 ───────────────────────────────────────────────────────────────
@@ -119,7 +144,7 @@ public sealed class EntityShapeRulesTests : IDisposable
     {
         Write("FleetVehicleEntity", Entity("FleetVehicleEntity", declaration: null, child: Child(), staging: "FleetVehicleStaging"));
         Write("FleetDriverEntity", Entity("FleetDriverEntity", staging: "FleetDriverStaging"));
-        Write("FleetTripEntity", Entity("FleetTripEntity", staging: "FleetTripStaging"));
+        Write("FleetTripEntity", Entity("FleetTripEntity", staging: "FleetTripStaging", queryDeclaration: false));
         var repo = Seed(
             Staging("FleetVehicleStaging", "ExecutionId"),                                // the trap: one row per execution
             Staging("FleetDriverStaging", "DefinitionGroup,ExecutionId,DriverId"));       // the shape DMF needs
@@ -128,6 +153,7 @@ public sealed class EntityShapeRulesTests : IDisposable
         var result = AotFileLint.DataEntities([("Fleet", _model)], repo.GetIndexFieldLists);
 
         Assert.Equal("FleetVehicleEntity", Assert.Single(result.Hits[AotFileLint.EntityNoDeclaration]).TargetName);
+        Assert.Equal("FleetTripEntity", Assert.Single(result.Hits[AotFileLint.EntityNoQueryDeclaration]).TargetName);
         Assert.Equal("FleetVehicleEntity", Assert.Single(result.Hits[AotFileLint.EntityRelationNotWritten]).TargetName);
         var staging = Assert.Single(result.Hits[AotFileLint.StagingIndexShape]);
         Assert.Equal("FleetVehicleEntity", staging.TargetName);
@@ -201,7 +227,7 @@ public sealed class EntityShapeRulesTests : IDisposable
 
     private static string Entity(string name, string? declaration = "public class {0} extends common\n{\n}", string child = "",
         bool entityReadOnly = false, bool childFieldsReadOnly = false, string? staging = null, bool dataManagementEnabled = true,
-        string? extraFieldDataSource = null)
+        string? extraFieldDataSource = null, bool queryDeclaration = true)
     {
         var decl = declaration is null ? "" : $"<Declaration><![CDATA[{declaration.Replace("{0}", name)}]]></Declaration>";
         var childEdit = childFieldsReadOnly ? "<AllowEdit>No</AllowEdit><AllowEditOnCreate>No</AllowEditOnCreate>" : "";
@@ -221,7 +247,11 @@ public sealed class EntityShapeRulesTests : IDisposable
             + "<DataField>Name</DataField><DataSource>FleetVehicleModel</DataSource></AxDataEntityViewField>"
             + extra
             + "</Fields>"
-            + "<ViewMetadata><Name>Metadata</Name><DataSources><AxQuerySimpleRootDataSource><Name>FleetVehicle</Name>"
+            + "<ViewMetadata><Name>Metadata</Name>"
+            + (queryDeclaration
+                ? "<SourceCode><Methods><Method><Name>classDeclaration</Name><Source><![CDATA[\n[Query]\npublic class Metadata extends QueryRun\n{\n}\n]]></Source></Method></Methods></SourceCode>"
+                : "")
+            + "<DataSources><AxQuerySimpleRootDataSource><Name>FleetVehicle</Name>"
             + $"<DynamicFields>Yes</DynamicFields><Table>FleetVehicle</Table><DataSources>{child}</DataSources>"
             + "<DerivedDataSources /><Fields /><Ranges /><GroupBy /><Having /><OrderBy /></AxQuerySimpleRootDataSource>"
             + "</DataSources></ViewMetadata></AxDataEntityView>";

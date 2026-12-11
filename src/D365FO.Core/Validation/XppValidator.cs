@@ -174,7 +174,7 @@ public static class XppValidator
     /// <summary>
     /// The family-agnostic half of the XML rules: the root's own shape (XML009–XML013),
     /// everything inside it (XML007–XML008, XML015), the AxClass method name/source check (XML014) and the
-    /// data entity declaration check (ENT001). The first two are driven by the contract catalog and the
+    /// data entity and table declaration checks (ENT001, ENT003, TBL001). The first two are driven by the contract catalog and the
     /// object-type registry, so they apply to every AOT family rather than the AxTable-only set
     /// XML001–XML005 covers (issue #163).
     /// </summary>
@@ -184,6 +184,7 @@ public static class XppValidator
         ContractShapeRules.Check(code, violations);
         AotMethodSourceRules.Check(code, violations);
         EntityShapeRules.Check(code, violations);
+        TableShapeRules.Check(code, violations);
     }
 
     public static string NormalizeCodeType(string? codeType) => codeType?.ToLowerInvariant() switch

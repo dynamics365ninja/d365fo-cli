@@ -84,6 +84,25 @@ was ported from.
   `--model` does not open a way round: when the index knows the object's own model, that model
   must be custom too, for `modify method` and `modify add-method` alike.
 
+### Fixed — the declarations Visual Studio writes on tables and data entities
+
+0.5.0 gave generated tables and entities their class declaration (#329, #331). Three parts were
+still missing. An entity over two generated tables, with no declaration on the tables, on the
+entity or on its `ViewMetadata` query, built clean and failed every OData insert with "Write
+returned RecId 0"; no `INSERT` reached SQL.
+
+- `generate entity` writes the `classDeclaration` of the entity's `ViewMetadata` query
+  (`[Query] public class Metadata extends QueryRun { }`), as Visual Studio does. Every shipped
+  entity but one has it.
+- `validate` reports `ENT003` (warning) for an entity whose `ViewMetadata` has no
+  `classDeclaration`, and `TBL001` (warning) for a table with no declaration. `TBL001` skips
+  staging tables: 3,058 shipped staging tables have none. The lint categories
+  `entity-no-query-declaration` and `table-no-declaration` run the same checks over model folders.
+- `modify declaration entity <Entity>` sets the declaration of a data entity. An entity without
+  a declaration, or without the `classDeclaration` of its query, gets both. Every method edit of
+  an entity (`modify method`, `add-method`, `remove-method`) adds them too and warns that it did,
+  as it already did for tables.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,
