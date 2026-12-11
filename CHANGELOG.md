@@ -242,6 +242,18 @@ not checked against the indexed values, so values added by enum extensions still
   `--rename` gives a class a new name in its `<Name>`, declaration and self-references.
   `--dry-run` shows the move and the metadata references to the object first.
 
+### Added — `modify property --clear`
+
+- There was no way to put a property back to its default. Setting it to an empty value
+  failed on Windows PowerShell 5.1, which drops an empty `--value ""` argument, so the
+  command said "--value is required". Through `cmd /c` the empty value reached the CLI,
+  but it left an empty element (`<ClusteredIndex></ClusteredIndex>`) instead of removing it.
+  `modify property <KIND> <OBJECT> <PROPERTY> --clear` now removes the element, and a parent
+  it leaves empty (`SubscriberAccessLevel`). A property that is not set is reported unchanged,
+  and a property with child elements or items is refused, as is `--clear` on an object of a
+  model that is not custom (an extension cannot put a base property back). The MCP `modify_object` tool
+  (`action=property`) and `modify batch` steps take `clear: true`.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,

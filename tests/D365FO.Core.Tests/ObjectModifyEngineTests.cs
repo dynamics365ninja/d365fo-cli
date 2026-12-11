@@ -1700,6 +1700,160 @@ public sealed class ObjectModifyEngineTests : IDisposable
             (step.MenuElementType, step.MenuTarget, step.MenuItemType, step.Parent, step.After));
     }
 
+    // ---- modify property --clear ---------------------------------------------------
+
+    private ToolResult<object> ClearTableProperty(BridgeCapture capture, string member, string? value = null)
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetProperty,
+            Kind = "table",
+            ObjectName = "FmVehicle",
+            Member = member,
+            Value = value,
+            Clear = true,
+            Model = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    [Theory]
+    [InlineData("<ClusteredIndex>VinIdx</ClusteredIndex>", "VinIdx")]
+    // The old workaround, --value "" through cmd /c, left an empty element behind.
+    [InlineData("<ClusteredIndex></ClusteredIndex>", "")]
+    public void Clear_removes_the_property_element_so_it_is_back_at_its_default(string element, string oldValue)
+    {
+        var capture = new BridgeCapture(
+            $"<AxTable><Name>FmVehicle</Name><Label>@SYS1</Label>{element}<TableGroup>Main</TableGroup></AxTable>");
+
+        var result = ClearTableProperty(capture, "clusteredindex");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Contains($"oldValue = {oldValue},", result.Data!.ToString());
+        Assert.Contains("cleared = True", result.Data!.ToString());
+        var written = XDocument.Parse((string)capture.WriteArgs!["xml"]!);
+        Assert.Equal(new[] { "Name", "Label", "TableGroup" },
+            written.Root!.Elements().Select(e => e.Name.LocalName).ToArray());
+    }
+
+    [Fact]
+    public void Clear_of_a_property_that_is_not_set_changes_nothing()
+    {
+        var capture = new BridgeCapture("<AxTable><Name>FmVehicle</Name><TableGroup>Main</TableGroup></AxTable>");
+
+        var result = ClearTableProperty(capture, "ClusteredIndex");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Contains("cleared = False", result.Data!.ToString());
+        if (capture.WriteArgs is not null)
+            Assert.Null(XDocument.Parse((string)capture.WriteArgs["xml"]!).Root!.Element("ClusteredIndex"));
+    }
+
+    [Fact]
+    public void Clear_of_the_last_child_also_removes_the_parent_it_leaves_empty()
+    {
+        var capture = new BridgeCapture(
+            "<AxTable><Name>FmVehicle</Name><SubscriberAccessLevel><Read>Allow</Read></SubscriberAccessLevel></AxTable>");
+
+        var result = ClearTableProperty(capture, "SubscriberAccessLevel.Read");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Null(XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("SubscriberAccessLevel"));
+    }
+
+    [Fact]
+    public void Clear_of_one_child_keeps_its_siblings()
+    {
+        var capture = new BridgeCapture(
+            "<AxTable><Name>FmVehicle</Name><SubscriberAccessLevel><Create>Deny</Create><Read>Allow</Read></SubscriberAccessLevel></AxTable>");
+
+        var result = ClearTableProperty(capture, "SubscriberAccessLevel.Read");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var grant = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("SubscriberAccessLevel")!;
+        Assert.Equal(new[] { "Create" }, grant.Elements().Select(e => e.Name.LocalName).ToArray());
+    }
+
+    [Fact]
+    public void Clear_under_a_parent_that_is_not_there_does_not_create_it()
+    {
+        var capture = new BridgeCapture("<AxTable><Name>FmVehicle</Name></AxTable>");
+
+        var result = ClearTableProperty(capture, "SubscriberAccessLevel.Read");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Contains("property = SubscriberAccessLevel.Read", result.Data!.ToString());
+        if (capture.WriteArgs is not null)
+            Assert.Null(XDocument.Parse((string)capture.WriteArgs["xml"]!).Root!.Element("SubscriberAccessLevel"));
+    }
+
+    [Theory]
+    [InlineData("SubscriberAccessLevel", "SubscriberAccessLevel.<CHILD> --clear")]
+    [InlineData("Fields", "remove-field")]
+    public void Clear_of_a_property_that_holds_child_elements_is_refused_before_any_write(string member, string hint)
+    {
+        var capture = new BridgeCapture(
+            "<AxTable><Name>FmVehicle</Name><SubscriberAccessLevel><Read>Allow</Read></SubscriberAccessLevel>" +
+            "<Fields><AxTableField><Name>VIN</Name></AxTableField></Fields></AxTable>");
+
+        var result = ClearTableProperty(capture, member);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Contains(hint, result.Error.Hint);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Clear_with_a_value_is_refused_and_a_missing_value_points_at_clear()
+    {
+        var both = new BridgeCapture("<AxTable><Name>FmVehicle</Name></AxTable>");
+        var result = ClearTableProperty(both, "ClusteredIndex", value: "VinIdx");
+        Assert.False(result.Ok);
+        Assert.Contains("not both", result.Error!.Message);
+        Assert.Null(both.WriteVerb);
+
+        var neither = new BridgeCapture("<AxTable><Name>FmVehicle</Name></AxTable>");
+        using var harness = FakeBridge.Create(neither.Respond);
+        var missing = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetProperty,
+            Kind = "table", ObjectName = "FmVehicle", Member = "ClusteredIndex", Model = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+        Assert.False(missing.Ok);
+        Assert.Contains("--clear", missing.Error!.Hint);
+    }
+
+    [Fact]
+    public void Clear_on_an_object_changed_through_an_extension_is_refused_before_any_write()
+    {
+        // CustTable is ApplicationSuite's, so the change would go to an extension, where removing
+        // an element reports "not set" while the table keeps its value.
+        var capture = new BridgeCapture("<AxTableExtension><Name>CustTable.Extension</Name></AxTableExtension>");
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetProperty,
+            Kind = "table", ObjectName = "CustTable", Member = "ClusteredIndex", Clear = true,
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Contains("--clear removes a property of the object itself", result.Error.Message);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void A_batch_step_takes_clear()
+    {
+        var step = Assert.Single(BatchStepParser.Parse(
+            """[{"operation":"property","member":"ClusteredIndex","clear":true}]""", "table", "FmVehicle", null));
+
+        Assert.True(step.Clear);
+        Assert.Null(step.Value);
+    }
+
     // ---- properties with child elements (SubscriberAccessLevel) ------------------
 
     private ToolResult<object> SetTableProperty(BridgeCapture capture, string member, string value)
