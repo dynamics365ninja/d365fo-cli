@@ -4,6 +4,7 @@ namespace D365FO.Cli;
 /// Accepts the argument shapes callers reach for first, before Spectre parses them:
 /// <c>search &lt;QUERY&gt;</c> runs <c>search any &lt;QUERY&gt;</c>,
 /// <c>security &lt;NAME&gt;</c> runs <c>security any &lt;NAME&gt;</c>,
+/// <c>find &lt;NAME&gt;</c> runs <c>find object &lt;NAME&gt;</c>,
 /// <c>search form|menu-item|map &lt;NAME&gt;</c> runs <c>search any &lt;NAME&gt; --kind &lt;kind&gt;</c>,
 /// and <c>get class|table|form &lt;NAME&gt; --source</c> runs <c>read class|table|form &lt;NAME&gt;</c>.
 /// </summary>
@@ -47,6 +48,12 @@ public static class ArgumentShapes
                 "service", "workflow", "any", "batch", "business-event", "security-policy",
                 "configuration-key", "tile", "workspace",
             }),
+            ["find"] = ("object", new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "object", "coc", "relations", "usages", "fields", "extensions", "handlers", "refs",
+                "form-patterns", "related", "batch-jobs", "where-used", "menu-items",
+                "event-handlers", "references", "tables-by-field",
+            }),
             ["security"] = ("any", new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "role", "duty", "privilege", "coverage", "any",
@@ -88,6 +95,12 @@ public static class ArgumentShapes
         var next = args[1];
         if (next.StartsWith('-')) return args;           // options, --help: Spectre's call
         if (branch.SubCommands.Contains(next)) return args;
+        // `find` takes exactly one name. A second positional means a mistyped sub-command
+        // (`find field DealId`), whose hint names the right one; rewritten, it would fail on the
+        // stray positional instead.
+        if (string.Equals(args[0], "find", StringComparison.OrdinalIgnoreCase)
+            && args.Length > 2 && !args[2].StartsWith('-'))
+            return args;
 
         return [args[0], branch.Default, .. args[1..]];
     }
