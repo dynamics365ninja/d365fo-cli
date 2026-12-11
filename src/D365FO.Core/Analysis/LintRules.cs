@@ -17,17 +17,17 @@ public static class LintRules
         "nested-select", "insert-in-loop", "tts-try-catch", "empty-table-method",
         "batch-no-cango", "force-literals", "public-instance-field",
         "cache-lookup-mismatch", "missing-delete-action", "no-alternate-key",
-        "interface-method-no-body",
-        AotFileLint.EntityNoDeclaration, AotFileLint.EntityRelationNotWritten, AotFileLint.StagingIndexShape,
-        AotFileLint.EntityActionNotGranted,
+        "interface-method-no-body", AotFileLint.TableNoDeclaration,
+        AotFileLint.EntityNoDeclaration, AotFileLint.EntityNoQueryDeclaration, AotFileLint.EntityRelationNotWritten,
+        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted,
     ];
 
     /// <summary>The categories that read the AOT files of the models rather than the index.</summary>
     private static readonly HashSet<string> FileBased =
     [
-        "interface-method-no-body",
-        AotFileLint.EntityNoDeclaration, AotFileLint.EntityRelationNotWritten, AotFileLint.StagingIndexShape,
-        AotFileLint.EntityActionNotGranted,
+        "interface-method-no-body", AotFileLint.TableNoDeclaration,
+        AotFileLint.EntityNoDeclaration, AotFileLint.EntityNoQueryDeclaration, AotFileLint.EntityRelationNotWritten,
+        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted,
     ];
 
     /// <summary>
@@ -112,7 +112,8 @@ public static class LintRules
                 "missing-delete-action"    => repo.FindMissingDeleteActions(onlyCustom),
                 "no-alternate-key"         => repo.FindTablesWithoutAlternateKey(onlyCustom),
                 "interface-method-no-body" => AotFileLint.InterfaceMethodsWithoutBody(ModelDirs()),
-                AotFileLint.EntityNoDeclaration or AotFileLint.EntityRelationNotWritten or AotFileLint.StagingIndexShape
+                AotFileLint.TableNoDeclaration => AotFileLint.TablesWithoutDeclaration(ModelDirs()),
+                AotFileLint.EntityNoDeclaration or AotFileLint.EntityNoQueryDeclaration or AotFileLint.EntityRelationNotWritten or AotFileLint.StagingIndexShape
                     or AotFileLint.EntityActionNotGranted
                     => Entities(cat),
                 _ => throw new ArgumentException($"Unknown lint category '{cat}'.", nameof(categories)),

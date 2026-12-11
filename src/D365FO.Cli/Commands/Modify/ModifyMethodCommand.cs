@@ -179,7 +179,7 @@ public sealed class ModifyAddMethodCommand : Command<ModifyAddMethodCommand.Sett
 }
 
 /// <summary>
-/// Replace the declaration of a class, table or form — doc comment, attributes, header and
+/// Replace the declaration of a class, table, form or data entity — doc comment, attributes, header and
 /// member variables — through the bridge, validated like a method edit and journaled.
 /// </summary>
 public sealed class ModifyDeclarationCommand : Command<ModifyDeclarationCommand.Settings>
@@ -187,7 +187,7 @@ public sealed class ModifyDeclarationCommand : Command<ModifyDeclarationCommand.
     public sealed class Settings : D365OutputSettings
     {
         [CommandArgument(0, "<KIND>")]
-        [System.ComponentModel.Description("Object kind: class, table, or form.")]
+        [System.ComponentModel.Description("Object kind: class, table, form, or entity. An entity also gets the declaration of its ViewMetadata query when it has none.")]
         public string Kind { get; init; } = "";
 
         [CommandArgument(1, "<OBJECT>")]

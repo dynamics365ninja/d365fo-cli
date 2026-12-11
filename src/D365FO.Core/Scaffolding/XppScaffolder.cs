@@ -633,11 +633,31 @@ public static class XppScaffolder
                 // the entity loads with nothing to select from.
                 new XElement("ViewMetadata",
                     new XElement("Name", "Metadata"),
+                    // Visual Studio gives the embedded query its own declaration (ENT003).
+                    EntityQuerySourceCode(),
                     new XElement("DataSources",
                         new XElement("AxQuerySimpleRootDataSource",
                             new XElement("Name", table),
                             new XElement("DynamicFields", "Yes"),
                             new XElement("Table", table))))));
+    }
+
+    /// <summary>The declaration of an entity's embedded query, as Visual Studio writes it.</summary>
+    internal const string EntityQueryDeclaration = "\n[Query]\npublic class Metadata extends QueryRun\n{\n}\n";
+
+    /// <summary>
+    /// The <c>SourceCode</c> of an entity's <c>ViewMetadata</c>: one <c>classDeclaration</c> method
+    /// that declares the embedded query. Every shipped entity but one has it.
+    /// </summary>
+    /// <param name="ns">The namespace of the document it goes into.</param>
+    internal static XElement EntityQuerySourceCode(XNamespace? ns = null)
+    {
+        ns ??= XNamespace.None;
+        return new XElement(ns + "SourceCode",
+            new XElement(ns + "Methods",
+                new XElement(ns + "Method",
+                    new XElement(ns + "Name", "classDeclaration"),
+                    new XElement(ns + "Source", new XCData(EntityQueryDeclaration)))));
     }
 
     /// <summary>

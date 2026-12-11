@@ -10,6 +10,9 @@ public static partial class AotFileLint
     /// <summary>Lint category: an <c>AxDataEntityView</c> without a declaration (ENT001).</summary>
     public const string EntityNoDeclaration = "entity-no-declaration";
 
+    /// <summary>Lint category: an entity whose <c>ViewMetadata</c> has no <c>classDeclaration</c> (ENT003).</summary>
+    public const string EntityNoQueryDeclaration = "entity-no-query-declaration";
+
     /// <summary>Lint category: a written data source joined by a run-time relation (ENT002).</summary>
     public const string EntityRelationNotWritten = "entity-relation-not-written";
 
@@ -53,6 +56,7 @@ public static partial class AotFileLint
         Func<IEnumerable<string>, IReadOnlyDictionary<string, IReadOnlyList<string[]>>> indexFieldLists)
     {
         var noDeclaration = new List<LintHit>();
+        var noQueryDeclaration = new List<LintHit>();
         var notWritten = new List<LintHit>();
         var staged = new List<(string Entity, string Model, string Staging)>();
         var actions = new List<(string Entity, string Model, IReadOnlyList<EntityMethodGrants.ODataAction> Actions)>();
@@ -86,6 +90,9 @@ public static partial class AotFileLint
 
                 if (!EntityShapeRules.HasDeclaration(root))
                     noDeclaration.Add(new LintHit(entity, model, EntityShapeRules.MissingDeclarationFix(entity)));
+
+                if (!EntityShapeRules.HasQueryDeclaration(root))
+                    noQueryDeclaration.Add(new LintHit(entity, model, EntityShapeRules.MissingQueryDeclarationFix(entity)));
 
                 foreach (var dataSource in EntityShapeRules.WrittenDynamicRelationDataSources(root))
                     notWritten.Add(new LintHit(entity, model, EntityShapeRules.DynamicRelationFix(Value(dataSource, "Name") ?? "?")));
@@ -123,6 +130,7 @@ public static partial class AotFileLint
             new Dictionary<string, IReadOnlyList<LintHit>>
             {
                 [EntityNoDeclaration] = noDeclaration,
+                [EntityNoQueryDeclaration] = noQueryDeclaration,
                 [EntityRelationNotWritten] = notWritten,
                 [StagingIndexShape] = stagingHits,
                 [EntityActionNotGranted] = ActionsNotGranted(actions, privileges),

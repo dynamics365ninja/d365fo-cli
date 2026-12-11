@@ -150,7 +150,7 @@ public static partial class MethodModifyEngine
         // ---- 2-3. Read the live object via the bridge, then locate the target method ----
         var (xml, doc, readFailure) = ReadLive(client, kind, request.ObjectName);
         if (readFailure is not null) return readFailure;
-        var shapeRepair = RepairTableSourceCode(kind, doc!.Root!, request.ObjectName);
+        var shapeRepair = RepairSourceCode(kind, doc!.Root!, request.ObjectName);
 
         var methodsContainer = LocateMethodsContainer(doc!.Root);
         if (methodsContainer is null)
@@ -330,7 +330,7 @@ public static partial class MethodModifyEngine
         if (readFailure is not null) return readFailure;
 
         var root = doc!.Root!;
-        var shapeRepair = RepairTableSourceCode(kind, root, request.ObjectName);
+        var shapeRepair = RepairSourceCode(kind, root, request.ObjectName);
         var container = LocateMethodsContainer(root);
         var existing = container?.Elements()
             .Where(e => e.Name.LocalName == "Method")
@@ -534,18 +534,21 @@ public static partial class MethodModifyEngine
     }
 
     /// <summary>
-    /// Give a table the <c>SourceCode</c> block Visual Studio writes on every table: right after
-    /// <c>Name</c>, its class declaration first and its methods inside. A table without the
-    /// declaration compiles but its own methods misbehave at runtime (a form cannot save it), and
-    /// a <c>Methods</c> element at the root is not part of <c>AxTable</c>, so the AOT reader drops it.
-    /// Returns a warning naming what was repaired, or null when the table already had both.
+    /// Give a table or data entity the <c>SourceCode</c> block Visual Studio writes on every one:
+    /// right after <c>Name</c>, its class declaration first and its methods inside, and on an entity
+    /// also the <c>classDeclaration</c> of its <c>ViewMetadata</c> query. A table without the
+    /// declaration compiles but its own methods misbehave at runtime (a form cannot save it), an
+    /// entity without it builds and reads but never writes a row (ENT001, ENT003), and a
+    /// <c>Methods</c> element at the root is not part of <c>AxTable</c>, so the AOT reader drops it.
+    /// Returns a warning naming what was repaired, or null when nothing was missing.
     /// </summary>
-    /// <param name="kind">The object kind; only <c>table</c> is touched.</param>
+    /// <param name="kind">The object kind; only <c>table</c> and <c>dataentityview</c> are touched.</param>
     /// <param name="root">The object's root element.</param>
-    /// <param name="tableName">The table's name, for the declaration.</param>
-    internal static string? RepairTableSourceCode(string kind, XElement root, string tableName)
+    /// <param name="objectName">The object's name, for the declaration.</param>
+    internal static string? RepairSourceCode(string kind, XElement root, string objectName)
     {
-        if (kind != "table") return null;
+        var isEntity = kind is "dataentityview" or "entity";
+        if (kind != "table" && !isEntity) return null;
         var ns = root.Name.Namespace;
         var repaired = new List<string>();
         var sourceCode = root.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode");
@@ -555,19 +558,51 @@ public static partial class MethodModifyEngine
             if (root.Elements().FirstOrDefault(e => e.Name.LocalName == "Name") is { } name) name.AddAfterSelf(sourceCode);
             else root.AddFirst(sourceCode);
         }
-        if (!sourceCode.Elements().Any(e => e.Name.LocalName == "Declaration"))
+        if (sourceCode.Elements().FirstOrDefault(e => e.Name.LocalName == "Declaration") is not { } declaration
+            || string.IsNullOrWhiteSpace(declaration.Value))
         {
-            sourceCode.AddFirst(new XElement(ns + "Declaration", new XCData($"public class {tableName} extends common\n{{\n}}\n")));
-            repaired.Add($"added its class declaration `public class {tableName} extends common`");
+            sourceCode.Elements().Where(e => e.Name.LocalName == "Declaration").Remove();
+            sourceCode.AddFirst(new XElement(ns + "Declaration", new XCData($"public class {objectName} extends common\n{{\n}}\n")));
+            repaired.Add($"added its class declaration `public class {objectName} extends common`");
         }
+        if (!sourceCode.Elements().Any(e => e.Name.LocalName == "Methods"))
+            sourceCode.Add(new XElement(ns + "Methods"));
         if (root.Elements().FirstOrDefault(e => e.Name.LocalName == "Methods") is { } stray)
         {
             stray.Remove();
-            if (sourceCode.Elements().FirstOrDefault(e => e.Name.LocalName == "Methods") is { } inner) inner.Add(stray.Elements());
-            else sourceCode.Add(stray);
+            sourceCode.Elements().First(e => e.Name.LocalName == "Methods").Add(stray.Elements());
             repaired.Add("moved its methods into <SourceCode>, where Visual Studio reads them");
         }
-        return repaired.Count == 0 ? null : $"Table '{tableName}' was not in Visual Studio's shape; " + string.Join(" and ", repaired) + ".";
+        if (isEntity && RepairEntityQueryDeclaration(root)) repaired.Add("added the classDeclaration of its ViewMetadata query");
+        var what = isEntity ? "Data entity" : "Table";
+        return repaired.Count == 0 ? null : $"{what} '{objectName}' was not in Visual Studio's shape; " + string.Join(" and ", repaired) + ".";
+    }
+
+    /// <summary>
+    /// Give an entity's <c>ViewMetadata</c> its <c>classDeclaration</c> method when it has none.
+    /// Returns true when it added one.
+    /// </summary>
+    private static bool RepairEntityQueryDeclaration(XElement root)
+    {
+        if (EntityShapeRules.HasQueryDeclaration(root)) return false;
+        var ns = root.Name.Namespace;
+        var viewMetadata = root.Elements().First(e => e.Name.LocalName == "ViewMetadata");
+        var sourceCode = viewMetadata.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode");
+        if (sourceCode is null)
+        {
+            sourceCode = new XElement(ns + "SourceCode");
+            if (viewMetadata.Elements().FirstOrDefault(e => e.Name.LocalName == "Name") is { } name) name.AddAfterSelf(sourceCode);
+            else viewMetadata.AddFirst(sourceCode);
+        }
+        var methods = sourceCode.Elements().FirstOrDefault(e => e.Name.LocalName == "Methods");
+        if (methods is null) sourceCode.Add(methods = new XElement(ns + "Methods"));
+        methods.Elements()
+            .Where(m => m.Name.LocalName == "Method"
+                        && string.Equals(m.Elements().FirstOrDefault(e => e.Name.LocalName == "Name")?.Value.Trim(), "classDeclaration", StringComparison.OrdinalIgnoreCase))
+            .Remove();
+        methods.AddFirst(Scaffolding.XppScaffolder.EntityQuerySourceCode(ns)
+            .Elements().First().Elements().First());
+        return true;
     }
 
     /// <summary>Write the edited object back through the bridge's <c>updateObject</c>; null on success.</summary>
