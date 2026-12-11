@@ -50,6 +50,16 @@ was ported from.
   field was a `String` control. It now uses the same mapping as the CLI
   (`FieldControlTypes.Resolver`).
 
+### Added — `modify add-menu-element`
+
+- `generate menu` creates a new menu, and `generate extension Menu` adds to another model's
+  menu, but nothing added a submenu or menu item to an existing menu of a custom model, so
+  that needed a hand-edit of the XML. `modify add-menu-element <MENU> <NAME>` adds a
+  submenu, menu item, tile or menu reference, inside a submenu (`--parent`) and after a
+  sibling (`--after`) when asked. It writes the element as `generate menu` does, and is
+  journaled like the other `modify` operations. The MCP `modify_object` tool
+  (`action=add-menu-element`) and `modify batch` steps take it too.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,
