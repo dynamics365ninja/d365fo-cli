@@ -316,6 +316,7 @@ public static class CliApp
                 b.AddCommand<ModifyRemoveFieldGroupCommand>("remove-field-group").WithDescription("Remove a field group from a live table.");
                 b.AddCommand<ModifyRemoveDeleteActionCommand>("remove-delete-action").WithDescription("Remove a delete action, named by its related table.");
                 b.AddCommand<ModifyRemoveEnumValueCommand>("remove-enum-value").WithDescription("Remove a value from a live base enum.");
+                b.AddCommand<ModifyMoveControlCommand>("move-control").WithDescription("Move a control of a live form after or before a sibling, or into another container.");
                 b.AddCommand<ModifyRemoveControlCommand>("remove-control").WithDescription("Remove a control, and everything nested under it, from a live form.");
                 b.AddCommand<ModifyAddQueryRangeCommand>("add-query-range").WithDescription("Add a range to an AOT query's datasource.");
                 b.AddCommand<ModifyRemoveQueryRangeCommand>("remove-query-range").WithDescription("Remove a range from an AOT query's datasource.");
