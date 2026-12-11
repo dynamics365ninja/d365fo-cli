@@ -79,6 +79,30 @@ public sealed class ModifyAddRelationCommand : Command<ModifyAddRelationCommand.
         [CommandOption("--related-field <FIELD>")]
         [System.ComponentModel.Description("Field on the related table. Defaults to the same name as <FIELD>.")]
         public string? RelatedField { get; init; }
+
+        [CommandOption("--fixed <FIELD=VALUE>")]
+        [System.ComponentModel.Description("Repeatable. A fixed-value constraint on a field of this table: --fixed CustVend=CustVend_RU::Cust. The value is an integer or <Enum>::<Value>.")]
+        public string[]? Fixed { get; init; }
+
+        [CommandOption("--related-fixed <FIELD=VALUE>")]
+        [System.ComponentModel.Description("Repeatable. A fixed-value constraint on a field of the related table: --related-fixed ModuleType=MarkupModuleType::Vend.")]
+        public string[]? RelatedFixed { get; init; }
+
+        [CommandOption("--cardinality <CARDINALITY>")]
+        [System.ComponentModel.Description("Cardinality of this table: ZeroMore (default), ZeroOne, OneMore, ExactlyOne.")]
+        public string? Cardinality { get; init; }
+
+        [CommandOption("--related-cardinality <CARDINALITY>")]
+        [System.ComponentModel.Description("RelatedTableCardinality: ZeroOne or ExactlyOne. Default: ZeroOne for an optional field, ExactlyOne for a mandatory one.")]
+        public string? RelatedCardinality { get; init; }
+
+        [CommandOption("--relationship-type <TYPE>")]
+        [System.ComponentModel.Description("RelationshipType: Association (default), Composition, Link, Specialization, Aggregation.")]
+        public string? RelationshipType { get; init; }
+
+        [CommandOption("--no-validate")]
+        [System.ComponentModel.Description("Write Validate=No: the relation gives a lookup, but does not reject a value that has no related record.")]
+        public bool NoValidate { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings) =>
@@ -90,6 +114,12 @@ public sealed class ModifyAddRelationCommand : Command<ModifyAddRelationCommand.
             Member = settings.Field,
             RelatedTable = settings.RelatedTable,
             RelatedField = settings.RelatedField,
+            FixedConstraints = settings.Fixed,
+            RelatedFixedConstraints = settings.RelatedFixed,
+            Cardinality = settings.Cardinality,
+            RelatedCardinality = settings.RelatedCardinality,
+            RelationshipType = settings.RelationshipType,
+            NoValidate = settings.NoValidate,
             Model = settings.Model,
             ExtensionSuffix = settings.ResolvedExtensionSuffix,
             ExtensionModel = settings.ExtensionModel,

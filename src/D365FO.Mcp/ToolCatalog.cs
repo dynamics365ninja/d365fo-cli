@@ -855,7 +855,11 @@ public static class ToolCatalog
             "AOT contract, NoYes properties take Yes/No\n" +
             "• add-index / remove-index — an index `member` over `fields` (order is the key order); unique " +
             "unless `allowDuplicates`, `alternateKey` marks it an alternate key\n" +
-            "• add-relation / remove-relation — a foreign key `member` to `relatedTable`.`relatedField`\n" +
+            "• add-relation / remove-relation — a foreign key `member` to `relatedTable`.`relatedField`; add takes " +
+            "`fixed` / `relatedFixed` arrays of Field=Value constraints (value an integer or Enum::Value), " +
+            "`cardinality`, `relatedCardinality` (default ZeroOne for an optional field), `relationshipType`, `noValidate`\n" +
+            "• relation-property — set `property` (Validate, RelatedTableCardinality, Cardinality, RelationshipType, …) of " +
+            "relation `member` on table `name` to `value`; checked against the AxTableRelation contract\n" +
             "• add-field-group / remove-field-group — a field group `member` over `fields` (an existing group takes the " +
             "missing ones; in a table extension a group of the base table is extended)\n" +
             "• add-delete-action / remove-delete-action — `relatedTable` governed with `deleteAction` " +
@@ -913,6 +917,8 @@ public static class ToolCatalog
                    ("dataMethod", "string", false), ("table", "string", false), ("joinSource", "string", false),
                    ("linkType", "string", false),
                    ("fields", "array", false), ("relatedTable", "string", false), ("relatedField", "string", false),
+                   ("fixed", "array", false), ("relatedFixed", "array", false), ("cardinality", "string", false),
+                   ("relatedCardinality", "string", false), ("relationshipType", "string", false), ("noValidate", "boolean", false),
                    ("deleteAction", "string", false), ("allowDuplicates", "boolean", false),
                    ("alternateKey", "boolean", false), ("newName", "string", false),
                    ("dataSourceName", "string", false), ("rangeValue", "string", false),
@@ -1317,6 +1323,12 @@ public static class ToolCatalog
             Fields = StrArray(p, "fields"),
             RelatedTable = StrOrNull(p, "relatedTable"),
             RelatedField = StrOrNull(p, "relatedField"),
+            FixedConstraints = StrArray(p, "fixed"),
+            RelatedFixedConstraints = StrArray(p, "relatedFixed"),
+            Cardinality = StrOrNull(p, "cardinality"),
+            RelatedCardinality = StrOrNull(p, "relatedCardinality"),
+            RelationshipType = StrOrNull(p, "relationshipType"),
+            NoValidate = Bool(p, "noValidate"),
             DeleteAction = StrOrNull(p, "deleteAction"),
             AllowDuplicates = Bool(p, "allowDuplicates"),
             AlternateKey = Bool(p, "alternateKey"),

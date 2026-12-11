@@ -288,6 +288,47 @@ public sealed class ModifyAddMenuElementCommand : Command<ModifyAddMenuElementCo
         });
 }
 
+/// <summary>
+/// <c>d365fo modify relation-property</c> — set one property (Validate, RelatedTableCardinality,
+/// Cardinality, RelationshipType, …) on an existing table relation.
+/// </summary>
+public sealed class ModifyRelationPropertyCommand : Command<ModifyRelationPropertyCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<TABLE>")]
+        [System.ComponentModel.Description("Table holding the relation.")]
+        public string Table { get; init; } = "";
+
+        [CommandArgument(1, "<RELATION>")]
+        [System.ComponentModel.Description("Relation name.")]
+        public string Relation { get; init; } = "";
+
+        [CommandArgument(2, "<PROPERTY>")]
+        [System.ComponentModel.Description("Relation property, e.g. Validate, RelatedTableCardinality, Cardinality, RelationshipType, OnDelete. Checked against the AxTableRelation contract.")]
+        public string Property { get; init; } = "";
+
+        [CommandOption("--value <VALUE>")]
+        [System.ComponentModel.Description("New value. Required. NoYes properties take Yes/No (true/false also accepted).")]
+        public string? Value { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetRelationProperty,
+            Kind = "table",
+            ObjectName = settings.Table,
+            Member = settings.Relation,
+            Property = settings.Property,
+            Value = settings.Value,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
+}
+
 /// <summary><c>d365fo modify add-enum-value</c> — add a value to a live base enum (or its extension).</summary>
 public sealed class ModifyAddEnumValueCommand : Command<ModifyAddEnumValueCommand.Settings>
 {
