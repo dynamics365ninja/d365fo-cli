@@ -416,6 +416,9 @@ public sealed partial class ToolHandlers
         return ToolResult<object>.Success(new { count = items.Count, items });
     }
 
+    public ToolResult<object> ListModelObjects(string name, string? kind, bool withMethods)
+        => ModelObjectLister.List(_repo, name, kind, withMethods);
+
     public ToolResult<object> GetModelDependencies(string name)
     {
         var deps = _repo.GetModelDependencies(name);

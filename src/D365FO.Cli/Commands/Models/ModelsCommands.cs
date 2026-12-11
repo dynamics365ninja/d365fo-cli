@@ -74,3 +74,28 @@ public sealed class ModelsCouplingCommand : Command<ModelsCouplingCommand.Settin
         }));
     }
 }
+
+/// <summary><c>d365fo models objects</c> — every indexed object of one model.</summary>
+public sealed class ModelsObjectsCommand : Command<ModelsObjectsCommand.Settings>
+{
+    public sealed class Settings : D365OutputSettings
+    {
+        [CommandArgument(0, "<MODEL>")]
+        public string Model { get; init; } = "";
+
+        [CommandOption("--kind <KIND>")]
+        [System.ComponentModel.Description("Only objects of this kind: Class, Table, Form, Edt, Enum, MenuItem, DataEntity, View, Query, Map, Report, Service, ServiceGroup, SecurityRole, SecurityDuty, SecurityPrivilege, SecurityPolicy, ConfigurationKey, Tile, Workspace, BusinessEvent, WorkflowType or Extension.")]
+        public string? Kind { get; init; }
+
+        [CommandOption("--with-methods")]
+        [System.ComponentModel.Description("For each class, also read its XML for its access modifier and its methods with their line counts.")]
+        public bool WithMethods { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings)
+    {
+        var kind = OutputMode.Resolve(settings.Output);
+        return RenderHelpers.Render(kind,
+            D365FO.Core.Index.ModelObjectLister.List(RepoFactory.Create(), settings.Model, settings.Kind, settings.WithMethods));
+    }
+}

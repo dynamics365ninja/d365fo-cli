@@ -302,6 +302,9 @@ find menu-items <object>              — Display/Action/Output menu items whose
 ```
 models list                   — All indexed models with publisher/layer/custom flag
 models deps <Model>           — Dependency tree
+models objects <Model> [--kind K] [--with-methods]
+                              — Every indexed object of the model; --with-methods adds
+                                each class's access modifier and methods with line counts
 models coupling [--top N]     — Fan-in / fan-out / instability (Martin metric)
 models coupling --only-cycles — Tarjan SCC: circular dependencies only
 ```
