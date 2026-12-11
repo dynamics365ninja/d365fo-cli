@@ -320,14 +320,16 @@ namespace D365FO.Bridge
                 catch { continue; }
 
                 // Try the XPP primary namespace and a generic scan as a
-                // fallback — some enums live under nested namespaces.
-                var t = asm.GetType("Microsoft.Dynamics.Ax.Xpp." + name, false)
-                        ?? asm.GetType("Microsoft.Dynamics.AX.Xpp." + name, false);
-                if (t == null)
+                // fallback — some enums live under nested namespaces. X++ names
+                // are case-insensitive, so `noyes` must find NoYes as well.
+                var t = asm.GetType("Microsoft.Dynamics.Ax.Xpp." + name, false, true)
+                        ?? asm.GetType("Microsoft.Dynamics.AX.Xpp." + name, false, true);
+                if (t == null || !t.IsEnum)
                 {
+                    t = null;
                     foreach (var et in asm.GetExportedTypes())
                     {
-                        if (et.IsEnum && string.Equals(et.Name, name, StringComparison.Ordinal))
+                        if (et.IsEnum && string.Equals(et.Name, name, StringComparison.OrdinalIgnoreCase))
                         {
                             t = et;
                             break;
@@ -347,7 +349,7 @@ namespace D365FO.Bridge
                 }
                 return new System.Text.Json.Nodes.JsonObject
                 {
-                    ["Name"]             = name,
+                    ["Name"]             = t.Name,
                     ["EnumValues"]       = values,
                     ["IsKernelEnum"]     = "True",
                     ["ClrType"]          = t.FullName,

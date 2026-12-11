@@ -22,6 +22,7 @@
   <!-- Redirects D365FO_INDEX_DB (and the journal beside it) into a per-run temp directory so
        the suite cannot write into the real index of the machine it runs on. See the file. -->
   <ItemGroup>
+    <Compile Include="..\..\src\D365FO.Bridge\AxSerializer.cs" Link="Bridge\AxSerializer.cs" />
     <Compile Include="..\Shared\TestIndexIsolation.cs" Link="TestIndexIsolation.cs" />
   </ItemGroup>
 
