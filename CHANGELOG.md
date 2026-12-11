@@ -175,6 +175,18 @@ not checked against the indexed values, so values added by enum extensions still
   guess now gives `Guid` and `Int64` for these two standard EDTs instead of `String`. The
   `EDT_BASETYPE_UNRESOLVED` warning is still raised for the guess.
 
+### Fixed — kernel tables in `validate references` intrinsics
+
+- `validate references` no longer rejects `tableNum(UserInfo)`, `tableStr(UserInfo)`,
+  `fieldNum(UserInfo, id)` or a declared `UserInfo` buffer. `UserInfo` lives in the platform
+  binaries, so the AOT index has no row for it and the intrinsic branch reported
+  `unknown-intrinsic-target`. A new `KernelTableCatalog` carries kernel tables with their
+  complete field lists; it is consulted only on an index miss and only where the intrinsic
+  expects a table, so `extendedTypeNum(UserInfo)` stays an error and the index still wins for
+  application tables.
+- A misspelled field on a kernel table (`fieldNum(UserInfo, idd)`) is a blocking `unknown-field`
+  error, because the field list is complete.
+
 ## [0.5.0] - 2026-12-09
 
 Grants on data entity OData actions, `modify` for existing data entities, `lint --model`,

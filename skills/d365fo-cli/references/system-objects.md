@@ -71,6 +71,25 @@ index-only answer would say it does not exist.
 `toString()`" is overriding a kernel method, not one its own hierarchy
 declares.
 
+## Intrinsics on kernel names
+
+`tableNum(UserInfo)`, `fieldNum(UserInfo, id)`, `extendedTypeNum(UserId)` and
+`methodStr(FormStringControl, lookup)` are valid X++ even though no AOT file
+declares the target. `d365fo validate references` resolves an intrinsic target
+from a local declaration first, then the index — **an index hit always wins**, so
+an application object keeps strict checking. Only on a miss does it fall back to
+what it knows about the kernel:
+
+- kernel classes (`methodStr(FormStringControl, lookup)`) and kernel EDTs
+  (`extendedTypeNum(UserId)`);
+- kernel tables (`UserInfo`) with their complete field list, for `tableNum`,
+  `tableStr`, `fieldNum` and `fieldStr`. Because the list is complete,
+  `fieldNum(UserInfo, idd)` is an `unknown-field` **error**.
+
+The kind must still fit the intrinsic: `extendedTypeNum(UserInfo)` and
+`tableNum(UserId)` are errors, and so is a misspelled kernel name such as
+`tableNum(UserInfoo)`.
+
 ## Checks
 
 - A type that compiles but `d365fo search any <Name>` cannot find is very
