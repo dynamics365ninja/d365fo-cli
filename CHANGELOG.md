@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `generate table` writes `find()` and `exist()`
+
+- A regular table gets static `find()` and `exist()` keyed on its alternate key (the
+  `--primary-key` fields, else its mandatory fields), in the shape `generate find-methods`
+  writes. Before, they took a separate `generate find-methods --apply-to` step, which was
+  usually skipped, so new tables came out without them. `--no-find-methods` skips them. A
+  parameter table keeps its own `find()`, and a TempDB or InMemory table gets none. MCP
+  `generate_object objectType=table` writes them too. The payload lists them in `findMethods`.
+
 ### Fixed — `index extract` / `index refresh` read a linked model twice
 
 - On a developer VM the packages root often holds links to the custom models' source
