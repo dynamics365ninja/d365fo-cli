@@ -1005,7 +1005,7 @@ d365fo daemon stop
 | Command | What it does |
 |---|---|
 | `update [--check] [--to <version>]` | In an [npm installation](RELEASING.md#npm-packages): `npm install -g` of the latest or the named version into the same prefix, then a check that the platform binaries are that version. Any other installation (installer, release archive, source checkout) is only told the step that updates it. |
-| `skills install <repository> --for claude\|copilot\|all` | Writes the skills this build carries to `.claude/skills/` and `.github/skills/d365fo-cli/`. `--dry-run` reports; `--force` overwrites a same-named file d365fo did not write (otherwise `SKILL_CONFLICT`, and nothing is written). |
+| `skills install <repository> --for claude\|copilot\|all` | Writes the skills this build carries to `.claude/skills/` and `.github/skills/d365fo-cli/`. `--personal` (no repository) writes them to your user profile instead — `~/.claude/skills/`, `~/.copilot/skills/d365fo-cli/` — which the agent reads in every workspace. `--dry-run` reports; `--force` overwrites a same-named file d365fo did not write (otherwise `SKILL_CONFLICT`, and nothing is written). |
 
 `skills install` records what it wrote in `.d365fo-cli-skills.json` and removes only recorded
 files when a topic is retired; skills left by the `Install-D365Fo*Skills.ps1` scripts that the

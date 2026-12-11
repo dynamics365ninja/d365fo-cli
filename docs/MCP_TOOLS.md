@@ -478,7 +478,7 @@ Not an oversight, and not a gap in the adapter: these are operator and introspec
 | `d365fo project add` | List an existing object in a Visual Studio project (Content + Link + Folder entries), once. |
 | `d365fo project remove` | Take an object out of a Visual Studio project; its file is not touched. |
 | `d365fo schema` | Emit this JSON command manifest. |
-| `d365fo skills install` | Write this build's agent skills into an X++ repository. |
+| `d365fo skills install` | Write this build's agent skills into an X++ repository, or with --personal into your user profile. |
 | `d365fo update` | Update this installation (npm), or report the step that updates it. |
 | `d365fo version` | Print version information. |
 

@@ -271,7 +271,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("platform bind", "UDE: write D365FO_PACKAGES_PATH, D365FO_BIN_PATH, the model store (custom packages / workspace) and D365FO_XREF_CONNECTIONSTRING of an XPP config into the active profile, plus a version stamp. Keeps every other key. Then run `index refresh --force --prune`.", [], ["--xpp-config", "--dry-run", "--output"], []),
         C("version", "Print version information.", [], ["--output"], []),
         C("update", "Update this installation (npm), or report the step that updates it.", [], ["--check", "--to", "--output"], []),
-        C("skills install", "Write this build's agent skills into an X++ repository.", ["<REPOSITORY>"], ["--for", "--dry-run", "--force", "--output"], []),
+        C("skills install", "Write this build's agent skills into an X++ repository, or with --personal into your user profile.", ["[REPOSITORY]"], ["--for", "--personal", "--dry-run", "--force", "--output"], []),
 
         // ── The rest of the registered surface ─────────────────────────────
         // Everything below was reachable from the shell and invisible here, which is the same
