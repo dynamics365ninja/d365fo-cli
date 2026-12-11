@@ -1,4 +1,4 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 using D365FO.Cli.Commands.Agent;
 using D365FO.Core.Bridge;
 using D365FO.Mcp;
@@ -103,6 +103,7 @@ public class CliMcpParityTests
         ["config show"] = "See `config list`; `get_workspace_info` reports the resolved configuration a remote caller can act on.",
         ["config use"] = "See `config list` — persists a local selection, not an operation on metadata.",
         ["config current"] = "See `config list`.",
+        ["move"] = "Moves a file between model folders with `tf rename` or `git mv` in the developer's workspace. A remote caller has no workspace, and the move needs an index refresh and a model build afterwards.",
         ["platform status"] = "Reads the XPP configs of the local machine against the local profile. An MCP server runs with one profile fixed at start-up, like `config list`.",
         ["platform bind"] = "Rewrites the local profile file, which the MCP server itself was started from. Switching its paths mid-session would swap the index under the client.",
         ["version"] = "Reports the assembly version of the shell binary. The MCP server reports its own in `initialize`.",

@@ -896,6 +896,19 @@ d365fo delete --kind data-entity --name OldEntity --install-to MyModel   # + its
 
 MCP parity: `undo_last_modification` (`steps`, `dryRun`) and `journal_list` (`limit`).
 
+### Move an object to another model
+
+```sh
+d365fo move class ConHelper --to-model ConTests --dry-run      # where it is, where it goes, what refers to it
+d365fo move class ConHelper --to-model ConTests --rename ConHelperTest
+d365fo move table ConStaging --to-model ConCore --vcs tf
+```
+
+- Both models must be custom models. The source model is found from the files (`--from-model` when the name is in several).
+- `--vcs auto` (default) uses `git mv` when git tracks the file, else `tf rename` when the folder is mapped in TFVC, else a plain move. The history of the file follows a `git mv` or `tf rename`.
+- The file is changed as text, so its layout stays. `--rename` (classes only) changes `<Name>`, the declaration and self-references in the source, not strings or comments; other objects are not changed, and their metadata references are listed.
+- Not journaled: move back with `move … --to-model <old model>`. Refresh the index for both models afterwards, and make sure the new model references the modules the object uses.
+
 ---
 
 ## Knowledge & build-error triage
