@@ -26,12 +26,16 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
         public string? PublicCollection { get; init; }
 
         [CommandOption("--field <SPEC>")]
-        [System.ComponentModel.Description("Repeatable: <name>[[:<dataField>[[:mandatory]]]].")]
+        [System.ComponentModel.Description("Repeatable: <name>[[:<dataField>[[:mandatory]]]]. With --all-fields, added to the table's fields (a field of the same name replaces the table's).")]
         public string[] Fields { get; init; } = Array.Empty<string>();
 
         [CommandOption("--all-fields")]
-        [System.ComponentModel.Description("Populate <Fields /> from the source table's columns. Requires the table to be indexed.")]
+        [System.ComponentModel.Description("Populate <Fields /> from the source table's columns, plus any --field. Requires the table to be indexed.")]
         public bool AllFields { get; init; }
+
+        [CommandOption("--key-recid")]
+        [System.ComponentModel.Description("Key the entity on the table's RecId: adds the field RecId1 (data field RecId) and makes it the EntityKey. For a table with no unique index.")]
+        public bool KeyRecId { get; init; }
 
         [CommandOption("--data-management")]
         [System.ComponentModel.Description("Emit DataManagementEnabled=Yes. Off by default: the staging table is NOT generated, so enabling this without an existing <ENTITY>Staging table fails the next build.")]
@@ -42,11 +46,11 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
         public string? StagingTable { get; init; }
 
         [CommandOption("--key <FIELD>")]
-        [System.ComponentModel.Description("Repeatable: entity field forming the EntityKey. Derived from the table's alternate-key index when omitted — a public entity is invalid without one.")]
+        [System.ComponentModel.Description("Repeatable or comma-separated: entity field forming the EntityKey. Each must be a field of the entity. Derived from the table's alternate-key index when omitted — a public entity is invalid without one.")]
         public string[] Keys { get; init; } = Array.Empty<string>();
 
         [CommandOption("--relation <SPEC>")]
-        [System.ComponentModel.Description("Repeatable: <Name>:<RelatedEntity>:<field>=<relatedField>[[,<field>=<relatedField>]][[:<Cardinality>]][[:<RelationshipType>]]. Example: --relation Customer:CustCustomerV3Entity:CustomerAccount=CustomerAccount:ZeroOne:Association")]
+        [System.ComponentModel.Description("Repeatable: <Name>:<RelatedEntity>:<field>=<relatedField>[[,<field>=<relatedField>]][[:<Cardinality>]][[:<RelationshipType>]][[:<RelatedCardinality>]]. <Cardinality> is this entity's side (ZeroMore for lines), <RelatedCardinality> the related entity's side (ExactlyOne for their header). Example: --relation Header:MyHeaderEntity:JournalId=JournalId:ZeroMore:Association:ExactlyOne")]
         public string[] Relations { get; init; } = Array.Empty<string>();
 
         [CommandOption("--computed-field <SPEC>")]
@@ -85,8 +89,10 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
         }
 
         var fields = settings.Fields.Select(ParseField).ToList();
+        if (settings.KeyRecId && !fields.Any(f => string.Equals(f.Name, "RecId1", StringComparison.OrdinalIgnoreCase)))
+            fields.Add(new EntityFieldSpec("RecId1", "RecId", false));
         var autoFromTable = false;
-        if (fields.Count == 0 && settings.AllFields)
+        if (settings.AllFields)
         {
             var repo = RepoFactory.Create();
             var tableDetails = repo.GetTableDetails(settings.Table!);
@@ -94,8 +100,14 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
                 return RenderHelpers.Render(kind, ToolResult<object>.Fail(
                     D365FoErrorCodes.TableNotFound,
                     $"Table '{settings.Table}' not found in the index. Extract the model first or pass explicit --field <SPEC>."));
-            foreach (var f in tableDetails.Fields)
-                fields.Add(new EntityFieldSpec(f.Name, f.Name, f.Mandatory));
+            // --field adds to the table's fields: it used to replace them, so --all-fields with one
+            // extra field gave an entity with that field only.
+            var given = fields.ToList();
+            fields = tableDetails.Fields
+                .Where(f => !given.Any(g => string.Equals(g.Name, f.Name, StringComparison.OrdinalIgnoreCase)))
+                .Select(f => new EntityFieldSpec(f.Name, f.Name, f.Mandatory))
+                .Concat(given)
+                .ToList();
             autoFromTable = true;
         }
         var (keys, keySource, keyFailure) = ResolveKeys(kind, settings, fields);
@@ -247,13 +259,16 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
 
             string? cardinality = parts.Length > 3 && parts[3].Length > 0 ? parts[3] : null;
             string? relationshipType = parts.Length > 4 && parts[4].Length > 0 ? parts[4] : null;
+            string? relatedCardinality = parts.Length > 5 && parts[5].Length > 0 ? parts[5] : null;
 
             if (!EnumValueOk("Cardinality", cardinality, out error)) return false;
             if (!EnumValueOk("RelationshipType", relationshipType, out error)) return false;
+            if (!EnumValueOk("RelatedTableCardinality", relatedCardinality, out error)) return false;
 
             relations.Add(new EntityRelationSpec(
                 parts[0], parts[1], constraints,
                 Cardinality: cardinality,
+                RelatedCardinality: relatedCardinality,
                 RelationshipType: relationshipType));
         }
 
@@ -313,8 +328,22 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
     private static (IReadOnlyList<string> Keys, string Source, int? Failure) ResolveKeys(
         OutputMode.Kind kind, Settings settings, List<EntityFieldSpec> fields)
     {
-        if (settings.Keys.Length > 0)
-            return (settings.Keys, "option", null);
+        if (settings.Keys.Length > 0 || settings.KeyRecId)
+        {
+            // "--key A,B" was one key field named "A B", and the build failed on it.
+            var keys = settings.Keys
+                .SelectMany(k => k.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                .ToList();
+            if (keys.Count == 0) keys.Add("RecId1");
+            var names = fields.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var unknown = keys.Where(k => !names.Contains(k)).ToList();
+            if (unknown.Count > 0)
+                return ([], "option", RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"Key field(s) {string.Join(", ", unknown)} are not fields of '{settings.EntityName}'.",
+                    $"A key names entity fields. Fields: {string.Join(", ", fields.Select(f => f.Name).Take(40))}.")));
+            // The entity's own spelling of each name.
+            return (keys.Select(k => fields.First(f => string.Equals(f.Name, k, StringComparison.OrdinalIgnoreCase)).Name).ToList(), "option", null);
+        }
 
         var mapped = fields
             .Select(f => f.DataField ?? f.Name)
@@ -330,7 +359,10 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
                 .Select(i => i.FieldsCsv!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 .FirstOrDefault(f => f.Length > 0 && f.All(mapped.Contains));
 
-            if (alternate is not null) return (alternate, "alternate-key-index", null);
+            // The key names entity fields, which can be named apart from the table fields they map.
+            if (alternate is not null)
+                return (alternate.Select(a => fields.First(f => string.Equals(f.DataField ?? f.Name, a, StringComparison.OrdinalIgnoreCase)).Name).ToList(),
+                    "alternate-key-index", null);
         }
         catch (Exception)
         {
