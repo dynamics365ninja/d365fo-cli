@@ -6,14 +6,16 @@ namespace D365FO.Core.Index;
 /// <param name="MissingModels">Model folders on disk the index has never extracted (capped sample).</param>
 /// <param name="MissingCount">Total number of missing models.</param>
 /// <param name="RootsInspected">The packages roots that were swept.</param>
+/// <param name="MissingRoots">Configured packages roots that were unavailable.</param>
 public sealed record IndexCoverageResult(
     int ModelsOnDisk,
     int ModelsIndexed,
     IReadOnlyList<string> MissingModels,
     int MissingCount,
-    IReadOnlyList<string> RootsInspected)
+    IReadOnlyList<string> RootsInspected,
+    IReadOnlyList<string> MissingRoots)
 {
-    public bool IsComplete => MissingCount == 0;
+    public bool IsComplete => MissingCount == 0 && MissingRoots.Count == 0;
 }
 
 /// <summary>
@@ -27,8 +29,15 @@ public static class IndexCoverage
 
     public static IndexCoverageResult? Compute(MetadataRepository repo, IReadOnlyCollection<string> packagesRoots)
     {
-        var roots = packagesRoots.Where(r => !string.IsNullOrWhiteSpace(r) && Directory.Exists(r)).ToList();
-        if (roots.Count == 0) return null;
+        var roots = new List<string>();
+        var missingRoots = new List<string>();
+        foreach (var root in packagesRoots)
+        {
+            if (string.IsNullOrWhiteSpace(root)) continue;
+            (Directory.Exists(root) ? roots : missingRoots).Add(root);
+        }
+        if (roots.Count == 0)
+            return missingRoots.Count == 0 ? null : new IndexCoverageResult(0, 0, [], 0, roots, missingRoots);
 
         var onDisk = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var root in roots)
@@ -42,6 +51,7 @@ public static class IndexCoverage
             onDisk.Count - missing.Count,
             missing.Take(MissingSampleLimit).ToList(),
             missing.Count,
-            roots);
+            roots,
+            missingRoots);
     }
 }

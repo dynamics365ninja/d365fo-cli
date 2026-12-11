@@ -47,8 +47,12 @@ public sealed class ModelFolderRootsTests : IDisposable
         Directory.CreateDirectory(Path.Combine(model, "AxClass"));
 
         Assert.Null(IndexSync.FindModelDir([root], "SyntheticPackage"));
-        Assert.Equal(new[] { model }, IndexSync.EnumerateModelDirs(root, "SyntheticPackage"));
+        Assert.Equal(new[] { model }, IndexSync.EnumerateModelDirs(root, "SyntheticPackage", matchPackageName: true));
         Assert.Equal(model, IndexSync.FindModelDir([root], "SyntheticModel"));
+
+        var exactMatch = Path.Combine(root, "OtherPackage", "SyntheticPackage");
+        Directory.CreateDirectory(Path.Combine(exactMatch, "AxClass"));
+        Assert.Equal(exactMatch, IndexSync.FindModelDir([root], "syntheticpackage"));
     }
 
     [Fact]

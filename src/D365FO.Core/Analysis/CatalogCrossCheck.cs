@@ -102,8 +102,8 @@ public static class CatalogCrossCheck
     /// <summary>Run every cross-check.</summary>
     /// <param name="repo">The index, for what the extractor actually saw.</param>
     /// <param name="packagesPath">
-    /// A packages root to sweep for AOT folders. Skipped when null or absent — the form-pattern
-    /// half still runs, because it needs only the index.
+    /// A packages root to sweep for AOT folders. Skipped when null or absent; form patterns and
+    /// coverage of any reachable custom roots are still checked.
     /// </param>
     /// <param name="extraPackagesPaths">Additional roots (custom/UDE) included in the index-coverage sweep.</param>
     public static CrossCheckReport Run(
@@ -122,16 +122,15 @@ public static class CatalogCrossCheck
         considered += CheckFormPatterns(repo, gaps, unused);
 
         if (string.IsNullOrWhiteSpace(packagesPath) || !Directory.Exists(packagesPath))
-        {
             notInspected.Add("aot-folders: no packages root available (set D365FO_PACKAGES_PATH or pass --packages)");
-            notInspected.Add("index-coverage: no packages root available, so models on disk could not be compared with the index");
-            return new CrossCheckReport(gaps, uncovered, unused, considered, inspected, notInspected, null);
+        else
+        {
+            inspected.Add("aot-folders: AOT folder families on disk vs the object-type and contract catalogs");
+            considered += CheckAotFolders(packagesPath, gaps, uncovered);
         }
 
-        inspected.Add("aot-folders: AOT folder families on disk vs the object-type and contract catalogs");
-        considered += CheckAotFolders(packagesPath, gaps, uncovered);
-
-        var roots = new List<string> { packagesPath! };
+        var roots = new List<string>();
+        if (!string.IsNullOrWhiteSpace(packagesPath)) roots.Add(packagesPath);
         if (extraPackagesPaths is not null) roots.AddRange(extraPackagesPaths);
         IndexCoverageResult? coverage = null;
         try { coverage = IndexCoverage.Compute(repo, roots); }
@@ -143,8 +142,11 @@ public static class CatalogCrossCheck
         }
         else
         {
-            inspected.Add($"index-coverage: {coverage.ModelsOnDisk} model folder(s) on disk vs the index");
-            if (!coverage.IsComplete)
+            if (coverage.RootsInspected.Count > 0)
+                inspected.Add($"index-coverage: {coverage.ModelsOnDisk} model folder(s) on disk vs the index");
+            foreach (var root in coverage.MissingRoots)
+                notInspected.Add($"index-coverage: configured packages root unavailable: {root}");
+            if (coverage.MissingCount > 0)
                 gaps.Add(new CatalogGap(
                     IndexCoverageCatalog, $"{coverage.MissingCount} model(s) not indexed", coverage.MissingCount,
                     "The index lacks model(s) that exist on disk (" + string.Join(", ", coverage.MissingModels.Take(10)) +

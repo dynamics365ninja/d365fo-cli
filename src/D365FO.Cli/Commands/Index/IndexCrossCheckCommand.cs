@@ -59,6 +59,7 @@ public sealed class IndexCrossCheckCommand : Command<IndexCrossCheckCommand.Sett
                 modelsIndexed = report.Coverage.ModelsIndexed,
                 missingCount = report.Coverage.MissingCount,
                 missingModels = report.Coverage.MissingModels,
+                missingRoots = report.Coverage.MissingRoots,
             },
             objectsConsidered = report.ObjectsConsidered,
             gaps = report.Gaps.Select(g => new { catalog = g.Catalog, item = g.Item, observed = g.Observed, detail = g.Detail }),
@@ -86,9 +87,11 @@ public sealed class IndexCrossCheckCommand : Command<IndexCrossCheckCommand.Sett
                     AnsiConsole.MarkupLine($"[yellow]uncovered[/] {RenderHelpers.Escape(u.Folder)} [grey]({u.Models} model(s))[/]");
             AnsiConsole.MarkupLine(report.Clean
                 ? (report.Partial
-                    ? $"[yellow]no gaps in the inspected scope, but the check was partial[/] ({string.Join("; ", report.NotInspected ?? Array.Empty<string>())})"
+                    ? "[yellow]no gaps in the inspected scope[/]"
                     : $"[green]no gaps[/] ({report.Uncovered.Count} uncovered famil(ies), {report.Unused.Count} unused entr(ies))")
                 : $"[red]{report.Gaps.Count} gap(s)[/], {report.Uncovered.Count} uncovered famil(ies)");
+            if (report.Partial)
+                AnsiConsole.MarkupLine($"[yellow]the check was partial[/] ({RenderHelpers.Escape(string.Join("; ", report.NotInspected!))})");
         });
 
         return rc != 0 ? rc : report.Clean ? 0 : 2;

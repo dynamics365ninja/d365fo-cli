@@ -109,7 +109,9 @@ public sealed class IndexStatusCommand : Command<IndexStatusCommand.Settings>
                 warnings.Add($"coverage-unchecked: {ex.Message}");
             }
         }
-        if (coverage is { IsComplete: false })
+        if (coverage is { MissingRoots.Count: > 0 })
+            warnings.Add($"coverage-unchecked: could not inspect configured packages root(s): {string.Join(", ", coverage.MissingRoots)}");
+        if (coverage is { MissingCount: > 0 })
             warnings.Add($"partial-index: {coverage.MissingCount} of {coverage.ModelsOnDisk} model(s) on disk are not indexed " +
                          $"(e.g. {string.Join(", ", coverage.MissingModels.Take(5))}). Run `d365fo index refresh` or " +
                          "`d365fo index extract --model <MODEL>` (a model or package name).");
@@ -131,6 +133,7 @@ public sealed class IndexStatusCommand : Command<IndexStatusCommand.Settings>
                 modelsIndexed = coverage.ModelsIndexed,
                 missingCount = coverage.MissingCount,
                 missingModels = coverage.MissingModels,
+                missingRoots = coverage.MissingRoots,
                 complete = coverage.IsComplete,
             },
             staleness = staleness is null ? null : new
@@ -573,7 +576,7 @@ public sealed class IndexExtractCommand : Command<IndexExtractCommand.Settings>
     /// which is also what the single-model sync walks — one definition of "this is a model".
     /// </summary>
     private static IEnumerable<string> EnumerateModelDirs(string packagesRoot, string? onlyModel)
-        => IndexSync.EnumerateModelDirs(packagesRoot, onlyModel);
+        => IndexSync.EnumerateModelDirs(packagesRoot, onlyModel, matchPackageName: true);
 
     /// <summary>
     /// Cheap model-size proxy for extract scheduling: XML count in the

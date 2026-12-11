@@ -33,8 +33,10 @@ public sealed class IndexExtractOutputModeTests : IDisposable
         try { Directory.Delete(_root, recursive: true); } catch { }
     }
 
-    [Fact]
-    public void ExtractCore_json_mode_emits_json_envelope()
+    [Theory]
+    [InlineData("ISMModel")]
+    [InlineData("PkgA")]
+    public void ExtractCore_json_mode_accepts_model_and_package_names(string filter)
     {
         var output = Capture(() =>
         {
@@ -42,7 +44,7 @@ public sealed class IndexExtractOutputModeTests : IDisposable
                 OutputMode.Kind.Json,
                 packagesOverride: _packages,
                 databaseOverride: _db,
-                onlyModel: "ISMModel",
+                onlyModel: filter,
                 sinceIso: null);
             Assert.Equal(0, code);
         });

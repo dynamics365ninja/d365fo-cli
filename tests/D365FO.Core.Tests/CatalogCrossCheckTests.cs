@@ -176,6 +176,46 @@ public sealed class CatalogCrossCheckTests : IDisposable
         Assert.Contains(report.NotInspected!, s => s.StartsWith("index-coverage"));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("missing-primary")]
+    public void Coverage_still_reports_unindexed_custom_models_without_a_primary_root(string? primaryFolder)
+    {
+        var primary = primaryFolder is null ? null : Path.Combine(_packages, primaryFolder);
+        var custom = Path.Combine(_packages, "custom-root");
+        Directory.CreateDirectory(Path.Combine(custom, "ExamplePackage", "ExampleModel", "AxClass"));
+
+        var report = CatalogCrossCheck.Run(_repo, primary, [custom]);
+
+        Assert.False(report.Clean);
+        Assert.True(report.Partial);
+        Assert.Contains(report.NotInspected!, s => s.StartsWith("aot-folders"));
+        Assert.Equal(CatalogCrossCheck.IndexCoverageCatalog, Assert.Single(report.Gaps).Catalog);
+        var coverage = Assert.IsType<IndexCoverageResult>(report.Coverage);
+        Assert.Equal([custom], coverage.RootsInspected);
+        Assert.Equal(["ExampleModel"], coverage.MissingModels);
+        Assert.Equal(primary is null ? Array.Empty<string>() : [primary], coverage.MissingRoots);
+    }
+
+    [Fact]
+    public void An_unavailable_custom_root_makes_coverage_partial_not_a_missing_model_gap()
+    {
+        SeedAotFolder("ExampleModel", "AxClass");
+        _repo.ApplyExtract(ExtractBatch.Empty("ExampleModel"));
+        var missingRoot = Path.Combine(_packages, "missing-custom");
+
+        var report = CatalogCrossCheck.Run(_repo, _packages, [missingRoot]);
+
+        Assert.True(report.Clean);
+        Assert.True(report.Partial);
+        Assert.Contains(report.NotInspected!, s => s.StartsWith("index-coverage") && s.Contains(missingRoot));
+        var coverage = Assert.IsType<IndexCoverageResult>(report.Coverage);
+        Assert.Equal(1, coverage.ModelsIndexed);
+        Assert.Equal(0, coverage.MissingCount);
+        Assert.Equal([missingRoot], coverage.MissingRoots);
+        Assert.False(coverage.IsComplete);
+    }
+
     [Fact]
     public void Extract_model_filter_accepts_a_package_name()
     {
@@ -183,12 +223,12 @@ public sealed class CatalogCrossCheckTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_packages, "SuitePkg", "ModelB", "AxClass"));
         Directory.CreateDirectory(Path.Combine(_packages, "OtherPkg", "ModelC", "AxTable"));
 
-        var byPackage = IndexSync.EnumerateModelDirs(_packages, "SuitePkg").Select(Path.GetFileName).OrderBy(n => n).ToArray();
-        var byModel = IndexSync.EnumerateModelDirs(_packages, "ModelC").Select(Path.GetFileName).ToArray();
+        var byPackage = IndexSync.EnumerateModelDirs(_packages, "SuitePkg", matchPackageName: true).Select(Path.GetFileName).OrderBy(n => n).ToArray();
+        var byModel = IndexSync.EnumerateModelDirs(_packages, "ModelC", matchPackageName: true).Select(Path.GetFileName).ToArray();
 
         Assert.Equal(new[] { "ModelA", "ModelB" }, byPackage);
         Assert.Equal(new[] { "ModelC" }, byModel);
-        Assert.Empty(IndexSync.EnumerateModelDirs(_packages, "Nope"));
+        Assert.Empty(IndexSync.EnumerateModelDirs(_packages, "Nope", matchPackageName: true));
     }
 
     [Fact]

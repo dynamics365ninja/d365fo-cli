@@ -237,7 +237,7 @@ public static class IndexSync
             ? null
             : roots
                 .Where(r => !string.IsNullOrWhiteSpace(r) && Directory.Exists(r))
-                .SelectMany(r => EnumerateModelDirs(r!, null))
+                .SelectMany(r => EnumerateModelDirs(r!, model))
                 .Where(d => string.Equals(Path.GetFileName(d), model, StringComparison.OrdinalIgnoreCase))
                 .FirstOrDefault();
 
@@ -321,13 +321,19 @@ public static class IndexSync
     }
 
     /// <summary>
-    /// Model directories under a packages root, optionally narrowed to one model.
+    /// Model directories under a packages root, optionally narrowed by model name.
     /// </summary>
     /// <remarks>
     /// The marker folders come from <see cref="ObjectTypeRegistry"/>, so this and
     /// <see cref="MetadataExtractor"/> never disagree about what counts as a model directory.
     /// </remarks>
     public static IEnumerable<string> EnumerateModelDirs(string packagesRoot, string? onlyModel)
+        => EnumerateModelDirs(packagesRoot, onlyModel, matchPackageName: false);
+
+    /// <summary>
+    /// The extraction filter can also select all models in a package of the given name.
+    /// </summary>
+    public static IEnumerable<string> EnumerateModelDirs(string packagesRoot, string? onlyModel, bool matchPackageName)
     {
         static IEnumerable<string> SafeDirs(string d)
         {
@@ -342,10 +348,10 @@ public static class IndexSync
             foreach (var model in SafeDirs(pkg))
             {
                 if (MetadataExtractor.IsFormAdaptorPackage(Path.GetFileName(model))) continue;
-                // Name first: it costs nothing, and narrows a one-model lookup to one listing.
+                // Filter by name before probing the directory for AOT markers.
                 if (onlyModel is { Length: > 0 } only &&
                     !string.Equals(Path.GetFileName(model), only, StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(Path.GetFileName(pkg), only, StringComparison.OrdinalIgnoreCase))
+                    !(matchPackageName && string.Equals(Path.GetFileName(pkg), only, StringComparison.OrdinalIgnoreCase)))
                     continue;
                 if (!ObjectTypeRegistry.IsModelDirectory(model)) continue;
                 yield return model;

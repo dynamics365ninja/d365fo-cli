@@ -114,10 +114,11 @@ Two findings, deliberately kept apart:
   written against), so it is off by default and never fails the command.
 - **Index coverage** is the third finding: models present under the packages roots that the index
   never extracted are reported as an `index-coverage` gap, so a partial index no longer reads as
-  clean. The result also lists `inspected` and `notInspected`; when part of the check cannot run
-  (for example no packages root) `partial` is true and the verdict says it is not a clean bill of
-  health. Object-level contents are never compared with disk.
-- `index status` shows the same `coverage`, warns `partial-index` with a remediation, and explains
+  clean. Coverage still checks reachable custom roots when the primary root is absent. The result
+  lists `inspected` and `notInspected`; a configured root that is unavailable makes the report
+  `partial` rather than confirming full coverage. Object-level contents are never compared with disk.
+- `index status` shows the same `coverage`, warns `partial-index` for known missing models and
+  `coverage-unchecked` for unavailable configured roots, and explains
   that `staleness.truncated` only means the modification-time scan stopped at 5000 files — it says
   nothing about index completeness. Staleness now watches the configured custom models, including
   those inside a package folder, instead of a capped scan of the whole packages root.
