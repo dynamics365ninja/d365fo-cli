@@ -196,6 +196,9 @@ from the `d365fo agent-prompt` / MCP server instructions.
     storage (`RegularTable` / `TempDB` / `InMemory`). Temp tables:
     `tableType=TempDB`, `tableGroup=Main`.
 13. Class member variables go INSIDE the class `{ }`; methods at top level.
+14. Declare each local in the smallest block that covers every use, just before
+    its first use — NOT at the top of the method (pre-D365FO style, even when
+    the surrounding code does it). `d365fo validate xpp` reports BP007.
 
 ### Chain of Command
 
