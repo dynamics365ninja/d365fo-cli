@@ -2384,6 +2384,79 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Contains(result.Warnings!, w => w.Contains("form-pattern spec TableOfContents"));
     }
 
+    private const string TileFormXml =
+        "<AxForm xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicleList</Name><Design><Controls>" +
+        "<AxFormControl i:type=\"AxFormGridControl\"><Name>Grid</Name><Type>Grid</Type><Controls /></AxFormControl>" +
+        "<AxFormControl i:type=\"AxFormMenuFunctionButtonControl\"><Name>VehicleTile</Name><Type>MenuFunctionButton</Type>" +
+        "<FormControlExtension><Name>TileButtonControl</Name><ExtensionComponents /><ExtensionProperties /></FormControlExtension></AxFormControl>" +
+        "<AxFormControl><Name>VehiclePart</Name>" +
+        "<FormControlExtension><Name>FormPartControl</Name><ExtensionComponents /><ExtensionProperties /></FormControlExtension></AxFormControl>" +
+        "</Controls></Design></AxForm>";
+
+    [Fact]
+    public void Add_control_types_a_tile_as_the_menu_function_button_it_extends()
+    {
+        var capture = new BridgeCapture(FormXml);
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddControl, Kind = "form", ObjectName = "x",
+            Member = "NewTile", Type = "TileButtonControl",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var tile = Control(capture, "NewTile");
+        Assert.Equal("AxFormMenuFunctionButtonControl", (string?)tile.Attribute(D365FO.Core.FormPatterns.FormControlFactory.Xsi + "type"));
+        Assert.Equal("MenuFunctionButton", tile.Elements().Single(e => e.Name.LocalName == "Type").Value);
+        Assert.Equal("TileButtonControl", tile.Elements().Single(e => e.Name.LocalName == "FormControlExtension")
+            .Elements().Single(e => e.Name.LocalName == "Name").Value);
+        var node = D365FO.Core.FormPatterns.FormDesignWalker.Walk(new XElement("Design", new XElement("Controls", new XElement(tile))))
+            .Controls.Single();
+        Assert.Equal("TileButtonControl", node.Type);
+    }
+
+    [Theory]
+    [InlineData("VehicleTile", "TILE", "tile", "FmVehicleTile", "TileButtonControl")]
+    [InlineData("VehiclePart", "targetname", "targetName", "FmVehiclePart", "FormPartControl")]
+    public void Control_property_writes_a_binding_into_the_controls_extension(
+        string control, string property, string canonical, string value, string extension)
+    {
+        var capture = new BridgeCapture(TileFormXml);
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetControlProperty, Kind = "form", ObjectName = "x",
+            Member = control, Property = property, Value = value,
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var ext = Control(capture, control).Elements().Single(e => e.Name.LocalName == "FormControlExtension");
+        Assert.Equal(extension, ext.Elements().Single(e => e.Name.LocalName == "Name").Value);
+        var entry = ext.Descendants().Single(e => e.Name.LocalName == "AxFormControlExtensionProperty");
+        Assert.Equal(canonical, entry.Elements().Single(e => e.Name.LocalName == "Name").Value);
+        Assert.Equal("String", entry.Elements().Single(e => e.Name.LocalName == "Type").Value);
+        Assert.Equal(value, entry.Elements().Single(e => e.Name.LocalName == "Value").Value);
+    }
+
+    [Theory]
+    [InlineData("Grid", "tile")]
+    [InlineData("VehiclePart", "tile")]
+    [InlineData("VehicleTile", "targetName")]
+    public void Control_property_refuses_a_binding_the_control_does_not_carry(string control, string property)
+    {
+        var capture = new BridgeCapture(TileFormXml);
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetControlProperty, Kind = "form", ObjectName = "x",
+            Member = control, Property = property, Value = "FmVehicleTile",
+        });
+
+        Assert.False(result.Ok);
+        Assert.Contains("binding", result.Error!.Message);
+        Assert.Equal(0, capture.WriteCount);
+    }
+
     [Fact]
     public void With_enforcement_switched_on_a_pattern_breaking_form_write_is_refused()
     {
