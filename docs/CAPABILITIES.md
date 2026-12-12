@@ -987,6 +987,20 @@ Against the working tree (no `--head`) untracked files are reviewed too — new 
 created are usually not `git add`ed yet — and `untrackedFiles` counts them. `notInspected` lists
 the changed files the rules do not read (only `AxTable` and `AxClass` XML are inspected).
 
+```sh
+d365fo review diff --base main --metadata
+```
+
+`--metadata` also round-trips every changed AOT file (`…/Ax<Type>/<Name>.xml`) through the
+metadata provider, the same check as `validate metadata`, and reports each file that does not
+survive the read as a `METADATA_ROUNDTRIP` error with the `dropped` members. The reader is
+forward-only, so a member written after one it reads later (a table `Label` after `Fields`) is
+lost on read while the build stays clean. The offline XML015 covers only a late `OperationalDomain`.
+The `metadata` block reports `checked`, `invalid` and `skipped`. Without the bridge
+(`D365FO_BRIDGE_ENABLED=1`, `D365FO_BRIDGE_PATH`, `D365FO_BIN_PATH`) the check is skipped with the
+reason and the fix, never reported as a pass. A file the provider read back is not listed in
+`notInspected`. MCP: `get_workspace_info` with `changes=true, metadata=true`.
+
 ---
 
 ## Developer Experience
