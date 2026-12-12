@@ -1957,8 +1957,8 @@ public static class XppValidator
     /// <summary>
     /// True when the buffer a set-based statement names is visibly a temporary table in this
     /// source: <c>buf.setTmp()</c>, <c>buf.linkPhysicalTableInstance(…)</c>, or a declared type
-    /// with <c>Tmp</c> / <c>Temp</c> as a word of its name (TmpCustTable, InventSumDeltaTmp,
-    /// not SalesQuotationTemplate).
+    /// or a table named directly with <c>Tmp</c> / <c>Temp</c> as a word of its name
+    /// (TmpCustTable, InventSumDeltaTmp, not SalesQuotationTemplate).
     /// </summary>
     private static bool IsTemporaryBuffer(string masked, string statement)
     {
@@ -1966,6 +1966,8 @@ public static class XppValidator
             .SkipWhile(w => SelectHint.IsMatch(w) || w.Equals("crosscompany", StringComparison.OrdinalIgnoreCase));
         var buffer = words.FirstOrDefault();
         if (buffer is null) return false;
+        // The table named directly (`delete_from MyTmpTable;`), with no buffer variable.
+        if (IsTemporaryTypeName(buffer)) return true;
         var name = Regex.Escape(buffer);
         if (Regex.IsMatch(masked, $@"\b{name}\s*\.\s*(?:setTmp|linkPhysicalTableInstance)\s*\(", RegexOptions.IgnoreCase)) return true;
         foreach (Match d in Regex.Matches(masked, $@"\b([A-Za-z_]\w*)\s+{name}\s*[;,=)]", RegexOptions.IgnoreCase))
