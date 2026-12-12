@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-12
+
+Data entities that can be built the way a model's own are (data sources, label, company context,
+set-based, staging name, key handling), `find()` and `exist()` on every generated table, honest
+row-level security (XDS) inspection, an index that reports what it has not indexed, a `test run`
+that works on a OneBox, `skills install --personal`, BP007, and the compiler-warning backlog
+cleared (101 to 0). **Index schema v27: run `d365fo index refresh` after upgrading, and rebuild the
+bridge from the same revision as the CLI.** Several commands now answer differently; see
+Compatibility below.
+
 ### Added — `skills install --personal`
 
 - `d365fo skills install --personal --for copilot|claude|all` writes the skills to your user
@@ -439,6 +449,39 @@ not checked against the indexed values, so values added by enum extensions still
   - `config set <KEY> <VALUE>` (or `--add`/`--remove` for the list settings, or `--unset`)
     changes one setting in settings.json or a profile, and warns when an environment variable
     or the active profile still decides the value.
+
+### Compatibility
+
+- **Index schema v27.** Security policies are stored with their real shape (primary table, enabled
+  flag, context, the `ConstrainedTables` tree). Models that own policies are re-extracted by
+  `d365fo index refresh`; until then row-level coverage answers `Unknown` rather than
+  `NotConstrained`.
+- **`get security-policy` (CLI and MCP) has a new shape.** `constrainedTable` is the Yes/No flag it
+  always was in the file, not a table name; the table is `primaryTable`. `isEnabled` and
+  `isMandatory` are gone, replaced by `enabled` (Yes/No/absent) and the `constrainedTables` tree.
+  With the bridge enabled the read goes through it first, and says which source answered.
+- **The bridge gets a new method (`readSecurityPolicy`).** The CLI and the bridge must be the same
+  revision; `d365fo doctor` warns on `bridge.version` when they are not. If `D365FO_BRIDGE_PATH`
+  points at a build of an older checkout, rebuild it or remove the setting.
+- **`generate table` writes `find()` and `exist()` by default** (`--no-find-methods` skips them),
+  keyed on the table's alternate key; a temporary or parameter table gets none. The MCP
+  `generate_object` table path does the same.
+- **`generate entity`** adds `--field` to `--all-fields` instead of replacing it, splits
+  `--key A,B` on the comma and refuses a key that is not an entity field, and sets
+  `PrimaryCompanyContext` to `DataAreaId` for a company table (`--primary-company-context none`
+  leaves it out). `--overwrite` names what the new file drops.
+- **`generate … --overwrite` leaves no `.bak`** in the model folder; the previous file is in the
+  journal (`d365fo undo`). A `.bak` stays only when the journal cannot be written.
+- **`index extract --model X` that matches nothing fails** with `MODEL_NOT_FOUND` (it used to
+  succeed with zero models), and also takes a package name.
+- **`index cross-check` can fail on an incomplete index** (`index-coverage` gap, exit 2), and says
+  when part of the check could not run. `index status` reports `coverage` and a `partial-index`
+  warning.
+- **`test run` always passes `/unattended`** and refuses a runner that cannot start
+  (`TEST_RUNNER_NOT_READY`) with the change to make.
+- **`validate xpp` can report one new warning, BP007** (a local declared in an outer block and
+  used in one inner block). It is a warning and never an error.
+- **`skills install`**: `<REPOSITORY>` is optional when `--personal` is given.
 
 ## [0.5.0] - 2026-12-09
 
