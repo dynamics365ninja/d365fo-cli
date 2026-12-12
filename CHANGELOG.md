@@ -18,6 +18,21 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `review branch`: is this branch complete?
+
+- `d365fo review branch --base <rev> [--model M] [--projects <dir|sln>] [--limit n]` (MCP
+  `get_workspace_info` with `review=branch`) answers in one envelope what took five commands:
+  `analyze impact --git`, `security coverage --changed`, `labels audit --base`, `verify --projects`
+  and `lint` on the changed objects, each over what the branch changed since its merge base with
+  `base`, working tree and untracked files included. One section per check with its own `ok`,
+  counts and warnings, and an overall `ready` with the `blocking` items.
+- What blocks: an added menu item or public entity no privilege grants, a changed entry point no
+  role reaches, a label key added or removed in some languages only, a label a changed object uses
+  that no file defines (with an index), a project entry whose file is gone, and a changed object no
+  project lists. The sync level, dependents, tests, new BP suppressions, old label debt and lint
+  findings are reported and do not block. A check that cannot run (no index, no project found) is
+  listed in `skipped` rather than passed, and the exit code is 2 when the branch is not ready.
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,

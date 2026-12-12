@@ -1168,6 +1168,22 @@ public sealed partial class ToolHandlers
     /// answer as <c>analyze impact --git</c>. <paramref name="gitBase"/> may carry the head itself
     /// (<c>base..head</c>), in which case <paramref name="gitHead"/> must be empty.
     /// </summary>
+    /// <summary>
+    /// <c>get_workspace_info(review=branch)</c>: <see cref="D365FO.Core.Analysis.BranchReview"/>, the
+    /// same composition as <c>review branch</c>. The head is the working tree, so a <c>headRev</c> is
+    /// refused rather than ignored.
+    /// </summary>
+    public ToolResult<object> ReviewBranch(string review, string? headRev, string? repoPath, string? baseRev,
+        string? model, string? projects, int limit)
+    {
+        if (!string.Equals(review.Trim(), "branch", StringComparison.OrdinalIgnoreCase))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Unknown review '{review}'.",
+                "review=branch reviews a branch. For the shallow diff probe pass changes=true instead.");
+        if (!string.IsNullOrWhiteSpace(headRev))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "review=branch reviews the working tree, so headRev does not apply.",
+                "Check out the head you want reviewed and pass baseRev only.");
+        return D365FO.Core.Analysis.BranchReview.Run(_repo, repoPath, baseRev ?? "", model, projects, limit);
+    }
     public ToolResult<object> AnalyzeChangeSet(string? objectName, string gitBase, string? gitHead, string? repoPath, int limit)
     {
         if (!string.IsNullOrWhiteSpace(objectName))

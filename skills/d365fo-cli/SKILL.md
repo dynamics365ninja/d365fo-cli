@@ -307,7 +307,7 @@ terminal. Its `body` field holds the same text, and it works from any folder.
 | [`posting-and-financials`](references/posting-and-financials.md) | Financial dimensions, voucher posting, currency, pricing |
 | [`rdl-design-expressions`](references/rdl-design-expressions.md) | RDL expression syntax, aggregate scope, formatting, where RDL lives |
 | [`report-print-destinations`](references/report-print-destinations.md) | SRSPrintDestinationSettings, SRSPrintMediumType, setting a destination on a controller |
-| [`review-and-checkpoint-workflow`](references/review-and-checkpoint-workflow.md) | Git checkpoint, `d365fo review diff`, accept/reject workflow |
+| [`review-and-checkpoint-workflow`](references/review-and-checkpoint-workflow.md) | Git checkpoint, `d365fo review diff`, `d365fo review branch`, accept/reject workflow |
 | [`runtime-frameworks`](references/runtime-frameworks.md) | Feature Management, SysExtension, telemetry, Global Address Book |
 | [`security-hierarchy-trace`](references/security-hierarchy-trace.md) | Role to duty to privilege to entry-point tracing |
 | [`security-modeling`](references/security-modeling.md) | Privilege/duty/role chain, XDS policies, configuration keys |

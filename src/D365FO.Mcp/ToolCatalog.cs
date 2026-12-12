@@ -482,10 +482,21 @@ public static class ToolCatalog
             + "subfolder or a linked worktree, from `baseRev` to `headRev`) plus a "
             + "cheap rule pass over the changed AOT XML — fields with no EDT or label, hard-coded strings, "
             + "dynamic query construction. Shallow on purpose: it tells you whether a build or a BP check is "
-            + "worth its minutes, and says plainly when the directory is not a git work tree.",
+            + "worth its minutes, and says plainly when the directory is not a git work tree. "
+            + "`review=branch` asks whether the branch is complete: from the merge base of `baseRev` (required) "
+            + "and HEAD to the working tree, it runs the change-set impact, security coverage of the changed "
+            + "entry points, label parity across languages, project membership (`projects`: a folder or .sln "
+            + "of .rnrproj files, else beside each model folder) and lint on the changed objects, and answers "
+            + "`ready` with the `blocking` items and one section per check, each with its own ok, counts and "
+            + "warnings. `model` narrows it to one model, `limit` caps the lists.",
             Schema(("changes", "boolean", false), ("repo", "string", false),
-                   ("baseRev", "string", false), ("headRev", "string", false)),
-            (h, p) => Bool(p, "changes")
+                   ("baseRev", "string", false), ("headRev", "string", false),
+                   ("review", "string", false), ("model", "string", false),
+                   ("projects", "string", false), ("limit", "integer", false)),
+            (h, p) => StrOrNull(p, "review") is { } review
+                      ? h.ReviewBranch(review, StrOrNull(p, "headRev"), StrOrNull(p, "repo"), StrOrNull(p, "baseRev"),
+                            StrOrNull(p, "model"), StrOrNull(p, "projects"), Int(p, "limit", 50))
+                      : Bool(p, "changes")
                       ? D365FO.Core.Analysis.WorkspaceReview.Diff(
                             StrOrNull(p, "repo"), StrOr(p, "baseRev", "HEAD"), StrOrNull(p, "headRev"))
                       : h.GetWorkspaceInfo()),

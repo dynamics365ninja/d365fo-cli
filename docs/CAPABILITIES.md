@@ -987,6 +987,28 @@ Against the working tree (no `--head`) untracked files are reviewed too — new 
 created are usually not `git add`ed yet — and `untrackedFiles` counts them. `notInspected` lists
 the changed files the rules do not read (only `AxTable` and `AxClass` XML are inspected).
 
+### Is the branch complete? `review branch`
+
+```sh
+d365fo review branch --base origin/main
+d365fo review branch --base origin/main --model Fleet --projects Projects/Fleet --limit 20
+```
+
+One read-only answer composed from the checks that already exist, run on what the branch changed
+since its merge base with `--base` (the head is the working tree, untracked files included):
+
+| Section | Runs | Blocks |
+|---|---|---|
+| `impact` | `analyze impact --git <base>` | added menu items and public entities no privilege grants |
+| `security` | `security coverage --changed --base <base>` | changed menu items, entities and service operations no role reaches |
+| `labels` | `labels audit --base <base>` per changed model | keys added or removed in some languages only, and undefined labels a changed object uses (with an index) |
+| `projects` | `verify --projects` per changed model | project entries whose file is gone, and changed objects no project lists |
+| `lint` | `lint` on the changed objects | nothing: advisory |
+
+`ready` is true when no section that ran found a blocking item, and `blocking` names each one with
+its check and reason. A check that cannot run (no index for `security` and `lint`, no project for
+`projects`) is listed in `skipped`, so `ready` is not read as covering it. Exit code 2 when not
+ready. MCP: `get_workspace_info` with `review=branch`, `baseRev`, `model`, `projects`, `limit`.
 ---
 
 ## Developer Experience
