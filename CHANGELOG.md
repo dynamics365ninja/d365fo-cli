@@ -18,6 +18,20 @@ was ported from.
 
 ## [Unreleased]
 
+### Changed — `generate_object` and `modify_object` parameters are fetched, not injected
+
+- The two descriptions carried every objectType's and every action's options, value formats and
+  caveats: 12 427 characters a host injects on every turn, whether the turn writes anything or not.
+  They now name every objectType and action and point at
+  `get_knowledge(kind=tool, topic=generate_object|modify_object, section=<objectType|action>)`, which
+  returns that kind's parameters plus the rules every call shares. The full `tools/list` drops from
+  58 727 to 48 721 characters (about 16 300 to 13 500 tokens at the 3.6 divisor TOKEN_ECONOMICS
+  uses). Nothing was dropped on the way: the reference also explains the schema properties the old
+  descriptions never mentioned (`datasetAccessor`, `keys`, `existName`, `extensionModel`, …), and
+  `ToolReferenceTests` fails if an objectType, an action or a schema property stops being reachable.
+- `MCP_TOOLSETS` that includes either tool now also enables `get_knowledge`, so `author` alone is
+  not a server whose write tools point at a reference it does not serve.
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,
