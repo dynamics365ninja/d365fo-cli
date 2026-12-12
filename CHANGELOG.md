@@ -29,10 +29,15 @@ was ported from.
   - **DOC001** (warning): a bare `&` or `<` in a `///` doc comment, which xppbp reports as
     `BPXmlDocMalformed`. A `///` inside a string literal is not read as a doc comment.
   - **SET001** (warning): `update_recordset` or `delete_from` with no `where`, which touches every
-    row. A `where` after `setting` or on a joined table counts.
+    row. A `where` after `setting` or on a joined table counts. A buffer the source shows to be
+    temporary is skipped: `setTmp()`, `linkPhysicalTableInstance()`, or a type named with `Tmp` /
+    `Temp` as a word (`TmpCustTable`, `InventSumDeltaTmp`, not `SalesQuotationTemplate`).
   - **OP001** (warning): `a || b && c` unparenthesised. `&&` and `||` have equal precedence in X++
     and evaluate left to right, so it means `(a || b) && c`, not what C# reads. `a && b || c`
-    groups the same in both and is not reported.
+    groups the same in both and is not reported. A condition written over several lines is read as
+    one expression with its parenthesis depth, so an `||` inside a group opened on an earlier line
+    is not paired with an `&&` outside it. A comma, `?` / `:`, and a select's `where` / `join`
+    start the reading over.
   - **SEL011** (warning): `buf.update()` / `buf.delete()` on a buffer selected in the same scope
     without `forupdate`, `pessimisticlock` or `optimisticlock`, which throws at run time. Quiet on
     `selectForUpdate()`, a buffer re-assigned or inserted after the select, temp tables, buffer
