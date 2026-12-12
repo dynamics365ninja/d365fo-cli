@@ -3,12 +3,10 @@
     Fail the build when the compiler-warning count rises above the agreed baseline.
 
 .DESCRIPTION
-    The solution carries a backlog of warnings (mostly CS1573 missing <param> tags and
-    CS8625 nullability). Turning on /warnaserror today would fail every build, and leaving
-    the count unwatched is how a backlog grows quietly - a genuinely new warning is
-    invisible among a hundred old ones.
+    The compiler-warning backlog has been cleared. Keep the count watched so a genuinely
+    new warning cannot disappear among old ones.
 
-    This is the middle path: the count may go DOWN freely, and any rise fails the run with
+    The count may go DOWN freely, and any rise fails the run with
     the new warnings named. When you fix a batch, lower -Baseline in the same commit so the
     ratchet cannot slip back.
 
@@ -21,7 +19,7 @@
 #>
 [CmdletBinding()]
 param(
-    [int]$Baseline = 101,
+    [int]$Baseline = 0,
     [string]$Solution = "d365fo-cli.slnx",
     [string]$Configuration = "Release"
 )

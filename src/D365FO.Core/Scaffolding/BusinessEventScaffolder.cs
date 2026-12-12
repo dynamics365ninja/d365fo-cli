@@ -43,11 +43,14 @@ public static class BusinessEventScaffolder
     /// <summary>
     /// Scaffolds the <c>AxClass</c> for the business event itself.
     /// </summary>
+    /// <param name="className">AOT name of the generated event class, also used for the event name and description.</param>
+    /// <param name="contractName">Contract class named by the event attribute and instantiated by <c>buildContract</c>.</param>
     /// <param name="module">
     /// <c>ModuleAxapta</c> value for the attribute's fourth argument. Must be one of
     /// <see cref="ModuleAxaptaValues"/>; anything else throws rather than emitting
     /// code the compiler will reject.
     /// </param>
+    /// <param name="primaryTable">Source record table for the member and factory method; omitted or blank uses <c>Common</c> and <c>newFromTable</c>.</param>
     /// <remarks>
     /// The attribute shape is read off shipped events
     /// (<c>BenefitAnnualSalaryChangeBusinessEvent</c>,

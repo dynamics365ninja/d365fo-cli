@@ -39,12 +39,19 @@ public static class SecurityPolicyScaffolder
     /// <summary>
     /// Generates a minimal but valid <c>AxSecurityPolicy</c> document.
     /// </summary>
+    /// <param name="name">AOT name of the generated security policy.</param>
     /// <param name="constrainedTable">Table the policy constrains — emitted as <c>PrimaryTable</c>.</param>
+    /// <param name="policyQuery">AOT query name used to determine the records allowed by the policy.</param>
+    /// <param name="operation">Operation scope: <c>All</c> emits <c>AllOperations</c>; otherwise <c>Select</c>.</param>
+    /// <param name="contextType">Context mode emitted as <c>RoleName</c> or <c>ContextString</c>.</param>
+    /// <param name="contextValue">Optional context string, emitted only in <c>ContextString</c> mode; ignored in <c>RoleName</c> mode.</param>
     /// <param name="constrainedTables">
     /// The tables the policy reaches beyond the primary one (issue #162). Previously
     /// <c>&lt;ConstrainedTables&gt;</c> was always emitted empty, so a policy could constrain
     /// exactly one table and there was no way to express the rest of the tree.
     /// </param>
+    /// <param name="label">Optional policy label; omitted or blank leaves the property unset.</param>
+    /// <param name="useNotExistJoin">Whether to emit <c>UseNotExistJoin=Yes</c>; false leaves the property unset.</param>
     /// <remarks>
     /// There is deliberately no <c>PolicyGroup</c>. It was on the list of things this scaffolder
     /// was missing, but <c>AxSecurityPolicy</c> has no such member — the contract catalog

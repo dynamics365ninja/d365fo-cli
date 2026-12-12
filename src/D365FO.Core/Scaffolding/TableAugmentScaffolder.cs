@@ -45,6 +45,9 @@ public static class TableAugmentScaffolder
     /// surrogate key); an EDT that records none joins on the field named after it
     /// (<c>ItemId → InventTable.ItemId</c>).
     /// </summary>
+    /// <param name="table">Owning table whose non-system, EDT-backed fields are examined.</param>
+    /// <param name="edtLookup">Resolves an EDT name to its reference table and field metadata, or null when unavailable.</param>
+    /// <param name="fieldFilter">Optional case-insensitive field names to examine; null or empty examines all non-system fields.</param>
     /// <param name="skipped">Fields that produced no relation, with the reason — reported
     /// only for explicitly requested fields, matching the upstream behaviour.</param>
     public static IReadOnlyList<TableRelationInfo> DeriveRelations(

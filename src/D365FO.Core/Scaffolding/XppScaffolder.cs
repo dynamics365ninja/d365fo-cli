@@ -274,7 +274,6 @@ public static class XppScaffolder
     }
 
     /// <summary>
-    /// <summary>
     /// One <c>&lt;AxTableField&gt;</c>, carrying the concrete <c>i:type</c> discriminator
     /// the metadata reader requires on the abstract base.
     /// </summary>
@@ -553,6 +552,15 @@ public static class XppScaffolder
     /// the staging table existing (create it as its own table).
     /// </para>
     /// </summary>
+    /// <param name="entityName">AOT name of the entity and its generated X++ class.</param>
+    /// <param name="table">Table bound to the entity's single datasource, also used as the datasource name.</param>
+    /// <param name="publicEntityName">Public OData entity name; omitted or empty defaults to <paramref name="entityName"/>.</param>
+    /// <param name="publicCollectionName">Public OData collection name; omitted or empty appends <c>s</c> to the effective public entity name.</param>
+    /// <param name="fields">Mapped entity fields; omitted emits no mapped fields.</param>
+    /// <param name="dataManagementEnabled">Whether to enable data management; the caller must provide the staging table separately.</param>
+    /// <param name="dataManagementStagingTable">Staging table name when data management is enabled; omitted or empty defaults to the entity name plus <c>Staging</c>.</param>
+    /// <param name="entityCategory">Optional entity category; omitted or empty leaves the property unset.</param>
+    /// <param name="keyFields">Fields of the generated <c>EntityKey</c>; a nonempty key also makes the entity public and sets its primary key.</param>
     /// <param name="relations">
     /// Relations to other entities (issue #162). An entity's relations are what make it
     /// navigable over OData and what the DMF uses to resolve a lookup to a surrogate key;
@@ -929,6 +937,10 @@ public static class XppScaffolder
     /// changes as <c>PropertyModifications</c>, which is why an EDT extension can retype
     /// nothing and only override properties.</para>
     /// </summary>
+    /// <param name="kind">Base AOT kind selecting the extension root; unsupported kinds and menu extensions without content are rejected.</param>
+    /// <param name="targetName">AOT name of the object being extended.</param>
+    /// <param name="suffix">Extension name suffix, appended to the target name after a dot.</param>
+    /// <param name="edtBaseTypeResolver">Optional EDT base-type resolver for concrete table field types, including base-enum detection.</param>
     /// <param name="tableFields">
     /// Fields to add through a <c>table</c> extension. Any other kind rejects them rather
     /// than dropping them silently — an <c>AxFormExtension</c> has no <c>Fields</c> member,
@@ -1081,7 +1093,7 @@ public static class XppScaffolder
     /// <remarks>
     /// The handler method is an XML <c>&lt;Method&gt;</c> with its own
     /// <c>&lt;Name&gt;</c>, and <c>&lt;Declaration&gt;</c> carries only the class
-    /// shell — the same shape <see cref="CocExtension"/> and every other class
+    /// shell — the same shape <see cref="CocExtension(string, string[])"/> and every other class
     /// scaffolder here already emit, and the one shipped classes use. Writing the
     /// method inline in the declaration instead looks fine to a golden diff and to
     /// every offline validator, and the compiler rejects it: <c>"The method name in
@@ -2177,6 +2189,7 @@ public sealed record EntityRelationConstraintSpec(string Field, string RelatedFi
 /// Aggregation | Association | Composition | Link | NotSpecified | Specialization.
 /// </param>
 /// <param name="Role">Role name on this side; <paramref name="RelatedRole"/> is the other.</param>
+/// <param name="RelatedRole">Role name on the related entity's side, emitted as <c>RelatedDataEntityRole</c>.</param>
 public sealed record EntityRelationSpec(
     string Name,
     string RelatedDataEntity,

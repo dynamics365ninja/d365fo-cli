@@ -8,9 +8,11 @@ namespace D365FO.Core.Eval;
 /// <summary>One row of the coverage taxonomy: is this leaf taught, proven and buildable?</summary>
 /// <param name="Group">"family" (an AOT object type) or "capability" (a <c>generate</c> subcommand).</param>
 /// <param name="Id">Root element for a family, subcommand name for a capability.</param>
+/// <param name="Label">Display label: the object kind for a family or the subcommand summary for a capability.</param>
 /// <param name="KnowledgeTopics">Topic ids that name this leaf, with the literal that matched.</param>
 /// <param name="EvalCases">Case ids that produce this leaf and have a reviewed (non-pending) golden.</param>
 /// <param name="Tool">A <c>generate</c> subcommand emits this leaf.</param>
+/// <param name="ToolNote">Optional tool detail: the generate command, emitted root elements, or a deprecated-alias note.</param>
 public sealed record CoverageLeaf(
     string Group,
     string Id,

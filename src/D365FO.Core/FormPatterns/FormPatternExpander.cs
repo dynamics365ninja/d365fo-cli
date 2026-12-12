@@ -56,7 +56,7 @@ public static class FormPatternExpander
         => spec.Occurrence is Occurrence.Required or Occurrence.OneOrMore;
 
     /// <summary>
-    /// Whether the expander can faithfully build <paramref name="patternXmlName"/>. It bails
+    /// Whether the expander can faithfully build <paramref name="spec"/>. It bails
     /// when the registry has no such pattern, when any REQUIRED node (at any depth) names no
     /// concrete control type (a <c>*</c> wildcard slot the expander cannot materialise —
     /// FP003 would fire), or when sibling slots share a control type (the validator matches

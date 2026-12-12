@@ -141,6 +141,13 @@ capped scan of the whole packages root.
   (`TEST_RUNNER_NOT_READY`), and a login failure in the output gets a hint.
 - A run in which no test ran gives a warning.
 
+### Fixed — Compiler warning backlog
+
+- Correct optional registry nullability for both Core and the .NET Framework bridge,
+  declare the form-pattern lazy initializer after its input, and use nullable-safe test
+  assertions. Complete and correct XML API documentation without suppressing diagnostics.
+- Lower the warning-count gate from 101 to zero so new compiler or NuGet warnings fail CI.
+
 ### Fixed — `index extract` / `index refresh` read a linked model twice
 
 - On a developer VM the packages root often holds links to the custom models' source
