@@ -26,6 +26,9 @@ Two families. The kernel collection classes (`List`, `Map`, `Set`, `Struct`,
   at the end.
 - The `conXxx` accessors are intrinsics, not methods: they return a new container
   and mutate nothing.
+- A container holds values and table buffers, **not objects**: a `List`, `Query` or
+  any class instance in `[a, b]` or `conIns` does not compile (`d365fo validate xpp`
+  reports **TYP003**). Store `obj.pack()` instead.
 - Only a `container` (and the `pack()`/`unpack()` pattern built on it) can cross
   the client/server boundary or live in a table field. `List`, `Map` and `Set`
   implement `pack()`/`unpack()` so they can be marshalled through one.
@@ -78,6 +81,8 @@ report, file export.
   with `DateTimeUtil::date()` / `::time()`.
 - Arithmetic through `DateTimeUtil::addDays/addHours/addMinutes/addSeconds/addMonths/addYears`
   — never by casting to `int64` and adding seconds.
+  — `utcdatetime + int` does not compile, and neither does `date + date` (`date + int`
+  and `date - date` do). `d365fo validate xpp` reports **TYP001**.
 - Sentinels are `DateTimeUtil::minValue()` / `::maxValue()`, not `0` or
   `dateNull()`. Date-effective (`ValidTimeState`) tables use `maxValue()` for
   "no end date".

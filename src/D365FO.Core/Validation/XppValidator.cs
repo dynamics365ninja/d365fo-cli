@@ -21,7 +21,8 @@ public interface IPropertyStatsProvider
 
 /// <summary>
 /// Offline X++ / XML Best Practice validator. Port of the upstream MCP server's
-/// <c>validate_code(mode="syntax")</c> static rule set (40 rules as of upstream 1.15.0):
+/// <c>validate_code(mode="syntax")</c> static rule set (40 rules as of upstream 1.15.0, plus the
+/// later TYP001 and TYP003):
 /// checks generated code against the D365FO rule canon without requiring xppbp.exe or a
 /// Windows VM. Keyword scans run against a comment/string-masked copy of the source
 /// (<see cref="XppLexer"/>) so a keyword inside a literal cannot fire a rule, and the
@@ -64,6 +65,8 @@ public interface IPropertyStatsProvider
 ///   ATTR003 Two attribute lines stacked on a class method (xppc: Invalid token '[')
 ///   EXT001  An extension-method class whose class or methods are not static
 ///   KW001   A variable named after a reserved word (the compiler's own 115-word set)
+///   TYP001  utcdatetime +/- int, or date + date, on locals the method declares (<see cref="TypeCompileRules"/>)
+///   TYP003  a kernel-class object (List, Query, …) in a container literal or conIns
 ///   RPT001  DP reads parmDataContract() but declares no [SRSReportParameterAttribute]
 ///   RPT002  DP has processReport() but no [SRSReportDataSetAttribute] getter
 ///   RPT101  AxReport XML without a design node (codeType="xml-report")
@@ -237,6 +240,7 @@ public static class XppValidator
         CheckExtensionMethodClassShape(code, masked, violations);
         CheckReservedIdentifiers(code, masked, violations);
         LocalScopeRules.Check(code, masked, violations);
+        TypeCompileRules.Check(code, masked, violations);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
