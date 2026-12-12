@@ -18,6 +18,21 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — data sources and field properties on data entities
+
+- `modify add-data-source` works on a data entity: it joins `--table` into the entity's query
+  under `--join-source` (default: the root data source), with `--link <field>=<relatedField>`
+  (repeatable, required, each field checked against its table), `--join-mode`
+  (InnerJoin by default, OuterJoin, ExistsJoin, NoExistsJoin) and `--read-only`. The kind comes
+  from `--kind entity`, or from the index when an entity has the name. MCP: `modify_object`
+  `action=add-data-source` with `kind` entity, `fields` for the links and `linkType` for the
+  join mode.
+- `modify field-property` sets properties of data entity fields (`--kind entity`, or found from the
+  index). True/false is also accepted for `AutoNoYes` properties such as an entity field's
+  `AllowEditOnCreate`.
+- `generate entity` warns `FIELD_NOT_EDITABLE_ON_CREATE` when a mapped table field has
+  `AllowEditOnCreate=No`: an OData or DMF create cannot set it through the entity.
+
 ### Added — `generate entity` fills in what a model's entities have
 
 - `--label`. A `@File:Key` token also labels the View and Maintain privileges with

@@ -851,7 +851,7 @@ public static class ToolCatalog
             "add-field also takes a data entity (`kind` entity): mapped to `dataSource` (`dataField` defaults to " +
             "`member`, no `type`), or `virtual: true` with `type` as the EDT\n" +
             "• field-property — set `property` (AllowEdit, AllowEditOnCreate, Mandatory, Visible, HelpText, " +
-            "IgnoreEDTRelation, StringSize, …) of table field `member` to `value`; checked against the field's " +
+            "IgnoreEDTRelation, StringSize, …) of table or data entity (`kind` entity) field `member` to `value`; checked against the field's " +
             "AOT contract, NoYes properties take Yes/No\n" +
             "• add-index / remove-index — an index `member` over `fields` (order is the key order); unique " +
             "unless `allowDuplicates`, `alternateKey` marks it an alternate key\n" +
@@ -877,7 +877,10 @@ public static class ToolCatalog
             "Pattern, NeedsRecord, Skip, WidthMode, MenuItemName, …); checked against the control type's AOT contract. " +
             "Form writes report the form-pattern rules they newly break in `warnings`\n" +
             "• add-data-source — datasource `member` over `table` on form `name`, joined with `joinSource` " +
-            "and `linkType` (InnerJoin, OuterJoin, Delayed, …)\n" +
+            "and `linkType` (InnerJoin, OuterJoin, Delayed, …). On a data entity (`kind` entity) it joins `table` into the " +
+            "entity's query under `joinSource` (default: the root data source): `fields` are the links " +
+            "<joinSourceField>=<newField> (required), `linkType` the join mode (InnerJoin default, OuterJoin, ExistsJoin, " +
+            "NoExistsJoin), `noEdit` IsReadOnly=Yes\n" +
             "• add-query-range / remove-query-range — a range on field `member` of query `name`, in " +
             "`dataSourceName` (optional when the query has one datasource); `rangeValue` is the range " +
             "EXPRESSION, and empty is legal — that is a range whose value is set at run time\n" +

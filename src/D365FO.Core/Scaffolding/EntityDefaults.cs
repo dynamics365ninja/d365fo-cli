@@ -36,6 +36,28 @@ public static class EntityDefaults
     }
 
     /// <summary>
+    /// The fields of the table in <paramref name="tableFile"/> that have <c>AllowEditOnCreate=No</c>.
+    /// Empty when the file is missing or cannot be read.
+    /// </summary>
+    public static IReadOnlyList<string> FieldsNotEditableOnCreate(string? tableFile)
+    {
+        if (string.IsNullOrWhiteSpace(tableFile) || !File.Exists(tableFile)) return [];
+        try
+        {
+            var fields = XDocument.Load(tableFile).Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "Fields");
+            return (fields?.Elements() ?? [])
+                .Where(f => string.Equals(f.Elements().FirstOrDefault(e => e.Name.LocalName == "AllowEditOnCreate")?.Value, "No", StringComparison.OrdinalIgnoreCase))
+                .Select(f => f.Elements().FirstOrDefault(e => e.Name.LocalName == "Name")?.Value)
+                .OfType<string>()
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or System.Xml.XmlException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
     /// What replacing <paramref name="oldXml"/> with <paramref name="newDoc"/> loses: top-level
     /// properties set before and missing or different now, and methods that are not in the new
     /// document. Empty when nothing is lost or the old file cannot be read.

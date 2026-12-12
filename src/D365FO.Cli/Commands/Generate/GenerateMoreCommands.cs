@@ -148,6 +148,18 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
                 companyContext = "DataAreaId";
         }
 
+        // OData creates cannot set a table field with AllowEditOnCreate=No, whatever the entity
+        // field says: setting AllowEditOnCreate=Yes on the entity field did not help (gap 48).
+        string? rootTablePath = null;
+        try { rootTablePath = defaultsRepo.GetTableDetails(settings.Table!)?.Table.SourcePath; } catch { /* unknown */ }
+        var lockedOnCreate = EntityDefaults.FieldsNotEditableOnCreate(rootTablePath)
+            .Where(f => fields.Any(e => string.Equals(e.DataField ?? e.Name, f, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        if (lockedOnCreate.Count > 0)
+            notes.Add($"FIELD_NOT_EDITABLE_ON_CREATE: {settings.Table} has AllowEditOnCreate=No on {string.Join(", ", lockedOnCreate)}, " +
+                      "so an OData or DMF create cannot set them through the entity. Set them in the entity's code " +
+                      "(mapEntityToDataSource or insertEntityDataSource), or change the table field.");
+
         // The staging table's name follows the model's own pattern when it has a clear one (gap 13).
         var stagingName = settings.StagingTable;
         string? stagingNameSource = string.IsNullOrWhiteSpace(stagingName) ? null : "option";

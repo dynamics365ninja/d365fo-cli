@@ -906,14 +906,18 @@ public static partial class ObjectModifyEngine
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "--datasource is required with --data-method: it names the datasource whose method the control shows."),
 
-            Operation.AddDataSource when kind != "form" =>
-                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify add-data-source` applies to forms, not {kind}."),
+            Operation.AddDataSource when kind is not ("form" or "dataentityview") =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify add-data-source` applies to forms and data entities, not {kind}."),
             Operation.AddDataSource when string.IsNullOrWhiteSpace(request.Table) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--table is required for `modify add-data-source`."),
-            Operation.AddDataSource when !string.IsNullOrWhiteSpace(request.LinkType)
+            Operation.AddDataSource when kind == "form" && !string.IsNullOrWhiteSpace(request.LinkType)
                                          && string.IsNullOrWhiteSpace(request.JoinSource) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "--link-type describes a join, so it needs --join-source."),
+
+            Operation.SetFieldProperty when kind is not ("table" or "dataentityview") =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"`modify field-property` applies to tables and data entities, not {kind}."),
 
             // ---- table-shaped operations ----
             _ when TableOnly.Contains(request.Operation) && kind != "table" =>
@@ -1026,7 +1030,7 @@ public static partial class ObjectModifyEngine
         Operation.AddIndex, Operation.AddRelation, Operation.AddFieldGroup, Operation.AddDeleteAction,
         Operation.RemoveField, Operation.RemoveIndex, Operation.RemoveRelation,
         Operation.RemoveFieldGroup, Operation.RemoveDeleteAction, Operation.RenameField,
-        Operation.SetFieldProperty, Operation.SetRelationProperty,
+        Operation.SetRelationProperty,
     };
 
     /// <summary>The four delete actions the platform defines. Anything else is a typo.</summary>
@@ -1371,6 +1375,7 @@ public static partial class ObjectModifyEngine
             Operation.AddEnumValue => AddEnumValue(doc, request),
             Operation.AddControl => AddControl(doc, request, target, repo, warnings, client),
             Operation.SetControlProperty => SetControlProperty(doc, request, target),
+            Operation.AddDataSource when request.Kind == "dataentityview" => AddEntityDataSource(doc, request, repo, warnings),
             Operation.AddDataSource => AddDataSource(doc, request, target, repo, warnings, client),
             Operation.AddIndex => AddIndex(doc, request, target, repo),
             Operation.AddRelation => AddRelation(doc, request),
@@ -1654,7 +1659,7 @@ public static partial class ObjectModifyEngine
         value = value.Trim();
         if (contract?.EnumFor(property) is { } enumName && MetadataContracts.EnumValues(enumName) is { Count: > 0 } allowed)
         {
-            if (enumName == "NoYes" && bool.TryParse(value, out var flag)) value = flag ? "Yes" : "No";
+            if (enumName is "NoYes" or "AutoNoYes" && bool.TryParse(value, out var flag)) value = flag ? "Yes" : "No";
             var match = allowed.FirstOrDefault(v => string.Equals(v, value, StringComparison.OrdinalIgnoreCase));
             if (match is null)
             {
@@ -3151,7 +3156,7 @@ public static partial class ObjectModifyEngine
         var value = request.Value!.Trim();
         if (contract?.EnumFor(property) is { } enumName && MetadataContracts.EnumValues(enumName) is { Count: > 0 } allowed)
         {
-            if (enumName == "NoYes" && bool.TryParse(value, out var flag)) value = flag ? "Yes" : "No";
+            if (enumName is "NoYes" or "AutoNoYes" && bool.TryParse(value, out var flag)) value = flag ? "Yes" : "No";
             var match = allowed.FirstOrDefault(v => string.Equals(v, value, StringComparison.OrdinalIgnoreCase));
             if (match is null)
             {

@@ -27,16 +27,31 @@ public sealed class GenerateEntityDefaultsTests : IDisposable
         Environment.SetEnvironmentVariable("D365FO_BRIDGE_ENABLED", "0");
         var repo = new MetadataRepository(db);
         repo.EnsureSchema();
+        var lineFile = Path.Combine(_root, "ZzLineTable.xml");
+        File.WriteAllText(lineFile, "<AxTable><Name>ZzLineTable</Name><Fields>"
+            + "<AxTableField><Name>Code</Name></AxTableField>"
+            + "<AxTableField><Name>LineNum</Name><AllowEditOnCreate>No</AllowEditOnCreate></AxTableField>"
+            + "</Fields></AxTable>");
         repo.ApplyExtract(ExtractBatch.Empty("ZzModel") with
         {
             IsCustom = true,
             Tables = new[]
             {
                 new ExtractedTable("ZzCompanyTable", null, "x", new[] { new ExtractedTableField("Code", "String", "Name", null, true) }),
+                new ExtractedTable("ZzLineTable", null, lineFile, new[]
+                {
+                    new ExtractedTableField("Code", "String", "Name", null, true),
+                    new ExtractedTableField("LineNum", "Real", "LineNum", null, false),
+                }),
                 new ExtractedTable("ZzSharedTable", null, "x", new[] { new ExtractedTableField("Code", "String", "Name", null, true) })
                     { SaveDataPerCompany = "No" },
             },
             Labels = new[] { new ExtractedLabel("ZzLabels", "en-US", "ZzThingEntityView", "Thing view") },
+            DataEntities = new[]
+            {
+                new ExtractedDataEntity("ZzSeededEntity", "ZzSeeded", "ZzSeededs", null, null, null, "x",
+                    Array.Empty<ExtractedDataEntityField>()),
+            },
         });
     }
 
@@ -116,6 +131,28 @@ public sealed class GenerateEntityDefaultsTests : IDisposable
 
         Assert.True(exit == 0, json.ToString());
         Assert.Contains(Warnings(json), w => w.StartsWith("OVERWRITE_DROPS", StringComparison.Ordinal) && w.Contains("Label (@ZzLabels:ZzThingEntity)"));
+    }
+
+    [Fact]
+    public void A_mapped_field_the_table_locks_on_create_is_reported()
+    {
+        var (exit, json) = Run("generate", "entity", "ZzThingEntity", "--table", "ZzLineTable",
+            "--field", "Code", "--field", "LineNumber:LineNum", "--key", "Code", "--no-privileges", "--out", EntityPath);
+
+        Assert.True(exit == 0, json.ToString());
+        Assert.Contains(Warnings(json), w => w.StartsWith("FIELD_NOT_EDITABLE_ON_CREATE", StringComparison.Ordinal)
+                                             && w.Contains("LineNum") && !w.Contains("Code,"));
+    }
+
+    [Fact]
+    public void Modify_commands_pick_the_entity_kind_from_the_index()
+    {
+        Assert.Equal("dataentityview", D365FO.Cli.Commands.Modify.ModifyKinds.TableOrEntity(null, "ZzSeededEntity"));
+        Assert.Equal("table", D365FO.Cli.Commands.Modify.ModifyKinds.TableOrEntity(null, "ZzCompanyTable"));
+        Assert.Equal("dataentityview", D365FO.Cli.Commands.Modify.ModifyKinds.FormOrEntity(null, "ZzSeededEntity"));
+        // A public entity name is not the entity's AOT name: a form may have it.
+        Assert.Equal("form", D365FO.Cli.Commands.Modify.ModifyKinds.FormOrEntity(null, "ZzSeeded"));
+        Assert.Equal("entity", D365FO.Cli.Commands.Modify.ModifyKinds.FormOrEntity("entity", "Anything"));
     }
 
     [Fact]
