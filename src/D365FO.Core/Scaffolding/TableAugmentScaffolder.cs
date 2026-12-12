@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Xml.Linq;
+using D365FO.Core.Bridge;
 using D365FO.Core.Index;
 
 namespace D365FO.Core.Scaffolding;
@@ -366,8 +367,9 @@ public static class TableAugmentScaffolder
     }
 
     /// <summary>
-    /// Merge methods into an existing AxTable document's <c>&lt;SourceCode&gt;</c>, creating
-    /// the block (with an empty class declaration) when the table has none. A method whose
+    /// Merge methods into an existing AxTable document's <c>&lt;SourceCode&gt;</c>, first giving
+    /// a table without one its class declaration and moving root-level methods into the
+    /// block (<see cref="MethodModifyEngine.RepairSourceCode"/>). A method whose
     /// name the table already declares is skipped, never overwritten. Returns the method
     /// names actually added.
     /// </summary>
@@ -378,14 +380,23 @@ public static class TableAugmentScaffolder
         if (root.Name.LocalName != "AxTable")
             throw new InvalidOperationException($"Expected an <AxTable> root, found <{root.Name.LocalName}>.");
 
-        var sourceCode = root.Element("SourceCode");
-        if (sourceCode is null)
+        var ns = root.Name.Namespace;
+        if (root.Element(ns + "Methods") is { } stray)
         {
-            sourceCode = new XElement("SourceCode",
-                new XElement("Declaration",
-                    new XCData($"public class {tableName} extends common\n{{\n}}\n")));
-            root.Add(sourceCode);
+            var existingMethods = root.Element(ns + "SourceCode")?.Element(ns + "Methods")?.Elements(ns + "Method") ?? [];
+            var names = existingMethods.Select(m => m.Element(ns + "Name")?.Value.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var method in stray.Elements(ns + "Method"))
+            {
+                var name = method.Element(ns + "Name")?.Value.Trim();
+                if (!string.IsNullOrEmpty(name) && !names.Add(name))
+                    throw new InvalidOperationException(
+                        $"Cannot repair table '{tableName}': method '{name}' has multiple definitions. Reconcile them before retrying.");
+            }
         }
+
+        MethodModifyEngine.RepairSourceCode("table", root, tableName);
+        var sourceCode = root.Element("SourceCode")!;
 
         var methodsEl = sourceCode.Element("Methods");
         if (methodsEl is null)

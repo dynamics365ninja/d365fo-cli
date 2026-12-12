@@ -254,7 +254,7 @@ public sealed class DoctorCommand : Command<DoctorCommand.Settings>
                 var repo = RepoFactory.Create();
                 var roots = new List<string> { cfg.PackagesPath! };
                 roots.AddRange(cfg.CustomPackagesPaths);
-                var staleness = D365FO.Core.Index.IndexStaleness.Check(repo, roots);
+                var staleness = D365FO.Core.Index.IndexStaleness.Check(repo, roots, cfg.CustomModels);
                 Add("index freshness (stale-index)",
                     staleness.IsStale ? DoctorSeverity.Fail : DoctorSeverity.Ok,
                     staleness.IsStale ? staleness.Detail : $"index extracted {staleness.LastExtractedUtc:O}");

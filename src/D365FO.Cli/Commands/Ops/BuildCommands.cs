@@ -144,7 +144,7 @@ public sealed class TestRunCommand : Command<TestRunCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandOption("--runner <PATH>")]
-        [System.ComponentModel.Description("Path to SysTestConsole.exe. Defaults to the one on PATH / in the packages bin folder.")]
+        [System.ComponentModel.Description("Path to the runner. Defaults to D365FO_SYSTESTCONSOLE_PATH, then SysTestConsole.exe or SysTestConsole.<version>.exe in <packages>\\bin (OneBox roots too), then PATH.")]
         public string? RunnerPath { get; init; }
 
         [CommandOption("--test <CLASS>")]

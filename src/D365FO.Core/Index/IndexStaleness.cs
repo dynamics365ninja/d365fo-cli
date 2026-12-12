@@ -102,7 +102,10 @@ public static class IndexStaleness
     /// <c>index sync B</c>, and A's edit was reported as indexed. Each model is now held to its own
     /// extract time, so the answer names the models that really are behind.
     /// </remarks>
-    public static StalenessResult Check(MetadataRepository repo, IReadOnlyCollection<string> packagesRoots)
+    public static StalenessResult Check(
+        MetadataRepository repo,
+        IReadOnlyCollection<string> packagesRoots,
+        IEnumerable<string>? customModelPatterns = null)
     {
         DateTime? lastExtracted = repo.GetNewestExtractTimestampUtc();
         if (lastExtracted is null)
@@ -113,9 +116,28 @@ public static class IndexStaleness
 
         // Scan only custom models' folders when known: standard models do not
         // change outside platform updates, and the 5000-file cap goes further.
-        IReadOnlyList<MetadataRepository.ModelExtractState> custom;
-        try { custom = repo.GetModelExtractStates().Where(m => m.IsCustom).ToList(); }
-        catch { custom = Array.Empty<MetadataRepository.ModelExtractState>(); }
+        // Configured patterns also cover models indexed before they were marked custom.
+        var roots = new List<string>();
+        var custom = new List<MetadataRepository.ModelExtractState>();
+        try
+        {
+            var states = repo.GetModelExtractStates();
+            var matcher = new ModelMatcher(customModelPatterns ?? Array.Empty<string>());
+            custom.AddRange(states.Where(m => m.IsCustom || matcher.IsMatch(m.Name)));
+            var known = custom.Select(m => m.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var root in packagesRoots.Where(Directory.Exists))
+            {
+                foreach (var dir in IndexSync.EnumerateModelDirs(root, null))
+                {
+                    var name = Path.GetFileName(dir);
+                    if (!known.Contains(name) && !matcher.IsMatch(name)) continue;
+                    roots.Add(dir);
+                    if (known.Add(name)) custom.Add(new MetadataRepository.ModelExtractState(name, true, null));
+                }
+            }
+        }
+        catch { /* fall back to full roots */ }
+        if (roots.Count == 0) roots.AddRange(packagesRoots.Where(Directory.Exists));
 
         if (custom.Count > 0)
         {
@@ -123,15 +145,19 @@ public static class IndexStaleness
             if (perModel is not null) return perModel;
         }
 
-        // No custom model folder found: fall back to the whole roots against the global time.
+        // No custom model folder found: fall back to the matched folders, or the whole roots.
         MtimeScanResult? newest = null;
-        foreach (var root in packagesRoots.Where(Directory.Exists))
+        int totalScanned = 0;
+        bool anyTruncated = false;
+        foreach (var root in roots)
         {
             var scan = FindNewestMetadataMtime(root);
             if (scan is null) continue;
-            if (newest is null || scan.NewestMtimeUtc > newest.NewestMtimeUtc)
-                newest = scan with { ScannedFiles = (newest?.ScannedFiles ?? 0) + scan.ScannedFiles };
+            totalScanned += scan.ScannedFiles;
+            anyTruncated |= scan.Truncated;
+            if (newest is null || scan.NewestMtimeUtc > newest.NewestMtimeUtc) newest = scan;
         }
+        if (newest is not null) newest = newest with { ScannedFiles = totalScanned, Truncated = anyTruncated };
         if (newest is null)
         {
             return new StalenessResult(false, null, null, null, lastExtracted, 0, false);

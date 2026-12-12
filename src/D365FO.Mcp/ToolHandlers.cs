@@ -1026,7 +1026,7 @@ public sealed partial class ToolHandlers
 
     public ToolResult<object> GetSecurityPolicy(string name)
     {
-        var item = _repo.GetSecurityPolicy(name);
+        var item = D365FO.Core.Index.SecurityPolicyReader.Resolve(_repo, name);
         return item is null
             ? ToolResult<object>.Fail("NOT_FOUND", $"Security policy '{name}' not found.")
             : ToolResult<object>.Success(item);

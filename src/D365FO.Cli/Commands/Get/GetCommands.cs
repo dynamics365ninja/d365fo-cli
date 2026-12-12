@@ -953,7 +953,7 @@ public sealed class GetSecurityPolicyCommand : Command<GetSecurityPolicyCommand.
     {
         var kind = OutputMode.Resolve(settings.Output);
         var repo = RepoFactory.Create();
-        var item = repo.GetSecurityPolicy(settings.Name);
+        var item = SecurityPolicyReader.Resolve(repo, settings.Name);
         return RenderHelpers.Render(kind, item is null
             ? ToolResult<object>.Fail("NOT_FOUND", $"Security policy '{settings.Name}' not found.")
             : ToolResult<object>.Success(item));

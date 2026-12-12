@@ -10,6 +10,7 @@
   <DataManagementEnabled>No</DataManagementEnabled>
   <DataManagementStagingTable />
   <IsPublic>Yes</IsPublic>
+  <PrimaryCompanyContext>DataAreaId</PrimaryCompanyContext>
   <PrimaryKey>EntityKey</PrimaryKey>
   <PublicCollectionName>ConFmVehicleEntities</PublicCollectionName>
   <PublicEntityName>ConFmVehicleEntity</PublicEntityName>

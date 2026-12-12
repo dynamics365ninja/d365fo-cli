@@ -112,6 +112,19 @@ Two findings, deliberately kept apart:
 - **Uncovered** families are where the tool is merely *narrow* — an AOT folder it was never built
   to handle. On a real installation that is dozens of entries (40 of 83 on the box this was
   written against), so it is off by default and never fails the command.
+- **Index coverage** is the third finding: models present under the packages roots that the index
+  never extracted are reported as an `index-coverage` gap, so a partial index no longer reads as
+  clean. Coverage still checks reachable custom roots when the primary root is absent. The result
+  lists `inspected` and `notInspected`; a configured root that is unavailable makes the report
+  `partial` rather than confirming full coverage. Object-level contents are never compared with disk.
+- `index status` shows the same `coverage`, warns `partial-index` for known missing models and
+  `coverage-unchecked` for unavailable configured roots, and explains
+  that `staleness.truncated` only means the modification-time scan stopped at 5000 files — it says
+  nothing about index completeness. Staleness now watches the configured custom models, including
+  those inside a package folder, instead of a capped scan of the whole packages root.
+- `index extract --model <NAME>` matches a model folder **or a package name** (`ApplicationSuite`
+  expands to its models); a filter matching nothing fails with `MODEL_NOT_FOUND` instead of
+  succeeding with zero models.
 
 The fix for a gap is to regenerate the named catalog on the installation that produced it
 (`scripts/emit-form-patterns.ps1`, `scripts/emit-metadata-contracts.ps1`), not to hand-add an entry.
@@ -396,7 +409,7 @@ files changed against HEAD plus the untracked ones.
 
 ## Scaffolding (`generate`)
 
-All scaffolders write atomically (`.tmp` + move, `.bak` on overwrite). Pass `--install-to <Model>` to drop straight into a model folder. The model folder is looked up under `D365FO_CUSTOM_PACKAGES_PATH` on disk first, then through the Bridge, then under `D365FO_PACKAGES_PATH`, so a custom model in a separate model store (a UDE, a repo's `Metadata` folder) installs without repointing the standard packages path.
+All scaffolders write atomically (`.tmp` + move). An overwrite journals the previous file for `d365fo undo` and leaves no `.bak` in the model folder; only when the journal cannot be written is the `.bak` kept, and the result names it. Pass `--install-to <Model>` to drop straight into a model folder. The model folder is looked up under `D365FO_CUSTOM_PACKAGES_PATH` on disk first, then through the Bridge, then under `D365FO_PACKAGES_PATH`, so a custom model in a separate model store (a UDE, a repo's `Metadata` folder) installs without repointing the standard packages path.
 
 Commands that write more than one object (`workflow`, `custom-service`, `number-sequence`, `report`, `entity` with its staging table, `business-event`, `sysoperation`, `report-extension`) put each object in its own `Ax*` folder, both under `--install-to` and when `--out` points inside a model's `Ax*` folder. An `--out` anywhere else (a staging directory) keeps every object next to the first one.
 
@@ -412,7 +425,7 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `generate form` | `AxForm` XML (9 patterns: SimpleList, DetailsMaster, Workspace …) |
 | `generate datasource-method` | Add/override a method on a form datasource (form-level `SourceCode`); `--list` shows overridable methods |
 | `generate control-method` | Add/override a method on a form control (form-level `SourceCode`); `--list` shows overridable methods |
-| `generate entity` | `AxDataEntityView` — fields, keys, `--relation` (constraint-joined), `--computed-field` (unmapped, method-backed). `--data-management` also emits the DMF staging table. A public entity (one with a key) also gets `<Entity>View` / `<Entity>Maintain` privileges, as VS's wizard writes them (`--no-privileges` skips) |
+| `generate entity` | `AxDataEntityView` — fields (`--field` adds to `--all-fields`), keys (`--key` repeatable or comma-separated, each checked against the entity's fields; `--key-recid` keys on RecId), `--relation` (constraint-joined; `…:<Cardinality>:<RelationshipType>:<RelatedCardinality>`, this entity's side then the related entity's), `--computed-field` (unmapped, method-backed). `--label` (a `@File:Key` token also labels the privileges `@File:KeyView` / `@File:KeyMaintain` when those labels exist, else `PRIVILEGE_LABEL_MISSING`), `PrimaryCompanyContext=DataAreaId` when the root table saves data per company (`--primary-company-context <FIELD>\|none`), `--set-based`. The default staging name follows the `--install-to` model's entities when they clearly drop `Entity` (`<X>Entity` → `<X>Staging`). `--overwrite` warns `OVERWRITE_DROPS` with the properties and methods of the old file the new one does not have. `--data-management` also emits the DMF staging table. A public entity (one with a key) also gets `<Entity>View` / `<Entity>Maintain` privileges, as VS's wizard writes them (`--no-privileges` skips) |
 | `generate extension` | `AxTableExtension` / `AxFormExtension` / `AxEdtExtension` / `AxEnumExtension` / `AxViewExtension` / `AxQuerySimpleExtension` / `AxDataEntityViewExtension` / `AxMapExtension` / `AxMenuExtension` (`--submenu`, `--item <Parent>/<MenuItem>`, `--after`) / `AxSecurityDutyExtension` / `AxSecurityRoleExtension` |
 | `generate event-handler` | X++ event subscriber class with correct attribute |
 | `generate privilege` | `AxSecurityPrivilege` (entry point and/or `--data-entity` OData/DMF grant). `--data-entity-method <NAME>` (repeatable) grants Invoke on an entity method (OData action) in an `AxSecurityDataEntityMethodPermission`; `*` grants every `[SysODataActionAttribute]` method the entity file has. The name is the X++ method, not the action name in the attribute (shipped grants name the method). The entity grant does not cover an action, so the result warns `ENTITY_ACTION_NOT_GRANTED` with each action of the entity that the privilege leaves out, and `ENTITY_METHOD_NOT_ACTION` for a name that is not an action. Actions are not granted by default: a view privilege that can invoke every action is wider than it looks. Only `Invoke` is written; most shipped method grants carry all six permissions, and both work. MCP: `generate_object` `dataEntityMethods`, `dataEntityAccess` |
@@ -458,7 +471,7 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `modify add-relation` | Add a foreign-key relation `<TABLE> <FIELD> --related-table <T> [--related-field <F>]` to a live table. `--fixed <Field>=<Value>` and `--related-fixed <RelatedField>=<Value>` (repeatable) add fixed-value constraints; the value is an integer (`Value`) or `<Enum>::<Value>` (`ValueStr`). `--cardinality`, `--related-cardinality`, `--relationship-type` are checked against their enums. `RelatedTableCardinality` defaults to `ZeroOne` for an optional field and `ExactlyOne` for a mandatory one. `--no-validate` writes `Validate=No` (a lookup that does not reject unknown values). |
 | `modify relation-property` | Set one property (`Validate`, `RelatedTableCardinality`, `Cardinality`, `RelationshipType`, `OnDelete`, …) of an existing table relation, checked against the `AxTableRelation` contract; NoYes properties take Yes/No. `Name` and `Constraints` are refused: remove the relation and add it again. |
 | `modify add-control` | Add a control to a live form's Design (or its extension), optionally inside `--parent` and bound to `--datasource` with `--datafield` or `--data-method`; `--datasource` alone binds a container such as a Grid. The datasource must exist on the form (base form, the extension written, or another indexed extension of it). `--data-method` takes a `display`/`edit` method declared on the form datasource or its table, or `<Class>.<method>` / `<Class>::<method>` for one an extension class adds; the control type must have a `DataMethod` property. Unknown names fail `DATA_SOURCE_NOT_FOUND` / `METHOD_NOT_FOUND`; what the index cannot see (methods of a view or data entity) is accepted with a warning. A control its direct parent cannot take (a RadioButton under a Grid, a TabPage at the Design root, anything under a field control) fails `CONTROL_NOT_ALLOWED` and writes nothing; the pairings are the compiler's own table. `--caption`, `--text`, `--style`, `--pattern`/`--pattern-version`, `--command`, `--data-group` and `--property NAME=VALUE` (repeatable) are written on the new control, each checked like `control-property`. Without `--type`, a control bound with `--datasource` and `--datafield` takes the type `generate form` writes for that field, from its EDT or enum in the index (CheckBox for NoYes, ComboBox for another enum, Date, Real, …; `typeFrom` in the result names the field). A field the index does not have is refused. |
-| `modify add-data-source` | Add a datasource to a live form, or to its extension, without touching anything already there: `--table` (a table, view, data entity or map in the index), optionally `--join-source` with `--link-type`. A name the form or any indexed extension of it already uses fails `ALREADY_EXISTS`; the parent must be a datasource the written object can see. |
+| `modify add-data-source` | Add a datasource to a live form, or to its extension, without touching anything already there: `--table` (a table, view, data entity or map in the index), optionally `--join-source` with `--link-type`. A name the form or any indexed extension of it already uses fails `ALREADY_EXISTS`; the parent must be a datasource the written object can see. On a data entity (`--kind entity`, or found from the index) it adds an `AxQuerySimpleEmbeddedDataSource` to the entity's query under `--join-source` (default: the root): `--link <field>=<relatedField>` (repeatable, required; each field checked against its table), `--join-mode InnerJoin\|OuterJoin\|ExistsJoin\|NoExistsJoin`, `--read-only`. Map its fields after with `modify add-field <Entity> <F> --data-source <DS>`. |
 | `modify add-entity-method-grant` | `<PRIVILEGE> <ENTITY> <METHOD>`: grant Invoke on an entity method (OData action) in the privilege's grant of the entity, for an action added after the privilege was written (for example to the View/Maintain privileges `generate entity` writes). A privilege that does not grant the entity is refused unless `--entity-access view\|maintain` says which entity grant to add with it. A grant that is listed with Invoke unset or Deny is set to Allow; one already allowed fails `ALREADY_EXISTS`. Warns `ENTITY_METHOD_NOT_ACTION` when the indexed entity file has no such action, and names the method when the name given is its OData action name. `remove-entity-method-grant` removes one. Batch step keys `dataEntity`, `member`, `entityAccess`. MCP: `modify_object` `action=add-entity-method-grant` + `dataEntity`. |
 | `modify add-menu-element` | `<MENU> <NAME>`: add a submenu, menu item, tile or menu reference to a menu of a custom model (`--type SubMenu|MenuItem|Tile|MenuReference`, `--target`, `--menu-item-type Display|Action|Output`, `--label` for a submenu). `--parent` names a submenu anywhere in the menu, `--after` the sibling it follows; without them it is added at the end of the menu. Menus are not indexed: the model is found from `AxMenu\<MENU>.xml` under the model roots, or given with `--model`. Another model's menu is refused with the `generate extension Menu` command to use. |
 | `modify move-control` | `<FORM> <CONTROL>`: move a control (and what it holds) `--after`/`--before` a sibling, or into another container with `--parent` (`Design` for the root). Forms of a custom model only. |
@@ -1024,7 +1037,7 @@ Wraps the Microsoft tools Visual Studio uses.
 d365fo build --project path/to/MyModel.rnrproj   # LabelC + xppc; or --model MyModel [--incremental]
 d365fo build --model MyModel --xref              # also write DYNAMICSXREFDB (xppc -xref), what find refs --xref reads
 d365fo sync --table MyTable,MyView               # partial sync; --full for everything
-d365fo test run --suite MyModel.Tests
+d365fo test run --test MyModelTest --results C:\Temp\tests.xml
 d365fo bp check --model MyModel
 ```
 
@@ -1035,6 +1048,16 @@ roots (`C:`, `K:`, `J:\AosService\PackagesLocalDirectory\bin`) and then `PATH`, 
 `-metadatabinaries` and a Windows-authentication `-connect` (server and database from the AOS
 `web.config`, else `localhost` / `AxDB`; `--server` / `--database` override). When the exe is not
 found, `SYNC_ENGINE_NOT_FOUND` lists every path it tried.
+
+`test run` finds the runner from `--runner`, `D365FO_SYSTESTCONSOLE_PATH`, `<packages>\bin` and the
+OneBox roots (`SysTestConsole.exe`, else the highest `SysTestConsole.<version>.exe`, as on a current
+OneBox) and then `PATH`. It passes `/unattended`, without which the runner waits for a key press
+and fails when it has no console. Before it starts, it reads the runner's `.config`: a
+`System.ValueTuple` redirect with no DLL next to the runner, or the shipped placeholder SQL
+credentials (`AOSUser` / `$CREDENTIAL_PLACEHOLDER$`), fail with `TEST_RUNNER_NOT_READY` and the
+change to make; a database that differs from the AOS `web.config` is a warning. d365fo does not
+change the runner's files. A run in which no test ran gives a warning, because the runner skips a
+class it does not know without an error.
 
 `build` on the xppc route validates the forms it built — those the project lists, else every form
 of the model — against their patterns, because Visual Studio fails such a build and xppc never

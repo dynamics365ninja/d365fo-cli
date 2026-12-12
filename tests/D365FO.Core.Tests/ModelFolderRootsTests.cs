@@ -40,6 +40,22 @@ public sealed class ModelFolderRootsTests : IDisposable
     }
 
     [Fact]
+    public void FindModelDir_does_not_treat_a_package_name_as_a_model()
+    {
+        var root = Path.Combine(_root, "PackagesLocalDirectory");
+        var model = Path.Combine(root, "SyntheticPackage", "SyntheticModel");
+        Directory.CreateDirectory(Path.Combine(model, "AxClass"));
+
+        Assert.Null(IndexSync.FindModelDir([root], "SyntheticPackage"));
+        Assert.Equal(new[] { model }, IndexSync.EnumerateModelDirs(root, "SyntheticPackage", matchPackageName: true));
+        Assert.Equal(model, IndexSync.FindModelDir([root], "SyntheticModel"));
+
+        var exactMatch = Path.Combine(root, "OtherPackage", "SyntheticPackage");
+        Directory.CreateDirectory(Path.Combine(exactMatch, "AxClass"));
+        Assert.Equal(exactMatch, IndexSync.FindModelDir([root], "syntheticpackage"));
+    }
+
+    [Fact]
     public void FindModelDir_skips_roots_that_are_not_there()
     {
         var store = Path.Combine(_root, "Metadata");
