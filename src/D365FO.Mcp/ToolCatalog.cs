@@ -1136,7 +1136,10 @@ public static class ToolCatalog
             + "(Default|UnitTest|ScenarioTest), `parallel`, and `resultsPath` for the runner's XML "
             + "result document. Ask for the results document: the verdict comes from it, not from "
             + "the exit code — a run that dies half way still exits 0 with its remaining cases "
-            + "marked pending.\n"
+            + "marked pending. The runner (SysTestConsole.<version>.exe on a OneBox) is found from "
+            + "`tool`, D365FO_SYSTESTCONSOLE_PATH, the packages bin folder and PATH, and runs with "
+            + "/unattended. Its .config is checked first: a missing System.ValueTuple.dll or the "
+            + "shipped placeholder SQL credentials fail with TEST_RUNNER_NOT_READY and the fix.\n"
             + "• bp-check — Microsoft Best Practices (xppbp.exe) over `model`; `packagesPath` / "
             + "`metadataPath` for a UDE layout where the framework and the model store are "
             + "different directories.\n"
@@ -1171,7 +1174,7 @@ public static class ToolCatalog
                         StrOrNull(p, "packagesPath"), StrOrNull(p, "server"), StrOrNull(p, "database")),
                     "test" or "systest" => D365FO.Core.Ops.SdlcRunner.RunTests(
                         StrOrNull(p, "tool"), StrArray(p, "testClasses"), StrOrNull(p, "granularity"),
-                        StrOrNull(p, "resultsPath"), Bool(p, "parallel")).Result,
+                        StrOrNull(p, "resultsPath"), Bool(p, "parallel"), StrOrNull(p, "packagesPath")).Result,
                     "bp-check" or "bp" => D365FO.Core.Ops.SdlcRunner.BpCheck(
                         StrOrNull(p, "model"), StrOrNull(p, "tool"),
                         StrOrNull(p, "packagesPath"), StrOrNull(p, "metadataPath")),

@@ -403,9 +403,24 @@ public static class SdlcRunner
 
     public static TestRunOutcome RunTests(
         string? runnerPath, IReadOnlyList<string>? testClasses, string? granularity,
-        string? resultsPath, bool parallel)
+        string? resultsPath, bool parallel, string? packagesPath = null)
     {
-        var runner = string.IsNullOrWhiteSpace(runnerPath) ? "SysTestConsole.exe" : runnerPath!;
+        // On a OneBox the runner is PackagesLocalDirectory\bin\SysTestConsole.<VS version>.exe, not on PATH.
+        var packages = packagesPath ?? D365FoSettings.Resolve("D365FO_PACKAGES_PATH");
+        var resolved = SysTestRunner.Resolve(runnerPath, packages);
+        if (!resolved.Tool.Ok)
+            return new TestRunOutcome(ToolResult<object>.Fail("TOOL_NOT_FOUND", resolved.Tool.Problem!,
+                "On a OneBox the runner is PackagesLocalDirectory\\bin\\SysTestConsole.<version>.exe."), Clean: null);
+        var runner = resolved.Tool.Path!;
+
+        // The shipped runner config does not work as it is; say what to change instead of a stack trace.
+        var runnerPackages = Path.GetDirectoryName(Path.GetDirectoryName(runner));
+        var webConfig = runnerPackages is null ? null : AosWebConfigPath(runnerPackages);
+        var check = SysTestRunner.Check(runner, webConfig is not null && File.Exists(webConfig) ? webConfig : null);
+        if (check.Problems.Count > 0)
+            return new TestRunOutcome(ToolResult<object>.Fail("TEST_RUNNER_NOT_READY",
+                $"{Path.GetFileName(runner)} cannot run as it is set up: {string.Join(" ", check.Problems)}",
+                "The runner's files belong to the platform installation, so d365fo does not change them."), Clean: null);
 
         var classes = (testClasses ?? []).Where(c => !string.IsNullOrWhiteSpace(c)).ToList();
 
@@ -414,9 +429,17 @@ public static class SdlcRunner
         if (!string.IsNullOrWhiteSpace(granularity)) args.Add("/granularity:" + granularity);
         if (!string.IsNullOrWhiteSpace(resultsPath)) args.Add("/xml:" + resultsPath);
         if (parallel) args.Add("/parallel");
+        // Without /unattended the runner prints "Press any key to continue" and calls
+        // Console.ReadKey, which throws when its input is not a console: every run failed.
+        args.Add("/unattended");
 
         var started = DateTime.UtcNow;
-        var (exit, stdout, stderr, elapsed) = Run(runner, args);
+        var (exit, stdout, stderr, elapsed) = Run(runner, args, Path.GetDirectoryName(runner));
+        if (System.Text.RegularExpressions.Regex.IsMatch(stdout + stderr, @"Invalid option:\s*/?unattended", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        {
+            args.Remove("/unattended");
+            (exit, stdout, stderr, elapsed) = Run(runner, args, Path.GetDirectoryName(runner));
+        }
 
         // Only a document this run wrote: one left at the same path by an earlier run would
         // report that run's verdict as this one's.
@@ -428,15 +451,21 @@ public static class SdlcRunner
         // remaining cases marked pending.
         var results = resultsWritten ? SysTestResults.TryParseFile(resultsPath) : null;
 
+        var hint = SysTestRunner.HintFor(stdout + "\n" + stderr);
         if (exit != 0 && results is null)
         {
             return new TestRunOutcome(
-                ToolResult<object>.Fail("TESTS_FAILED", $"Runner exited with {exit}.",
-                    string.Join('\n', stderr.Split('\n').TakeLast(5))),
+                ToolResult<object>.Fail("TESTS_FAILED", $"Runner exited with {exit}." + (hint is null ? "" : " " + hint),
+                    string.Join('\n', (stderr.Length > 0 ? stderr : stdout).Split('\n').TakeLast(5))),
                 Clean: null);
         }
 
-        var warnings = new List<string>();
+        var warnings = new List<string>(check.Warnings);
+        if (hint is not null && results is null) warnings.Add(hint);
+        if (results is { Passed: 0, Failed: 0, Skipped: 0, Pending: 0 })
+            warnings.Add(classes.Count > 0
+                ? $"No test ran. The runner skips a class it does not know without an error: check {string.Join(", ", classes)} (the class must be built and extend SysTestCase)."
+                : "No test ran.");
         if (exit != 0)
             warnings.Add($"The runner exited with {exit}; the results are read from the document it wrote.");
         if (!resultsWritten && !string.IsNullOrWhiteSpace(resultsPath))
@@ -450,6 +479,7 @@ public static class SdlcRunner
         {
             exitCode = exit,
             elapsedMs = (long)elapsed.TotalMilliseconds,
+            runner,
             testClasses = classes,
             resultsPath = resultsWritten ? resultsPath : null,
             results = results is null ? null : new
@@ -614,7 +644,7 @@ public static class SdlcRunner
         string.Join('\n', text.Split('\n').TakeLast(lines));
 
     public static (int Exit, string StdOut, string StdErr, TimeSpan Elapsed) Run(
-        string fileName, IEnumerable<string> args)
+        string fileName, IEnumerable<string> args, string? workingDirectory = null)
     {
         var psi = new ProcessStartInfo
         {
@@ -624,12 +654,15 @@ public static class SdlcRunner
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        if (!string.IsNullOrWhiteSpace(workingDirectory)) psi.WorkingDirectory = workingDirectory;
         foreach (var a in args) psi.ArgumentList.Add(a);
 
         var sw = Stopwatch.StartNew();
         using var p = Process.Start(psi) ?? throw new InvalidOperationException($"Failed to launch {fileName}");
-        var so = p.StandardOutput.ReadToEnd();
+        // Both streams at once: reading one to the end first deadlocks when the tool fills the other's pipe.
+        var soTask = p.StandardOutput.ReadToEndAsync();
         var se = p.StandardError.ReadToEnd();
+        var so = soTask.Result;
         p.WaitForExit();
         sw.Stop();
         return (p.ExitCode, so, se, sw.Elapsed);
