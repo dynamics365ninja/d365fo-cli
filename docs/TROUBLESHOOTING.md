@@ -512,20 +512,28 @@ These are two completely unrelated concepts that happen to share the word "works
 | `D365FO_WORKSPACE_PATH`, `D365FO_PACKAGES_PATH`, `D365FO_CUSTOM_PACKAGES_PATH` (CLI env vars) | Where the `d365fo` CLI indexes metadata from / writes scaffolded output to |
 | The folder/`.sln` open in Visual Studio or VS Code ("workspace" in the IDE sense) | Where Copilot looks for `.github/skills/d365fo-cli/SKILL.md` |
 
-No `D365FO_*` environment variable or `settings.json` entry has any effect on Copilot's skill discovery — it never reads CLI configuration. Visual Studio looks for `.github/skills/` **in the solution folder itself**; it does not walk up to parent folders, so a copy one level above the `.sln` is invisible.
+No `D365FO_*` environment variable or `settings.json` entry has any effect on Copilot's skill discovery — it never reads CLI configuration. Visual Studio looks for `.github/skills/` at what it takes to be the repository root — in practice the solution folder; it does not walk up to parent folders, so a copy one level above the `.sln` is invisible. With a D365FO solution, whose project items live under `PackagesLocalDirectory`, Copilot can take another folder as its workspace and miss the solution-folder copy altogether ([#345](https://github.com/dynamics365ninja/d365fo-cli/issues/345)): when it tries to open `SKILL.md` with its own file tools and cannot, that is the likely case, not a proven one. If the personal skill (`d365fo skills install --personal --for copilot`) is not picked up either, suspect the Visual Studio or Copilot build instead: Microsoft documents skills only for VS 2026 18.5+, and VS 2022 17.14 support was verified on a single machine. Update both, or use the `.instructions.md` layout.
+
+The personal skills folder sidesteps the question — VS reads it for every solution:
+
+```powershell
+d365fo skills install --personal --for copilot
+```
 
 Fix, in order:
 
 1. Confirm which folder is actually open in the editor (Visual Studio: the folder holding the `.sln`; VS Code: File → Open Folder).
 2. Re-run `Install-D365FoCopilotSkills.ps1` targeting that exact folder as `-XppRepo` — not the `D365FO_WORKSPACE_PATH` / `D365FO_CUSTOM_PACKAGES_PATH` value, and not a parent folder.
 3. Restart Visual Studio: skills are discovered on solution load. Then ask in Copilot Chat **Agent** mode — chat mode without agent tools does not load skills.
-4. Several solutions under one parent? There is no folder that covers them all. Either run the installer once per solution folder (and commit `.github/`, so teammates get it too), or install it as a personal skill, which applies to every solution but stays on your machine:
+4. Several solutions under one parent, or the solution-folder copy is still not picked up? Install it as a personal skill, which applies to every solution but stays on your machine:
 
    ```powershell
-   Copy-Item -Recurse -Force C:\source\d365fo-cli\skills\d365fo-cli "$env:USERPROFILE\.copilot\skills\d365fo-cli"
+   d365fo skills install --personal --for copilot
    ```
 
-5. Verify. VS 2026 18.6+: the skills panel (Tools icon in Copilot Chat) lists every discovered skill. VS 2022 has no such panel — ask something D365FO-shaped and check that Copilot names `d365fo-cli` in its reply; force it with *"use the d365fo-cli skill"*. VS Code: type `/skills`, and check `chat.useAgentSkills` is enabled.
+   For teammates, the repository copy (installed once per solution folder, `.github/` committed) still travels with the code.
+
+5. Verify. VS 2026 18.12+: **AI Customization → Skills** lists every discovered skill; 18.6–18.11: the skills panel (Tools icon in Copilot Chat). VS 2022 has no such panel — ask something D365FO-shaped and check that Copilot names `d365fo-cli` in its reply; force it with *"use the d365fo-cli skill"*. VS Code: type `/skills`, and check `chat.useAgentSkills` is enabled.
 6. Still nothing on an older Copilot build? Use the glob-scoped layout, which needs no skill support: copy all of `skills/copilot/*.instructions.md` into `<SolutionFolder>\.github\instructions\` — `d365fo-cli.instructions.md` is the always-on rule canon, the rest attach by glob — and remove `.github\skills\d365fo-cli\` so the canon is not loaded twice, and enable **Tools → Options → GitHub → Copilot → Copilot Chat → Enable custom instructions**. The two layouts coexist; `.github/copilot-instructions.md` is retired and can be deleted if an older install left one behind.
 
 ---

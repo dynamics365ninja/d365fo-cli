@@ -115,6 +115,35 @@ public sealed class SkillInstallerTests : IDisposable
         Assert.NotEqual("an older d365fo skill", File.ReadAllText(old));
     }
 
+    // Issue #345: Copilot in Visual Studio may take a folder other than the solution's as the
+    // repository root; the personal folder is read whatever that root is.
+    [Theory]
+    [InlineData(SkillTarget.Claude, ".claude/skills/d365fo-cli/SKILL.md")]
+    [InlineData(SkillTarget.Copilot, ".copilot/skills/d365fo-cli/SKILL.md")]
+    public void A_personal_install_goes_into_the_profile_folder_the_agent_reads(SkillTarget target, string expected)
+    {
+        var first = SkillInstaller.InstallPersonal(target, _repo);
+        var second = SkillInstaller.InstallPersonal(target, _repo);
+
+        Assert.True(File.Exists(Path.Combine(_repo, expected)));
+        Assert.Equal(SkillInstaller.Bundle(target).Count, first.Written.Count);
+        Assert.Empty(second.Written);
+        Assert.False(Directory.Exists(Path.Combine(_repo, ".github")));
+    }
+
+    [Fact]
+    public void A_personal_install_leaves_the_users_own_skills_alone()
+    {
+        var own = Write(Path.Combine(_repo, ".claude", "skills"), "my-skill/SKILL.md", "---\nname: my-skill\n---\nmine");
+
+        SkillInstaller.InstallPersonal(SkillTarget.Claude, _repo);
+        var result = SkillInstaller.InstallPersonal(SkillTarget.Claude, _repo);
+
+        Assert.Equal("---\nname: my-skill\n---\nmine", File.ReadAllText(own));
+        Assert.Empty(result.Removed);
+        Assert.Empty(result.LeftInPlace);
+    }
+
     private static string Write(string root, string relative, string content)
     {
         var path = Path.Combine(root, relative);

@@ -266,7 +266,7 @@ judgement behind it: **[docs/CAPABILITIES.md](docs/CAPABILITIES.md)**.
 
 | Agent | How |
 |---|---|
-| **GitHub Copilot** (VS 2026, VS 2022 ≥ 17.14, VS Code) | `d365fo skills install <folder with your .sln> --for copilot` → `.github/skills/d365fo-cli/`. Visual Studio looks next to the solution, not in parent folders. |
+| **GitHub Copilot** (VS 2026, VS 2022 ≥ 17.14, VS Code) | `d365fo skills install <folder with your .sln> --for copilot` → `.github/skills/d365fo-cli/`. Visual Studio looks next to the solution, not in parent folders. Not picked up, or many solutions? `d365fo skills install --personal --for copilot` → `%USERPROFILE%\.copilot\skills\`, read in every solution |
 | **Claude Code / Claude Desktop** | `d365fo skills install <repository> --for claude` → `.claude/skills/` |
 | **Codex CLI, Gemini CLI, Cursor** | Reference the skills from your `AGENTS.md`, or paste `d365fo agent-prompt` |
 | **MCP-only hosts** | Register `d365fo-cli-mcp` — [docs/MCP_CONFIG.md](docs/MCP_CONFIG.md) |

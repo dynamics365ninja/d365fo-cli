@@ -468,7 +468,7 @@ public static class CliApp
             cfg.AddBranch("skills", b =>
             {
                 b.SetDescription("The agent skills this build carries, for Claude and GitHub Copilot.");
-                b.AddCommand<SkillsInstallCommand>("install").WithDescription("Write the skills into an X++ repository (.claude/skills, .github/skills/d365fo-cli).");
+                b.AddCommand<SkillsInstallCommand>("install").WithDescription("Write the skills into an X++ repository (.claude/skills, .github/skills/d365fo-cli), or with --personal into your user profile.");
             });
 
             // Named configuration profiles (#210). Selection itself is the global

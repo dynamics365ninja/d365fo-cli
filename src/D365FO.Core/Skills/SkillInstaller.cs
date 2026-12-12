@@ -62,6 +62,17 @@ public static class SkillInstaller
         _ => throw new ArgumentOutOfRangeException(nameof(target)),
     };
 
+    /// <summary>
+    /// The folder, below a user's home, that a target's <em>personal</em> skills go to. The agent
+    /// reads it for every solution or workspace, whichever folder it takes as the repository.
+    /// </summary>
+    public static string PersonalDirectoryFor(SkillTarget target, string home) => target switch
+    {
+        SkillTarget.Claude => Path.Combine(home, ".claude", "skills"),
+        SkillTarget.Copilot => Path.Combine(home, ".copilot", "skills", "d365fo-cli"),
+        _ => throw new ArgumentOutOfRangeException(nameof(target)),
+    };
+
     /// <summary>The embedded files of a target, by path relative to its folder, with <c>/</c>.</summary>
     public static IReadOnlyDictionary<string, byte[]> Bundle(SkillTarget target)
     {
@@ -90,9 +101,21 @@ public static class SkillInstaller
     /// <param name="dryRun">Report what would happen and change nothing.</param>
     /// <param name="force">Overwrite files that this tool did not write.</param>
     /// <exception cref="SkillConflictException">Such files exist and <paramref name="force"/> is false.</exception>
-    public static SkillInstallResult Install(SkillTarget target, string repository, bool dryRun = false, bool force = false)
+    public static SkillInstallResult Install(SkillTarget target, string repository, bool dryRun = false, bool force = false) =>
+        InstallInto(target, DirectoryFor(target, repository), dryRun, force);
+
+    /// <summary>Install a target's skills into the user's personal skills folder below <paramref name="home"/>.</summary>
+    /// <param name="target">Which agent's layout to write.</param>
+    /// <param name="home">The user's home folder.</param>
+    /// <param name="dryRun">Report what would happen and change nothing.</param>
+    /// <param name="force">Overwrite files that this tool did not write.</param>
+    /// <exception cref="SkillConflictException">Such files exist and <paramref name="force"/> is false.</exception>
+    public static SkillInstallResult InstallPersonal(SkillTarget target, string home, bool dryRun = false, bool force = false) =>
+        InstallInto(target, PersonalDirectoryFor(target, home), dryRun, force);
+
+    private static SkillInstallResult InstallInto(SkillTarget target, string directory, bool dryRun, bool force)
     {
-        var root = Path.GetFullPath(DirectoryFor(target, repository));
+        var root = Path.GetFullPath(directory);
         var bundle = Bundle(target);
         if (bundle.Count == 0)
             throw new InvalidOperationException($"This build carries no {target} skills.");

@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `skills install --personal`
+
+- `d365fo skills install --personal --for copilot|claude|all` writes the skills to your user
+  profile (`%USERPROFILE%\.copilot\skills\d365fo-cli\`, `~/.claude/skills/`) instead of a
+  repository. Copilot in Visual Studio reads the personal folder for every solution, whichever
+  folder it takes as the repository root — with a D365FO solution, whose project items live
+  under `PackagesLocalDirectory`, that is often not the solution folder, and a copy next to the
+  `.sln` was not loaded (#345). The same manifest keeps your own personal skills untouched.
+  SETUP.md and TROUBLESHOOTING.md recommend it in place of the hand-run `Copy-Item`.
+
 ### Changed — the warning gate no longer fails on NuGet advisories
 
 - `scripts/check-build-warnings.ps1` gates on compiler and analyzer warnings only. `NU*` warnings
