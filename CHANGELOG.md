@@ -35,6 +35,29 @@ was ported from.
 - **Schema v27** adds the policy columns and the `SecurityPolicyConstrainedTables` table, and clears the
   fingerprint of models that own legacy policy rows so the next `index refresh` re-extracts them.
 
+### Fixed — `generate … --overwrite` leaves no `.bak` in the model folder
+
+- Regenerating three entities with `--overwrite` left `<file>.xml.bak` beside each entity and
+  privilege (nine files) in the version-controlled model folder, where they show up as
+  candidate adds. The shared scaffold writer already journals the pre-image, so the `.bak`
+  (the swap's rollback copy) is now deleted once the journal entry is written; `d365fo undo`
+  is the way back. When the journal cannot be written, the `.bak` stays and the result names
+  it. The review skill no longer says that `.bak` files are kept.
+
+### Fixed — `test run` finds and drives the SysTest runner on a OneBox
+
+- `test run` started a bare `SysTestConsole.exe`, which is not on a OneBox: the runner there is
+  `PackagesLocalDirectory\bin\SysTestConsole.17.0.exe`. It is now found from `--runner`,
+  `D365FO_SYSTESTCONSOLE_PATH`, the packages and OneBox bin folders (also by its versioned
+  name), then PATH.
+- Every run failed: without `/unattended` the runner prints "Press any key to continue" and
+  calls `Console.ReadKey`, which throws when its input is redirected. `/unattended` is now
+  always passed (and dropped again for a runner that does not know it).
+- The shipped runner `.config` does not work as it is. A missing `System.ValueTuple.dll` and
+  the placeholder SQL credentials are found before the run and reported with the fix
+  (`TEST_RUNNER_NOT_READY`), and a login failure in the output gets a hint.
+- A run in which no test ran gives a warning.
+
 ### Fixed — `index extract` / `index refresh` read a linked model twice
 
 - On a developer VM the packages root often holds links to the custom models' source

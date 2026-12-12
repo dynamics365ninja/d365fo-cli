@@ -2347,7 +2347,10 @@ public static class ScaffoldFileWriter
 
     /// <param name="doc">The document to write.</param>
     /// <param name="path">Target file.</param>
-    /// <param name="overwrite">Replace an existing file (a <c>.bak</c> is kept).</param>
+    /// <param name="overwrite">
+    /// Replace an existing file. Its pre-image goes to the journal (<c>d365fo undo</c>); a
+    /// <c>.bak</c> is kept only when the journal could not be written.
+    /// </param>
     /// <param name="project">
     /// A <c>.rnrproj</c> to list the object in (<c>generate --project</c>). The outcome is on
     /// <see cref="WriteResult.Project"/> / <see cref="WriteResult.ProjectError"/>.
@@ -2706,7 +2709,17 @@ public static class ScaffoldFileWriter
 
         var bytes = new FileInfo(full).Length;
         var (registration, projectError) = project is null ? (null, null) : RegisterInProject(full, project);
-        RecordJournalEntry(full, preImage, preImageHadBom, registration?.Delta, explicitProject: project is not null);
+        var journaled = RecordJournalEntry(full, preImage, preImageHadBom, registration?.Delta, explicitProject: project is not null);
+
+        // The .bak is the swap's rollback copy. Left beside the object it sits in the model folder,
+        // where version control offers it as a new file (an --overwrite of an entity left one per
+        // entity and privilege). The journal holds the same pre-image, so once that is written the
+        // .bak goes; without a journal entry it is the only way back, so it stays and is reported.
+        if (backup is not null && journaled)
+        {
+            try { File.Delete(backup); backup = null; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* reported as kept */ }
+        }
         return new WriteResult(full, bytes, backup) { Project = registration, ProjectError = projectError };
     }
 
@@ -2866,7 +2879,8 @@ public static class ScaffoldFileWriter
     /// best-effort: when the path doesn't match that convention, Model is left null and the
     /// entry is still recorded (disk replay only needs the path + pre-image, not the model).
     /// </summary>
-    private static void RecordJournalEntry(
+    /// <returns>True when the entry was written.</returns>
+    private static bool RecordJournalEntry(
         string fullPath, string? preImage, bool? preImageHadBom = null,
         RnrProjDelta? explicitDelta = null, bool explicitProject = false)
     {
@@ -2904,11 +2918,13 @@ public static class ScaffoldFileWriter
                 PreImageHadBom: preImageHadBom);
 
             ModificationJournal.ForIndex().Append(entry);
+            return true;
         }
         catch
         {
             // Best-effort: the journal is a convenience, not a correctness requirement of the
             // write itself. Never let it turn a successful scaffold write into a failure.
+            return false;
         }
     }
 
