@@ -189,6 +189,40 @@ public static server str buildCsvLine(container _values)
 }
 ```
 
+### Generics and index bases
+
+> **Sources:** [learn:xpp-variables-data-types (.NET types)](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-variables-data-types), [learn:xpp-data-composite](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-data-composite). Points marked *runtime-confirmed* were checked by running code in a UDE.
+
+- **X++ can use .NET generic types, never declare them.** Write the type
+  arguments in angle brackets:
+  `System.Collections.Generic.List<int> ids = new System.Collections.Generic.List<int>();`
+  or `var map = new System.Collections.Generic.Dictionary<str, int>();`.
+  An X++ class, method or interface cannot have type parameters of its own.
+- `List<real>` works (*runtime-confirmed*). The reference (March 2026) says
+  `real` cannot be a type argument and to use `System.Decimal`. The probe ran
+  `System.Collections.Generic.List<real>` without error. If a `real` type
+  argument fails on your platform version, `System.Decimal` is the fallback.
+- The compiler does **not check generic type arguments on method calls**: a
+  wrong value type compiles and fails at run time with a conversion exception.
+- X++ cannot call a generic .NET **method** (`Enumerable.Cast<T>()` and the like)
+  and cannot derive an X++ class from a generic .NET class.
+- To assign a generic collection to a generic interface, go through `CLRObject`
+  first:
+  `CLRObject o = new System.Collections.Generic.List<int>(); System.Collections.Generic.IEnumerable<int> e = o;`.
+
+**Index bases differ, and nothing warns you:**
+
+| Kind | First element | Notes |
+|---|---|---|
+| X++ array (`int a[];`, `str names[10];`) | `[1]` | **`a[0] = x;` resets every element** of the array to its default value. It is the clear operation, not element zero. |
+| `container` | `conPeek(c, 1)` | **`conPeek(c, 0)` returns an empty value silently**, no exception (*runtime-confirmed*). So does any index past `conLen(c)`. |
+| .NET array (`new System.String[5]()`) | `GetValue(0)` | 0-based, accessed only through `GetValue` / `SetValue` |
+
+- An off-by-one at an X++ / .NET boundary is a silent wrong value, not a crash.
+  Convert the index where the data crosses (`i - 1` into .NET, `i + 1` back).
+- Assigning one whole X++ array to another copies the reference, not the
+  elements.
+
 ## 4. Reflection — the `Dict*` API
 
 `DictTable`, `DictField`, `DictClass`, `DictEnum` expose the AOT at runtime. Use
@@ -258,6 +292,8 @@ A macro library is an `AxMacroDictionary` element whose entire body is its
 - Every `utcdatetime` in the database is UTC; convert only for display.
 - `Exception::CLRError` for interop failures, with the message from
   `CLRInterop::getLastException()`.
+- X++ arrays and containers start at 1, .NET arrays at 0. `conPeek(c, 0)` is a
+  silent empty value and `a[0] = x` clears the whole array.
 - Seed every `Dict*` object from `tableNum` / `fieldNum` / `classNum` / `enumNum`.
 - Ground the class names — `d365fo get class SysDictClass --output json` — before
   calling a method; the kernel/application split in this area is easy to get wrong.

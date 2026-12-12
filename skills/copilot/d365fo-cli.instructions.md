@@ -267,7 +267,7 @@ yourself for tasks where no such file is (bug investigation, questions, reviews)
 | [`data-entity-scaffolding`](data-entity-scaffolding.instructions.md) | Data entity (`AxDataEntityView`) patterns, OData exposure |
 | [`discovery-and-failure-recovery`](discovery-and-failure-recovery.instructions.md) | discover before use, recovering from METHOD_NOT_FOUND / *_NOT_FOUND / BAD_INPUT, which failures genuinely block |
 | [`document-attachments`](document-attachments.instructions.md) | DocuRef, DocuValue, DocuType, DocumentManagement::attachFile, attachment retrieval |
-| [`event-handler-authoring`](event-handler-authoring.instructions.md) | `[DataEventHandler]`, `[SubscribesTo]`, pre/post handlers |
+| [`event-handler-authoring`](event-handler-authoring.instructions.md) | `[DataEventHandler]`, `[SubscribesTo]`, pre/post handlers, declaring delegates, subscriber order |
 | [`form-pattern-scaffolding`](form-pattern-scaffolding.instructions.md) | FormRun lifecycle, 9 form patterns, Display/Action/Output menu items |
 | [`forms-and-navigation`](forms-and-navigation.instructions.md) | Form lifecycle extension points, menus and submenu nesting |
 | [`global-class-statics`](global-class-statics.instructions.md) | Global statics, bare vs qualified calls, overlap with predefined functions |
@@ -288,18 +288,18 @@ yourself for tasks where no such file is (bug investigation, questions, reviews)
 | [`security-modeling`](security-modeling.instructions.md) | Privilege/duty/role chain, XDS policies, configuration keys |
 | [`ssrs-report-authoring`](ssrs-report-authoring.instructions.md) | TmpTable to Contract to DP to Controller to AxReport, Print management |
 | [`sysoperation-batch-patterns`](sysoperation-batch-patterns.instructions.md) | SysOperation batch jobs, RunBase, migration scripts, retryable/async batch |
-| [`system-objects`](system-objects.instructions.md) | kernel types, xRecord/Common members, system fields, kernel names in intrinsics (tableNum/fieldNum on UserInfo), why the index cannot carry them |
+| [`system-objects`](system-objects.instructions.md) | kernel types, xRecord/Common members, system fields, kernel names in intrinsics (tableNum/fieldNum on UserInfo), why the index cannot carry them, casting table buffers (`is`/`as`) |
 | [`table-scaffolding`](table-scaffolding.instructions.md) | Table creation, EDTs, relations, indexes, `TableGroup` vs `TableType`, inheritance, validation and defaulting methods |
 | [`testing-and-quality`](testing-and-quality.instructions.md) | SysTestCase, ATL, and the offline validate/lint gates |
-| [`transactions-and-concurrency`](transactions-and-concurrency.instructions.md) | tts scoping, OCC retry, `UnitOfWork`, error handling |
+| [`transactions-and-concurrency`](transactions-and-concurrency.instructions.md) | tts scoping, OCC retry, `UnitOfWork`, error handling, throw/rethrow, retry, time-outs |
 | [`warehouse-mobile-app`](warehouse-mobile-app.instructions.md) | warehouse-app screens, ProcessGuide flows, legacy WHSWorkExecuteDisplay, work execution |
 | [`workflow-authoring`](workflow-authoring.instructions.md) | `AxWorkflowTemplate`, document class, approvals and tasks |
 | [`xpp-best-practice-rules`](xpp-best-practice-rules.instructions.md) | BP rules: `today()`, labels, nested loops, alternate keys, `[SysObsolete]` |
-| [`xpp-class-and-method-rules`](xpp-class-and-method-rules.instructions.md) | Method modifiers, override visibility, optional params, `this` |
+| [`xpp-class-and-method-rules`](xpp-class-and-method-rules.instructions.md) | Method modifiers, override visibility, optional params, `this`, attribute classes, static members |
 | [`xpp-class-authoring`](xpp-class-authoring.instructions.md) | Class hierarchy, CoC, access modifiers, constructor patterns |
 | [`xpp-data-access-apis`](xpp-data-access-apis.instructions.md) | `Query`/`QueryRun`, SysDa, direct SQL |
 | [`xpp-database-queries`](xpp-database-queries.instructions.md) | `select` grammar, `crossCompany`, `in`, joins, aggregates |
 | [`xpp-runtime-functions`](xpp-runtime-functions.instructions.md) | predefined function catalog, arities, gone/obsolete names |
-| [`xpp-runtime-types`](xpp-runtime-types.instructions.md) | Collections, date/time zones, .NET interop, `Dict*`, macros |
+| [`xpp-runtime-types`](xpp-runtime-types.instructions.md) | Collections, date/time zones, .NET interop and generics, index bases, `Dict*`, macros |
 | [`xpp-statement-and-type-rules`](xpp-statement-and-type-rules.instructions.md) | `switch`, ternary, null handling, `using`, casting, `is`/`as` |
 <!-- END references -->
