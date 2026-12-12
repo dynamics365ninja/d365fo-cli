@@ -113,6 +113,30 @@ d365fo generate security-policy FmVehiclePolicy \
 a place to put a second table name. Getting that backwards produces a policy the
 provider cannot read.
 
+**Inspecting a policy.** Use the CLI, never raw XML:
+
+```sh
+d365fo get security-policy FmVehiclePolicy --output json
+d365fo security coverage FmVehicle --type Table --output json
+```
+
+- `get security-policy` returns `primaryTable` (the table name), `constrainedTable`
+  (the `Yes`/`No` flag), `operation` (`Select` or `AllOperations`), `enabled`,
+  `contextType` with its `roleName` or `contextString`, and the full
+  constrained-table tree. `source` says whether it came from the `bridge` (the
+  provider's effective values) or the `index`.
+- `evidence` is `Complete`, `Partial` or `Legacy`. `unspecified` lists members the
+  source did not state (the provider omits default-valued properties). A missing
+  `operation` or `enabled` means **undetermined**, never "not enforced" — do not
+  assume a default.
+- `security coverage` reports the row-level state for a table: `Constrained`,
+  `NotConstrained`, `Unknown` or `NotApplicable`. Each policy carries `appliesAs`
+  (`Primary`, `Constrained`, `Traversed` or `Referenced`) and `inForce`. A child
+  table is `Constrained` only when its own node has `Constrained = Yes`; a
+  `Traversed` node is used only to join. `NotConstrained` is returned only when
+  the index is complete; if indexed policies predate this shape (`Legacy`) or a
+  flag is unstated, the answer is `Unknown` — run `d365fo index refresh`.
+
 ## 6. Configuration keys — the compile-time toggle
 
 Configuration keys and Feature Management solve different problems:

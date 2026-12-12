@@ -38,6 +38,57 @@ was ported from.
 - The property-honesty check of the `generate` commands no longer reports options left at their
   defaults, such as `--data-entity-access view` on `generate privilege` without `--data-entity`.
 
+### Fixed — index completeness was invisible and `index cross-check` could report a misleading clean
+
+`index cross-check` only compared its own catalogs, so a partial index still reported
+`clean: true`. It now also reports an `index-coverage` gap for models on disk that were never
+extracted, plus `inspected` / `notInspected` / `partial` so a limited check says what it did not
+look at. `index status` gains `coverage`, a `partial-index` warning and an explanation that
+`staleness.truncated` only refers to the modification-time scan cap. `index extract --model`
+accepts a package name and fails with `MODEL_NOT_FOUND` when nothing matches. Staleness checks
+now locate configured custom models at `<package>\<model>` depth instead of falling back to a
+capped scan of the whole packages root.
+
+### Fixed — XDS policy inspection and row-level coverage
+
+- **`get security-policy` no longer reports the `ConstrainedTable` NoYes flag as a table name.**
+  The extractor stored the flag (`Yes`) in the table column and read non-existent members
+  (`IsEnabled`, `IsMandatory`). It now captures `PrimaryTable`, the flag, `Operation`
+  (`Select`/`AllOperations`), `Enabled`, `ContextType` with `RoleName`/`ContextString`,
+  `UseNotExistJoin` and the recursive constrained-table/relation tree.
+- **The read prefers the bridge** (`readSecurityPolicy`, provider-effective values), like class/table/form
+  inspection, and falls back to the index. The result carries `source` (`bridge`/`index`),
+  `evidence` (`Complete`/`Partial`/`Legacy`) and an `unspecified` list; a member the source did not
+  state is reported as undetermined, never defaulted to "not enforced".
+- **`security coverage` finds constrained primary and child tables.** Each policy reports
+  `appliesAs` (`Primary`/`Constrained`/`Traversed`/`Referenced`) and `inForce`. `NotConstrained` is
+  returned only when the index evidence is complete; legacy rows or unstated flags give `Unknown`.
+- **Schema v27** adds the policy columns and the `SecurityPolicyConstrainedTables` table, and clears the
+  fingerprint of models that own legacy policy rows so the next `index refresh` re-extracts them.
+
+### Fixed — `generate … --overwrite` leaves no `.bak` in the model folder
+
+- Regenerating three entities with `--overwrite` left `<file>.xml.bak` beside each entity and
+  privilege (nine files) in the version-controlled model folder, where they show up as
+  candidate adds. The shared scaffold writer already journals the pre-image, so the `.bak`
+  (the swap's rollback copy) is now deleted once the journal entry is written; `d365fo undo`
+  is the way back. When the journal cannot be written, the `.bak` stays and the result names
+  it. The review skill no longer says that `.bak` files are kept.
+
+### Fixed — `test run` finds and drives the SysTest runner on a OneBox
+
+- `test run` started a bare `SysTestConsole.exe`, which is not on a OneBox: the runner there is
+  `PackagesLocalDirectory\bin\SysTestConsole.17.0.exe`. It is now found from `--runner`,
+  `D365FO_SYSTESTCONSOLE_PATH`, the packages and OneBox bin folders (also by its versioned
+  name), then PATH.
+- Every run failed: without `/unattended` the runner prints "Press any key to continue" and
+  calls `Console.ReadKey`, which throws when its input is redirected. `/unattended` is now
+  always passed (and dropped again for a runner that does not know it).
+- The shipped runner `.config` does not work as it is. A missing `System.ValueTuple.dll` and
+  the placeholder SQL credentials are found before the run and reported with the fix
+  (`TEST_RUNNER_NOT_READY`), and a login failure in the output gets a hint.
+- A run in which no test ran gives a warning.
+
 ### Fixed — `index extract` / `index refresh` read a linked model twice
 
 - On a developer VM the packages root often holds links to the custom models' source
@@ -103,6 +154,12 @@ was ported from.
   extension class (`d365fo generate coc`). A model you own must be in `D365FO_CUSTOM_MODELS`.
   `--model` does not open a way round: when the index knows the object's own model, that model
   must be custom too, for `modify method` and `modify add-method` alike.
+
+- **`generate find-methods --apply-to` repairs the table the way `modify` method edits do.** A
+  `<SourceCode>` without its class declaration gets one, and `<Methods>` at the root move into
+  `<SourceCode>`, so an existing `find`/`exist`/`findRecId` there is seen and not duplicated.
+  Repairs are saved even when no methods are added. Conflicting definitions stop the command
+  without writing the table.
 
 ### Fixed — the declarations Visual Studio writes on tables and data entities
 

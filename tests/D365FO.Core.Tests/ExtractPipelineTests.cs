@@ -312,7 +312,7 @@ public class ExtractPipelineTests : IDisposable
     }
 
     [Fact]
-    public void Scaffolder_writes_table_atomically_with_backup()
+    public void Scaffolder_writes_table_atomically_and_leaves_no_backup_beside_it()
     {
         var target = Path.Combine(_workRoot, "out", "MyTable.xml");
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -321,8 +321,9 @@ public class ExtractPipelineTests : IDisposable
         var doc = XppScaffolder.Table("MyTable", "Hi", new[] { new TableFieldSpec("A", "Name", null, false) });
         var res = ScaffoldFileWriter.Write(doc, target, overwrite: true);
         Assert.True(File.Exists(target));
-        Assert.NotNull(res.BackupPath);
-        Assert.True(File.Exists(res.BackupPath!));
+        // The pre-image is journaled, so the swap's .bak does not stay in the (model) folder.
+        Assert.Null(res.BackupPath);
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(target)!, "*.bak"));
         var written = XDocument.Load(target);
         Assert.Equal("AxTable", written.Root!.Name.LocalName);
     }

@@ -72,6 +72,7 @@ public static class BridgeGate
     public static object? TryReadEdt(string name) => TryRead("readEdt", name);
     public static object? TryReadEnum(string name) => TryRead("readEnum", name);
     public static object? TryReadForm(string name) => TryRead("readForm", name);
+    public static object? TryReadSecurityPolicy(string name) => TryRead("readSecurityPolicy", name);
 
     /// <summary>
     /// Persist a raw Ax* XML blob into <paramref name="model"/> via the

@@ -37,7 +37,7 @@ public sealed class IndexCrossCheckCommand : Command<IndexCrossCheckCommand.Sett
         try
         {
             var repo = RepoFactory.Create();
-            report = CatalogCrossCheck.Run(repo, settings.PackagesPath ?? cfg.PackagesPath);
+            report = CatalogCrossCheck.Run(repo, settings.PackagesPath ?? cfg.PackagesPath, cfg.CustomPackagesPaths);
         }
         catch (Exception ex)
         {
@@ -49,6 +49,18 @@ public sealed class IndexCrossCheckCommand : Command<IndexCrossCheckCommand.Sett
         var result = ToolResult<object>.Success(new
         {
             clean = report.Clean,
+            partial = report.Partial,
+            inspected = report.Inspected,
+            notInspected = report.NotInspected,
+            limits = "Object-level contents (fields, methods) are not compared with disk; a resolved symbol is proven only by the index or the live provider at authoring time.",
+            indexCoverage = report.Coverage is null ? null : new
+            {
+                modelsOnDisk = report.Coverage.ModelsOnDisk,
+                modelsIndexed = report.Coverage.ModelsIndexed,
+                missingCount = report.Coverage.MissingCount,
+                missingModels = report.Coverage.MissingModels,
+                missingRoots = report.Coverage.MissingRoots,
+            },
             objectsConsidered = report.ObjectsConsidered,
             gaps = report.Gaps.Select(g => new { catalog = g.Catalog, item = g.Item, observed = g.Observed, detail = g.Detail }),
             uncoveredCount = report.Uncovered.Count,
@@ -56,9 +68,11 @@ public sealed class IndexCrossCheckCommand : Command<IndexCrossCheckCommand.Sett
                 ? report.Uncovered.Select(u => new { folder = u.Folder, models = u.Models })
                 : null,
             unusedCount = report.Unused.Count,
-            verdict = report.Clean
-                ? "Every pattern and family the installation uses is covered by a catalog that claims to cover it."
-                : $"{report.Gaps.Count} catalog gap(s) — the tool will answer wrongly about these. Regenerate the catalog named in each.",
+            verdict = !report.Clean
+                ? $"{report.Gaps.Count} gap(s) — the tool will answer wrongly about these. See the remediation in each."
+                : report.Partial
+                    ? "No gaps in what was inspected, but part of the check could not run (see notInspected) — this is NOT a clean bill of health."
+                    : "Every pattern, family and model the installation has is covered (see inspected for the scope of the check).",
         });
 
         var rc = RenderHelpers.Render(kind, result, _ =>
@@ -72,8 +86,12 @@ public sealed class IndexCrossCheckCommand : Command<IndexCrossCheckCommand.Sett
                 foreach (var u in report.Uncovered)
                     AnsiConsole.MarkupLine($"[yellow]uncovered[/] {RenderHelpers.Escape(u.Folder)} [grey]({u.Models} model(s))[/]");
             AnsiConsole.MarkupLine(report.Clean
-                ? $"[green]no catalog gaps[/] ({report.Uncovered.Count} uncovered famil(ies), {report.Unused.Count} unused entr(ies))"
-                : $"[red]{report.Gaps.Count} catalog gap(s)[/], {report.Uncovered.Count} uncovered famil(ies)");
+                ? (report.Partial
+                    ? "[yellow]no gaps in the inspected scope[/]"
+                    : $"[green]no gaps[/] ({report.Uncovered.Count} uncovered famil(ies), {report.Unused.Count} unused entr(ies))")
+                : $"[red]{report.Gaps.Count} gap(s)[/], {report.Uncovered.Count} uncovered famil(ies)");
+            if (report.Partial)
+                AnsiConsole.MarkupLine($"[yellow]the check was partial[/] ({RenderHelpers.Escape(string.Join("; ", report.NotInspected!))})");
         });
 
         return rc != 0 ? rc : report.Clean ? 0 : 2;

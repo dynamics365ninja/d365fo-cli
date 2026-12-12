@@ -136,6 +136,33 @@ public class IndexStalenessTests : IDisposable
     }
 
     [Fact]
+    public void Configured_custom_model_in_a_package_folder_is_watched_and_standard_churn_is_ignored()
+    {
+        var std = Path.Combine(_root, "StdPkg", "StdModel", "AxTable");
+        var cust = Path.Combine(_root, "CustPkg", "MyModel", "AxClass");
+        Directory.CreateDirectory(std);
+        Directory.CreateDirectory(cust);
+        var stdXml = Path.Combine(std, "StdTable.xml");
+        var custXml = Path.Combine(cust, "MyClass.xml");
+        File.WriteAllText(stdXml, "<AxTable/>");
+        File.WriteAllText(custXml, "<AxClass/>");
+        File.SetLastWriteTimeUtc(custXml, DateTime.UtcNow.AddMinutes(-10));
+
+        // Indexed as non-custom, as happens when the model was extracted before being configured.
+        _repo.ApplyExtract(ExtractBatch.Empty("MyModel") with { Publisher = "Me", Layer = "usr", IsCustom = false }, sourceFingerprint: null);
+
+        // Newer standard file must not make the index stale once custom models are known.
+        File.SetLastWriteTimeUtc(stdXml, DateTime.UtcNow.AddMinutes(5));
+        Assert.False(IndexStaleness.Check(_repo, new[] { _root }, new[] { "MyModel" }).IsStale);
+
+        // An edit to the configured custom model must be detected.
+        File.SetLastWriteTimeUtc(custXml, DateTime.UtcNow.AddMinutes(5));
+        var result = IndexStaleness.Check(_repo, new[] { _root }, new[] { "MyModel" });
+        Assert.True(result.IsStale);
+        Assert.Equal(custXml, result.NewestFile);
+    }
+
+    [Fact]
     public void Scan_returns_null_for_missing_directory()
     {
         Assert.Null(IndexStaleness.FindNewestMetadataMtime(Path.Combine(_root, "does-not-exist")));

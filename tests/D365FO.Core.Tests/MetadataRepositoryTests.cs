@@ -337,8 +337,8 @@ public class MetadataRepositoryTests : IDisposable
         {
             SecurityPolicies = new[]
             {
-                new ExtractedSecurityPolicy("FmVehiclePolicy", "FmVehicle", "FmVehicleQuery",
-                    "Update", "RoleName", true, false, "/p.xml"),
+                new ExtractedSecurityPolicy("FmVehiclePolicy", "FmVehicle", "Yes", "FmVehicleQuery",
+                    "Select", "RoleName", null, "FmFleetManager", "Yes", null, "/p.xml"),
             }
         });
 
