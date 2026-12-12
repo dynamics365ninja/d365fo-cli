@@ -18,6 +18,13 @@ was ported from.
 
 ## [Unreleased]
 
+### Changed — the warning gate no longer fails on NuGet advisories
+
+- `scripts/check-build-warnings.ps1` gates on compiler and analyzer warnings only. `NU*` warnings
+  (a vulnerability advisory published overnight, a restore problem) are printed in their own
+  section and as a workflow annotation, but do not fail the run: they arrive with no change in
+  the repository and would block unrelated pull requests.
+
 ### Added — BP007: locals in the smallest scope
 
 - `validate xpp` warns **BP007** when a local is declared in an outer block but used only inside
