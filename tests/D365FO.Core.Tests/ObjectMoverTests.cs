@@ -88,6 +88,23 @@ public sealed class ObjectMoverTests : IDisposable
         Assert.False(File.Exists(ClassPath("ConTests", "ConX")));
     }
 
+    [Fact]
+    public void From_model_does_not_select_an_object_in_a_sibling_of_the_named_model()
+    {
+        var source = Path.Combine(_root, "ExampleModel", "ExampleModelTests", "AxClass", "ExampleClass.xml");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        Directory.CreateDirectory(Path.Combine(_root, "ExampleModel", "ExampleModel", "AxClass"));
+        Directory.CreateDirectory(Path.Combine(_root, "DestinationModel", "DestinationModel", "AxClass"));
+        File.WriteAllText(source, "<AxClass><Name>ExampleClass</Name></AxClass>");
+
+        var result = ObjectMover.Move(
+            new("class", "ExampleClass", "DestinationModel", FromModel: "ExampleModel", Vcs: "none"), [_root], _ => true, null);
+
+        Assert.Equal("NOT_FOUND", result.Error?.Code);
+        Assert.True(File.Exists(source));
+        Assert.False(File.Exists(ClassPath("DestinationModel", "ExampleClass")));
+    }
+
     [Theory]
     [InlineData("ConMissing", "ConTests", null, "NOT_FOUND")]
     [InlineData("ConHelper", "ConCore", null, "BAD_INPUT")]

@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — index completeness was invisible and `index cross-check` could report a misleading clean
+
+`index cross-check` only compared its own catalogs, so a partial index still reported
+`clean: true`. It now also reports an `index-coverage` gap for models on disk that were never
+extracted, plus `inspected` / `notInspected` / `partial` so a limited check says what it did not
+look at. `index status` gains `coverage`, a `partial-index` warning and an explanation that
+`staleness.truncated` only refers to the modification-time scan cap. `index extract --model`
+accepts a package name and fails with `MODEL_NOT_FOUND` when nothing matches. Staleness checks
+now locate configured custom models at `<package>\<model>` depth instead of falling back to a
+capped scan of the whole packages root.
+
 ### Fixed — XDS policy inspection and row-level coverage
 
 - **`get security-policy` no longer reports the `ConstrainedTable` NoYes flag as a table name.**
