@@ -145,6 +145,7 @@ public sealed class MetadataExtractor
         List<ExtractedConfigurationKey>  configKeys       = null!;
         List<ExtractedTile>              tiles            = null!;
         List<ExtractedWorkspace>         workspaces       = null!;
+        IReadOnlyList<LabelAudit.FileUses>? labelUses     = null;
 
         Parallel.Invoke(
             () => tables       = ReadAll(Path.Combine(modelRoot, Folder("table")), ParseTable),
@@ -248,7 +249,10 @@ public sealed class MetadataExtractor
             // 2026-08-05) — so this has always yielded zero rows. A D365FO workspace is an
             // AxForm whose design Pattern is Workspace; indexing them properly means walking
             // forms, not a folder. Left empty rather than pretending to read something.
-            () => workspaces       = new List<ExtractedWorkspace>()
+            () => workspaces       = new List<ExtractedWorkspace>(),
+            // v28: with the method bodies, the label tokens every XML file uses, so `labels audit`
+            // reads only the files changed since this extract.
+            () => labelUses        = CaptureMethodSource ? LabelAudit.ScanModel(modelRoot) : null
         );
 
         var coc = classes.SelectMany(DetectCoc).ToList();
@@ -289,6 +293,7 @@ public sealed class MetadataExtractor
             ConfigurationKeys = configKeys,
             Tiles            = tiles,
             Workspaces       = workspaces,
+            LabelUses        = labelUses,
         };
     }
 

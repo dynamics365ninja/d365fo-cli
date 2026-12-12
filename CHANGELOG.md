@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Changed — `labels audit` reads the model's label uses from the index
+
+- `labels audit --model` read and parsed every XML file of the model on each run (1,600+ files on a
+  large ISV model). A source-indexed model's extract now records the label tokens each file uses,
+  with the file's size and write time, and the audit opens only the files that changed since. The
+  findings are the same as a full read, checked on the fixture model and on a 1,800-file model.
+  `scanned.usesFrom` says how many files came from the index and how many from disk, and why.
+  `--base` and `--all-models` are unchanged.
+- **Index schema v28** (tables `LabelUseFiles`, `LabelUses`). The migration marks every
+  source-indexed model for re-extract, so the next `d365fo index refresh` records its uses. Until
+  then the audit reads the files from disk, as before.
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,

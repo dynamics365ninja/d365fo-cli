@@ -167,6 +167,31 @@ CREATE TABLE IF NOT EXISTS LabelFiles (
 );
 CREATE INDEX IF NOT EXISTS IX_LabelFiles_File ON LabelFiles(LabelFile, Language);
 
+-- v28: the label tokens each XML file of a source-indexed model uses, as `labels audit` reads
+-- them (every property whose value is one token, and string literals in X++), with the file's
+-- size and write time at the read. The audit takes a file's uses from here while both still
+-- match and reads the file again otherwise, so a stale row is never trusted.
+CREATE TABLE IF NOT EXISTS LabelUseFiles (
+    FileId            INTEGER PRIMARY KEY AUTOINCREMENT,
+    ModelId           INTEGER NOT NULL,
+    Path              TEXT NOT NULL,
+    LastWriteUtcTicks INTEGER NOT NULL,
+    Length            INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_LabelUseFiles_Model ON LabelUseFiles(ModelId);
+CREATE TABLE IF NOT EXISTS LabelUses (
+    FileId     INTEGER NOT NULL,
+    Seq        INTEGER NOT NULL,
+    Token      TEXT NOT NULL,
+    Kind       TEXT NOT NULL,
+    ObjectName TEXT NOT NULL,
+    Element    TEXT,
+    Property   TEXT NOT NULL,
+    Method     TEXT,
+    FOREIGN KEY (FileId) REFERENCES LabelUseFiles(FileId) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS IX_LabelUses_File ON LabelUses(FileId, Seq);
+
 CREATE TABLE IF NOT EXISTS MenuItems (
     MenuItemId  INTEGER PRIMARY KEY AUTOINCREMENT,
     Name        TEXT NOT NULL,
