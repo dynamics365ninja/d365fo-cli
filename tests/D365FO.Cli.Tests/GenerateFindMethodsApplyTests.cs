@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Xml.Linq;
 using D365FO.Cli.Commands.Generate;
 using D365FO.Cli.Commands.Index;
 using D365FO.Core;
@@ -88,31 +89,81 @@ public sealed class GenerateFindMethodsApplyTests : IDisposable
     [Fact]
     public void Apply_to_writes_exist_and_keeps_no_bak_beside_the_table()
     {
-        var saved = Console.Out;
-        var writer = new StringWriter();
-        int exit;
-        try
-        {
-            Console.SetOut(writer);
-            exit = new GenerateFindMethodsCommand().Execute(null!, new GenerateFindMethodsCommand.Settings
-            {
-                Table = "ConFindTable",
-                ApplyTo = _tablePath,
-                Output = "json",
-            });
-        }
-        finally
-        {
-            Console.SetOut(saved);
-        }
-
-        using var json = JsonDocument.Parse(writer.ToString());
-        Assert.True(exit == 0, json.RootElement.ToString());
+        var (exit, output) = Apply();
+        Assert.True(exit == 0, output);
 
         var written = File.ReadAllText(_tablePath);
         Assert.Contains("public static boolean exist(", written);
         Assert.Contains("ConFindTable conFindTable;", written);
         Assert.False(File.Exists(_tablePath + ".bak"), "a .bak was left inside the model folder");
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(_tablePath)!, "*.bak"));
+    }
+
+    [Fact]
+    public void Apply_to_persists_repair_when_all_generated_methods_already_exist()
+    {
+        var doc = XDocument.Load(_tablePath);
+        doc.Root!.Add(new XElement("Methods", new[] { "find", "exist", "findRecId" }
+            .Select(name => Method(name, "// authored " + name))));
+        doc.Save(_tablePath);
+
+        var (exit, output) = Apply();
+        Assert.True(exit == 0, output);
+        using var json = JsonDocument.Parse(output);
+        Assert.Equal(0, json.RootElement.GetProperty("data").GetProperty("applied").GetProperty("added").GetArrayLength());
+
+        var table = XDocument.Load(_tablePath).Root!;
+        Assert.Null(table.Element("Methods"));
+        var source = table.Element("SourceCode")!;
+        Assert.Contains("class ConFindTable", source.Element("Declaration")!.Value);
+        Assert.Equal(new[] { "// authored find", "// authored exist", "// authored findRecId" },
+            source.Element("Methods")!.Elements("Method").Select(m => m.Element("Source")!.Value));
+
+        var (again, secondOutput) = Apply();
+        Assert.True(again == 0, secondOutput);
+        Assert.Contains("nothing written", secondOutput);
+    }
+
+    [Fact]
+    public void Apply_to_rejects_case_insensitive_method_conflicts_without_writing()
+    {
+        var doc = XDocument.Load(_tablePath);
+        doc.Root!.Add(
+            new XElement("SourceCode", new XElement("Methods", Method("find", "// nested version"))),
+            new XElement("Methods", Method("Find", "// root version")));
+        doc.Save(_tablePath);
+        var original = File.ReadAllText(_tablePath);
+
+        var (exit, output) = Apply();
+        Assert.NotEqual(0, exit);
+        using var json = JsonDocument.Parse(output);
+        var error = json.RootElement.GetProperty("error");
+        Assert.Equal("WRITE_FAILED", error.GetProperty("code").GetString());
+        Assert.Contains("method 'Find' has multiple definitions", error.GetProperty("message").GetString());
+        Assert.Equal(original, File.ReadAllText(_tablePath));
+    }
+
+    private static XElement Method(string name, string source) =>
+        new("Method", new XElement("Name", name), new XElement("Source", new XCData(source)));
+
+    private (int Exit, string Output) Apply()
+    {
+        var saved = Console.Out;
+        using var writer = new StringWriter();
+        try
+        {
+            Console.SetOut(writer);
+            var exit = new GenerateFindMethodsCommand().Execute(null!, new GenerateFindMethodsCommand.Settings
+            {
+                Table = "ConFindTable",
+                ApplyTo = _tablePath,
+                Output = "json",
+            });
+            return (exit, writer.ToString());
+        }
+        finally
+        {
+            Console.SetOut(saved);
+        }
     }
 }
