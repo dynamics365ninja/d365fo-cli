@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Changed — `docs/BACKLOG.md` reviewed against 0.6.0
+
+- The first section listed ten AOT families with no generator. All ten have one now
+  (`configuration-key`, `workflow-category`, `menu`, `tile`, `form-part`, `resource`,
+  `label-file`, `extension Map`, `aggregate-entity`, `composite-entity`), and `eval coverage`
+  reports 84 of 84 leaves complete. The section says so and names the command for each family.
+- The L4 section quoted 60 of 60 compiled goldens. The committed build record has 71 of 71, and the
+  corpus holds 72: the newest case has not been through `eval verify-build`. It also notes that
+  `test run` now drives the runner, which the eval loop still does not call.
+- The `oracle sweep` warning count is marked as the last recorded run, older than BP007 and XML015.
+- The "Not planned" rows were checked against the code and stand unchanged.
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,
