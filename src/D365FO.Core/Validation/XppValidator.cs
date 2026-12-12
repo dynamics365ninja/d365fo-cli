@@ -1912,7 +1912,12 @@ public static class XppValidator
     /// </summary>
     /// <remarks>
     /// A warning, not an error: the compiler accepts it and shipped code does it on purpose
-    /// (staging tables, temp tables).
+    /// (staging tables, temp tables). A buffer this source shows to be temporary is skipped:
+    /// it calls <c>setTmp()</c> or <c>linkPhysicalTableInstance()</c>, or its declared type is
+    /// named as a temporary table (<c>Tmp</c> or <c>Temp</c> as a word of the name, the platform's
+    /// convention for InMemory and TempDB tables). Clearing one of those touches only this
+    /// session's rows. A table whose TableType is temporary but whose name does not say so is
+    /// not visible to a text scan and is still reported.
     /// </remarks>
     private static void CheckSetBasedWithoutWhere(string code, string masked, List<XppViolation> v)
     {
@@ -1923,6 +1928,7 @@ public static class XppValidator
             var end = masked.IndexOf(';', m.Index);
             var statement = masked[m.Index..(end < 0 ? masked.Length : end)];
             if (Regex.IsMatch(statement, @"\bwhere\b", RegexOptions.IgnoreCase)) continue;
+            if (IsTemporaryBuffer(masked, statement)) continue;
             var excerpt = code.Substring(m.Index, Math.Min(90, code.Length - m.Index)).Split('\n')[0].Trim();
             v.Add(new XppViolation("SET001", "warning", LineNumber(code, m.Index), excerpt,
                 $"{m.Groups[1].Value} with no where clause touches EVERY row of the table (and, unless the query is " +
@@ -1932,45 +1938,116 @@ public static class XppValidator
     }
 
     /// <summary>
+    /// True when the buffer a set-based statement names is visibly a temporary table in this
+    /// source: <c>buf.setTmp()</c>, <c>buf.linkPhysicalTableInstance(…)</c>, or a declared type
+    /// with <c>Tmp</c> / <c>Temp</c> as a word of its name (TmpCustTable, InventSumDeltaTmp,
+    /// not SalesQuotationTemplate).
+    /// </summary>
+    private static bool IsTemporaryBuffer(string masked, string statement)
+    {
+        var words = Regex.Matches(statement, @"[A-Za-z_]\w*").Select(w => w.Value).Skip(1)
+            .SkipWhile(w => SelectHint.IsMatch(w) || w.Equals("crosscompany", StringComparison.OrdinalIgnoreCase));
+        var buffer = words.FirstOrDefault();
+        if (buffer is null) return false;
+        var name = Regex.Escape(buffer);
+        if (Regex.IsMatch(masked, $@"\b{name}\s*\.\s*(?:setTmp|linkPhysicalTableInstance)\s*\(", RegexOptions.IgnoreCase)) return true;
+        foreach (Match d in Regex.Matches(masked, $@"\b([A-Za-z_]\w*)\s+{name}\s*[;,=)]", RegexOptions.IgnoreCase))
+        {
+            var type = d.Groups[1].Value;
+            if (NotADeclaringType.Contains(type)) continue;
+            if (IsTemporaryTypeName(type) || IsTemporaryTypeName(buffer)) return true;
+        }
+        return false;
+    }
+
+    private static bool IsTemporaryTypeName(string name) => Regex.IsMatch(name, "(?:Tmp|Temp)(?![a-z])");
+
+    /// <summary>
     /// OP001 — <c>||</c> followed by <c>&amp;&amp;</c> in one expression, unparenthesised. In X++
     /// the two have equal precedence and evaluate left to right, so <c>a || b &amp;&amp; c</c> is
     /// <c>(a || b) &amp;&amp; c</c>, where C#, Java and SQL read <c>a || (b &amp;&amp; c)</c>.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// Only that order diverges: <c>a &amp;&amp; b || c</c> groups the same in every language, so
     /// it is not reported (upstream measured that order as half of 971 findings on shipped code).
+    /// </para>
+    /// <para>
+    /// Read as expressions, not lines: a condition written over several lines keeps its
+    /// parenthesis depth from one line to the next, so an <c>||</c> inside a group opened on an
+    /// earlier line is never paired with an <c>&amp;&amp;</c> outside it. Each parenthesis or
+    /// bracket group is judged on its own operators. A statement end, a block brace, a comma
+    /// (one argument from the next), the <c>?</c> and <c>:</c> of a conditional, and the
+    /// <c>where</c> / <c>join</c> of a select start the reading over.
+    /// </para>
     /// </remarks>
     private static void CheckMixedBooleanOperators(string code, string masked, List<XppViolation> v)
     {
-        var maskedLines = masked.Split('\n');
         var original = code.Split('\n');
-        for (int i = 0; i < maskedLines.Length; i++)
+        var reported = new HashSet<int>();
+        // One flag per open group: has an || been seen at this group's own depth?
+        var sawOr = new Stack<bool>();
+        sawOr.Push(false);
+        for (int i = 0; i < masked.Length; i++)
         {
-            var line = maskedLines[i];
-            if (!line.Contains("&&") || !line.Contains("||")) continue;
-
-            // Only unparenthesised mixing matters: blank every parenthesised group, innermost
-            // first, and see whether both operators survive at the top level.
-            var flat = line;
-            for (int pass = 0; pass < 8; pass++)
+            var ch = masked[i];
+            var next = i + 1 < masked.Length ? masked[i + 1] : '\0';
+            switch (ch)
             {
-                var next = Regex.Replace(flat, @"\([^()]*\)", g => new string(' ', g.Length));
-                if (next == flat) break;
-                flat = next;
+                case '(' or '[':
+                    sawOr.Push(false);
+                    continue;
+                case ')' or ']':
+                    if (sawOr.Count > 1) sawOr.Pop();
+                    continue;
+                case ';' or '{' or '}':
+                    // A statement or block boundary: any group left open is a parse this scan
+                    // cannot follow, so start over at the top.
+                    sawOr.Clear();
+                    sawOr.Push(false);
+                    continue;
+                case ',' or '?':
+                    Reset();
+                    continue;
+                case ':':
+                    if (next == ':' || (i > 0 && masked[i - 1] == ':')) continue; // Enum::Value
+                    Reset();
+                    continue;
+                case '|' when next == '|':
+                    sawOr.Pop();
+                    sawOr.Push(true);
+                    i++;
+                    continue;
+                case '&' when next == '&':
+                    i++;
+                    if (!sawOr.Peek()) continue;
+                    var lineNo = LineNumber(masked, i);
+                    if (!reported.Add(lineNo)) continue;
+                    var excerpt = lineNo - 1 < original.Length ? original[lineNo - 1].Trim() : "&&";
+                    v.Add(new XppViolation("OP001", "warning", lineNo, excerpt.Length > 120 ? excerpt[..120] : excerpt,
+                        "&& and || have EQUAL precedence in X++ and evaluate left to right — unlike C#, Java and SQL, " +
+                        "where && binds tighter. So \"a || b && c\" is (a || b) && c HERE and a || (b && c) almost " +
+                        "everywhere else, and the line reads correct under both. Parenthesise the intended grouping " +
+                        "so it means the same thing to the compiler and to the next reader. " +
+                        "(\"a && b || c\" needs nothing — that order groups the same in every language.)"));
+                    continue;
             }
-            var firstOr = flat.IndexOf("||", StringComparison.Ordinal);
-            var lastAnd = flat.LastIndexOf("&&", StringComparison.Ordinal);
-            if (firstOr < 0 || lastAnd < 0 || firstOr > lastAnd) continue;
+            // `where` and `join` begin a new condition inside a select.
+            if ((ch is 'w' or 'W' or 'j' or 'J') && (i == 0 || !IsWordChar(masked[i - 1]))
+                && Regex.IsMatch(masked.AsSpan(i, Math.Min(6, masked.Length - i)).ToString(), @"^(?:where|join)\b", RegexOptions.IgnoreCase))
+            {
+                Reset();
+            }
+        }
 
-            var excerpt = i < original.Length ? original[i].Trim() : line.Trim();
-            v.Add(new XppViolation("OP001", "warning", i + 1, excerpt.Length > 120 ? excerpt[..120] : excerpt,
-                "&& and || have EQUAL precedence in X++ and evaluate left to right — unlike C#, Java and SQL, " +
-                "where && binds tighter. So \"a || b && c\" is (a || b) && c HERE and a || (b && c) almost " +
-                "everywhere else, and the line reads correct under both. Parenthesise the intended grouping " +
-                "so it means the same thing to the compiler and to the next reader. " +
-                "(\"a && b || c\" needs nothing — that order groups the same in every language.)"));
+        void Reset()
+        {
+            sawOr.Pop();
+            sawOr.Push(false);
         }
     }
+
+    private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
 
     /// <summary>Words that can sit where <c>Type</c> sits in <c>Type buf;</c> without declaring anything.</summary>
     private static readonly HashSet<string> NotADeclaringType = new(StringComparer.OrdinalIgnoreCase)

@@ -252,8 +252,25 @@ public class XppValidatorLaterUpstreamRulesTests
     [Fact]
     public void Set001_flags_delete_from_without_a_where_as_a_warning()
     {
-        var v = Assert.Single(Rule("public void wipe()\n{\n    TmpCustTable tmp;\n\n    delete_from tmp;\n}", "SET001"));
+        var v = Assert.Single(Rule("public void wipe()\n{\n    CustTable custTable;\n\n    delete_from custTable;\n}", "SET001"));
         Assert.Equal("warning", v.Severity);
+    }
+
+    [Theory]
+    [InlineData("TmpCustTable tmp;\n    delete_from tmp;")]                                   // Tmp in the type name
+    [InlineData("InventSumDeltaTmp delta;\n    delete_from delta;")]                         // Tmp at the end
+    [InlineData("CustTable buf;\n    buf.setTmp();\n    delete_from buf;")]                     // setTmp()
+    [InlineData("CustTable buf;\n    buf.linkPhysicalTableInstance(_other);\n    delete_from buf;")] // a temp instance
+    [InlineData("MyStagingTemp stage;\n    update_recordset stage setting Done = 1;")]          // Temp at the end
+    public void Set001_stays_quiet_on_a_temporary_buffer(string body)
+    {
+        Assert.Empty(Rule($"public void wipe()\n{{\n    {body}\n}}", "SET001"));
+    }
+
+    [Fact]
+    public void Set001_does_not_read_Template_as_a_temporary_table()
+    {
+        Assert.Single(Rule("public void wipe()\n{\n    SalesQuotationTemplate t;\n    delete_from t;\n}", "SET001"));
     }
 
     [Fact]
@@ -315,6 +332,38 @@ public class XppValidatorLaterUpstreamRulesTests
     public void Op001_stays_quiet(string statement)
     {
         var code = $"public boolean m(boolean a, boolean b, boolean c, boolean d)\n{{\n    {statement}\n}}";
+        Assert.Empty(Rule(code, "OP001"));
+    }
+
+    [Fact]
+    public void Op001_reads_a_condition_over_several_lines_as_one_expression()
+    {
+        var code = Lines(
+            "public boolean m(boolean a, boolean b, boolean c)",
+            "{",
+            "    return a",
+            "        || b",
+            "        && c;",
+            "}");
+        var v = Assert.Single(Rule(code, "OP001"));
+        Assert.Equal(5, v.Line);
+    }
+
+    [Theory]
+    // The || sits in a group opened on an earlier line and closed before the &&.
+    [InlineData("if ((a ||\n        b)\n        && c)\n    {\n    }")]
+    [InlineData("if (a\n        && (b\n        || c)\n        && d)\n    {\n    }")]
+    // One argument's || does not pair with the next argument's &&.
+    [InlineData("this.f(a || b,\n        c && d);")]
+    // A conditional's branches are separate expressions.
+    [InlineData("x = a || b ?\n        c && d : false;")]
+    // A select's where after the join is a new condition.
+    [InlineData("select t where t.A || t.B\n        join u where u.C && u.D;")]
+    // Statements on consecutive lines are separate.
+    [InlineData("x = a || b;\n    y = c && d;")]
+    public void Op001_stays_quiet_across_lines(string statement)
+    {
+        var code = $"public void m(boolean a, boolean b, boolean c, boolean d)\n{{\n    {statement}\n}}";
         Assert.Empty(Rule(code, "OP001"));
     }
 
