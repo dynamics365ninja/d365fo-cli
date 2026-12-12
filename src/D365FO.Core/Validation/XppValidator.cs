@@ -21,7 +21,8 @@ public interface IPropertyStatsProvider
 
 /// <summary>
 /// Offline X++ / XML Best Practice validator. Port of the upstream MCP server's
-/// <c>validate_code(mode="syntax")</c> static rule set (40 rules as of upstream 1.15.0):
+/// <c>validate_code(mode="syntax")</c> static rule set (40 rules as of upstream 1.15.0, plus the
+/// later COL002):
 /// checks generated code against the D365FO rule canon without requiring xppbp.exe or a
 /// Windows VM. Keyword scans run against a comment/string-masked copy of the source
 /// (<see cref="XppLexer"/>) so a keyword inside a literal cannot fire a rule, and the
@@ -58,6 +59,7 @@ public interface IPropertyStatsProvider
 ///   TTS002  Dead catch inside an open tts scope (only UpdateConflict/DuplicateKeyException reach it)
 ///   TTS003  retry with no visible guard in its catch block (infinite-loop risk)
 ///   CS001   C# constructs that do not compile in X++ ($"…", =&gt;, foreach, ??, string type, …)
+///   COL002  add/remove on a Set or Map inside the moveNext() loop of its own enumerator (<see cref="CollectionMutationRules"/>)
 ///   MAC001  A precompiler directive written without its dot (#define X)
 ///   ATTR001 An attribute argument that is not a compile-time literal
 ///   ATTR002 [SysObsolete] without message, isError AND date (xppbp moniker)
@@ -237,6 +239,7 @@ public static class XppValidator
         CheckExtensionMethodClassShape(code, masked, violations);
         CheckReservedIdentifiers(code, masked, violations);
         LocalScopeRules.Check(code, masked, violations);
+        CollectionMutationRules.Check(code, masked, violations);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
