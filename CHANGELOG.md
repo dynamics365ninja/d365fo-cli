@@ -18,6 +18,19 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — BP007: locals in the smallest scope
+
+- `validate xpp` warns **BP007** when a local is declared in an outer block but used only inside
+  one inner block, and names that block. `modify add-method` / `modify method` and the generate
+  gate report it too, because they run the same rules. Generated X++ kept declaring every local
+  at the top of the method, the pre-D365FO style. The check never suggests a loop body (a value
+  carried between iterations would be lost) or a `switch` body, skips a declaration whose
+  initializer calls something, and counts a use in a block's header (`if (x)`) as a use outside
+  the block. On 3,000 standard Foundation classes it found 4,554 such locals; every sample we
+  read was a real one.
+- The rule canon (`Non-negotiable X++ rules`) gains rule 14, and `xpp-class-and-method-rules`
+  replaces "declare-anywhere encouraged" with the rule and a before/after example.
+
 ### Added — `generate table` writes `find()` and `exist()`
 
 - A regular table gets static `find()` and `exist()` keyed on its alternate key (the

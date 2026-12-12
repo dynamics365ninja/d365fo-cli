@@ -71,7 +71,39 @@ amount = custTable.balanceWithBuffer(1000);
 
 - **Constants over macros.** `public const str FOO = 'bar';` at class scope (cross-referenced, scoped, IntelliSense-aware) instead of `#define.FOO('bar')`. Reference via `ClassName::FOO`.
 - **`var` keyword** for type-inferred locals when the type is obvious from the right-hand side (`var sum = decimal + amount;`). Skip `var` when the RHS is non-obvious — readability beats brevity.
-- **Declare-anywhere encouraged** — declare close to first use, smallest scope. The compiler rejects shadowing of outer-scope variables with the same name.
+- **Declare locals in the smallest scope** — in the block that covers every use, just before the first use. Do not copy the top-of-method style of older X++, even in a method written that way: that was a pre-D365FO language limit. `d365fo validate xpp` (and `modify add-method` / `modify method`) reports **BP007** when a local is declared in an outer block but used only in one inner block. Keep a variable outside a loop when its value is carried from one iteration to the next, and in the enclosing block when it is read after the inner block. The compiler rejects shadowing of an outer variable with the same name.
+
+```xpp
+// Not this:
+public void post(boolean _print)
+{
+    CustInvoiceJour custInvoiceJour;
+    Args            args;
+
+    this.postJournal();
+    if (_print)
+    {
+        custInvoiceJour = this.invoice();
+        args = new Args();
+        args.record(custInvoiceJour);
+        new MenuFunction(menuItemOutputStr(SalesInvoiceOriginal), MenuItemType::Output).run(args);
+    }
+}
+
+// This:
+public void post(boolean _print)
+{
+    this.postJournal();
+    if (_print)
+    {
+        CustInvoiceJour custInvoiceJour = this.invoice();
+        Args            args = new Args();
+
+        args.record(custInvoiceJour);
+        new MenuFunction(menuItemOutputStr(SalesInvoiceOriginal), MenuItemType::Output).run(args);
+    }
+}
+```
 
 ## Hard "never" list
 
