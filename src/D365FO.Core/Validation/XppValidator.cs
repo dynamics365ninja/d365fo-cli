@@ -21,7 +21,8 @@ public interface IPropertyStatsProvider
 
 /// <summary>
 /// Offline X++ / XML Best Practice validator. Port of the upstream MCP server's
-/// <c>validate_code(mode="syntax")</c> static rule set (40 rules as of upstream 1.15.0):
+/// <c>validate_code(mode="syntax")</c> static rule set (40 rules as of upstream 1.15.0, plus the
+/// later VAR001):
 /// checks generated code against the D365FO rule canon without requiring xppbp.exe or a
 /// Windows VM. Keyword scans run against a comment/string-masked copy of the source
 /// (<see cref="XppLexer"/>) so a keyword inside a literal cannot fire a rule, and the
@@ -52,6 +53,7 @@ public interface IPropertyStatsProvider
 ///   BP005   An enum SYMBOL (enum2Symbol / value2Symbol) in user-facing text — never translated
 ///   BP006   pause / window / tableLock / changeSite — removed from the language
 ///   BP007   A local declared in an outer block but used only inside one inner block (<see cref="LocalScopeRules"/>)
+///   VAR001  var without a value, const from a method call, a local declared again in a nested block (<see cref="LocalDeclarationRules"/>)
 ///   FN001   Fixed-arity built-in called with the wrong number of arguments
 ///   FN002   A call to a predefined function this platform version does not have
 ///   TTS001  Unbalanced ttsbegin / ttscommit
@@ -237,6 +239,7 @@ public static class XppValidator
         CheckExtensionMethodClassShape(code, masked, violations);
         CheckReservedIdentifiers(code, masked, violations);
         LocalScopeRules.Check(code, masked, violations);
+        LocalDeclarationRules.Check(code, masked, violations);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

@@ -18,6 +18,20 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — VAR001: local declarations xppc rejects
+
+- `validate xpp` reports **VAR001** (error) for three declarations that do not compile (compile
+  probes, xppc 7.0.8358.21, platform 10.0.2919.42, December 2026):
+  - `var x;` with no value: `var` takes its type from the value.
+  - a `const` initialised by a method call (`this.f()`, `X::f()`). Predefined functions are not
+    reported (shipped code initialises a const with `conNull()`), nor are the compile-time
+    intrinsics (`tableNum`, `classStr`, …).
+  - a name declared again in a nested block of the same method when an enclosing block declared
+    it before (xppc: *"would give a different meaning to 'i'"*). Sibling blocks, a `for (int k …)`
+    loop variable and a local that shadows a class member are not reported.
+- BP007 says where a local belongs; VAR001 says whether the declaration compiles. The class and
+  method rules skill names it.
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,
