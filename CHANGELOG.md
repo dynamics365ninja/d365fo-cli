@@ -18,6 +18,28 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — INT001, DOC001, SET001, OP001, SEL011 (upstream 1.16.0, 1.22.0, 1.26.0)
+
+- `validate xpp` (and every write path that runs the same rules) gains the five static rules the
+  upstream MCP server added after the 1.15.0 wave, with the same ids, severities and detection:
+  - **INT001** (error): an interface method ending in `;` instead of an empty body `{ }`. xppc
+    stops with *"'{' expected"* and reports misleading errors on implementors and callers. The
+    existing `lint --category interface-method-no-body` finds the same mistake in AxClass files
+    already on disk; INT001 catches it before the write.
+  - **DOC001** (warning): a bare `&` or `<` in a `///` doc comment, which xppbp reports as
+    `BPXmlDocMalformed`. A `///` inside a string literal is not read as a doc comment.
+  - **SET001** (warning): `update_recordset` or `delete_from` with no `where`, which touches every
+    row. A `where` after `setting` or on a joined table counts.
+  - **OP001** (warning): `a || b && c` unparenthesised. `&&` and `||` have equal precedence in X++
+    and evaluate left to right, so it means `(a || b) && c`, not what C# reads. `a && b || c`
+    groups the same in both and is not reported.
+  - **SEL011** (warning): `buf.update()` / `buf.delete()` on a buffer selected in the same scope
+    without `forupdate`, `pessimisticlock` or `optimisticlock`, which throws at run time. Quiet on
+    `selectForUpdate()`, a buffer re-assigned or inserted after the select, temp tables, buffer
+    copies, `this`, and a buffer whose select it cannot see.
+- The X++ skills name the rules where the trap is described (statement rules, database queries,
+  best-practice rules, class and method rules).
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,

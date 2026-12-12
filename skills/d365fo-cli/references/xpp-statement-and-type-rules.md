@@ -8,7 +8,9 @@
 
 - **TRAP: `&&` and `||` have EQUAL precedence** and evaluate left-to-right —
   `a || b && c` means `(a || b) && c`, NOT `a || (b && c)` as in C#. Always
-  parenthesize mixed `&&`/`||` chains.
+  parenthesize mixed `&&`/`||` chains. `d365fo validate xpp` warns **OP001**
+  on an unparenthesised `||` followed by `&&` (the order that reads differently
+  from C#; `a && b || c` groups the same in both and is not reported).
 - Precedence (high→low): unary (`-` `~` `!`) → `*` `/` `div` `mod` `<<` `>>`
   `&` `^` → `+` `-` `|` → relational (`<` `<=` `==` `!=` `>` `>=` `like` `as`
   `is`) → `&&` and `||` (equal) → `?:`.

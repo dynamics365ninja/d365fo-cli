@@ -17,6 +17,7 @@ applies_when: User intent involves declaring an X++ class, choosing access modif
   - `final` to prevent extension by inheritance (enables CoC instead).
   - `abstract` for base-only types (cannot mix with `final` / `static`).
 - **Instance fields default = `protected`.** **NEVER make instance fields `public`.** Expose state via `parmFoo` accessors. Public fields tightly couple consumers to internal layout and break encapsulation.
+- **Interface methods have an empty body**, `public void run(str _a) { }`, never the C# `;`. With a `;` xppc stops with *"'{' expected"* and the errors it reports on implementing classes and callers point away from the cause. `d365fo validate xpp` reports **INT001** before the write; `d365fo lint --category interface-method-no-body` finds the ones already on disk.
 - **Constructor pattern:** one `new()` per class (compiler generates an empty default if absent). Convention:
   - `protected void new()` — internal use only.
   - `public static MyClass construct()` — factory entry point.
