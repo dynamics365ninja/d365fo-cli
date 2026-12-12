@@ -969,7 +969,7 @@ public sealed class MethodModifyEngineTests : IDisposable
             "</SourceCode></AxClass>";
 
         var (result, calls) = RunMembers(xml, (client, journal) =>
-            MethodModifyEngine.RenameClassCore("ContosoHelper", "ContosoHelper_FAB", null, _repo, client, journal));
+            MethodModifyEngine.RenameObjectCore("class", "ContosoHelper", "ContosoHelper_FAB", null, _repo, client, journal));
 
         Assert.True(result.Ok, result.Error?.Message);
         Assert.Equal(new[] { "readObjectXml", "readObjectXml", "createObject", "deleteObject" }, calls.Select(c => c.Verb));
@@ -987,7 +987,7 @@ public sealed class MethodModifyEngineTests : IDisposable
     public void Rename_to_a_name_the_index_already_has_is_refused()
     {
         var (result, calls) = RunMembers(CustomClassXml, (client, journal) =>
-            MethodModifyEngine.RenameClassCore("ContosoHelper", "ContosoTable", null, _repo, client, journal));
+            MethodModifyEngine.RenameObjectCore("class", "ContosoHelper", "ContosoTable", null, _repo, client, journal));
 
         Assert.Equal(D365FoErrorCodes.AlreadyExists, result.Error!.Code);
         Assert.Empty(calls);
@@ -1000,7 +1000,7 @@ public sealed class MethodModifyEngineTests : IDisposable
         string? journalDb = null;
 
         var (result, calls) = RunMembers(both, (client, journal) =>
-            MethodModifyEngine.RenameClassCore("ContosoHelper", "ContosoFresh", null, _repo, client, journalDb = journal));
+            MethodModifyEngine.RenameObjectCore("class", "ContosoHelper", "ContosoFresh", null, _repo, client, journalDb = journal));
 
         Assert.Equal(D365FoErrorCodes.AlreadyExists, result.Error!.Code);
         Assert.DoesNotContain(calls, c => c.Verb is "createObject" or "deleteObject");
@@ -1010,7 +1010,7 @@ public sealed class MethodModifyEngineTests : IDisposable
     [Fact]
     public void Rename_that_only_changes_case_is_refused()
         => Assert.Equal(D365FoErrorCodes.BadInput,
-            MethodModifyEngine.CheckRenameInput("ContosoHelper", "contosoHelper")!.Error!.Code);
+            MethodModifyEngine.CheckRenameInput("class", "ContosoHelper", "contosoHelper")!.Error!.Code);
 
     [Theory]
     [InlineData("public static void main(Args _args) { }", true)]

@@ -348,6 +348,7 @@ Change the declaration of an existing class later (Windows VM with the bridge):
 d365fo modify declaration class FmVehicleService --source-file FmVehicleService.declaration.xpp
 d365fo modify remove-method class FmVehicleService obsoleteHelper
 d365fo modify rename class FmVehicleService FmVehicleServiceRun   # lists what still names the old class
+d365fo modify rename table FmVehicle FmVehicleAsset --project Fleet.rnrproj   # find()/exist() and self-relations follow
 ```
 
 ### Chain-of-Command extension

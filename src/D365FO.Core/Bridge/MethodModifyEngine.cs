@@ -469,6 +469,7 @@ public static partial class MethodModifyEngine
             "class" => repo.GetClassDetails(objectName)?.Class.Model,
             "table" => repo.GetTableDetails(objectName)?.Table.Model,
             "edt" => repo.GetEdt(objectName)?.Model,
+            "enum" => repo.GetEnum(objectName)?.Enum.Model,
             "form" => repo.GetForm(objectName)?.Form.Model,
             "dataentityview" => ObjectModifyEngine.DataEntityModel(repo, objectName),
             _ => null,

@@ -18,6 +18,29 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `modify rename` takes tables, EDTs and base enums
+
+- `d365fo modify rename <class|table|edt|enum> <Old> <New>` renames an object of a custom model
+  through the metadata provider: it is created under the new name and the old one is deleted.
+  Before, only a class could be renamed and every other kind was sent to Visual Studio. The
+  object's own references go with it: its `<Name>`, every use of the old name in its X++ outside
+  strings and comments (a table's `find()` and `exist()`, `select ... from Old`, `Old::`), and
+  for a table the relations and cascading delete actions that point at itself. Field groups and
+  indexes name fields, not the table, so they stay as they are.
+- Other objects are not changed. They are listed: `references` (relations, data sources, field
+  EDTs and enums, menu items, extensions, everything the structural where-used reads) and, new
+  for classes too, `codeReferences` (the methods whose X++ names the old object, first 50,
+  `codeReferencesTruncated` when cut). A table rename warns that the next database
+  synchronization creates the new table empty.
+- `--project` now goes into the journal: the old entry is replaced by the new one, and
+  `undo --steps 2` puts the object and the project entry back.
+- Refused before anything is written: an object of a model outside `D365FO_CUSTOM_MODELS` (the
+  hint says how to add one you own), a new name the index or the provider already has, an
+  extension (its name says which object it extends: create a new extension instead), and every
+  other kind. Forms, data entities, views, queries, menu items and security objects are also
+  named by data sources, staging tables, public names and privileges, which a rename of the one
+  object cannot follow. MCP: `modify_method` `action=rename` takes the same four kinds.
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,
