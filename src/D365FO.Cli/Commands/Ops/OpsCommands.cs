@@ -224,7 +224,8 @@ public sealed class DoctorCommand : Command<DoctorCommand.Settings>
                         : $"The bridge is {bridgeVersion ?? "of an unknown version"} and the CLI is " +
                           $"{ProductVersion.Informational}. " +
                           (overridden
-                              ? "D365FO_BRIDGE_PATH points the CLI at it: remove that setting to use the bridge installed with the CLI, or point it at a matching one."
+                              ? "D365FO_BRIDGE_PATH points the CLI at it. Remove that setting to use the bridge installed with the CLI, " +
+                                "or rebuild this one from the same checkout as the CLI: `dotnet build src\\D365FO.Bridge -c Release`."
                               : "Rebuild both from the same revision (update the installation)."));
             }
 
