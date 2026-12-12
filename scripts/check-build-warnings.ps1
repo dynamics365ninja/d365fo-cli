@@ -10,8 +10,12 @@
     the new warnings named. When you fix a batch, lower -Baseline in the same commit so the
     ratchet cannot slip back.
 
-    NU* warnings are counted too, deliberately: NU1903 (a known-vulnerable transitive
-    package) sat in the build output for weeks and nothing was watching.
+    NU* warnings (NuGet: restore problems, vulnerability advisories such as NU1903) are NOT
+    part of the gate. They appear when an advisory is published, with no change in this
+    repository, so gating on them would fail unrelated pull requests. They are still printed
+    in their own section and as a workflow warning annotation, so a known-vulnerable package
+    cannot sit unnoticed in the build output (as NU1903 once did). Fix those in a dedicated
+    change.
 
 .PARAMETER Baseline
     The highest warning count that passes. Lower it as warnings are fixed; never raise it
@@ -52,14 +56,34 @@ if (-not $match.Success) {
     exit 1
 }
 
-$count = [int]$match.Groups[1].Value
+$total = [int]$match.Groups[1].Value
+
+# One entry per distinct warning: MSBuild repeats a line for every project (and target
+# framework) that reports it, with the project path in a trailing [..] that is dropped here.
+$distinct = [regex]::Matches($text, '(?m)^.*? warning ([A-Za-z]+\d+)\s*:.*$') |
+    ForEach-Object { [pscustomobject]@{ Code = $_.Groups[1].Value; Line = ($_.Value.Trim() -replace '\s*\[[^\]]+\]$', '') } } |
+    Sort-Object Line -Unique
+$nuget = @($distinct | Where-Object { $_.Code -like 'NU*' })
+$gated = @($distinct | Where-Object { $_.Code -notlike 'NU*' })
+
+if ($nuget.Count -gt 0) {
+    Write-Host ""
+    Write-Host "NuGet warnings (reported, not gated):"
+    $nuget | ForEach-Object { Write-Host "  $($_.Line)" }
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        $nuget | ForEach-Object { Write-Host "::warning title=NuGet warning::$($_.Line)" }
+    }
+}
+
+# When the build summary reports warnings but none could be read from the lines (an unfamiliar
+# format), fall back to MSBuild's own total rather than passing on a count of zero.
+$count = if ($distinct.Count -eq 0) { $total } else { $gated.Count }
 Write-Host "Warnings: $count (baseline $Baseline)"
 
 if ($count -gt $Baseline) {
     Write-Host ""
     Write-Host "Warnings by code:"
-    [regex]::Matches($text, 'warning ([A-Z]+\d+)') |
-        ForEach-Object { $_.Groups[1].Value } |
+    $gated | ForEach-Object { $_.Code } |
         Group-Object |
         Sort-Object Count -Descending |
         ForEach-Object { "  {0,4}  {1}" -f $_.Count, $_.Name } |
