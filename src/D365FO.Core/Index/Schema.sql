@@ -632,6 +632,10 @@ CREATE INDEX IF NOT EXISTS IX_BusinessEvents_Name     ON BusinessEvents(Name);
 CREATE INDEX IF NOT EXISTS IX_BusinessEvents_Category ON BusinessEvents(Category);
 
 -- XDS / AxSecurityPolicy objects restrict row-level data access.
+-- ConstrainedTable is the NoYes flag ("the primary table is constrained"), not a table name;
+-- the table is PrimaryTable. Enabled / UseNotExistJoin are Yes/No, NULL when the source file
+-- omitted them (the provider default applies). ExtractVersion 0 = row predates the full shape.
+-- IsEnabled / IsMandatory are legacy columns no longer written.
 CREATE TABLE IF NOT EXISTS SecurityPolicies (
     Id               INTEGER PRIMARY KEY AUTOINCREMENT,
     Name             TEXT NOT NULL,
@@ -643,10 +647,32 @@ CREATE TABLE IF NOT EXISTS SecurityPolicies (
     IsMandatory      INTEGER NOT NULL DEFAULT 0,
     ModelId          INTEGER NOT NULL,
     SourcePath       TEXT,
+    PrimaryTable     TEXT,
+    ContextString    TEXT,
+    RoleName         TEXT,
+    Enabled          TEXT,
+    UseNotExistJoin  TEXT,
+    ExtractVersion   INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
 );
-CREATE INDEX IF NOT EXISTS IX_SecurityPolicies_Name  ON SecurityPolicies(Name);
-CREATE INDEX IF NOT EXISTS IX_SecurityPolicies_Table ON SecurityPolicies(ConstrainedTable);
+CREATE INDEX IF NOT EXISTS IX_SecurityPolicies_Name         ON SecurityPolicies(Name);
+CREATE INDEX IF NOT EXISTS IX_SecurityPolicies_Table        ON SecurityPolicies(ConstrainedTable);
+CREATE INDEX IF NOT EXISTS IX_SecurityPolicies_PrimaryTable ON SecurityPolicies(PrimaryTable);
+
+-- A policy's ConstrainedTables tree, flattened: ParentId is NULL for top-level nodes.
+CREATE TABLE IF NOT EXISTS SecurityPolicyConstrainedTables (
+    Id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    PolicyId      INTEGER NOT NULL,
+    ParentId      INTEGER,
+    Ordinal       INTEGER NOT NULL,
+    Name          TEXT NOT NULL,
+    Constrained   TEXT,
+    TableRelation TEXT,
+    Kind          TEXT,
+    FOREIGN KEY (PolicyId) REFERENCES SecurityPolicies(Id)
+);
+CREATE INDEX IF NOT EXISTS IX_SecurityPolicyConstrainedTables_Policy ON SecurityPolicyConstrainedTables(PolicyId);
+CREATE INDEX IF NOT EXISTS IX_SecurityPolicyConstrainedTables_Name   ON SecurityPolicyConstrainedTables(Name);
 
 -- AxConfigurationKey objects gate feature availability.
 CREATE TABLE IF NOT EXISTS ConfigurationKeys (

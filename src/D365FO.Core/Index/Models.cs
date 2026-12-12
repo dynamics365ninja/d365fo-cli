@@ -236,23 +236,33 @@ public sealed record SecurityCoverage(
 /// <param name="State">
 /// One of:
 /// <list type="bullet">
-/// <item><c>Constrained</c> — at least one AxSecurityPolicy constrains the table;
-/// see <paramref name="Policies"/>.</item>
-/// <item><c>NotConstrained</c> — the index holds security policies and none of them
-/// name this table.</item>
-/// <item><c>Unknown</c> — the index holds no security policies at all, so zero
-/// matches proves nothing. Re-run <c>d365fo index refresh</c> to populate them.</item>
+/// <item><c>Constrained</c> — at least one enabled AxSecurityPolicy constrains the table, as
+/// its primary table or as a constrained node of its tree; see <paramref name="Policies"/>.</item>
+/// <item><c>NotConstrained</c> — the index holds full-shape evidence for every policy and none
+/// of them constrains this table. Policies that only pass through the table, or are disabled,
+/// are still listed but do not make it Constrained.</item>
+/// <item><c>Unknown</c> — the evidence cannot prove either answer: the index holds no security
+/// policies, or some were indexed before the policy shape was captured. See
+/// <paramref name="Note"/>; re-run <c>d365fo index refresh</c>.</item>
 /// <item><c>NotApplicable</c> — XDS constrains tables; the queried object is not
 /// one.</item>
 /// </list>
 /// </param>
 /// <param name="Policies">
-/// The policies that constrain the table; empty for every state but
-/// <c>Constrained</c>.
+/// Policies that apply to the table (declared on it or reaching it through their tree), each
+/// stamped with how it applies and whether it is in force. Empty when none match.
 /// </param>
+/// <param name="Evidence"><c>Complete</c> or <c>Incomplete</c>; see <paramref name="State"/>.</param>
+/// <param name="Note">Human-readable reason when the evidence is incomplete.</param>
 public sealed record RowLevelSecurityCoverage(
     string State,
-    IReadOnlyList<SecurityPolicyInfo> Policies);
+    IReadOnlyList<SecurityPolicyInfo> Policies,
+    string Evidence = "Complete",
+    string? Note = null)
+{
+    /// <summary>Indexed policies written before the policy shape was captured; they cannot be matched to a table.</summary>
+    public int LegacyPolicies { get; init; }
+}
 
 public sealed record SecurityRoute(string Role, string? Duty, string? Privilege, string? EntryPoint);
 
@@ -407,17 +417,160 @@ public sealed record BusinessEventInfo(
     string Model,
     string? SourcePath);
 
+/// <summary>
+/// An indexed AxSecurityPolicy. Flag properties are <c>Yes</c>/<c>No</c>/null, where null means
+/// the source file omitted the member and the metadata provider's default applies — it is never
+/// read as "off".
+/// </summary>
+/// <param name="Id">Index row id.</param>
+/// <param name="Name">The policy's AOT name.</param>
+/// <param name="PrimaryTable">The table the policy is declared on.</param>
+/// <param name="ConstrainedTable">
+/// The <c>NoYes</c> flag "the primary table is constrained" — not a table name.
+/// </param>
+/// <param name="PolicyQuery">The query that selects the rows the policy allows.</param>
+/// <param name="OperationType">The operations the policy applies to, as stated in the source.</param>
+/// <param name="ContextType">How the policy is activated (role, context string, ...).</param>
+/// <param name="ContextString">The context string, when activated by one.</param>
+/// <param name="RoleName">The role, when activated by role membership.</param>
+/// <param name="Enabled">The <c>NoYes</c> enabled flag.</param>
+/// <param name="UseNotExistJoin">The <c>NoYes</c> not-exists-join flag.</param>
+/// <param name="ExtractVersion">
+/// 0 for rows written before the policy shape was captured (their flags and tree are unknown),
+/// 1 once the full shape is stored.
+/// </param>
+/// <param name="Model">The model that declares the policy.</param>
+/// <param name="SourcePath">The policy's source XML file.</param>
 public sealed record SecurityPolicyInfo(
     long Id,
     string Name,
+    string? PrimaryTable,
     string? ConstrainedTable,
     string? PolicyQuery,
     string? OperationType,
     string? ContextType,
-    bool IsEnabled,
-    bool IsMandatory,
+    string? ContextString,
+    string? RoleName,
+    string? Enabled,
+    string? UseNotExistJoin,
+    long ExtractVersion,
     string Model,
-    string? SourcePath);
+    string? SourcePath)
+{
+    /// <summary>The <c>ConstrainedTables</c> tree; filled in by the repository after the row read.</summary>
+    public IReadOnlyList<PolicyConstrainedTableInfo> ConstrainedTables { get; init; } =
+        Array.Empty<PolicyConstrainedTableInfo>();
+
+    /// <summary>
+    /// How this policy applies to the table coverage was asked about: <c>Primary</c> (declared on
+    /// it), <c>Constrained</c> (a tree node it restricts), <c>Traversed</c> (a tree node it only
+    /// passes through), <c>Referenced</c> (a tree node whose <c>Constrained</c> flag the source
+    /// omitted, so the provider default decides). Null outside coverage results.
+    /// </summary>
+    public string? AppliesAs { get; init; }
+
+    /// <summary>
+    /// Whether this policy is in force for the queried table: it constrains the table and is not
+    /// explicitly disabled. <c>null</c> means the source omitted a flag the answer depends on, so
+    /// it is undetermined rather than "not enforced". Null outside coverage results too.
+    /// </summary>
+    public bool? InForce { get; init; }
+
+    /// <summary><c>index</c>, or <c>bridge</c> once omitted properties were filled from the provider.</summary>
+    public string Source { get; init; } = "index";
+
+    /// <summary>
+    /// Properties this policy's source did not state; the metadata provider's default applies to
+    /// them. Empty for a legacy row (<see cref="ExtractVersion"/> 0), whose evidence is unknown
+    /// altogether rather than merely sparse.
+    /// </summary>
+    public IReadOnlyList<string> Unspecified => ExtractVersion < 1
+        ? Array.Empty<string>()
+        : SecurityPolicyDetails.CollectUnspecified(ConstrainedTable, Enabled, OperationType, ContextType, ConstrainedTables);
+}
+
+/// <summary>One node of an indexed policy's <c>ConstrainedTables</c> tree.</summary>
+public sealed record PolicyConstrainedTableInfo(
+    string Name,
+    string? Constrained,
+    string? TableRelation,
+    string? Kind,
+    IReadOnlyList<PolicyConstrainedTableInfo> Children);
+
+/// <summary>
+/// Full XDS policy properties for <c>get security-policy</c>, whichever source supplied them.
+/// </summary>
+/// <param name="Source"><c>bridge</c> (provider-deserialized, effective values) or <c>index</c>.</param>
+/// <param name="Evidence">
+/// <c>Complete</c> when every property is accounted for; <c>Partial</c> when the source omitted
+/// some (listed in <paramref name="Unspecified"/>); <c>Legacy</c> for an index row written before
+/// the policy shape was captured — re-run <c>index refresh</c>.
+/// </param>
+/// <param name="Name">The policy's AOT name.</param>
+/// <param name="PrimaryTable">The table the policy is declared on.</param>
+/// <param name="ConstrainedTable">
+/// The <c>NoYes</c> flag "the primary table is constrained" — not a table name.
+/// </param>
+/// <param name="Operation">The operations the policy applies to.</param>
+/// <param name="Enabled">The <c>NoYes</c> enabled flag.</param>
+/// <param name="ContextType">How the policy is activated (role, context string, ...).</param>
+/// <param name="ContextString">The context string, when activated by one.</param>
+/// <param name="RoleName">The role, when activated by role membership.</param>
+/// <param name="Query">The query that selects the rows the policy allows.</param>
+/// <param name="UseNotExistJoin">The <c>NoYes</c> not-exists-join flag.</param>
+/// <param name="Label">The policy label, when the source supplies one.</param>
+/// <param name="ConstrainedTables">The policy's <c>ConstrainedTables</c> tree.</param>
+/// <param name="Model">The model that declares the policy.</param>
+/// <param name="SourcePath">The policy's source XML file.</param>
+/// <param name="Note">A caveat about the evidence, when one applies.</param>
+/// <param name="Unspecified">
+/// Property names or tree paths the source did not state. For the index these take the metadata provider's
+/// default, which only the bridge can report — they are never assumed to mean "not enforced".
+/// </param>
+public sealed record SecurityPolicyDetails(
+    string Source,
+    string Evidence,
+    string Name,
+    string? PrimaryTable,
+    string? ConstrainedTable,
+    string? Operation,
+    string? Enabled,
+    string? ContextType,
+    string? ContextString,
+    string? RoleName,
+    string? Query,
+    string? UseNotExistJoin,
+    string? Label,
+    IReadOnlyList<PolicyConstrainedTableInfo> ConstrainedTables,
+    IReadOnlyList<string> Unspecified,
+    string? Model,
+    string? SourcePath,
+    string? Note)
+{
+    internal static IReadOnlyList<string> CollectUnspecified(
+        string? constrainedTable, string? enabled, string? operation, string? contextType,
+        IReadOnlyList<PolicyConstrainedTableInfo> tree)
+    {
+        var missing = new List<string>();
+        if (constrainedTable is null) missing.Add("ConstrainedTable");
+        if (enabled is null) missing.Add("Enabled");
+        if (operation is null) missing.Add("Operation");
+        if (contextType is null) missing.Add("ContextType");
+        CollectTree(tree, "ConstrainedTables");
+        return missing;
+
+        void CollectTree(IReadOnlyList<PolicyConstrainedTableInfo> level, string path)
+        {
+            for (int i = 0; i < level.Count; i++)
+            {
+                var node = level[i];
+                var nodePath = $"{path}[{i}]";
+                if (node.Constrained is null) missing.Add($"{nodePath}.Constrained");
+                CollectTree(node.Children, $"{nodePath}.ConstrainedTables");
+            }
+        }
+    }
+}
 
 public sealed record ConfigurationKeyInfo(
     long Id,
