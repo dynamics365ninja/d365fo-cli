@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — OP002: C operators X++ does not have
+
+- `validate xpp` reports **OP002** (error) for two operator habits from C that do not compile
+  (compile probes, xppc 7.0.8358.21, platform 10.0.2919.42, December 2026):
+  - `a % b` and `x %= y` (xppc: *"Invalid token '%'"*). The remainder is `mod`, integer division
+    `div`; both compile.
+  - `++` / `--` used as a value: `x = i++`, `f(i--)`, `a[i++]`, `while (i++ < n)`. They are
+    statements (`i++;`) and the iterator of a `for` header, which are not reported.
+- Macro bodies, `#` directive lines, comments and string literals are not read.
+- The statement and type rules skill names the rule.
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,

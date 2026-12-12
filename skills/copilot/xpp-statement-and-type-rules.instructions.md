@@ -20,7 +20,9 @@ applyTo: '**/*.xpp,**/AxClass/**,**/AxTable/**'
   `7 div 2 == 3`, `7 mod 2 == 1`. Plain `/` always divides as real, even
   between ints.
 - `++` and `--` are **statements** with no prefix/postfix value distinction —
-  `int y = i++;` is a syntax error; increment on its own line.
+  `int y = i++;` and `f(i++)` are syntax errors; increment on its own line.
+  `a % b` and `x %= y` do not compile either (*"Invalid token '%'"*): use `mod`.
+  `d365fo validate xpp` reports both as **OP002**.
 - Assignment operators: `=` `+=` `-=` `*=` `/=` (xppc-verified — `*=` and `/=`
   do compile, contrary to the language reference). There is no `%=`, no `<<=`
   and no `??=`.
