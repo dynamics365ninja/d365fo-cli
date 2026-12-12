@@ -18,6 +18,12 @@ was ported from.
 
 ## [Unreleased]
 
+### Changed — `doctor` says how to fix a bridge pinned to an old build
+
+- When `D365FO_BRIDGE_PATH` points at a bridge of another build than the CLI, `bridge.version` now
+  names the way out: remove the setting, or rebuild that bridge from the CLI's checkout
+  (`dotnet build src\D365FO.Bridge -c Release`). TROUBLESHOOTING has a row for it (#371).
+
 ### Added — `skills install --personal`
 
 - `d365fo skills install --personal --for copilot|claude|all` writes the skills to your user
