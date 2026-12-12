@@ -116,6 +116,12 @@ internal static class GenerateInstaller
     {
         var requested = new List<(string, string)>();
 
+        // A value the caller did not give is the option's default: `generate privilege` without
+        // --data-entity warned that "--data-entity-access view" was missing, an option nobody passed
+        // and that does not apply. Only values that differ from a fresh settings object count.
+        object? defaults = null;
+        try { defaults = Activator.CreateInstance(settings.GetType()); } catch { /* compare nothing */ }
+
         foreach (var prop in settings.GetType().GetProperties())
         {
             if (prop.DeclaringType is null || prop.DeclaringType == typeof(GenerateSettings)) continue;
@@ -124,7 +130,12 @@ internal static class GenerateInstaller
             var option = OptionNameOf(prop);
             if (option is null) continue;
 
-            switch (prop.GetValue(settings))
+            var value = prop.GetValue(settings);
+            if (defaults is not null && value is string single
+                && string.Equals(single, prop.GetValue(defaults) as string, StringComparison.Ordinal))
+                continue;
+
+            switch (value)
             {
                 case string s when !string.IsNullOrWhiteSpace(s):
                     requested.Add((option, s));

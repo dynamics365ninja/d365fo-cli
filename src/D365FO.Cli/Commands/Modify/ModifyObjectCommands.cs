@@ -64,7 +64,7 @@ public sealed class ModifyPropertyCommand : Command<ModifyPropertyCommand.Settin
     public sealed class Settings : ModifyObjectSettings
     {
         [CommandArgument(0, "<KIND>")]
-        [System.ComponentModel.Description("Object kind: class, table, edt, enum, form, entity (dataentityview), or any other kind `d365fo schema` lists as writable.")]
+        [System.ComponentModel.Description("Object kind: class, table, edt, enum, form, entity (dataentityview), privilege (securityprivilege), duty (securityduty), role (securityrole), view, query, menuitemdisplay, menu, tile, service, servicegroup, report, map, configurationkey, … `d365fo schema --output json` lists every writable kind.")]
         public string Kind { get; init; } = "";
 
         [CommandArgument(1, "<OBJECT>")]

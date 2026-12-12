@@ -18,6 +18,26 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `generate entity` keys, fields and relations; `modify` on entities and privileges
+
+- `--key A,B` wrote one key field named "A B", and the build failed. Comma-separated keys are
+  split, and every key is checked against the entity's fields before anything is written. A
+  key derived from the table's alternate key names the entity fields, not the table fields.
+- `--field` replaced `--all-fields`; it now adds to the table's fields (a field of the same name
+  replaces the table's). New `--key-recid` adds `RecId1` (data field `RecId`) and keys on it, for
+  a table with no unique index.
+- `--relation` takes the related entity's cardinality as a sixth part
+  (`…:ZeroMore:Association:ExactlyOne`), written to `RelatedDataEntityCardinality`; the help says
+  which side each value is for.
+- `modify property` accepts `privilege`, `duty`, `role` and `data-entity` for the security and
+  entity kinds, and finds the model of an object the index does not know yet (written a moment
+  ago, or a privilege) from its file, so `--model` is not needed. The help lists more kinds.
+- `modify add-field` on an entity checked nothing before warning `STAGING_FIELD_MISSING`; it now
+  reads the staging table (its file, else the index, case ignored) and warns only when the field
+  is missing, or `STAGING_FIELD_UNCHECKED` when the table is not found.
+- The property-honesty check of the `generate` commands no longer reports options left at their
+  defaults, such as `--data-entity-access view` on `generate privilege` without `--data-entity`.
+
 ### Fixed — index completeness was invisible and `index cross-check` could report a misleading clean
 
 `index cross-check` only compared its own catalogs, so a partial index still reported

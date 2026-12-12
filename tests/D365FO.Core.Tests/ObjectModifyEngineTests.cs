@@ -1079,6 +1079,11 @@ public sealed class ObjectModifyEngineTests : IDisposable
                 {
                     new ExtractedTableField("Payload", "Real", "Qty", null, false),
                 }) { TableExtends = "FmVehicle" },
+                new ExtractedTable("FmVehicleStaging", null, "x", new[]
+                {
+                    new ExtractedTableField("VIN", "String", "Name", null, false),
+                    new ExtractedTableField("Mileage", "Real", "Qty", null, false),
+                }),
             },
             DataEntities = new[]
             {
@@ -1188,6 +1193,27 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Contains(result.Warnings ?? [], w => w.StartsWith("STAGING_FIELD_MISSING", StringComparison.Ordinal)
                                                   && w.Contains("FmVehicleStaging", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Add_field_does_not_ask_for_a_staging_field_the_staging_table_has()
+    {
+        var capture = new BridgeCapture(EntityXml);
+
+        var result = AddEntityField(capture, "MILEAGE", dataSource: "FmVehicle", dataField: "Odometer");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.StartsWith("STAGING_FIELD", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("entity", "dataentityview")]
+    [InlineData("data-entity", "dataentityview")]
+    [InlineData("privilege", "securityprivilege")]
+    [InlineData("Duty", "securityduty")]
+    [InlineData("role", "securityrole")]
+    [InlineData("table", "table")]
+    public void Kinds_take_the_names_the_other_commands_use(string given, string expected)
+        => Assert.Equal(expected, ObjectModifyEngine.NormalizeKind(given));
 
     [Fact]
     public void Add_field_refuses_a_data_source_the_entity_does_not_have()

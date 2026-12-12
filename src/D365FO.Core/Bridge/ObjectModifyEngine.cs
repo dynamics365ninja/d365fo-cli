@@ -403,14 +403,22 @@ public static partial class ObjectModifyEngine
         => ObjectTypeRegistry.ExtensionOf(kind);
 
     /// <summary>
-    /// Lower-cases and trims a caller's kind, and maps <c>entity</c> to
-    /// <c>dataentityview</c>: the word `generate entity` and `get entity` use for the
-    /// type the bridge knows by its MetaModel name.
+    /// Lower-cases and trims a caller's kind, and maps the words the other commands use to the
+    /// MetaModel name the bridge knows: <c>entity</c> (`generate entity`, `get entity`) to
+    /// <c>dataentityview</c>, and <c>privilege</c> / <c>duty</c> / <c>role</c> (`generate privilege`,
+    /// `get privilege`) to <c>securityprivilege</c> / <c>securityduty</c> / <c>securityrole</c>.
     /// </summary>
     internal static string NormalizeKind(string? kind)
     {
-        var k = (kind ?? string.Empty).Trim().ToLowerInvariant();
-        return k == "entity" ? "dataentityview" : k;
+        var k = (kind ?? string.Empty).Trim().ToLowerInvariant().Replace("-", "");
+        return k switch
+        {
+            "entity" or "dataentity" => "dataentityview",
+            "privilege" => "securityprivilege",
+            "duty" => "securityduty",
+            "role" => "securityrole",
+            _ => k,
+        };
     }
 
     /// <summary>
@@ -2954,12 +2962,19 @@ public static partial class ObjectModifyEngine
 
         // DMF matches staging columns to entity fields by name, so a field the staging table
         // lacks is silently not imported or exported.
+        // The staging table is read from its file first: the index lags a field added a moment
+        // ago, and the warning used to be given without looking at the table at all.
         var staging = LocalValue(root, "DataManagementStagingTable");
         if (!target.IsExtension && !string.IsNullOrWhiteSpace(staging)
             && string.Equals(LocalValue(root, "DataManagementEnabled"), "Yes", StringComparison.OrdinalIgnoreCase))
         {
-            warnings.Add($"STAGING_FIELD_MISSING: data management uses staging table {staging}, which needs a field " +
-                         $"named '{request.Member}' too: `d365fo modify add-field {staging} {request.Member} --edt <EDT>`.");
+            var has = StagingHasField(staging!, request.Member!, repo);
+            if (has == false)
+                warnings.Add($"STAGING_FIELD_MISSING: data management uses staging table {staging}, which needs a field " +
+                             $"named '{request.Member}' too: `d365fo modify add-field {staging} {request.Member} --edt <EDT>`.");
+            else if (has is null)
+                warnings.Add($"STAGING_FIELD_UNCHECKED: staging table {staging} was not found, so it is not known whether it has " +
+                             $"a field named '{request.Member}'. DMF imports and exports only fields the staging table has.");
         }
 
         return (applied, null);
@@ -3535,19 +3550,29 @@ public static partial class ObjectModifyEngine
                 "enum" => repo.GetEnum(name)?.Enum.Model,
                 "form" => repo.GetForm(name)?.Form.Model,
                 "dataentityview" => DataEntityModel(repo, name),
-                "menu" => MenuModel(name),
+                "securityprivilege" => repo.GetSecurityPrivilege(name)?.Model,
+                "securityduty" => repo.GetSecurityDuty(name)?.Model,
+                "securityrole" => repo.GetSecurityRole(name)?.Model,
                 _ => null,
-            };
+            } ?? ModelOnDisk(kind, name);
         }
-        catch { return null; }
+        catch { return ModelOnDisk(kind, name); }
     }
 
     /// <summary>
-    /// The model whose folder holds <c>AxMenu\&lt;name&gt;.xml</c>. Menus are not in the index, so
-    /// the model roots are searched, custom-model roots first. Null when no model has the menu.
+    /// The model whose folder holds <c>&lt;AOT folder of kind&gt;\&lt;name&gt;.xml</c>, searched in the
+    /// model roots, custom-model roots first. Null when no model has the file.
     /// </summary>
-    private static string? MenuModel(string name)
+    /// <remarks>
+    /// Menus are not in the index at all, and the index lags a write it did not refresh (an object
+    /// written by another tool, or a kind the index does not read): <c>modify property
+    /// securityprivilege</c> answered "not found in the SQLite index" for a privilege
+    /// <c>generate entity</c> had just written, and worked only with <c>--model</c>.
+    /// </remarks>
+    private static string? ModelOnDisk(string kind, string name)
     {
+        var folder = ObjectTypeRegistry.Find(kind)?.AotSubfolder;
+        if (string.IsNullOrWhiteSpace(folder) || string.IsNullOrWhiteSpace(name)) return null;
         foreach (var root in D365FoSettings.FromEnvironment().ModelRoots)
         {
             if (!Directory.Exists(root)) continue;
@@ -3558,11 +3583,45 @@ public static partial class ObjectModifyEngine
                 catch { continue; }
                 foreach (var model in models)
                 {
-                    if (File.Exists(Path.Combine(model, "AxMenu", name + ".xml")))
+                    if (File.Exists(Path.Combine(model, folder, name + ".xml")))
                         return Path.GetFileName(model);
                 }
             }
         }
+        return null;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="table"/> has a field named <paramref name="field"/> (case ignored):
+    /// from its file when one is found, else from the index; null when neither knows the table.
+    /// </summary>
+    internal static bool? StagingHasField(string table, string field, MetadataRepository? repo)
+    {
+        string? path = null;
+        try { path = repo?.GetTableDetails(table)?.Table.SourcePath; } catch { /* the file search decides */ }
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            var model = ModelOnDisk("table", table);
+            if (model is not null)
+                path = IndexSync.FindModelDir(D365FoSettings.FromEnvironment().ModelRoots, model) is { } dir
+                    ? Path.Combine(dir, "AxTable", table + ".xml") : null;
+        }
+        if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+        {
+            try
+            {
+                var fieldsEl = XDocument.Load(path).Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "Fields");
+                return fieldsEl?.Elements().Any(f => string.Equals(
+                    f.Elements().FirstOrDefault(e => e.Name.LocalName == "Name")?.Value, field, StringComparison.OrdinalIgnoreCase)) ?? false;
+            }
+            catch (Exception ex) when (ex is IOException or System.Xml.XmlException or UnauthorizedAccessException) { }
+        }
+        try
+        {
+            var details = repo?.GetTableDetails(table);
+            if (details is not null) return details.Fields.Any(f => string.Equals(f.Name, field, StringComparison.OrdinalIgnoreCase));
+        }
+        catch { }
         return null;
     }
 
