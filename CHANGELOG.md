@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — a recorded source for each validator rule
+
+- `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
+  xppbp moniker (checked against the shipped `bp-monikers.json`), the compiler catalog in
+  `compiler-facts.json`, or a compile probe with its compiler version and date. This first step
+  records SEL001, SEL004, BP001, BP003, ATTR002 and XML001 (BP monikers) and FN001, FN002 and KW001
+  (compiler catalog). The other rules are on an explicit pending list, to be filled one rule
+  family at a time.
+- A test fails when a rule id appears in the validation sources with neither a source nor a
+  place on the pending list, so a new rule has to say where it comes from.
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,
