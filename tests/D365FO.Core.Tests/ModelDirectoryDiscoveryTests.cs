@@ -83,8 +83,9 @@ public sealed class ModelDirectoryDiscoveryTests : IDisposable
     [Fact]
     public void One_model_lookup_returns_only_that_model()
     {
-        Dir("Pkg", "Wanted", "AxClass");
-        Dir("Pkg", "Other", "AxTable");
+        Dir("Wanted", "Wanted", "AxClass");
+        Dir("Wanted", "WantedTests", "AxTable");
+        Dir("OtherPackage", "OtherModel", "AxClass");
 
         var found = IndexSync.EnumerateModelDirs(_root, onlyModel: "wanted").ToList();
 

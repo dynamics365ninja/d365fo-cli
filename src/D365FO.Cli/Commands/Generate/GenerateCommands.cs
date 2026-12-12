@@ -116,6 +116,12 @@ internal static class GenerateInstaller
     {
         var requested = new List<(string, string)>();
 
+        // A value the caller did not give is the option's default: `generate privilege` without
+        // --data-entity warned that "--data-entity-access view" was missing, an option nobody passed
+        // and that does not apply. Only values that differ from a fresh settings object count.
+        object? defaults = null;
+        try { defaults = Activator.CreateInstance(settings.GetType()); } catch { /* compare nothing */ }
+
         foreach (var prop in settings.GetType().GetProperties())
         {
             if (prop.DeclaringType is null || prop.DeclaringType == typeof(GenerateSettings)) continue;
@@ -124,7 +130,12 @@ internal static class GenerateInstaller
             var option = OptionNameOf(prop);
             if (option is null) continue;
 
-            switch (prop.GetValue(settings))
+            var value = prop.GetValue(settings);
+            if (defaults is not null && value is string single
+                && string.Equals(single, prop.GetValue(defaults) as string, StringComparison.Ordinal))
+                continue;
+
+            switch (value)
             {
                 case string s when !string.IsNullOrWhiteSpace(s):
                     requested.Add((option, s));
@@ -781,6 +792,10 @@ public sealed class GenerateTableCommand : Command<GenerateTableCommand.Settings
         [CommandOption("--index <SPEC>")]
         [System.ComponentModel.Description("Repeatable: <Name>:<F1>,<F2>[[:unique]][[:alternate-key]][[:valid-time-state[[=Gap|NoGap]]]]. Adds an index after the derived PrimaryIdx. Example: --index DateIdx:ValidFrom,ValidTo:valid-time-state=Gap")]
         public string[] Indexes { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--no-find-methods")]
+        [System.ComponentModel.Description("Do not write the static find() and exist() methods keyed on the table's alternate key. They are written by default for a regular table (a parameter table gets its own find()).")]
+        public bool NoFindMethods { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -824,6 +839,16 @@ public sealed class GenerateTableCommand : Command<GenerateTableCommand.Settings
         }
         if (edtResolver.Warning() is { } typeWarning) warnings.Add(typeWarning);
 
+        // find() and exist() are what every other table of a model has, and the separate
+        // `generate find-methods` step was skipped more often than not. A temporary table is
+        // read through its buffer, not found by key; a parameter table has its own find().
+        IReadOnlyList<string> findMethods = [];
+        if (!settings.NoFindMethods)
+        {
+            (findMethods, var findWarning) = TableAugmentScaffolder.AddFindMethods(doc, settings.Name, pattern, storage);
+            if (findWarning is not null) warnings.Add(findWarning);
+        }
+
         // Grounding gate (issue #161): every generate subcommand runs it, not just the
         // extension-shaped three. A table is bound to its own name — that is what
         // `prepare create` issues a token against.
@@ -850,6 +875,7 @@ public sealed class GenerateTableCommand : Command<GenerateTableCommand.Settings
                 configurationKey = settings.ConfigurationKey,
                 formRef = settings.FormRef,
                 usedPatternDefaults = usedDefaults,
+                findMethods,
                 model = settings.InstallTo,
                 grounding = gate.Grounding,
             },

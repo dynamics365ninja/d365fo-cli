@@ -6,6 +6,42 @@
 {
 }
 ]]></Declaration>
+    <Methods>
+      <Method>
+        <Name>find</Name>
+        <Source><![CDATA[/// <summary>
+/// Finds the <c>ConVehicleLog</c> record matching the supplied key.
+/// </summary>
+public static ConVehicleLog find(ConVehiclePlateNumber _vehicleId, boolean _forUpdate = false)
+{
+    ConVehicleLog conVehicleLog;
+
+    if (_vehicleId)
+    {
+        conVehicleLog.selectForUpdate(_forUpdate);
+
+        select firstonly conVehicleLog
+            where conVehicleLog.VehicleId == _vehicleId;
+    }
+
+    return conVehicleLog;
+}
+]]></Source>
+      </Method>
+      <Method>
+        <Name>exist</Name>
+        <Source><![CDATA[/// <summary>
+/// Determines whether a <c>ConVehicleLog</c> record exists for the supplied key.
+/// </summary>
+public static boolean exist(ConVehiclePlateNumber _vehicleId)
+{
+    return _vehicleId
+        && (select firstonly RecId from conVehicleLog
+               where conVehicleLog.VehicleId == _vehicleId).RecId != 0;
+}
+]]></Source>
+      </Method>
+    </Methods>
   </SourceCode>
   <Label>Vehicle activity log</Label>
   <TableGroup>Transaction</TableGroup>

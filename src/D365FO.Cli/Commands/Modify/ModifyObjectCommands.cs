@@ -64,7 +64,7 @@ public sealed class ModifyPropertyCommand : Command<ModifyPropertyCommand.Settin
     public sealed class Settings : ModifyObjectSettings
     {
         [CommandArgument(0, "<KIND>")]
-        [System.ComponentModel.Description("Object kind: class, table, edt, enum, form, entity (dataentityview), or any other kind `d365fo schema` lists as writable.")]
+        [System.ComponentModel.Description("Object kind: class, table, edt, enum, form, entity (dataentityview), privilege (securityprivilege), duty (securityduty), role (securityrole), view, query, menuitemdisplay, menu, tile, service, servicegroup, report, map, configurationkey, … `d365fo schema --output json` lists every writable kind.")]
         public string Kind { get; init; } = "";
 
         [CommandArgument(1, "<OBJECT>")]
@@ -195,7 +195,7 @@ public sealed class ModifyFieldPropertyCommand : Command<ModifyFieldPropertyComm
     public sealed class Settings : ModifyObjectSettings
     {
         [CommandArgument(0, "<TABLE>")]
-        [System.ComponentModel.Description("Table holding the field.")]
+        [System.ComponentModel.Description("Table or data entity holding the field.")]
         public string Table { get; init; } = "";
 
         [CommandArgument(1, "<FIELD>")]
@@ -209,13 +209,17 @@ public sealed class ModifyFieldPropertyCommand : Command<ModifyFieldPropertyComm
         [CommandOption("--value <VALUE>")]
         [System.ComponentModel.Description("New value. Required. NoYes properties take Yes/No (true/false also accepted).")]
         public string? Value { get; init; }
+
+        [CommandOption("--kind <KIND>")]
+        [System.ComponentModel.Description("table or entity. Default: table, or entity when the index has a data entity of that name and no table.")]
+        public string? Kind { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings) =>
         ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
         {
             Operation = ObjectModifyEngine.Operation.SetFieldProperty,
-            Kind = "table",
+            Kind = ModifyKinds.TableOrEntity(settings.Kind, settings.Table),
             ObjectName = settings.Table,
             Member = settings.Field,
             Property = settings.Property,
@@ -519,14 +523,33 @@ public sealed class ModifyControlPropertyCommand : Command<ModifyControlProperty
         });
 }
 
-/// <summary><c>d365fo modify add-data-source</c> — add a datasource to a live form (or its extension).</summary>
+/// <summary>
+/// <c>d365fo modify add-data-source</c> — add a datasource to a live form (or its extension), or a
+/// joined table to a data entity.
+/// </summary>
 public sealed class ModifyAddDataSourceCommand : Command<ModifyAddDataSourceCommand.Settings>
 {
     public sealed class Settings : ModifyObjectSettings
     {
         [CommandArgument(0, "<FORM>")]
-        [System.ComponentModel.Description("Form to add the datasource to.")]
+        [System.ComponentModel.Description("Form or data entity to add the datasource to.")]
         public string Form { get; init; } = "";
+
+        [CommandOption("--kind <KIND>")]
+        [System.ComponentModel.Description("form or entity. Default: form, or entity when the index has a data entity of that name.")]
+        public string? Kind { get; init; }
+
+        [CommandOption("--link <SPEC>")]
+        [System.ComponentModel.Description("Entity only, repeatable, required: <field>=<relatedField>, a field of the join source and the field of the new datasource it equals.")]
+        public string[] Links { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--join-mode <MODE>")]
+        [System.ComponentModel.Description("Entity only: InnerJoin (default), OuterJoin, ExistsJoin or NoExistsJoin.")]
+        public string? JoinMode { get; init; }
+
+        [CommandOption("--read-only")]
+        [System.ComponentModel.Description("Entity only: IsReadOnly=Yes, for a lookup the entity does not write.")]
+        public bool ReadOnly { get; init; }
 
         [CommandArgument(1, "<DATASOURCE>")]
         [System.ComponentModel.Description("New datasource name. Must be unused on the form and its extensions.")]
@@ -537,7 +560,7 @@ public sealed class ModifyAddDataSourceCommand : Command<ModifyAddDataSourceComm
         public string? Table { get; init; }
 
         [CommandOption("--join-source <DS>")]
-        [System.ComponentModel.Description("Parent datasource to join to. The join uses the relation between the two tables.")]
+        [System.ComponentModel.Description("Parent datasource to join to. On a form the join uses the relation between the two tables; on an entity it defaults to the root data source and uses --link.")]
         public string? JoinSource { get; init; }
 
         [CommandOption("--link-type <TYPE>")]
@@ -549,15 +572,52 @@ public sealed class ModifyAddDataSourceCommand : Command<ModifyAddDataSourceComm
         ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
         {
             Operation = ObjectModifyEngine.Operation.AddDataSource,
-            Kind = "form",
+            Kind = ModifyKinds.FormOrEntity(settings.Kind, settings.Form),
             ObjectName = settings.Form,
             Member = settings.DataSource,
             Table = settings.Table,
             JoinSource = settings.JoinSource,
-            LinkType = settings.LinkType,
+            // An entity's join mode travels where a form's link type does: one request member, one
+            // MCP parameter (linkType), one batch key.
+            LinkType = string.IsNullOrWhiteSpace(settings.JoinMode) ? settings.LinkType : settings.JoinMode,
+            Fields = settings.Links,
+            NoEdit = settings.ReadOnly,
             Model = settings.Model,
             ExtensionSuffix = settings.ResolvedExtensionSuffix,
             ExtensionModel = settings.ExtensionModel,
             RequireExtension = settings.RequireExtension,
         });
+}
+
+/// <summary>The kind a <c>modify</c> command that takes a table or form, or an entity, works on.</summary>
+internal static class ModifyKinds
+{
+    /// <summary><c>table</c>, or <c>dataentityview</c> when asked for or when only an entity has the name.</summary>
+    public static string TableOrEntity(string? kind, string name)
+    {
+        if (!string.IsNullOrWhiteSpace(kind)) return kind;
+        try
+        {
+            var repo = RepoFactory.Create();
+            if (repo.GetTableDetails(name) is null && IsEntityName(repo, name)) return "dataentityview";
+        }
+        catch { /* no index: the default */ }
+        return "table";
+    }
+
+    /// <summary><c>form</c>, or <c>dataentityview</c> when asked for or when an entity has the name.</summary>
+    public static string FormOrEntity(string? kind, string name)
+    {
+        if (!string.IsNullOrWhiteSpace(kind)) return kind;
+        try
+        {
+            if (IsEntityName(RepoFactory.Create(), name)) return "dataentityview";
+        }
+        catch { /* no index: the default */ }
+        return "form";
+    }
+
+    // The entity's own name: the lookup also matches public names, which a form may share.
+    private static bool IsEntityName(D365FO.Core.Index.MetadataRepository repo, string name)
+        => string.Equals(repo.GetDataEntity(name)?.Entity.Name, name, StringComparison.OrdinalIgnoreCase);
 }
