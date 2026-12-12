@@ -3,6 +3,7 @@
 // </copyright>
 
 using System.Xml.Linq;
+using D365FO.Core.Bridge;
 using D365FO.Core.Index;
 
 namespace D365FO.Core.Scaffolding;
@@ -44,6 +45,9 @@ public static class TableAugmentScaffolder
     /// surrogate key); an EDT that records none joins on the field named after it
     /// (<c>ItemId → InventTable.ItemId</c>).
     /// </summary>
+    /// <param name="table">Owning table whose non-system, EDT-backed fields are examined.</param>
+    /// <param name="edtLookup">Resolves an EDT name to its reference table and field metadata, or null when unavailable.</param>
+    /// <param name="fieldFilter">Optional case-insensitive field names to examine; null or empty examines all non-system fields.</param>
     /// <param name="skipped">Fields that produced no relation, with the reason — reported
     /// only for explicitly requested fields, matching the upstream behaviour.</param>
     public static IReadOnlyList<TableRelationInfo> DeriveRelations(
@@ -167,6 +171,76 @@ public static class TableAugmentScaffolder
               ?? table.Indexes.FirstOrDefault(i => !i.AllowDuplicates && !string.IsNullOrWhiteSpace(i.FieldsCsv));
         if (pk is null) return [];
         return ToKeys(pk.FieldsCsv!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    /// <summary>
+    /// Add <c>find()</c> and <c>exist()</c>, keyed on the document's alternate key, to a table that
+    /// <c>generate table</c> has just scaffolded. A temporary table (read through its buffer, not
+    /// found by key) and a parameter table (which has its own <c>find()</c>) get none.
+    /// </summary>
+    /// <returns>The methods added, and a warning when the table has no key to find by.</returns>
+    /// <remarks>
+    /// Every other table of a model has them, and the separate <c>generate find-methods</c> step
+    /// was skipped more often than not.
+    /// </remarks>
+    public static (IReadOnlyList<string> Methods, string? Warning) AddFindMethods(
+        XDocument tableDoc, string tableName, TablePattern pattern, TableStorage storage)
+    {
+        if (storage != TableStorage.RegularTable || pattern == TablePattern.Parameter) return ([], null);
+        var keys = KeyFieldsOf(tableDoc);
+        if (keys.Count == 0)
+            return ([], "FIND_METHODS_SKIPPED: the table has no unique key, so find() and exist() were not written. " +
+                        $"Add one, then run `d365fo generate find-methods {tableName} --apply-to <table xml>`.");
+        return (MergeMethods(tableDoc, tableName, BuildFindMethods(tableName, keys, includeExists: true, includeFindRecId: false)), null);
+    }
+
+    /// <summary>
+    /// The key of a table document that has just been scaffolded: the fields of its alternate-key
+    /// index (else its first unique index), typed by each field's EDT, else its enum, else its base
+    /// type. Empty when the document has no such index.
+    /// </summary>
+    /// <remarks>
+    /// <c>generate table</c> writes <c>find()</c> and <c>exist()</c> from this before the table is in
+    /// the index, so <see cref="ResolveKeyFields"/>, which reads the index, cannot be used.
+    /// </remarks>
+    public static IReadOnlyList<FindKeyField> KeyFieldsOf(XDocument tableDoc)
+    {
+        var root = tableDoc.Root;
+        if (root is null) return [];
+        static string? Child(XElement e, string name) => e.Elements().FirstOrDefault(x => x.Name.LocalName == name)?.Value;
+        IEnumerable<XElement> Items(string collection) =>
+            root.Elements().FirstOrDefault(e => e.Name.LocalName == collection)?.Elements() ?? [];
+
+        var indexes = Items("Indexes").ToList();
+        var key = indexes.FirstOrDefault(i => Child(i, "AlternateKey") == "Yes")
+                  ?? indexes.FirstOrDefault(i => Child(i, "AllowDuplicates") == "No");
+        if (key is null) return [];
+
+        var fields = Items("Fields").ToList();
+        XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
+        var result = new List<FindKeyField>();
+        foreach (var name in (key.Elements().FirstOrDefault(e => e.Name.LocalName == "Fields")?.Elements() ?? [])
+                     .Select(f => Child(f, "DataField")).OfType<string>())
+        {
+            var field = fields.FirstOrDefault(f => string.Equals(Child(f, "Name"), name, StringComparison.OrdinalIgnoreCase));
+            var type = field is null ? null : Child(field, "ExtendedDataType") ?? Child(field, "EnumType");
+            if (string.IsNullOrWhiteSpace(type))
+            {
+                var axType = (string?)field?.Attribute(xsi + "type") ?? "";
+                type = axType.Replace("AxTableField", "") switch
+                {
+                    "Int" or "Enum" => "int",
+                    "Int64" => "int64",
+                    "Real" => "real",
+                    "Date" => "date",
+                    "UtcDateTime" => "utcdatetime",
+                    "Guid" => "guid",
+                    _ => "str",
+                };
+            }
+            result.Add(new FindKeyField(name, type));
+        }
+        return result;
     }
 
     /// <summary>
@@ -296,8 +370,9 @@ public static class TableAugmentScaffolder
     }
 
     /// <summary>
-    /// Merge methods into an existing AxTable document's <c>&lt;SourceCode&gt;</c>, creating
-    /// the block (with an empty class declaration) when the table has none. A method whose
+    /// Merge methods into an existing AxTable document's <c>&lt;SourceCode&gt;</c>, first giving
+    /// a table without one its class declaration and moving root-level methods into the
+    /// block (<see cref="MethodModifyEngine.RepairSourceCode"/>). A method whose
     /// name the table already declares is skipped, never overwritten. Returns the method
     /// names actually added.
     /// </summary>
@@ -308,14 +383,23 @@ public static class TableAugmentScaffolder
         if (root.Name.LocalName != "AxTable")
             throw new InvalidOperationException($"Expected an <AxTable> root, found <{root.Name.LocalName}>.");
 
-        var sourceCode = root.Element("SourceCode");
-        if (sourceCode is null)
+        var ns = root.Name.Namespace;
+        if (root.Element(ns + "Methods") is { } stray)
         {
-            sourceCode = new XElement("SourceCode",
-                new XElement("Declaration",
-                    new XCData($"public class {tableName} extends common\n{{\n}}\n")));
-            root.Add(sourceCode);
+            var existingMethods = root.Element(ns + "SourceCode")?.Element(ns + "Methods")?.Elements(ns + "Method") ?? [];
+            var names = existingMethods.Select(m => m.Element(ns + "Name")?.Value.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var method in stray.Elements(ns + "Method"))
+            {
+                var name = method.Element(ns + "Name")?.Value.Trim();
+                if (!string.IsNullOrEmpty(name) && !names.Add(name))
+                    throw new InvalidOperationException(
+                        $"Cannot repair table '{tableName}': method '{name}' has multiple definitions. Reconcile them before retrying.");
+            }
         }
+
+        MethodModifyEngine.RepairSourceCode("table", root, tableName);
+        var sourceCode = root.Element("SourceCode")!;
 
         var methodsEl = sourceCode.Element("Methods");
         if (methodsEl is null)

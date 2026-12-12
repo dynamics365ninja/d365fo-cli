@@ -28,6 +28,143 @@ was ported from.
   `.sln` was not loaded (#345). The same manifest keeps your own personal skills untouched.
   SETUP.md and TROUBLESHOOTING.md recommend it in place of the hand-run `Copy-Item`.
 
+### Changed — the warning gate no longer fails on NuGet advisories
+
+- `scripts/check-build-warnings.ps1` gates on compiler and analyzer warnings only. `NU*` warnings
+  (a vulnerability advisory published overnight, a restore problem) are printed in their own
+  section and as a workflow annotation, but do not fail the run: they arrive with no change in
+  the repository and would block unrelated pull requests.
+
+### Added — BP007: locals in the smallest scope
+
+- `validate xpp` warns **BP007** when a local is declared in an outer block but used only inside
+  one inner block, and names that block. `modify add-method` / `modify method` and the generate
+  gate report it too, because they run the same rules. Generated X++ kept declaring every local
+  at the top of the method, the pre-D365FO style. The check never suggests a loop body (a value
+  carried between iterations would be lost) or a `switch` body, skips a declaration whose
+  initializer calls something, and counts a use in a block's header (`if (x)`) as a use outside
+  the block. On 3,000 standard Foundation classes it found 4,554 such locals; every sample we
+  read was a real one.
+- The rule canon (`Non-negotiable X++ rules`) gains rule 14, and `xpp-class-and-method-rules`
+  replaces "declare-anywhere encouraged" with the rule and a before/after example.
+
+### Added — `generate table` writes `find()` and `exist()`
+
+- A regular table gets static `find()` and `exist()` keyed on its alternate key (the
+  `--primary-key` fields, else its mandatory fields), in the shape `generate find-methods`
+  writes. Before, they took a separate `generate find-methods --apply-to` step, which was
+  usually skipped, so new tables came out without them. `--no-find-methods` skips them. A
+  parameter table keeps its own `find()`, and a TempDB or InMemory table gets none. MCP
+  `generate_object objectType=table` writes them too. The payload lists them in `findMethods`.
+
+### Added — data sources and field properties on data entities
+
+- `modify add-data-source` works on a data entity: it joins `--table` into the entity's query
+  under `--join-source` (default: the root data source), with `--link <field>=<relatedField>`
+  (repeatable, required, each field checked against its table), `--join-mode`
+  (InnerJoin by default, OuterJoin, ExistsJoin, NoExistsJoin) and `--read-only`. The kind comes
+  from `--kind entity`, or from the index when an entity has the name. MCP: `modify_object`
+  `action=add-data-source` with `kind` entity, `fields` for the links and `linkType` for the
+  join mode.
+- `modify field-property` sets properties of data entity fields (`--kind entity`, or found from the
+  index). True/false is also accepted for `AutoNoYes` properties such as an entity field's
+  `AllowEditOnCreate`.
+- `generate entity` warns `FIELD_NOT_EDITABLE_ON_CREATE` when a mapped table field has
+  `AllowEditOnCreate=No`: an OData or DMF create cannot set it through the entity.
+
+### Added — `generate entity` fills in what a model's entities have
+
+- `--label`. A `@File:Key` token also labels the View and Maintain privileges with
+  `@File:KeyView` / `@File:KeyMaintain` when those labels exist; otherwise the privilege has no
+  label and `PRIVILEGE_LABEL_MISSING` says which label to create.
+- `PrimaryCompanyContext=DataAreaId` is written when the root table saves data per company (read
+  from the index). `--primary-company-context <FIELD>` sets another value, `none` leaves it out,
+  and `COMPANY_CONTEXT_UNKNOWN` is given when the table is not indexed.
+- `--set-based` writes `SupportsSetBasedSqlOperations=Yes`.
+- Without `--staging-table`, the staging table is named `<X>Staging` for `<X>Entity` when the
+  `--install-to` model's entities clearly name theirs that way; otherwise `<ENTITY>Staging` as
+  before. The payload says which (`stagingTable.nameSource`).
+- `--overwrite` warns `OVERWRITE_DROPS` with the properties and methods the old file had and the
+  new one does not, such as a `Label` set later with `modify property`.
+
+### Fixed — `generate entity` keys, fields and relations; `modify` on entities and privileges
+
+- `--key A,B` wrote one key field named "A B", and the build failed. Comma-separated keys are
+  split, and every key is checked against the entity's fields before anything is written. A
+  key derived from the table's alternate key names the entity fields, not the table fields.
+- `--field` replaced `--all-fields`; it now adds to the table's fields (a field of the same name
+  replaces the table's). New `--key-recid` adds `RecId1` (data field `RecId`) and keys on it, for
+  a table with no unique index.
+- `--relation` takes the related entity's cardinality as a sixth part
+  (`…:ZeroMore:Association:ExactlyOne`), written to `RelatedDataEntityCardinality`; the help says
+  which side each value is for.
+- `modify property` accepts `privilege`, `duty`, `role` and `data-entity` for the security and
+  entity kinds, and finds the model of an object the index does not know yet (written a moment
+  ago, or a privilege) from its file, so `--model` is not needed. The help lists more kinds.
+- `modify add-field` on an entity checked nothing before warning `STAGING_FIELD_MISSING`; it now
+  reads the staging table (its file, else the index, case ignored) and warns only when the field
+  is missing, or `STAGING_FIELD_UNCHECKED` when the table is not found.
+- The property-honesty check of the `generate` commands no longer reports options left at their
+  defaults, such as `--data-entity-access view` on `generate privilege` without `--data-entity`.
+
+### Fixed — index completeness was invisible and `index cross-check` could report a misleading clean
+
+`index cross-check` only compared its own catalogs, so a partial index still reported
+`clean: true`. It now also reports an `index-coverage` gap for models on disk that were never
+extracted, plus `inspected` / `notInspected` / `partial` so a limited check says what it did not
+look at. `index status` gains `coverage`, a `partial-index` warning and an explanation that
+`staleness.truncated` only refers to the modification-time scan cap. `index extract --model`
+accepts a package name and fails with `MODEL_NOT_FOUND` when nothing matches. Staleness checks
+now locate configured custom models at `<package>\<model>` depth instead of falling back to a
+capped scan of the whole packages root.
+
+### Fixed — XDS policy inspection and row-level coverage
+
+- **`get security-policy` no longer reports the `ConstrainedTable` NoYes flag as a table name.**
+  The extractor stored the flag (`Yes`) in the table column and read non-existent members
+  (`IsEnabled`, `IsMandatory`). It now captures `PrimaryTable`, the flag, `Operation`
+  (`Select`/`AllOperations`), `Enabled`, `ContextType` with `RoleName`/`ContextString`,
+  `UseNotExistJoin` and the recursive constrained-table/relation tree.
+- **The read prefers the bridge** (`readSecurityPolicy`, provider-effective values), like class/table/form
+  inspection, and falls back to the index. The result carries `source` (`bridge`/`index`),
+  `evidence` (`Complete`/`Partial`/`Legacy`) and an `unspecified` list; a member the source did not
+  state is reported as undetermined, never defaulted to "not enforced".
+- **`security coverage` finds constrained primary and child tables.** Each policy reports
+  `appliesAs` (`Primary`/`Constrained`/`Traversed`/`Referenced`) and `inForce`. `NotConstrained` is
+  returned only when the index evidence is complete; legacy rows or unstated flags give `Unknown`.
+- **Schema v27** adds the policy columns and the `SecurityPolicyConstrainedTables` table, and clears the
+  fingerprint of models that own legacy policy rows so the next `index refresh` re-extracts them.
+
+### Fixed — `generate … --overwrite` leaves no `.bak` in the model folder
+
+- Regenerating three entities with `--overwrite` left `<file>.xml.bak` beside each entity and
+  privilege (nine files) in the version-controlled model folder, where they show up as
+  candidate adds. The shared scaffold writer already journals the pre-image, so the `.bak`
+  (the swap's rollback copy) is now deleted once the journal entry is written; `d365fo undo`
+  is the way back. When the journal cannot be written, the `.bak` stays and the result names
+  it. The review skill no longer says that `.bak` files are kept.
+
+### Fixed — `test run` finds and drives the SysTest runner on a OneBox
+
+- `test run` started a bare `SysTestConsole.exe`, which is not on a OneBox: the runner there is
+  `PackagesLocalDirectory\bin\SysTestConsole.17.0.exe`. It is now found from `--runner`,
+  `D365FO_SYSTESTCONSOLE_PATH`, the packages and OneBox bin folders (also by its versioned
+  name), then PATH.
+- Every run failed: without `/unattended` the runner prints "Press any key to continue" and
+  calls `Console.ReadKey`, which throws when its input is redirected. `/unattended` is now
+  always passed (and dropped again for a runner that does not know it).
+- The shipped runner `.config` does not work as it is. A missing `System.ValueTuple.dll` and
+  the placeholder SQL credentials are found before the run and reported with the fix
+  (`TEST_RUNNER_NOT_READY`), and a login failure in the output gets a hint.
+- A run in which no test ran gives a warning.
+
+### Fixed — Compiler warning backlog
+
+- Correct optional registry nullability for both Core and the .NET Framework bridge,
+  declare the form-pattern lazy initializer after its input, and use nullable-safe test
+  assertions. Complete and correct XML API documentation without suppressing diagnostics.
+- Lower the warning-count gate from 101 to zero so new compiler or NuGet warnings fail CI.
+
 ### Fixed — `index extract` / `index refresh` read a linked model twice
 
 - On a developer VM the packages root often holds links to the custom models' source
@@ -93,6 +230,12 @@ was ported from.
   extension class (`d365fo generate coc`). A model you own must be in `D365FO_CUSTOM_MODELS`.
   `--model` does not open a way round: when the index knows the object's own model, that model
   must be custom too, for `modify method` and `modify add-method` alike.
+
+- **`generate find-methods --apply-to` repairs the table the way `modify` method edits do.** A
+  `<SourceCode>` without its class declaration gets one, and `<Methods>` at the root move into
+  `<SourceCode>`, so an existing `find`/`exist`/`findRecId` there is seen and not duplicated.
+  Repairs are saved even when no methods are added. Conflicting definitions stop the command
+  without writing the table.
 
 ### Fixed — the declarations Visual Studio writes on tables and data entities
 

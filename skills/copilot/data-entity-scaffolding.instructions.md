@@ -93,13 +93,25 @@ d365fo modify add-field FmVehicleEntity Mileage --data-source FmVehicle --data-f
 # A virtual (unmapped) field, typed by its EDT. It is empty until postLoad sets it.
 d365fo modify add-field FmVehicleEntity OwnerName --virtual --edt Name
 
+# A table joined into the entity's query (under the root unless --join-source),
+# then its fields mapped. --link is <join source field>=<new data source field>.
+d365fo modify add-data-source FmVehicleEntity FmDriver --table FmDriver \
+  --link DriverId=DriverId --join-mode OuterJoin --read-only
+d365fo modify add-field FmVehicleEntity DriverName --data-source FmDriver --data-field Name
+
 # OData exposure and other entity properties
 d365fo modify property entity FmVehicleEntity PublicCollectionName --value FmVehicles
+
+# A property of one entity field
+d365fo modify field-property FmVehicleEntity Mileage AllowEdit --value No
 
 # postLoad, mapEntityToDataSource, an OData action: the whole method as source
 d365fo modify add-method entity FmVehicleEntity postLoad --source-file postLoad.xpp
 ```
 
+- A table field with `AllowEditOnCreate=No` cannot be set by an OData or DMF
+  create, whatever the entity field says; `generate entity` warns
+  `FIELD_NOT_EDITABLE_ON_CREATE`. Set the value in the entity's code instead.
 - A data source the entity's query does not have fails `DATA_SOURCE_NOT_FOUND`,
   and a field its table does not have fails `FIELD_NOT_FOUND`.
 - When the entity has a DMF staging table, the result warns

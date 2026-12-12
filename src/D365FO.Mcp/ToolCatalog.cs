@@ -851,7 +851,7 @@ public static class ToolCatalog
             "add-field also takes a data entity (`kind` entity): mapped to `dataSource` (`dataField` defaults to " +
             "`member`, no `type`), or `virtual: true` with `type` as the EDT\n" +
             "• field-property — set `property` (AllowEdit, AllowEditOnCreate, Mandatory, Visible, HelpText, " +
-            "IgnoreEDTRelation, StringSize, …) of table field `member` to `value`; checked against the field's " +
+            "IgnoreEDTRelation, StringSize, …) of table or data entity (`kind` entity) field `member` to `value`; checked against the field's " +
             "AOT contract, NoYes properties take Yes/No\n" +
             "• add-index / remove-index — an index `member` over `fields` (order is the key order); unique " +
             "unless `allowDuplicates`, `alternateKey` marks it an alternate key\n" +
@@ -877,7 +877,10 @@ public static class ToolCatalog
             "Pattern, NeedsRecord, Skip, WidthMode, MenuItemName, …); checked against the control type's AOT contract. " +
             "Form writes report the form-pattern rules they newly break in `warnings`\n" +
             "• add-data-source — datasource `member` over `table` on form `name`, joined with `joinSource` " +
-            "and `linkType` (InnerJoin, OuterJoin, Delayed, …)\n" +
+            "and `linkType` (InnerJoin, OuterJoin, Delayed, …). On a data entity (`kind` entity) it joins `table` into the " +
+            "entity's query under `joinSource` (default: the root data source): `fields` are the links " +
+            "<joinSourceField>=<newField> (required), `linkType` the join mode (InnerJoin default, OuterJoin, ExistsJoin, " +
+            "NoExistsJoin), `noEdit` IsReadOnly=Yes\n" +
             "• add-query-range / remove-query-range — a range on field `member` of query `name`, in " +
             "`dataSourceName` (optional when the query has one datasource); `rangeValue` is the range " +
             "EXPRESSION, and empty is legal — that is a range whose value is set at run time\n" +
@@ -1136,7 +1139,10 @@ public static class ToolCatalog
             + "(Default|UnitTest|ScenarioTest), `parallel`, and `resultsPath` for the runner's XML "
             + "result document. Ask for the results document: the verdict comes from it, not from "
             + "the exit code — a run that dies half way still exits 0 with its remaining cases "
-            + "marked pending.\n"
+            + "marked pending. The runner (SysTestConsole.<version>.exe on a OneBox) is found from "
+            + "`tool`, D365FO_SYSTESTCONSOLE_PATH, the packages bin folder and PATH, and runs with "
+            + "/unattended. Its .config is checked first: a missing System.ValueTuple.dll or the "
+            + "shipped placeholder SQL credentials fail with TEST_RUNNER_NOT_READY and the fix.\n"
             + "• bp-check — Microsoft Best Practices (xppbp.exe) over `model`; `packagesPath` / "
             + "`metadataPath` for a UDE layout where the framework and the model store are "
             + "different directories.\n"
@@ -1171,7 +1177,7 @@ public static class ToolCatalog
                         StrOrNull(p, "packagesPath"), StrOrNull(p, "server"), StrOrNull(p, "database")),
                     "test" or "systest" => D365FO.Core.Ops.SdlcRunner.RunTests(
                         StrOrNull(p, "tool"), StrArray(p, "testClasses"), StrOrNull(p, "granularity"),
-                        StrOrNull(p, "resultsPath"), Bool(p, "parallel")).Result,
+                        StrOrNull(p, "resultsPath"), Bool(p, "parallel"), StrOrNull(p, "packagesPath")).Result,
                     "bp-check" or "bp" => D365FO.Core.Ops.SdlcRunner.BpCheck(
                         StrOrNull(p, "model"), StrOrNull(p, "tool"),
                         StrOrNull(p, "packagesPath"), StrOrNull(p, "metadataPath")),

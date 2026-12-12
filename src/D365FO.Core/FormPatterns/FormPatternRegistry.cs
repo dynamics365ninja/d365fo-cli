@@ -11,6 +11,7 @@ namespace D365FO.Core.FormPatterns;
 /// <param name="Count">Cardinality as the registry writes it: <c>1</c>, <c>0..1</c>, <c>1..*</c>, <c>0..*</c>.</param>
 /// <param name="ExtraChildrenAllowed">The registry's <c>Children="*"</c> — anything else may appear inside.</param>
 /// <param name="Properties">Property values the AOS requires on this control.</param>
+/// <param name="Children">Nested control slots declared beneath this slot.</param>
 /// <param name="SubPatterns">Sub-patterns the container must declare, from <c>&lt;SubPattern&gt;</c>.</param>
 /// <param name="IsChoice">
 /// This slot came from a <c>&lt;OneOf&gt;</c>: exactly one of the pipe-separated
@@ -29,7 +30,11 @@ public sealed record RegisteredPart(
     bool IsChoice);
 
 /// <summary>One pattern the AOS will validate a form against.</summary>
+/// <param name="Name">Registry pattern name used by a form's <c>Pattern</c> property.</param>
+/// <param name="Version">Registry version string used by a form's <c>PatternVersion</c> property.</param>
 /// <param name="Alias">Human-readable name the validator uses in its messages ("Details Master").</param>
+/// <param name="Active">Whether this version is active and eligible for pattern validation and expansion.</param>
+/// <param name="Category">Optional pattern category recorded by the registry.</param>
 /// <param name="Design">The <c>FormDesign</c> slot: its required properties and the parts beneath it.</param>
 public sealed record RegisteredFormPattern(
     string Name,

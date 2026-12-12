@@ -15,16 +15,19 @@ public sealed partial class MetadataRepository
 {
     /// <summary>Current schema version tracked in PRAGMA user_version.</summary>
     /// <remarks>
-    /// v26: SecurityExtensionGrants (what role and duty extensions add), data entity grants kept
+    /// v27: SecurityPolicies stores the real XDS shape (PrimaryTable, Enabled, ContextString,
+    /// RoleName, UseNotExistJoin, the ConstrainedTables tree) and an ExtractVersion marker; models
+    /// holding legacy policy rows are re-extracted on the next <c>index refresh</c>.
+    /// &lt;para&gt;v26: SecurityExtensionGrants (what role and duty extensions add), data entity grants kept
     /// as entry points of type DataEntity, and service operations (read from the wrong element
     /// before, so none was indexed). All are only in the files, so the migration clears the
-    /// SourceFingerprint of every model that owns a role, duty, privilege or service.
+    /// SourceFingerprint of every model that owns a role, duty, privilege or service.&lt;/para&gt;
     /// &lt;para&gt;v25: TableFields.EnumType and ExtensionFields.EnumType, and the ExtensionRelations and
     /// DataEntityDataSources tables, for the structural where-used. They are only in the files, so
     /// the migration clears the SourceFingerprint of every model with tables, table extensions or
     /// data entities.&lt;/para&gt;
     /// &lt;para&gt;v24: no new column — case-insensitive twins of the name indexes, built by Schema.sql in
-    /// place, so no re-extract is needed.
+    /// place, so no re-extract is needed.&lt;/para&gt;
     /// &lt;para&gt;v23: Edts.ReferenceField, the field an EDT table reference joins on. It is only in the
     /// EDT's file, so the migration clears the SourceFingerprint of every model that has EDTs.&lt;/para&gt;
     /// &lt;para&gt;v22: no new column — a method whose trimmed signature starts with <c>static</c>
@@ -42,7 +45,7 @@ public sealed partial class MetadataRepository
     /// EnsureSchema, with no re-extract.&lt;/para&gt;
     /// &lt;para&gt;v17: LabelFiles table (per-label-file source paths for the disk check).&lt;/para&gt;
     /// </remarks>
-    public const int CurrentSchemaVersion = 26;
+    public const int CurrentSchemaVersion = 27;
 
     private static readonly Lazy<string> SchemaSql = new(LoadEmbeddedSchema);
 
@@ -178,6 +181,28 @@ public sealed partial class MetadataRepository
             if (tmCols.Count > 0 && !tmCols.Contains("HasDocComment"))    conn.Execute("ALTER TABLE TableMethods ADD COLUMN HasDocComment    INTEGER NOT NULL DEFAULT 0", transaction: tx);
             if (tmCols.Count > 0 && !tmCols.Contains("HasTodayCall"))     conn.Execute("ALTER TABLE TableMethods ADD COLUMN HasTodayCall     INTEGER NOT NULL DEFAULT 0", transaction: tx);
             if (tmCols.Count > 0 && !tmCols.Contains("HasDoInsertOrUpdate")) conn.Execute("ALTER TABLE TableMethods ADD COLUMN HasDoInsertOrUpdate INTEGER NOT NULL DEFAULT 0", transaction: tx);
+        }
+
+        // v27 migration: SecurityPolicies gains the real XDS shape (primary table, context,
+        // enabled flag, ...). Rows written before it hold the NoYes flag where the table name
+        // belongs, so they are not just incomplete but misleading; ExtractVersion 0 marks them
+        // and the models that own them are forced to re-extract on the next `index refresh`.
+        if (current < 27)
+        {
+            var spCols = conn.Query<string>("SELECT name FROM pragma_table_info('SecurityPolicies')", transaction: tx)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (spCols.Count > 0)
+            {
+                if (!spCols.Contains("PrimaryTable"))    conn.Execute("ALTER TABLE SecurityPolicies ADD COLUMN PrimaryTable    TEXT", transaction: tx);
+                if (!spCols.Contains("ContextString"))   conn.Execute("ALTER TABLE SecurityPolicies ADD COLUMN ContextString   TEXT", transaction: tx);
+                if (!spCols.Contains("RoleName"))        conn.Execute("ALTER TABLE SecurityPolicies ADD COLUMN RoleName        TEXT", transaction: tx);
+                if (!spCols.Contains("Enabled"))         conn.Execute("ALTER TABLE SecurityPolicies ADD COLUMN Enabled         TEXT", transaction: tx);
+                if (!spCols.Contains("UseNotExistJoin")) conn.Execute("ALTER TABLE SecurityPolicies ADD COLUMN UseNotExistJoin TEXT", transaction: tx);
+                if (!spCols.Contains("ExtractVersion"))  conn.Execute("ALTER TABLE SecurityPolicies ADD COLUMN ExtractVersion INTEGER NOT NULL DEFAULT 0", transaction: tx);
+                conn.Execute(
+                    "UPDATE Models SET SourceFingerprint = NULL WHERE ModelId IN (SELECT ModelId FROM SecurityPolicies WHERE ExtractVersion = 0)",
+                    transaction: tx);
+            }
         }
 
         // Run the full schema SQL after all ADD COLUMN migrations so that
@@ -1113,20 +1138,137 @@ public sealed partial class MetadataRepository
         if (!string.Equals(objectType, "Table", StringComparison.OrdinalIgnoreCase))
             return new RowLevelSecurityCoverage("NotApplicable", empty);
 
-        var policies = conn.Query<SecurityPolicyInfo>(@"
-            SELECT sp.Id, sp.Name, sp.ConstrainedTable, sp.PolicyQuery, sp.OperationType,
-                   sp.ContextType, sp.IsEnabled, sp.IsMandatory, m.Name AS Model, sp.SourcePath
-            FROM SecurityPolicies sp JOIN Models m ON m.ModelId = sp.ModelId
-            WHERE sp.ConstrainedTable = @n
+        // A policy applies to a table when it is declared on it (PrimaryTable) or when the table
+        // is a node of its ConstrainedTables tree (child constraint or relation traversal).
+        var matched = conn.Query<SecurityPolicyInfo>($@"
+            {SecurityPolicySelect}
+            WHERE sp.PrimaryTable = @n COLLATE NOCASE
+               OR sp.Id IN (SELECT PolicyId FROM SecurityPolicyConstrainedTables WHERE Name = @n COLLATE NOCASE)
             ORDER BY sp.Name", new { n = objectName }).ToList();
+        var trees = LoadPolicyTrees(conn, matched.Select(p => p.Id).ToList());
 
-        if (policies.Count > 0)
+        var policies = new List<SecurityPolicyInfo>(matched.Count);
+        foreach (var p in matched)
+        {
+            var tree = trees.TryGetValue(p.Id, out var t) ? t : Array.Empty<PolicyConstrainedTableInfo>();
+            policies.Add(StampApplication(p, tree, objectName));
+        }
+
+        if (policies.Any(p => p.InForce == true))
             return new RowLevelSecurityCoverage("Constrained", policies);
 
-        // Zero matches only means "unconstrained" when policies were indexed at all;
-        // an index built before AxSecurityPolicy extraction has none of either.
-        var indexed = conn.ExecuteScalar<long>("SELECT COUNT(*) FROM SecurityPolicies");
-        return new RowLevelSecurityCoverage(indexed > 0 ? "NotConstrained" : "Unknown", empty);
+        var legacy = (int)conn.ExecuteScalar<long>("SELECT COUNT(*) FROM SecurityPolicies WHERE ExtractVersion < 1");
+        var total = conn.ExecuteScalar<long>("SELECT COUNT(*) FROM SecurityPolicies");
+
+        // Zero matches only means "unconstrained" when the index holds policies it can read
+        // completely; an index built before the policy shape was captured proves nothing.
+        if (total == 0)
+            return new RowLevelSecurityCoverage("Unknown", policies, "Incomplete",
+                "The index holds no security policies; run 'd365fo index refresh' on a workspace that contains them.")
+                { LegacyPolicies = 0 };
+        if (legacy > 0)
+            return new RowLevelSecurityCoverage("Unknown", policies, "Incomplete",
+                $"{legacy} indexed polic{(legacy == 1 ? "y was" : "ies were")} stored before the policy shape was captured, so the table cannot be ruled out; run 'd365fo index refresh'.")
+                { LegacyPolicies = legacy };
+
+        var undetermined = policies.Where(p => p.InForce is null).ToList();
+        if (undetermined.Count > 0)
+            return new RowLevelSecurityCoverage("Unknown", policies, "Incomplete",
+                $"{string.Join(", ", undetermined.Select(p => p.Name))} omit properties the provider defaults (see Unspecified); " +
+                "read them with 'd365fo get security-policy <name>' on a workspace with the bridge enabled.");
+
+        return new RowLevelSecurityCoverage("NotConstrained", policies);
+    }
+
+    private const string SecurityPolicySelect = @"
+            SELECT sp.Id, sp.Name, sp.PrimaryTable, sp.ConstrainedTable, sp.PolicyQuery, sp.OperationType,
+                   sp.ContextType, sp.ContextString, sp.RoleName, sp.Enabled, sp.UseNotExistJoin,
+                   sp.ExtractVersion, m.Name AS Model, sp.SourcePath
+            FROM SecurityPolicies sp JOIN Models m ON m.ModelId = sp.ModelId";
+
+    /// <summary>Bumped when the shape stored per policy grows; rows below it are re-extracted by <c>index refresh</c>.</summary>
+    private const int SecurityPolicyExtractVersion = 1;
+
+    private sealed record PolicyNodeRow(
+        long Id, long PolicyId, long? ParentId, long Ordinal,
+        string Name, string? Constrained, string? TableRelation, string? Kind);
+
+    private static Dictionary<long, IReadOnlyList<PolicyConstrainedTableInfo>> LoadPolicyTrees(
+        System.Data.IDbConnection conn, IReadOnlyList<long> policyIds)
+    {
+        var result = new Dictionary<long, IReadOnlyList<PolicyConstrainedTableInfo>>();
+        if (policyIds.Count == 0) return result;
+
+        var rows = conn.Query<PolicyNodeRow>(@"
+            SELECT Id, PolicyId, ParentId, Ordinal, Name, Constrained, TableRelation, Kind
+            FROM SecurityPolicyConstrainedTables
+            WHERE PolicyId IN @ids
+            ORDER BY PolicyId, Ordinal, Id", new { ids = policyIds }).ToList();
+
+        var byParent = rows.ToLookup(r => r.ParentId);
+        PolicyConstrainedTableInfo Build(PolicyNodeRow r) => new(
+            r.Name, r.Constrained, r.TableRelation, r.Kind,
+            byParent[r.Id].Select(Build).ToList());
+
+        foreach (var g in rows.Where(r => r.ParentId is null).GroupBy(r => r.PolicyId))
+            result[g.Key] = g.Select(Build).ToList();
+        return result;
+    }
+
+    private static SecurityPolicyInfo StampApplication(
+        SecurityPolicyInfo policy, IReadOnlyList<PolicyConstrainedTableInfo> tree, string table)
+    {
+        bool Is(string? a) => string.Equals(a, table, StringComparison.OrdinalIgnoreCase);
+
+        // One entry per way the policy reaches the table: true = restricts it, false = does not,
+        // null = the source omitted the flag, so the provider default decides.
+        var constrains = new List<bool?>();
+        bool primary = Is(policy.PrimaryTable);
+        if (primary) constrains.Add(FlagToBool(policy.ConstrainedTable));
+
+        void Collect(IEnumerable<PolicyConstrainedTableInfo> level)
+        {
+            foreach (var n in level)
+            {
+                if (Is(n.Name)) constrains.Add(FlagToBool(n.Constrained));
+                Collect(n.Children);
+            }
+        }
+        Collect(tree);
+
+        bool? reaches = constrains.Any(c => c == true) ? true
+                      : constrains.Any(c => c is null) ? null
+                      : false;
+        string? appliesAs = primary ? "Primary"
+                          : constrains.Count == 0 ? null
+                          : reaches switch { true => "Constrained", false => "Traversed", _ => "Referenced" };
+        var enabled = FlagToBool(policy.Enabled);
+        bool? inForce = reaches == false || enabled == false ? false
+                      : reaches == true && enabled == true ? true
+                      : null;
+
+        return policy with { ConstrainedTables = tree, AppliesAs = appliesAs, InForce = inForce };
+    }
+
+    private static bool? FlagToBool(string? flag) =>
+        string.Equals(flag, "Yes", StringComparison.OrdinalIgnoreCase) ? true
+        : string.Equals(flag, "No", StringComparison.OrdinalIgnoreCase) ? false
+        : null;
+
+    private static void InsertPolicyConstrainedTables(
+        System.Data.IDbConnection conn, System.Data.IDbTransaction tx,
+        long policyId, long? parentId, IReadOnlyList<ExtractedPolicyConstrainedTable> nodes)
+    {
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            var n = nodes[i];
+            conn.Execute(@"INSERT INTO SecurityPolicyConstrainedTables(PolicyId, ParentId, Ordinal, Name, Constrained, TableRelation, Kind)
+                           VALUES(@p, @par, @o, @n, @c, @r, @k)",
+                         new { p = policyId, par = parentId, o = i, n = n.Name, c = n.Constrained, r = n.TableRelation, k = n.Kind }, tx);
+            if (n.Children.Count == 0) continue;
+            var nodeId = conn.ExecuteScalar<long>("SELECT last_insert_rowid()", transaction: tx);
+            InsertPolicyConstrainedTables(conn, tx, policyId, nodeId, n.Children);
+        }
     }
 
     public IReadOnlyList<ObjectExtensionInfo> FindExtensions(string targetName, string? kind = null)
@@ -2048,11 +2190,9 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "sp.Name", "sp.ConstrainedTable");
+        var (nameWhere, p) = NameFilter(query, new { limit }, "sp.Name", "sp.PrimaryTable");
         return conn.Query<SecurityPolicyInfo>($@"
-            SELECT sp.Id, sp.Name, sp.ConstrainedTable, sp.PolicyQuery, sp.OperationType, sp.ContextType,
-                   sp.IsEnabled, sp.IsMandatory, m.Name AS Model, sp.SourcePath
-            FROM SecurityPolicies sp JOIN Models m ON m.ModelId = sp.ModelId
+            {SecurityPolicySelect}
             WHERE {nameWhere}
             ORDER BY m.IsCustom DESC, sp.Name LIMIT @limit",
             p).ToList();
@@ -2061,11 +2201,38 @@ public sealed partial class MetadataRepository
     public SecurityPolicyInfo? GetSecurityPolicy(string name)
     {
         using var conn = OpenReadOnly();
-        return conn.QueryFirstOrDefault<SecurityPolicyInfo>(@"
-            SELECT sp.Id, sp.Name, sp.ConstrainedTable, sp.PolicyQuery, sp.OperationType, sp.ContextType,
-                   sp.IsEnabled, sp.IsMandatory, m.Name AS Model, sp.SourcePath
-            FROM SecurityPolicies sp JOIN Models m ON m.ModelId = sp.ModelId
+        var policy = conn.QueryFirstOrDefault<SecurityPolicyInfo>($@"
+            {SecurityPolicySelect}
             WHERE sp.Name = @name LIMIT 1", new { name });
+        if (policy is null) return null;
+        var trees = LoadPolicyTrees(conn, new[] { policy.Id });
+        return trees.TryGetValue(policy.Id, out var tree) ? policy with { ConstrainedTables = tree } : policy;
+    }
+
+    /// <summary>
+    /// Index-sourced policy details for <c>get security-policy</c> when the bridge is unavailable.
+    /// Properties the source file omitted are listed in <c>Unspecified</c> — the provider's default
+    /// applies to them and only the bridge can report it, so they are never presented as "off".
+    /// </summary>
+    public SecurityPolicyDetails? GetSecurityPolicyDetails(string name)
+    {
+        var p = GetSecurityPolicy(name);
+        if (p is null) return null;
+
+        if (p.ExtractVersion < 1)
+            return new SecurityPolicyDetails("index", "Legacy", p.Name, null, null, null, null, null, null, null,
+                null, null, null, Array.Empty<PolicyConstrainedTableInfo>(), Array.Empty<string>(), p.Model, p.SourcePath,
+                "Indexed before the policy shape was captured, so its properties are unknown; run 'd365fo index refresh'.");
+
+        var unspecified = p.Unspecified;
+        return new SecurityPolicyDetails(
+            "index", unspecified.Count == 0 ? "Complete" : "Partial",
+            p.Name, p.PrimaryTable, p.ConstrainedTable, p.OperationType, p.Enabled, p.ContextType,
+            p.ContextString, p.RoleName, p.PolicyQuery, p.UseNotExistJoin, null,
+            p.ConstrainedTables, unspecified, p.Model, p.SourcePath,
+            unspecified.Count == 0 ? null
+                : "Properties listed in Unspecified are absent from the source file; the metadata provider's default applies. " +
+                  "Enable the bridge (D365FO_BRIDGE_ENABLED) to read the effective values.");
     }
 
     public IReadOnlyList<ConfigurationKeyInfo> SearchConfigurationKeys(string query, int limit = 50)
@@ -2986,6 +3153,7 @@ public sealed partial class MetadataRepository
         conn.Execute("DELETE FROM MapTables WHERE MapId IN (SELECT MapId FROM Maps WHERE ModelId=@m)", new { m = modelId }, tx);
         conn.Execute("DELETE FROM Maps WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM BusinessEvents WHERE ModelId=@m", new { m = modelId }, tx);
+        conn.Execute("DELETE FROM SecurityPolicyConstrainedTables WHERE PolicyId IN (SELECT Id FROM SecurityPolicies WHERE ModelId=@m)", new { m = modelId }, tx);
         conn.Execute("DELETE FROM SecurityPolicies WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM ConfigurationKeys WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM Tiles WHERE ModelId=@m", new { m = modelId }, tx);
@@ -3481,11 +3649,14 @@ public sealed partial class MetadataRepository
         }
         foreach (var sp in batch.SecurityPolicies)
         {
-            conn.Execute(@"INSERT INTO SecurityPolicies(Name, ConstrainedTable, PolicyQuery, OperationType, ContextType, IsEnabled, IsMandatory, ModelId, SourcePath)
-                           VALUES(@n, @ct, @pq, @ot, @cx, @ie, @im, @m, @p)",
-                         new { n = sp.Name, ct = sp.ConstrainedTable, pq = sp.PolicyQuery, ot = sp.OperationType,
-                               cx = sp.ContextType, ie = sp.IsEnabled ? 1 : 0, im = sp.IsMandatory ? 1 : 0,
+            conn.Execute(@"INSERT INTO SecurityPolicies(Name, PrimaryTable, ConstrainedTable, PolicyQuery, OperationType, ContextType, ContextString, RoleName, Enabled, UseNotExistJoin, ExtractVersion, ModelId, SourcePath)
+                           VALUES(@n, @pt, @ct, @pq, @ot, @cx, @cs, @rn, @en, @ne, @ev, @m, @p)",
+                         new { n = sp.Name, pt = sp.PrimaryTable, ct = sp.ConstrainedTable, pq = sp.PolicyQuery,
+                               ot = sp.OperationType, cx = sp.ContextType, cs = sp.ContextString, rn = sp.RoleName,
+                               en = sp.Enabled, ne = sp.UseNotExistJoin, ev = SecurityPolicyExtractVersion,
                                m = modelId, p = sp.SourcePath }, tx);
+            var policyId = conn.ExecuteScalar<long>("SELECT last_insert_rowid()", transaction: tx);
+            InsertPolicyConstrainedTables(conn, tx, policyId, null, sp.ConstrainedTables);
         }
         foreach (var ck in batch.ConfigurationKeys)
         {

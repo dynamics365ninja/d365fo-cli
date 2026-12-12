@@ -9,6 +9,7 @@ namespace D365FO.Core.Metadata;
 /// <param name="Name">Contract (and element) name, e.g. <c>AxTable</c>.</param>
 /// <param name="Namespace">XML namespace the contract declares; empty for most types.</param>
 /// <param name="IsAbstract">Type cannot be instantiated — the file must pin a concrete <c>i:type</c>.</param>
+/// <param name="BaseType">Name of the base serialization contract, or null when no base contract is recorded.</param>
 /// <param name="Members">Member names in the exact order the serializer reads and writes them.</param>
 /// <param name="EnumOf">Members whose value is constrained to an enum, keyed by member name.</param>
 /// <param name="TypeOf">

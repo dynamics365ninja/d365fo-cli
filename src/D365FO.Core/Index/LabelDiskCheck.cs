@@ -56,6 +56,8 @@ public static class LabelDiskCheck
     /// <c>null</c> no verdict. Present in ANY language file is present — the check is about
     /// existence, not translation completeness.
     /// </summary>
+    /// <param name="labelIds">Label keys to check within the supplied files, compared case-insensitively.</param>
+    /// <param name="filePaths">Candidate label file paths, including language variants, to scan for the requested keys.</param>
     /// <param name="bytesRead">
     /// Shared read budget across a whole search/resolve call — pass the running total in and
     /// carry it between per-file groups so ten files cannot each spend the full budget.

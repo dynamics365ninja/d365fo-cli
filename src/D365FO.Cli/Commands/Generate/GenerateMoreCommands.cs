@@ -26,27 +26,43 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
         public string? PublicCollection { get; init; }
 
         [CommandOption("--field <SPEC>")]
-        [System.ComponentModel.Description("Repeatable: <name>[[:<dataField>[[:mandatory]]]].")]
+        [System.ComponentModel.Description("Repeatable: <name>[[:<dataField>[[:mandatory]]]]. With --all-fields, added to the table's fields (a field of the same name replaces the table's).")]
         public string[] Fields { get; init; } = Array.Empty<string>();
 
         [CommandOption("--all-fields")]
-        [System.ComponentModel.Description("Populate <Fields /> from the source table's columns. Requires the table to be indexed.")]
+        [System.ComponentModel.Description("Populate <Fields /> from the source table's columns, plus any --field. Requires the table to be indexed.")]
         public bool AllFields { get; init; }
+
+        [CommandOption("--key-recid")]
+        [System.ComponentModel.Description("Key the entity on the table's RecId: adds the field RecId1 (data field RecId) and makes it the EntityKey. For a table with no unique index.")]
+        public bool KeyRecId { get; init; }
 
         [CommandOption("--data-management")]
         [System.ComponentModel.Description("Emit DataManagementEnabled=Yes. Off by default: the staging table is NOT generated, so enabling this without an existing <ENTITY>Staging table fails the next build.")]
         public bool DataManagement { get; init; }
 
         [CommandOption("--staging-table <TABLE>")]
-        [System.ComponentModel.Description("Staging table name when --data-management is set (default: <ENTITY>Staging).")]
+        [System.ComponentModel.Description("Staging table name when --data-management is set. Default: <ENTITY>Staging, or <ENTITY without 'Entity'>Staging when the --install-to model's entities clearly name theirs that way.")]
         public string? StagingTable { get; init; }
 
+        [CommandOption("--label <LABEL>")]
+        [System.ComponentModel.Description("The entity's Label. A @File:Key token also labels the View and Maintain privileges with @File:KeyView / @File:KeyMaintain when those labels exist.")]
+        public string? Label { get; init; }
+
+        [CommandOption("--primary-company-context <FIELD>")]
+        [System.ComponentModel.Description("PrimaryCompanyContext. Default: DataAreaId when the root table saves data per company (read from the index). 'none' leaves it out.")]
+        public string? PrimaryCompanyContext { get; init; }
+
+        [CommandOption("--set-based")]
+        [System.ComponentModel.Description("Write SupportsSetBasedSqlOperations=Yes, so DMF imports and exports run set-based.")]
+        public bool SetBased { get; init; }
+
         [CommandOption("--key <FIELD>")]
-        [System.ComponentModel.Description("Repeatable: entity field forming the EntityKey. Derived from the table's alternate-key index when omitted — a public entity is invalid without one.")]
+        [System.ComponentModel.Description("Repeatable or comma-separated: entity field forming the EntityKey. Each must be a field of the entity. Derived from the table's alternate-key index when omitted — a public entity is invalid without one.")]
         public string[] Keys { get; init; } = Array.Empty<string>();
 
         [CommandOption("--relation <SPEC>")]
-        [System.ComponentModel.Description("Repeatable: <Name>:<RelatedEntity>:<field>=<relatedField>[[,<field>=<relatedField>]][[:<Cardinality>]][[:<RelationshipType>]]. Example: --relation Customer:CustCustomerV3Entity:CustomerAccount=CustomerAccount:ZeroOne:Association")]
+        [System.ComponentModel.Description("Repeatable: <Name>:<RelatedEntity>:<field>=<relatedField>[[,<field>=<relatedField>]][[:<Cardinality>]][[:<RelationshipType>]][[:<RelatedCardinality>]]. <Cardinality> is this entity's side (ZeroMore for lines), <RelatedCardinality> the related entity's side (ExactlyOne for their header). Example: --relation Header:MyHeaderEntity:JournalId=JournalId:ZeroMore:Association:ExactlyOne")]
         public string[] Relations { get; init; } = Array.Empty<string>();
 
         [CommandOption("--computed-field <SPEC>")]
@@ -85,8 +101,10 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
         }
 
         var fields = settings.Fields.Select(ParseField).ToList();
+        if (settings.KeyRecId && !fields.Any(f => string.Equals(f.Name, "RecId1", StringComparison.OrdinalIgnoreCase)))
+            fields.Add(new EntityFieldSpec("RecId1", "RecId", false));
         var autoFromTable = false;
-        if (fields.Count == 0 && settings.AllFields)
+        if (settings.AllFields)
         {
             var repo = RepoFactory.Create();
             var tableDetails = repo.GetTableDetails(settings.Table!);
@@ -94,8 +112,14 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
                 return RenderHelpers.Render(kind, ToolResult<object>.Fail(
                     D365FoErrorCodes.TableNotFound,
                     $"Table '{settings.Table}' not found in the index. Extract the model first or pass explicit --field <SPEC>."));
-            foreach (var f in tableDetails.Fields)
-                fields.Add(new EntityFieldSpec(f.Name, f.Name, f.Mandatory));
+            // --field adds to the table's fields: it used to replace them, so --all-fields with one
+            // extra field gave an entity with that field only.
+            var given = fields.ToList();
+            fields = tableDetails.Fields
+                .Where(f => !given.Any(g => string.Equals(g.Name, f.Name, StringComparison.OrdinalIgnoreCase)))
+                .Select(f => new EntityFieldSpec(f.Name, f.Name, f.Mandatory))
+                .Concat(given)
+                .ToList();
             autoFromTable = true;
         }
         var (keys, keySource, keyFailure) = ResolveKeys(kind, settings, fields);
@@ -106,10 +130,66 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
         if (!TryParseComputedFields(settings.ComputedFields, out var computed, out var compErr))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, compErr!));
 
+        var defaultsRepo = RepoFactory.Create();
+        var notes = new List<string>();
+
+        // PrimaryCompanyContext: a company table's entity without it reads and writes across
+        // companies, and nothing said so (gap 42).
+        string? companyContext = settings.PrimaryCompanyContext;
+        if (string.Equals(companyContext, "none", StringComparison.OrdinalIgnoreCase)) companyContext = null;
+        else if (string.IsNullOrWhiteSpace(companyContext))
+        {
+            D365FO.Core.Index.TableInfo? rootTable = null;
+            try { rootTable = defaultsRepo.GetTableDetails(settings.Table!)?.Table; } catch { /* unknown */ }
+            if (rootTable is null)
+                notes.Add($"COMPANY_CONTEXT_UNKNOWN: table '{settings.Table}' is not in the index, so PrimaryCompanyContext was not set. " +
+                          "Pass --primary-company-context DataAreaId for a company table.");
+            else if (!string.Equals(rootTable.SaveDataPerCompany, "No", StringComparison.OrdinalIgnoreCase))
+                companyContext = "DataAreaId";
+        }
+
+        // OData creates cannot set a table field with AllowEditOnCreate=No, whatever the entity
+        // field says: setting AllowEditOnCreate=Yes on the entity field did not help (gap 48).
+        string? rootTablePath = null;
+        try { rootTablePath = defaultsRepo.GetTableDetails(settings.Table!)?.Table.SourcePath; } catch { /* unknown */ }
+        var lockedOnCreate = EntityDefaults.FieldsNotEditableOnCreate(rootTablePath)
+            .Where(f => fields.Any(e => string.Equals(e.DataField ?? e.Name, f, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        if (lockedOnCreate.Count > 0)
+            notes.Add($"FIELD_NOT_EDITABLE_ON_CREATE: {settings.Table} has AllowEditOnCreate=No on {string.Join(", ", lockedOnCreate)}, " +
+                      "so an OData or DMF create cannot set them through the entity. Set them in the entity's code " +
+                      "(mapEntityToDataSource or insertEntityDataSource), or change the table field.");
+
+        // The staging table's name follows the model's own pattern when it has a clear one (gap 13).
+        var stagingName = settings.StagingTable;
+        string? stagingNameSource = string.IsNullOrWhiteSpace(stagingName) ? null : "option";
+        if (settings.DataManagement && string.IsNullOrWhiteSpace(stagingName))
+        {
+            IReadOnlyList<(string, string?)> existing = [];
+            if (hasInstall)
+                try { existing = defaultsRepo.EntityStagingTables(settings.InstallTo!); } catch { /* default name */ }
+            (stagingName, stagingNameSource) = EntityDefaults.StagingTableName(settings.EntityName, existing);
+        }
+
         var doc = XppScaffolder.DataEntity(
             settings.EntityName, settings.Table!, settings.PublicEntity, settings.PublicCollection, fields,
-            settings.DataManagement, settings.StagingTable, entityCategory: null, keyFields: keys,
-            relations: relations, computedFields: computed);
+            settings.DataManagement, stagingName, entityCategory: null, keyFields: keys,
+            relations: relations, computedFields: computed,
+            label: string.IsNullOrWhiteSpace(settings.Label) ? null : settings.Label,
+            primaryCompanyContext: companyContext,
+            supportsSetBasedSqlOperations: settings.SetBased);
+
+        // --overwrite replaces the whole file: say what goes, as a label set later with
+        // `modify property` silently went (gap 12).
+        if (settings.Overwrite && !string.IsNullOrWhiteSpace(outPath) && File.Exists(outPath))
+        {
+            string? old = null;
+            try { old = File.ReadAllText(outPath!); } catch (IOException) { }
+            var dropped = EntityDefaults.DroppedOnOverwrite(old, doc);
+            if (dropped.Count > 0)
+                notes.Add($"OVERWRITE_DROPS: the old {settings.EntityName} had {string.Join(", ", dropped)}, which the new file does not. " +
+                          "Pass the option again, or set it after with `d365fo modify property` (`d365fo undo` restores the old file).");
+        }
         try
         {
             // Grounding gate (issue #161): uniform across every generate subcommand.
@@ -121,12 +201,9 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
             // The staging table is not optional decoration: DataManagementEnabled=Yes names a
             // table, and the build fails on the next compile if it is not there (issue #162).
             object? staging = null;
-            var stagingWarnings = new List<string>();
-            if (settings.DataManagement && !settings.NoStagingTable)
+            var stagingWarnings = notes;
+            if (settings.DataManagement && !settings.NoStagingTable && stagingName is not null)
             {
-                var stagingName = string.IsNullOrWhiteSpace(settings.StagingTable)
-                    ? settings.EntityName + "Staging"
-                    : settings.StagingTable!;
 
                 var stagingPath = settings.OutStaging;
                 if (string.IsNullOrWhiteSpace(stagingPath))
@@ -153,7 +230,7 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
                         $"STAGING_FIELDS_LEFT_OUT: the type of {string.Join(", ", untyped)} could not be read from table "
                         + $"'{settings.Table}' (is it indexed, and is the field its own rather than an extension's?). "
                         + $"Add them to {stagingName} with `d365fo modify add-field` before building.");
-                staging = new { name = stagingName, path = stagingRes.Path, bytes = stagingRes.Bytes, leftOut = untyped };
+                staging = new { name = stagingName, nameSource = stagingNameSource, path = stagingRes.Path, bytes = stagingRes.Bytes, leftOut = untyped };
             }
 
             // A public entity (it has a key) that no privilege grants fails the build; Visual
@@ -170,10 +247,12 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
                     if (privilegePath is null)
                         return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.WriteFailed,
                             $"Wrote the entity but could not resolve where to put its privilege '{privilegeName}'."));
+                    var privilegeLabel = PrivilegeLabel(settings.Label, suffix, defaultsRepo, stagingWarnings);
                     var privilegeRes = GenerateInstaller.Write(gate,
-                        XppScaffolder.Privilege(privilegeName, null, null, dataEntity: settings.EntityName, dataEntityAccess: access),
+                        XppScaffolder.Privilege(privilegeName, null, null, label: privilegeLabel,
+                            dataEntity: settings.EntityName, dataEntityAccess: access),
                         privilegePath, settings.Overwrite);
-                    privileges.Add(new { name = privilegeName, access, path = privilegeRes.Path });
+                    privileges.Add(new { name = privilegeName, access, label = privilegeLabel, path = privilegeRes.Path });
                 }
                 stagingWarnings.Add($"Wrote privileges {settings.EntityName}View and {settings.EntityName}Maintain; add them to a duty " +
                                     "or role (`d365fo generate duty --privilege …`) so users get the entity.");
@@ -191,6 +270,8 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
                 fieldsFromTable = autoFromTable,
                 keyFields = keys,
                 keySource,
+                label = settings.Label,
+                primaryCompanyContext = companyContext,
                 relations = relations.Select(r => new { r.Name, related = r.RelatedDataEntity, constraints = r.Constraints.Count }).ToList(),
                 computedFields = computed.Select(c => new { c.Name, c.Method, c.Edt }).ToList(),
                 stagingTable = staging,
@@ -247,13 +328,16 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
 
             string? cardinality = parts.Length > 3 && parts[3].Length > 0 ? parts[3] : null;
             string? relationshipType = parts.Length > 4 && parts[4].Length > 0 ? parts[4] : null;
+            string? relatedCardinality = parts.Length > 5 && parts[5].Length > 0 ? parts[5] : null;
 
             if (!EnumValueOk("Cardinality", cardinality, out error)) return false;
             if (!EnumValueOk("RelationshipType", relationshipType, out error)) return false;
+            if (!EnumValueOk("RelatedTableCardinality", relatedCardinality, out error)) return false;
 
             relations.Add(new EntityRelationSpec(
                 parts[0], parts[1], constraints,
                 Cardinality: cardinality,
+                RelatedCardinality: relatedCardinality,
                 RelationshipType: relationshipType));
         }
 
@@ -310,11 +394,45 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
     /// explicitly-mandatory field is the fallback, and otherwise the caller is asked
     /// rather than handed an entity that cannot load.
     /// </summary>
+    /// <summary>
+    /// The label of the <c>&lt;Entity&gt;&lt;suffix&gt;</c> privilege: the entity label's key plus the
+    /// suffix (<c>@File:KeyView</c>), as the model's existing privileges are labelled, when that
+    /// label exists. A token that does not resolve fails the build, so it is not written blind.
+    /// </summary>
+    private static string? PrivilegeLabel(string? entityLabel, string suffix, D365FO.Core.Index.MetadataRepository repo, List<string> warnings)
+    {
+        if (string.IsNullOrWhiteSpace(entityLabel) || !entityLabel.StartsWith('@')) return null;
+        var colon = entityLabel.IndexOf(':');
+        if (colon < 2 || colon == entityLabel.Length - 1) return null;
+        var file = entityLabel[1..colon];
+        var key = entityLabel[(colon + 1)..] + suffix;
+        bool exists;
+        try { exists = repo.LabelExists(key, file); } catch { exists = false; }
+        if (exists) return $"@{file}:{key}";
+        warnings.Add($"PRIVILEGE_LABEL_MISSING: label @{file}:{key} was not found, so the {suffix} privilege has no label. " +
+                     $"Create it (`d365fo label create {key} \"<text>\" --label-file {file} --install-to <MODEL>`) and set it with `d365fo modify property privilege <name> Label @{file}:{key}`.");
+        return null;
+    }
+
     private static (IReadOnlyList<string> Keys, string Source, int? Failure) ResolveKeys(
         OutputMode.Kind kind, Settings settings, List<EntityFieldSpec> fields)
     {
-        if (settings.Keys.Length > 0)
-            return (settings.Keys, "option", null);
+        if (settings.Keys.Length > 0 || settings.KeyRecId)
+        {
+            // "--key A,B" was one key field named "A B", and the build failed on it.
+            var keys = settings.Keys
+                .SelectMany(k => k.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                .ToList();
+            if (keys.Count == 0) keys.Add("RecId1");
+            var names = fields.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var unknown = keys.Where(k => !names.Contains(k)).ToList();
+            if (unknown.Count > 0)
+                return ([], "option", RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"Key field(s) {string.Join(", ", unknown)} are not fields of '{settings.EntityName}'.",
+                    $"A key names entity fields. Fields: {string.Join(", ", fields.Select(f => f.Name).Take(40))}.")));
+            // The entity's own spelling of each name.
+            return (keys.Select(k => fields.First(f => string.Equals(f.Name, k, StringComparison.OrdinalIgnoreCase)).Name).ToList(), "option", null);
+        }
 
         var mapped = fields
             .Select(f => f.DataField ?? f.Name)
@@ -330,7 +448,10 @@ public sealed class GenerateEntityCommand : Command<GenerateEntityCommand.Settin
                 .Select(i => i.FieldsCsv!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 .FirstOrDefault(f => f.Length > 0 && f.All(mapped.Contains));
 
-            if (alternate is not null) return (alternate, "alternate-key-index", null);
+            // The key names entity fields, which can be named apart from the table fields they map.
+            if (alternate is not null)
+                return (alternate.Select(a => fields.First(f => string.Equals(f.DataField ?? f.Name, a, StringComparison.OrdinalIgnoreCase)).Name).ToList(),
+                    "alternate-key-index", null);
         }
         catch (Exception)
         {

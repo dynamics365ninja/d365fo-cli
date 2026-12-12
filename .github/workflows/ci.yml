@@ -46,8 +46,7 @@ jobs:
           name: test-results-${{ matrix.os }}
           path: "**/TestResults/**"
 
-  # A hundred-odd warnings hide the one that matters — NU1903 (a known-vulnerable transitive
-  # SQLite package) sat in the build output unnoticed. This ratchets the count: it may fall
+  # Keep the cleared compiler-warning backlog from returning. This ratchets the count: it may fall
   # freely, and any rise fails with the new warnings named. Ubuntu only; the count is the same
   # on every OS and there is no reason to pay for it three times.
   warning-baseline:
@@ -59,7 +58,7 @@ jobs:
           dotnet-version: 10.0.x
       - name: Warning count must not rise
         shell: pwsh
-        run: ./scripts/check-build-warnings.ps1 -Baseline 101
+        run: ./scripts/check-build-warnings.ps1 -Baseline 0
 
   # What `dotnet test` builds is not what anybody installs. install.ps1/install.sh publish
   # self-contained, single-file and TRIMMED, and issue #182 showed that shape failing on

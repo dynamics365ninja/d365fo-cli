@@ -25,6 +25,7 @@ namespace D365FO.Bridge
     internal static class AxSerializer
     {
         internal const int MaxDepth = 6;
+        private static readonly string[] PolicyTableProperties = { "Name", "Constrained", "TableRelation" };
 
         /// <summary>Top-level entry point — equivalent to <see cref="Serialize"/> at depth 0.</summary>
         internal static JsonNode ToJson(object ax)
@@ -34,7 +35,10 @@ namespace D365FO.Bridge
             return Serialize(ax, 0, visited);
         }
 
-        private static JsonNode Serialize(object value, int depth, HashSet<object> visited)
+        internal static JsonNode ToSecurityPolicyJson(object ax) =>
+            Serialize(ax, 0, new HashSet<object>(new ReferenceComparer()), securityPolicy: true);
+
+        private static JsonNode Serialize(object value, int depth, HashSet<object> visited, bool securityPolicy = false)
         {
             if (value == null) return null;
 
@@ -100,7 +104,9 @@ namespace D365FO.Bridge
                 catch { continue; }
                 if (v == null) continue;
 
-                var json = Serialize(v, depth + 1, visited);
+                var json = securityPolicy && prop.Name == "ConstrainedTables"
+                    ? SerializePolicyTables(v, new HashSet<object>(new ReferenceComparer()) { value })
+                    : Serialize(v, depth + 1, visited);
                 // Empty enum values distinguish a known empty enum from a provider shape we could not read.
                 if (json is JsonArray a && a.Count == 0
                     && !string.Equals(prop.Name, "EnumValues", StringComparison.Ordinal)) continue;
@@ -108,6 +114,34 @@ namespace D365FO.Bridge
             }
 
             return obj;
+        }
+
+        // Follow only the declared policy tree, not the rest of the Ax* object graph.
+        private static JsonArray SerializePolicyTables(object value, HashSet<object> ancestors)
+        {
+            if (!(value is IEnumerable tables) || value is string)
+                throw new InvalidOperationException("Expected a security policy constrained-table collection.");
+
+            var result = new JsonArray();
+            foreach (var table in tables)
+            {
+                if (table == null || !ancestors.Add(table))
+                    throw new InvalidOperationException("Invalid entry or cycle in the security policy constrained-table tree.");
+
+                var node = new JsonObject();
+                var type = table.GetType();
+                foreach (var key in PolicyTableProperties)
+                {
+                    if (type.GetProperty(key)?.GetValue(table) is object property)
+                        node[key] = Serialize(property, 0, ancestors);
+                }
+
+                if (type.GetProperty("ConstrainedTables")?.GetValue(table) is object children)
+                    node["ConstrainedTables"] = SerializePolicyTables(children, ancestors);
+                ancestors.Remove(table);
+                result.Add(node);
+            }
+            return result;
         }
 
         private sealed class ReferenceComparer : IEqualityComparer<object>

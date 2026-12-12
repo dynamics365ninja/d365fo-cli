@@ -51,6 +51,7 @@ public interface IPropertyStatsProvider
 ///   BP004   Developer-only statements left in code (print / breakpoint)
 ///   BP005   An enum SYMBOL (enum2Symbol / value2Symbol) in user-facing text — never translated
 ///   BP006   pause / window / tableLock / changeSite — removed from the language
+///   BP007   A local declared in an outer block but used only inside one inner block (<see cref="LocalScopeRules"/>)
 ///   FN001   Fixed-arity built-in called with the wrong number of arguments
 ///   FN002   A call to a predefined function this platform version does not have
 ///   TTS001  Unbalanced ttsbegin / ttscommit
@@ -127,6 +128,9 @@ public static class XppValidator
         "menuitemoutputstr", "varstr", "con2str", "int2str", "num2str",
     };
 
+    /// <param name="code">X++ source or AOT XML document to validate.</param>
+    /// <param name="codeType">Validation mode selecting X++ or table, report, or general XML rules; unrecognized values use X++.</param>
+    /// <param name="stats">Optional mined property statistics used by table and field property rules; null uses static defaults.</param>
     /// <param name="sourcePath">
     /// Where the document came from, when the caller knows. Only XML013 uses it — a file in the
     /// wrong AOT folder is not something stdin can be guilty of.
@@ -232,6 +236,7 @@ public static class XppValidator
         CheckStackedMethodAttributes(code, masked, OwnerOfMethods(masked, ownerKind, sourcePath), violations);
         CheckExtensionMethodClassShape(code, masked, violations);
         CheckReservedIdentifiers(code, masked, violations);
+        LocalScopeRules.Check(code, masked, violations);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────

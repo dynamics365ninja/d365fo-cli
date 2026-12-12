@@ -150,7 +150,10 @@ Treat the defaults as a *starting point* — always replace placeholder fields
   `<Relations>` block (atomic; existing relations never duplicated; no `.bak`
   is left in the model folder — the previous file is journaled, `d365fo undo`
   restores it). Omit `--apply-to` to print the fragments.
-- **Standard find methods** — `d365fo generate find-methods <Table> --apply-to
+- **Standard find methods** — `generate table` writes `find()` and `exist()`
+  keyed on the new table's alternate key by default (`--no-find-methods` to
+  skip). For a table that exists already, or for `findRecId()`,
+  `d365fo generate find-methods <Table> --apply-to
   <table-xml>` emits `find()`/`exist()`/`findRecId()` keyed on the table's
   alternate-key (or first unique) index, in Microsoft's shipped shape
   (selectForUpdate guard, `firstonly`, key null-guard, and `exist` — the name
