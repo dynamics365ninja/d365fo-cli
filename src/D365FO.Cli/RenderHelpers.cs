@@ -30,6 +30,20 @@ public static class RenderHelpers
         return new Restore(() => _resolveLabels.Value = prev);
     }
 
+    private static readonly System.Threading.AsyncLocal<bool> _relativePaths = new();
+
+    /// <summary>
+    /// Opt-in relative <c>sourcePath</c>s for subsequent <see cref="Render"/> calls on this logical
+    /// flow (see <see cref="RelativeSourcePaths"/>). Set by <see cref="D365PathOutputSettings"/>,
+    /// so only the commands whose settings derive from it can turn it on.
+    /// </summary>
+    public static IDisposable EnableRelativePaths(bool on)
+    {
+        var prev = _relativePaths.Value;
+        _relativePaths.Value = on;
+        return new Restore(() => _relativePaths.Value = prev);
+    }
+
     private sealed class Restore : IDisposable
     {
         private readonly Action _restore;
@@ -66,6 +80,15 @@ public static class RenderHelpers
         // reads what was just written. Nothing is pending unless the command journaled a write.
         if (IndexAutoRefresh.CurrentScope?.Flush() is { } refreshed)
             return RenderRefreshed(kind, result, tableRenderer, resolveLabels, refreshed);
+
+        // Relative paths change only the JSON: a table renderer reads the typed data and shows
+        // no paths, so it is left as it is.
+        if (_relativePaths.Value && result.Ok && result.Data is not null
+            && (kind != OutputMode.Kind.Table || tableRenderer is null))
+        {
+            using (EnableRelativePaths(false))
+                return Render(kind, RelativeSourcePaths.Apply(result), null, resolveLabels);
+        }
 
         if (resolveLabels && result.Ok && result.Data is not null)
         {

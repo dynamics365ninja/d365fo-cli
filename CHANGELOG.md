@@ -18,6 +18,22 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — relative source paths in list answers, opt-in
+
+- `--relative-paths` on the search and find commands whose hits carry a file (`search class`,
+  `table`, `query`, `view`, `entity`, `report`, `service`, `workflow`, `business-event`,
+  `security-policy`, `tile`, `workspace`, `find extensions`, `find refs` / `find references`,
+  `find batch-jobs`, `find object`) makes each hit's `sourcePath` (or file `path`) relative to its
+  packages root and lists the root(s) once in `data.sourceRoots`. With more than one root, each
+  hit says which in `sourceRoot`. Every hit used to repeat the same 60 to 80 character root: on a
+  real index a 50-hit `search query` shrinks from 12.9 KB to 8.3 KB, and a `search class` that
+  spans the packages folder and a custom metadata folder from 16.2 KB to 12.6 KB.
+- MCP `search`, `find_references` and `extension_info` take `relativePaths`, and
+  `D365FO_RELATIVE_PATHS=1` makes it the default for those tools and commands, so an MCP host
+  turns it on once in its config. `relativePaths: false` asks for absolute paths in one call.
+- Off by default, so no existing consumer sees a change. `get` answers stay absolute. A path
+  that does not have the `<root>\<Package>\<Model>\<AxFolder>\…` shape is left absolute.
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,
