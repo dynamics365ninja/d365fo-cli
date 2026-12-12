@@ -1630,7 +1630,11 @@ public sealed partial class ToolHandlers
             D365FO.Core.Scaffolding.TableStorage.RegularTable, null, edtBaseTypeResolver: edtResolver.Resolve,
             edtEnumTypeResolver: edtResolver.EnumType);
         if (edtResolver.Warning() is { } typeWarning) warnings.Add(typeWarning);
-        var extra = new { fieldCount = fieldSpecs.Count > 0 ? fieldSpecs.Count : (int?)null, pattern = pat == D365FO.Core.Scaffolding.TablePattern.None ? null : pat.ToString() };
+        // find() and exist(), as `generate table` writes them.
+        var (findMethods, findWarning) = D365FO.Core.Scaffolding.TableAugmentScaffolder.AddFindMethods(
+            doc, name, pat, D365FO.Core.Scaffolding.TableStorage.RegularTable);
+        if (findWarning is not null) warnings.Add(findWarning);
+        var extra = new { fieldCount = fieldSpecs.Count > 0 ? fieldSpecs.Count : (int?)null, pattern = pat == D365FO.Core.Scaffolding.TablePattern.None ? null : pat.ToString(), findMethods };
         return WriteScaffold(doc, name, "AxTable", "AxTable", installTo, outPath, overwrite, extra,
             groundingToken, warnings: warnings);
     }

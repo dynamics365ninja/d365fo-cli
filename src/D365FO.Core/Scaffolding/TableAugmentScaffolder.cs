@@ -171,6 +171,76 @@ public static class TableAugmentScaffolder
     }
 
     /// <summary>
+    /// Add <c>find()</c> and <c>exist()</c>, keyed on the document's alternate key, to a table that
+    /// <c>generate table</c> has just scaffolded. A temporary table (read through its buffer, not
+    /// found by key) and a parameter table (which has its own <c>find()</c>) get none.
+    /// </summary>
+    /// <returns>The methods added, and a warning when the table has no key to find by.</returns>
+    /// <remarks>
+    /// Every other table of a model has them, and the separate <c>generate find-methods</c> step
+    /// was skipped more often than not.
+    /// </remarks>
+    public static (IReadOnlyList<string> Methods, string? Warning) AddFindMethods(
+        XDocument tableDoc, string tableName, TablePattern pattern, TableStorage storage)
+    {
+        if (storage != TableStorage.RegularTable || pattern == TablePattern.Parameter) return ([], null);
+        var keys = KeyFieldsOf(tableDoc);
+        if (keys.Count == 0)
+            return ([], "FIND_METHODS_SKIPPED: the table has no unique key, so find() and exist() were not written. " +
+                        $"Add one, then run `d365fo generate find-methods {tableName} --apply-to <table xml>`.");
+        return (MergeMethods(tableDoc, tableName, BuildFindMethods(tableName, keys, includeExists: true, includeFindRecId: false)), null);
+    }
+
+    /// <summary>
+    /// The key of a table document that has just been scaffolded: the fields of its alternate-key
+    /// index (else its first unique index), typed by each field's EDT, else its enum, else its base
+    /// type. Empty when the document has no such index.
+    /// </summary>
+    /// <remarks>
+    /// <c>generate table</c> writes <c>find()</c> and <c>exist()</c> from this before the table is in
+    /// the index, so <see cref="ResolveKeyFields"/>, which reads the index, cannot be used.
+    /// </remarks>
+    public static IReadOnlyList<FindKeyField> KeyFieldsOf(XDocument tableDoc)
+    {
+        var root = tableDoc.Root;
+        if (root is null) return [];
+        static string? Child(XElement e, string name) => e.Elements().FirstOrDefault(x => x.Name.LocalName == name)?.Value;
+        IEnumerable<XElement> Items(string collection) =>
+            root.Elements().FirstOrDefault(e => e.Name.LocalName == collection)?.Elements() ?? [];
+
+        var indexes = Items("Indexes").ToList();
+        var key = indexes.FirstOrDefault(i => Child(i, "AlternateKey") == "Yes")
+                  ?? indexes.FirstOrDefault(i => Child(i, "AllowDuplicates") == "No");
+        if (key is null) return [];
+
+        var fields = Items("Fields").ToList();
+        XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
+        var result = new List<FindKeyField>();
+        foreach (var name in (key.Elements().FirstOrDefault(e => e.Name.LocalName == "Fields")?.Elements() ?? [])
+                     .Select(f => Child(f, "DataField")).OfType<string>())
+        {
+            var field = fields.FirstOrDefault(f => string.Equals(Child(f, "Name"), name, StringComparison.OrdinalIgnoreCase));
+            var type = field is null ? null : Child(field, "ExtendedDataType") ?? Child(field, "EnumType");
+            if (string.IsNullOrWhiteSpace(type))
+            {
+                var axType = (string?)field?.Attribute(xsi + "type") ?? "";
+                type = axType.Replace("AxTableField", "") switch
+                {
+                    "Int" or "Enum" => "int",
+                    "Int64" => "int64",
+                    "Real" => "real",
+                    "Date" => "date",
+                    "UtcDateTime" => "utcdatetime",
+                    "Guid" => "guid",
+                    _ => "str",
+                };
+            }
+            result.Add(new FindKeyField(name, type));
+        }
+        return result;
+    }
+
+    /// <summary>
     /// The local buffer variable for <paramref name="table"/>: camelCase with a leading acronym
     /// lowered as a whole (<c>CustTable</c> → <c>custTable</c>, <c>XYZPilotTable</c> →
     /// <c>xyzPilotTable</c>), rather than only its first letter (<c>xYZPilotTable</c>).
