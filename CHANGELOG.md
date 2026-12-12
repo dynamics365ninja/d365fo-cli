@@ -18,6 +18,21 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — SEL013, SEL014, SEL015: select shapes xppc rejects
+
+- `validate xpp` reports three select shapes that read naturally and do not compile (compile
+  probes, xppc 7.0.8358.21, platform 10.0.2919.42, December 2026):
+  - **SEL013** (error): `delete_from` whose join onto the deleted table is not `exists join` /
+    `notexists join` (xppc: *"Only exists or notexists joins are allowed"*). A plain join after an
+    exists join belongs to that subquery and compiles, so it is not reported.
+  - **SEL014** (error): a string or number literal standing alone in the field list of the select
+    that feeds `insert_recordset`. Assign it to a local first.
+  - **SEL015** (error): a `join` inside a select expression, `(select … T).Field`.
+- The probes also rejected a select expression on a buffer variable (SEL010 already reports it)
+  and one whose `where` names a field without its table. The second is not checked: a bare name
+  can as well be an inherited member, and every such name in shipped code was one.
+- The database-queries skill names the rules.
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,

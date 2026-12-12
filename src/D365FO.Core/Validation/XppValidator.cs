@@ -21,7 +21,8 @@ public interface IPropertyStatsProvider
 
 /// <summary>
 /// Offline X++ / XML Best Practice validator. Port of the upstream MCP server's
-/// <c>validate_code(mode="syntax")</c> static rule set (40 rules as of upstream 1.15.0):
+/// <c>validate_code(mode="syntax")</c> static rule set (40 rules as of upstream 1.15.0, plus the
+/// later SEL013, SEL014 and SEL015):
 /// checks generated code against the D365FO rule canon without requiring xppbp.exe or a
 /// Windows VM. Keyword scans run against a comment/string-masked copy of the source
 /// (<see cref="XppLexer"/>) so a keyword inside a literal cannot fire a rule, and the
@@ -39,6 +40,9 @@ public interface IPropertyStatsProvider
 ///   SEL008  order by / group by after the where of the same segment
 ///   SEL009  the in operator with an inline container literal
 ///   SEL010  a select expression on an aliased buffer; validTimeState given an expression
+///   SEL013  delete_from joined other than by exists / notexists join (<see cref="SelectCompileRules"/>)
+///   SEL014  a literal in the field list of the select that feeds insert_recordset
+///   SEL015  a join inside a select expression, (select … T).Field
 ///   COC001  Default param value copied into CoC wrapper signature
 ///   COC002  [ExtensionOf] class neither final nor static
 ///   COC003  [ExtensionOf] class name not ending _Extension
@@ -237,6 +241,7 @@ public static class XppValidator
         CheckExtensionMethodClassShape(code, masked, violations);
         CheckReservedIdentifiers(code, masked, violations);
         LocalScopeRules.Check(code, masked, violations);
+        SelectCompileRules.Check(code, masked, violations);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
