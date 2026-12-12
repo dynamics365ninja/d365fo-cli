@@ -22,7 +22,8 @@ public interface IPropertyStatsProvider
 /// <summary>
 /// Offline X++ / XML Best Practice validator. Port of the upstream MCP server's
 /// <c>validate_code(mode="syntax")</c> static rule set (40 rules as of upstream 1.15.0, plus the
-/// later INT001, DOC001, SET001, OP001 and SEL011):
+/// later INT001, DOC001, SET001, OP001 and SEL011, and the runtime-only SEL012, SEL016, SEL017,
+/// EXC001, EXC002, TYP002, COL001 and EVT003):
 /// checks generated code against the D365FO rule canon without requiring xppbp.exe or a
 /// Windows VM. Keyword scans run against a comment/string-masked copy of the source
 /// (<see cref="XppLexer"/>) so a keyword inside a literal cannot fire a rule, and the
@@ -41,10 +42,18 @@ public interface IPropertyStatsProvider
 ///   SEL009  the in operator with an inline container literal
 ///   SEL010  a select expression on an aliased buffer; validTimeState given an expression
 ///   SEL011  buf.update() / buf.delete() on a buffer selected without forupdate (runtime error)
+///   SEL012  next on a buffer fetched with select firstOnly (the loop runs once)
+///   SEL016  while select whose where tests no field of a selected buffer (evaluated once)
+///   SEL017  forUpdate select and update()/delete() in different tts blocks (ttsLevel check)
 ///   SET001  update_recordset / delete_from with no where (touches every row)
 ///   OP001   a || b &amp;&amp; c unparenthesised — equal precedence in X++, unlike C#
 ///   INT001  An interface method ending in ';' instead of an empty body (xppc: '{' expected)
 ///   DOC001  A bare &amp; or &lt; in a /// doc comment (BPXmlDocMalformed)
+///   EXC001  throw Exception::Error/Info/Warning with nothing written to the Infolog
+///   EXC002  An empty catch block
+///   TYP002  conPeek(c, 0) — containers are 1-based
+///   COL001  A Map constructed with one type
+///   EVT003  A delegate that is not void or has a body
 ///   COC001  Default param value copied into CoC wrapper signature
 ///   COC002  [ExtensionOf] class neither final nor static
 ///   COC003  [ExtensionOf] class name not ending _Extension
@@ -248,6 +257,14 @@ public static class XppValidator
         CheckSetBasedWithoutWhere(code, masked, violations);
         CheckMixedBooleanOperators(code, masked, violations);
         CheckUpdateWithoutForUpdate(code, masked, violations);
+        CheckNextAfterFirstOnly(code, masked, violations);
+        CheckWhileSelectWithoutFieldCondition(code, masked, violations);
+        CheckUpdateInOtherTtsBlock(code, masked, violations);
+        CheckThrowWithoutMessage(code, masked, violations);
+        CheckEmptyCatch(code, masked, violations);
+        CheckConPeekZero(code, masked, violations);
+        CheckMapConstructor(code, masked, violations);
+        CheckDelegateShape(code, masked, violations);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
@@ -2074,6 +2091,444 @@ public static class XppValidator
                 $"{buf} is selected without forupdate, so {buf}.{call}() throws at runtime (\"the record was not " +
                 $"selected for update\"). Add forupdate to the select that fetches it (select forupdate {buf} where …), " +
                 $"or call {buf}.selectForUpdate(true) before the select."));
+        }
+    }
+
+    // ── Runtime-only defects (upstream MCP, Dec 2026): compile cleanly, wrong at run time ──
+    //
+    // Every rule in this block was confirmed twice upstream: xppc 7.0.8358.21 accepts the shape,
+    // and a run on a 10.0.2919.42 runtime shows the wrong behaviour. Each finding ends with the
+    // Learn page that documents the rule.
+
+    private const string LearnXppDevRef = "https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/";
+
+    private static readonly Regex ClassOrInterfaceHeader = new(@"\b(?:class|interface)\s+[A-Za-z_]\w*", RegexOptions.IgnoreCase);
+    private static readonly Regex CommentMarkers = new(@"//|/\*|\*/");
+    private static readonly Regex CatchHeader = new(@"\bcatch\b\s*(?:\([^()]*\))?\s*$", RegexOptions.IgnoreCase);
+    private static readonly Regex TryHeader = new(@"\btry\s*$", RegexOptions.IgnoreCase);
+    private static readonly Regex Whitespace = new(@"\s+");
+
+    /// <summary>One method body of masked source, with its offset in the masked text.</summary>
+    private readonly record struct MethodBlock(string Text, int Offset);
+
+    /// <summary>
+    /// The method bodies of masked source. A body is a top-level brace block. When the block
+    /// belongs to a class (or an interface), as it does when a whole class is pasted, its members
+    /// are the bodies instead, so a select in one method never counts for another. Source with no
+    /// braces at all (a statement list) is one body.
+    /// </summary>
+    private static List<MethodBlock> MethodBlocks(string masked, int offset = 0)
+    {
+        var blocks = new List<MethodBlock>();
+        int depth = 0, start = -1, headerStart = 0;
+        for (int i = 0; i < masked.Length; i++)
+        {
+            var ch = masked[i];
+            if (ch == '{')
+            {
+                if (depth == 0) start = i;
+                depth++;
+            }
+            else if (ch == '}' && depth > 0)
+            {
+                depth--;
+                if (depth > 0) continue;
+                var header = masked[headerStart..start];
+                var inner = masked[(start + 1)..i];
+                if (ClassOrInterfaceHeader.IsMatch(header) && inner.Contains('{'))
+                    blocks.AddRange(MethodBlocks(inner, offset + start + 1));
+                else
+                    blocks.Add(new MethodBlock(masked[start..(i + 1)], offset + start));
+                headerStart = i + 1;
+            }
+        }
+        if (depth > 0 && start >= 0) blocks.Add(new MethodBlock(masked[start..], offset + start));
+        if (blocks.Count == 0) blocks.Add(new MethodBlock(masked, offset));
+        return blocks;
+    }
+
+    /// <summary>Offset of the bracket that closes the one opened at <paramref name="open"/>, or -1.</summary>
+    private static int ClosingBracket(string masked, int open)
+    {
+        var openCh = masked[open];
+        var closeCh = openCh == '(' ? ')' : openCh == '{' ? '}' : ']';
+        int depth = 0;
+        for (int i = open; i < masked.Length; i++)
+        {
+            if (masked[i] == openCh) depth++;
+            else if (masked[i] == closeCh && --depth == 0) return i;
+        }
+        return -1;
+    }
+
+    /// <summary>Top-level arguments of the call whose <c>(</c> is at <paramref name="open"/>, or null when it never closes.</summary>
+    private static List<string>? CallArguments(string masked, int open)
+    {
+        var close = ClosingBracket(masked, open);
+        if (close < 0) return null;
+        var args = new List<string>();
+        int depth = 0, from = open + 1;
+        for (int i = open + 1; i < close; i++)
+        {
+            var ch = masked[i];
+            if (ch is '(' or '[') depth++;
+            else if (ch is ')' or ']') depth--;
+            else if (ch == ',' && depth == 0) { args.Add(masked[from..i].Trim()); from = i + 1; }
+        }
+        var last = masked[from..close].Trim();
+        if (last.Length > 0 || args.Count > 0) args.Add(last);
+        return args;
+    }
+
+    /// <summary>Is <paramref name="index"/> inside a block whose header matches <paramref name="header"/> (a catch, a try)?</summary>
+    private static bool InsideBlock(string masked, int index, Regex header)
+    {
+        int depth = 0;
+        for (int i = index - 1; i >= 0; i--)
+        {
+            var ch = masked[i];
+            if (ch == '}') depth++;
+            else if (ch == '{')
+            {
+                if (depth > 0) { depth--; continue; }
+                // The masker keeps comment delimiters: drop them so a trailing comment does not hide the header.
+                var from = Math.Max(0, i - 200);
+                if (header.IsMatch(CommentMarkers.Replace(masked[from..i], " "))) return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The condition of the if that directly guards the statement at <paramref name="index"/>
+    /// (<c>if (c) stmt;</c>, or <c>if (c) { stmt; }</c> with stmt first in the block), or null.
+    /// </summary>
+    private static string? GuardingIfCondition(string masked, int index)
+    {
+        var before = CommentMarkers.Replace(masked[..index], m => new string(' ', m.Length));
+        var end = before.Length;
+        while (end > 0 && (char.IsWhiteSpace(before[end - 1]) || before[end - 1] == '{')) end--;
+        if (end == 0 || before[end - 1] != ')') return null;
+        int depth = 0;
+        for (int i = end - 1; i >= 0; i--)
+        {
+            if (before[i] == ')') depth++;
+            else if (before[i] == '(' && --depth == 0)
+            {
+                var head = before[..i].TrimEnd();
+                var isIf = head.EndsWith("if", StringComparison.OrdinalIgnoreCase)
+                    && (head.Length == 2 || !IsWordChar(head[^3]));
+                return isIf ? before[(i + 1)..(end - 1)] : null;
+            }
+        }
+        return null;
+    }
+
+    private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
+
+    private static readonly Regex NextStatement = new(@"\bnext\s+([A-Za-z_]\w*)\s*;", RegexOptions.IgnoreCase);
+    private static readonly Regex SelectStatement = new(@"\bselect\b[^;{]*", RegexOptions.IgnoreCase);
+    private static readonly Regex FirstOnlyHint = new(@"\bfirstonly\b", RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// SEL012 — <c>next buf</c> where every select that fetched <c>buf</c> before it was
+    /// <c>firstOnly</c>. firstOnly asks for one row and closes the cursor, so <c>next</c> has nothing
+    /// to read: the loop runs once. firstOnly10/100/1000 keep a cursor and are fine.
+    /// </summary>
+    /// <remarks>
+    /// A warning, not an error: Microsoft ships this shape twice (MCRPaymSchedCalc_Line_IB,
+    /// RetailTerminalTable.updateSupportOffline). Only a buffer declared in the same method is
+    /// considered (a parameter or member may carry the caller's cursor), and one select without
+    /// firstOnly anywhere before the next keeps it quiet: branches and loops make the textual
+    /// order a poor guide to which select ran last.
+    /// </remarks>
+    private static void CheckNextAfterFirstOnly(string code, string masked, List<XppViolation> v)
+    {
+        if (!Regex.IsMatch(masked, @"\bnext\s+[A-Za-z_]", RegexOptions.IgnoreCase)) return;
+        foreach (var block in MethodBlocks(masked))
+        {
+            foreach (Match m in NextStatement.Matches(block.Text))
+            {
+                var buf = m.Groups[1].Value;
+                var declared = Regex.Matches(block.Text, $@"\b([A-Za-z_]\w*)\s+{Regex.Escape(buf)}\s*(?:[;,]|=(?!=))", RegexOptions.IgnoreCase)
+                    .Any(d => !NotADeclaringType.Contains(d.Groups[1].Value));
+                if (!declared) continue;
+                var selects = SelectStatement.Matches(block.Text[..m.Index])
+                    .Select(s => s.Value)
+                    .Where(s => SelectBoundBuffers(s).Any(x => x.Equals(buf, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+                if (selects.Count == 0 || !selects.All(s => FirstOnlyHint.IsMatch(s))) continue;
+                v.Add(new XppViolation("SEL012", "warning", LineNumber(code, block.Offset + m.Index), $"next {buf}",
+                    $"{buf} was fetched with select firstOnly, which returns one row and closes the cursor, so " +
+                    $"\"next {buf}\" never reads a second row. Remove firstOnly (or use firstOnly10/100/1000), or use " +
+                    $"while select to walk the rows. See {LearnXppDevRef}xpp-data/xpp-select-statement."));
+            }
+        }
+    }
+
+    private static readonly Regex WhileSelectHeader = new(@"\bwhile\s+select\b[^;{]*\{", RegexOptions.IgnoreCase);
+
+    // A where runs to the next clause keyword; `.Group` or `.Index` is a field, not a clause.
+    private static readonly Regex WhereClause = new(
+        @"\bwhere\b([\s\S]*?)(?=(?<!\.\s*)\b(?:join|order\s+by|group\s+by|index)\b|\{|$)", RegexOptions.IgnoreCase);
+
+    private static readonly Regex BufferMemberRef = new(@"\b([A-Za-z_]\w*)\s*\.\s*[A-Za-z_(]");
+    private static readonly Regex BareIdentifier = new(@"(?<![.:\w]\s*)\b([A-Za-z_]\w*)\b(?!\s*(?:[.(]|::))");
+
+    /// <summary>
+    /// SEL016 — a <c>while select</c> whose where clause tests no field of any buffer it selects.
+    /// The where becomes part of the SQL statement, so a condition on local variables alone is
+    /// evaluated once, before the first row: changing the variable inside the loop does not stop
+    /// it (<c>while select t where !found { found = true; }</c> still walks every row).
+    /// </summary>
+    /// <remarks>
+    /// A field compared to a local is ordinary and not flagged, nor is <c>buf.(fieldId)</c>, an
+    /// unqualified field name (X++ accepts one in a where), a macro or a nested select. A bare
+    /// identifier counts as a local only when the method declares it and it appears once in the
+    /// where: <c>where ContainerName == containerName</c> is a field compared to a local.
+    /// </remarks>
+    private static void CheckWhileSelectWithoutFieldCondition(string code, string masked, List<XppViolation> v)
+    {
+        if (!Regex.IsMatch(masked, @"\bwhile\s+select\b", RegexOptions.IgnoreCase)) return;
+        foreach (var block in MethodBlocks(masked))
+        {
+            foreach (Match m in WhileSelectHeader.Matches(block.Text))
+            {
+                // `crosscompany : [list]` would otherwise read as a buffer named after the list.
+                var header = Regex.Replace(m.Value, @":\s*\[[^\]]*\]", " ");
+                if (Regex.IsMatch(header, @"#|\(\s*select\b", RegexOptions.IgnoreCase)) continue;
+                var buffers = SelectBoundBuffers(header);
+                if (buffers.Count == 0) continue;
+                var wheres = WhereClause.Matches(header).Select(w => w.Groups[1].Value).ToList();
+                if (wheres.Count == 0) continue;
+                var condition = string.Join(" ", wheres);
+                if (BufferMemberRef.Matches(condition)
+                    .Any(r => buffers.Any(b => b.Equals(r.Groups[1].Value, StringComparison.OrdinalIgnoreCase)))) continue;
+                var bare = BareIdentifier.Matches(condition)
+                    .Select(b => b.Groups[1].Value)
+                    .Where(b => !Regex.IsMatch(b, "^(?:true|false|null|like|this|element)$", RegexOptions.IgnoreCase))
+                    .ToList();
+                var allLocals = bare.All(name =>
+                {
+                    var times = bare.Count(o => o.Equals(name, StringComparison.OrdinalIgnoreCase));
+                    var declared = Regex.Matches(block.Text, $@"\b([A-Za-z_]\w*)\s+{Regex.Escape(name)}\s*(?:[;,)]|=(?!=))", RegexOptions.IgnoreCase)
+                        .Any(d => !NotADeclaringType.Contains(d.Groups[1].Value)
+                                  && !Regex.IsMatch(d.Groups[1].Value, "^(?:where|in|like)$", RegexOptions.IgnoreCase));
+                    return times == 1 && declared;
+                });
+                if (!allLocals) continue;
+                var excerpt = Whitespace.Replace(m.Value, " ").Trim();
+                v.Add(new XppViolation("SEL016", "warning", LineNumber(code, block.Offset + m.Index),
+                    excerpt.Length > 120 ? excerpt[..120] : excerpt,
+                    "This where clause tests no field of the selected buffer, so it is sent to the database once, " +
+                    "before the first row. Changing those variables inside the loop does not end it. Test a field " +
+                    "(where buf.Field == value), or move the condition into the loop and leave it with break. " +
+                    $"See {LearnXppDevRef}xpp-data/xpp-while-select."));
+            }
+        }
+    }
+
+    private static readonly Regex TtsEvent = new(
+        @"\b(ttsbegin|ttscommit|ttsabort)\b|\bselect\b[^;{]*|\b([A-Za-z_]\w*)\s*\.\s*(update|delete|reread|selectForUpdate)\s*\(|\b([A-Za-z_]\w*)\s*=(?!=)",
+        RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// SEL017 — a buffer selected forUpdate in one ttsBegin/ttsCommit block and updated or
+    /// deleted in another block of the same method. The ttsLevel check rejects it at run time: a
+    /// record may only be updated in the transaction that selected it for update (Learn shows
+    /// this exact shape).
+    /// </summary>
+    /// <remarks>
+    /// Only selects made inside a transaction count. A reselect, a <c>reread()</c>, a
+    /// <c>selectForUpdate()</c> or an assignment of the buffer in between clears it.
+    /// </remarks>
+    private static void CheckUpdateInOtherTtsBlock(string code, string masked, List<XppViolation> v)
+    {
+        if (!Regex.IsMatch(masked, @"\bttsbegin\b", RegexOptions.IgnoreCase) || !LockHint.IsMatch(masked)) return;
+        foreach (var block in MethodBlocks(masked))
+        {
+            int depth = 0, blockId = 0;
+            var selected = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (Match e in TtsEvent.Matches(block.Text))
+            {
+                if (e.Groups[1].Success)
+                {
+                    var tts = e.Groups[1].Value.ToLowerInvariant();
+                    if (tts == "ttsbegin")
+                    {
+                        if (depth == 0) blockId++;
+                        depth++;
+                    }
+                    else if (tts == "ttscommit") depth = Math.Max(0, depth - 1);
+                    else depth = 0;
+                }
+                else if (e.Groups[2].Success)
+                {
+                    var buf = e.Groups[2].Value;
+                    var op = e.Groups[3].Value;
+                    if ((op.Equals("update", StringComparison.OrdinalIgnoreCase) || op.Equals("delete", StringComparison.OrdinalIgnoreCase))
+                        && selected.TryGetValue(buf, out var at) && depth > 0 && at != blockId)
+                    {
+                        v.Add(new XppViolation("SEL017", "warning", LineNumber(code, block.Offset + e.Index), $"{buf}.{op}()",
+                            $"{buf} was selected forUpdate in an earlier ttsBegin/ttsCommit block, and {buf}.{op}() runs " +
+                            "in a later one. The ttsLevel check rejects that at run time: a record can be updated only in the " +
+                            "transaction that selected it for update. Select it again (forUpdate) inside this transaction, or " +
+                            $"do the select and the {op} in one block. See {LearnXppDevRef}xpp-data/xpp-transaction."));
+                    }
+                    selected.Remove(buf);
+                }
+                else if (e.Groups[4].Success)
+                {
+                    selected.Remove(e.Groups[4].Value);
+                }
+                else
+                {
+                    // A select statement: lock hints register the buffers it binds, any other select clears them.
+                    var locked = LockHint.IsMatch(e.Value);
+                    foreach (var b in SelectBoundBuffers(e.Value))
+                    {
+                        if (locked && depth > 0) selected[b] = blockId;
+                        else selected.Remove(b);
+                    }
+                }
+            }
+        }
+    }
+
+    private static readonly Regex ThrowBareException = new(@"\bthrow\s+Exception\s*::\s*(Error|Info|Warning)\s*;", RegexOptions.IgnoreCase);
+
+    /// <summary>A call that writes to the Infolog, or one that may have written there before returning false.</summary>
+    private static readonly Regex InfologWrite = new(
+        @"\b(?:error|warning|info|checkFailed|setPrefix)\s*\(|\binfolog\b|\b(?:Box|Message)\s*::|" +
+        @"\.\s*(?:validate|check|ensure|verify|confirm)\w*\s*\(|\b(?:validate|check|ensure|verify|confirm)\w*\s*\(",
+        RegexOptions.IgnoreCase);
+
+    private static readonly Regex CallInCondition = new(@"[A-Za-z_]\w*\s*\(");
+
+    /// <summary>
+    /// EXC001 — <c>throw Exception::Error;</c> (or <c>::Info</c> / <c>::Warning</c>) with nothing
+    /// written to the Infolog. The operation aborts and the user is given no reason.
+    /// <c>throw error("@Label")</c> writes the message and throws in one step.
+    /// </summary>
+    /// <remarks>
+    /// Quiet when the throw rethrows from a catch or jumps to a catch of the same method (it sits
+    /// in a try block), when the method has already written to the Infolog or called a
+    /// validate/check method that may have, and when the if that guards it calls a method.
+    /// </remarks>
+    private static void CheckThrowWithoutMessage(string code, string masked, List<XppViolation> v)
+    {
+        if (!Regex.IsMatch(masked, @"\bthrow\s+Exception\s*::", RegexOptions.IgnoreCase)) return;
+        foreach (var block in MethodBlocks(masked))
+        {
+            foreach (Match m in ThrowBareException.Matches(block.Text))
+            {
+                var at = block.Offset + m.Index;
+                if (InsideBlock(masked, at, CatchHeader) || InsideBlock(masked, at, TryHeader)) continue;
+                if (InfologWrite.IsMatch(block.Text[..m.Index])) continue;
+                // `if (!this.canDo()) throw Exception::Error;` — the method called may have logged.
+                var condition = GuardingIfCondition(masked, at);
+                if (condition is not null && CallInCondition.IsMatch(condition)) continue;
+                v.Add(new XppViolation("EXC001", "warning", LineNumber(code, at), Whitespace.Replace(m.Value, " "),
+                    $"throw Exception::{m.Groups[1].Value} writes nothing to the Infolog, so the user sees the operation fail with no " +
+                    "reason. Write the message and throw in one step: throw error(\"@Model:LabelId\"). " +
+                    $"See {LearnXppDevRef}xpp-exceptions."));
+            }
+        }
+    }
+
+    private static readonly Regex EmptyCatch = new(@"\bcatch\b\s*(?:\([^()]*\))?\s*\{(\s*)\}", RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// EXC002 — an empty catch block. It swallows the exception, and the caller carries on as if
+    /// the work was done. A catch that holds only a comment is taken as a documented decision.
+    /// </summary>
+    private static void CheckEmptyCatch(string code, string masked, List<XppViolation> v)
+    {
+        foreach (Match m in EmptyCatch.Matches(masked))
+        {
+            var bodyStart = m.Index + m.Length - m.Groups[1].Length - 1;
+            if (Regex.IsMatch(code.Substring(bodyStart, m.Groups[1].Length + 1), @"//|/\*")) continue;
+            v.Add(new XppViolation("EXC002", "warning", LineNumber(code, m.Index), Whitespace.Replace(m.Value, " ").Trim(),
+                "This catch swallows the exception: the caller carries on as if the work succeeded. Handle it " +
+                "(log with error(...) and recover, or rethrow), or, when ignoring it is right, say why in a comment " +
+                $"inside the block. See {LearnXppDevRef}xpp-exceptions."));
+        }
+    }
+
+    /// <summary>
+    /// TYP002 — <c>conPeek(c, 0)</c>. Containers are 1-based: position 0 returns an empty value
+    /// silently, so the code reads nothing and goes on.
+    /// </summary>
+    private static void CheckConPeekZero(string code, string masked, List<XppViolation> v)
+    {
+        foreach (Match m in Regex.Matches(masked, @"\bconPeek\s*\(", RegexOptions.IgnoreCase))
+        {
+            var open = m.Index + m.Length - 1;
+            var args = CallArguments(masked, open);
+            if (args is null || args.Count != 2 || args[1] != "0") continue;
+            v.Add(new XppViolation("TYP002", "warning", LineNumber(code, m.Index),
+                Whitespace.Replace(code[m.Index..(ClosingBracket(masked, open) + 1)], " "),
+                "Containers are 1-based: conPeek(c, 0) returns an empty value without an error. Use conPeek(c, 1) for " +
+                $"the first element. See {LearnXppDevRef}xpp-data-composite#container."));
+        }
+    }
+
+    /// <summary>
+    /// COL001 — a Map constructed with one type. A Map needs the key type and the value type;
+    /// given one, it compiles and fails when the map is used.
+    /// </summary>
+    /// <remarks>
+    /// Types::AnyType as an element type is not reported: Microsoft ships it 569 times, in List,
+    /// Set, Array and Map values, so it is not a defect in general.
+    /// </remarks>
+    private static void CheckMapConstructor(string code, string masked, List<XppViolation> v)
+    {
+        foreach (Match m in Regex.Matches(masked, @"\bnew\s+Map\s*\(", RegexOptions.IgnoreCase))
+        {
+            var open = m.Index + m.Length - 1;
+            var args = CallArguments(masked, open);
+            if (args is null || args.Count != 1 || !Regex.IsMatch(args[0], @"^Types\s*::", RegexOptions.IgnoreCase)) continue;
+            v.Add(new XppViolation("COL001", "error", LineNumber(code, m.Index),
+                Whitespace.Replace(code[m.Index..(ClosingBracket(masked, open) + 1)], " "),
+                "A Map needs two types, the key type and the value type: new Map(Types::String, Types::Integer). " +
+                $"See {LearnXppDevRef}xpp-data-collection."));
+        }
+    }
+
+    private static readonly Regex DelegateHeader = new(@"\bdelegate\s+([A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*\(", RegexOptions.IgnoreCase);
+    private static readonly Regex OpeningBraceAhead = new(@"\G\s*\{");
+
+    /// <summary>
+    /// EVT003 — a delegate that is not void, or whose body is not empty. A delegate only defines
+    /// the contract its subscribers share: it never returns a value (results come back through an
+    /// EventHandlerResult parameter), and its body never runs.
+    /// </summary>
+    private static void CheckDelegateShape(string code, string masked, List<XppViolation> v)
+    {
+        foreach (Match m in DelegateHeader.Matches(masked))
+        {
+            var close = ClosingBracket(masked, m.Index + m.Length - 1);
+            if (close < 0) continue;
+            var brace = OpeningBraceAhead.Match(masked, close + 1);
+            var bodyText = "";
+            if (brace.Success)
+            {
+                var bodyOpen = brace.Index + brace.Length - 1;
+                var bodyClose = ClosingBracket(masked, bodyOpen);
+                // The masker keeps comment delimiters, so drop them: a comment is not code.
+                if (bodyClose > 0) bodyText = CommentMarkers.Replace(masked[(bodyOpen + 1)..bodyClose], "").Trim();
+            }
+            var type = m.Groups[1].Value;
+            var name = m.Groups[2].Value;
+            var notVoid = !type.Equals("void", StringComparison.OrdinalIgnoreCase);
+            if (!notVoid && bodyText.Length == 0) continue;
+            v.Add(new XppViolation("EVT003", "error", LineNumber(code, m.Index), $"delegate {type} {name}(…)",
+                (notVoid
+                    ? $"A delegate never returns a value: declare it \"delegate void {name}(…)\" and pass an EventHandlerResult " +
+                      "parameter for subscribers to fill. "
+                    : "") +
+                (bodyText.Length > 0 ? "A delegate body never runs: leave it empty and put the logic in a subscriber. " : "") +
+                $"See {LearnXppDevRef}xpp-data-composite#delegates-as-data-types."));
         }
     }
 

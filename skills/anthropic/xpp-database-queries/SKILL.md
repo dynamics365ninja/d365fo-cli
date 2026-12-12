@@ -59,8 +59,9 @@ select sum(CostAmountAdjustment) from inventSettlement
 ## Other Learn-confirmed rules
 
 - **Field list before table** when you don't need the full row — `select FieldA, FieldB from myTable where …`. Never `select * from`.
-- **`firstOnly`** when at most one row is expected. Cannot be combined with `next`.
-- **`forUpdate`** required before any `.update()` / `.delete()`; pair with `ttsbegin` / `ttscommit`. Without it the call compiles and throws at run time ("the record was not selected for update"); `d365fo validate xpp` warns **SEL011** when a buffer is selected in the same method without `forUpdate`, `pessimisticLock` or `optimisticLock` and then updated or deleted.
+- **`firstOnly`** when at most one row is expected. Cannot be combined with `next`: firstOnly closes the cursor, so `next` reads nothing and the loop runs once (`d365fo validate xpp` warns **SEL012**; `firstOnly10/100/1000` keep a cursor).
+- **`forUpdate`** required before any `.update()` / `.delete()`; pair with `ttsbegin` / `ttscommit`. Without it the call compiles and throws at run time ("the record was not selected for update"); `d365fo validate xpp` warns **SEL011** when a buffer is selected in the same method without `forUpdate`, `pessimisticLock` or `optimisticLock` and then updated or deleted. Select and update in the **same** `ttsbegin` / `ttscommit` block: a buffer selected forUpdate in one block and updated in a later one fails the ttsLevel check at run time (**SEL017**).
+- **A `while select` where clause is evaluated once**, when the statement is sent to the database. A condition on local variables alone (`while select t where !found`) does not stop the loop when the variable changes inside it; test a field, or leave with `break` (**SEL016**).
 - **`exists join` / `notExists join`** instead of nested `while select` for filter-only joins.
 - **Outer join** — only LEFT outer; no RIGHT outer, no `left` keyword. Default values fill non-matching rows; distinguish "no match" vs "real zero" by checking the joined buffer's `RecId`.
 - **Join criteria use `where`, not `on`.** X++ has no `on` keyword.

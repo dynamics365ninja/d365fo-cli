@@ -40,6 +40,34 @@ was ported from.
 - The X++ skills name the rules where the trap is described (statement rules, database queries,
   best-practice rules, class and method rules).
 
+### Added — SEL012, SEL016, SEL017, EXC001, EXC002, TYP002, COL001, EVT003 (runtime-only defects)
+
+- `validate xpp` gains the eight rules the upstream MCP server added for X++ that compiles cleanly
+  and is wrong at run time, with the same ids, severities and detection. Upstream confirmed each
+  shape twice: xppc 7.0.8358.21 accepts it, and a 10.0.2919.42 runtime misbehaves. Every finding
+  ends with the Learn page that documents the rule.
+  - **SEL012** (warning): `next buf` where every select of `buf` before it was `firstOnly`, which
+    closes the cursor, so the loop runs once. Only a buffer declared in the same method counts.
+  - **SEL016** (warning): a `while select` whose `where` tests no field of a buffer it selects. The
+    condition is sent to the database once, so changing the variable inside the loop does not end
+    it. Quiet on `buf.(fieldId)`, an unqualified field name, macros and nested selects.
+  - **SEL017** (warning): a buffer selected `forUpdate` in one `ttsbegin`/`ttscommit` block and
+    updated or deleted in a later one, which the ttsLevel check rejects. A reselect, `reread()`,
+    `selectForUpdate()` or an assignment in between clears it.
+  - **EXC001** (warning): `throw Exception::Error;` (or `::Info`, `::Warning`) with nothing written
+    to the Infolog. Quiet inside a try or catch, after an `error(...)`/`checkFailed(...)` or a
+    validate/check call, and under an `if` whose condition calls a method.
+  - **EXC002** (warning): an empty catch block. A catch that holds only a comment is left alone.
+  - **TYP002** (warning): `conPeek(c, 0)`. Containers are 1-based.
+  - **COL001** (error): a `Map` constructed with one type. `Types::AnyType` as an element type is
+    not reported (shipped code uses it hundreds of times).
+  - **EVT003** (error): a delegate that is not `void`, or whose body holds code.
+- `oracle sweep --warnings` over a full installation (244 756 files, 109 908 X++ blocks): the
+  eight rules add no error-severity finding, and 233 warnings (EXC002 122, EXC001 105, SEL012 2,
+  SEL016 2, TYP002 2, SEL017 0), the same counts the upstream sweep reports.
+- The X++ skills name the rules where the trap is described (database queries, transactions and
+  concurrency, event handlers, runtime types).
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,
