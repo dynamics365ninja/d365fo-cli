@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dynamics365ninja/d365fo-cli/docs/lint-rule-pack.schema.json",
+  "title": "Lint rule pack",
+  "description": "Documented shape of a team rule pack, .d365fo/rules/<name>.json (or a file named by D365FO_LINT_RULES_PATH). Informational only — enforced in code by D365FO.Core.Analysis.LintRulePacks, which refuses a pack that does not fit (BAD_INPUT naming the file) rather than skipping it. Unknown properties are refused too, so a typo does not turn a rule off.",
+  "type": "object",
+  "required": ["rules"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "description": { "type": "string" },
+    "rules": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/rule" }
+    }
+  },
+  "$defs": {
+    "rule": {
+      "type": "object",
+      "required": ["id", "severity", "message", "fix"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*/[a-z0-9][a-z0-9-]*$",
+          "description": "<team-prefix>/<name>, lower case, unique across every pack loaded. The prefix may not be 'd365fo' or a built-in category name. The id is the lint category: `lint --category fleet/table-needs-label`."
+        },
+        "severity": { "enum": ["warning", "error"] },
+        "message": { "type": "string", "minLength": 1, "description": "What the rule finds, as a sentence." },
+        "fix": { "type": "string", "minLength": 1, "description": "How to put it right." },
+        "element": { "$ref": "#/$defs/element" },
+        "source": { "$ref": "#/$defs/source" }
+      },
+      "oneOf": [
+        { "required": ["element"] },
+        { "required": ["source"] }
+      ]
+    },
+    "kind": {
+      "type": "string",
+      "description": "AOT object type: the root element or folder (AxTable, AxClass, AxForm, AxDataEntityView, ...). The rule reads that folder of each model in scope."
+    },
+    "element": {
+      "type": "object",
+      "description": "One finding per object whose element path breaks the condition.",
+      "required": ["kind", "path", "condition"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "$ref": "#/$defs/kind" },
+        "path": {
+          "type": "string",
+          "pattern": "^(\\*|[A-Za-z_][A-Za-z0-9_.]*)(/(\\*|[A-Za-z_][A-Za-z0-9_.]*))*$",
+          "description": "Element names under the root element, separated by '/'. '*' matches any one element: 'Fields/*/ExtendedDataType'. Do not start with the root element itself."
+        },
+        "condition": {
+          "enum": ["required", "forbidden", "equals", "notEquals"],
+          "description": "required: some element at the path has content. forbidden: no element at the path. equals: every element at the path holds value (case ignored), and an element left out counts as not equal, because the AOT leaves defaults out. notEquals: no element at the path holds value."
+        },
+        "value": { "type": "string", "description": "Required with equals and notEquals, refused with the others." }
+      }
+    },
+    "source": {
+      "type": "object",
+      "description": "One finding per method (Object::method) whose source, comments removed, matches pattern and, when given, requires. Each match runs with a 1 second timeout. A method it times out on is named in warnings, not counted as clean.",
+      "required": ["kind", "pattern"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "$ref": "#/$defs/kind" },
+        "pattern": { "type": "string", "minLength": 1, "description": ".NET regular expression. Inline options such as (?i) or (?s) apply." },
+        "requires": { "type": "string", "description": ".NET regular expression that must also match the same method, for example the table or call the rule is about." }
+      }
+    }
+  }
+}

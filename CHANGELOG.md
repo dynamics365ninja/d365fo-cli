@@ -18,6 +18,27 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — team rule packs for `lint`
+
+- `lint` and the MCP `lint` tool load extra rules from `.d365fo/rules/*.json` (the nearest such
+  folder above the current folder and above `D365FO_WORKSPACE_PATH`) and from the files or
+  folders in the new setting `D365FO_LINT_RULES_PATH` (#382). Teams kept their own checks as
+  scripts beside the CLI, so they were missing from lint, SARIF and the MCP tool, and agents never
+  saw them.
+- Two declarative shapes, so a pack runs no code: an `element` path of an AOT kind that is
+  required, forbidden, or equal or not equal to a value, and a `source` regular expression over
+  method source (comments removed) with an optional `requires` expression for the same method.
+  Every match has a 1 second timeout, and a method it times out on is named in `warnings`.
+  The format is in `docs/lint-rule-pack.schema.json`.
+- A rule id is `<team-prefix>/<name>`. A prefix that is `d365fo` or a built-in category, and an id
+  two packs share, are refused. A pack that is not valid JSON, has an unknown property, an unknown
+  kind or a regular expression that does not compile fails the run with `BAD_INPUT` naming the file,
+  rather than being skipped and read as clean.
+- Pack rules run where lint runs (custom models by default, `--model`, `--object`, `--changed`,
+  `--limit`), after the built-in categories. Their sections name the `pack` file, `severity` and
+  `fix`, and SARIF output carries them with `properties.pack`.
+- `lint --list-rules` (MCP `listRules: true`) lists the built-in and pack rules with their origin.
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,
