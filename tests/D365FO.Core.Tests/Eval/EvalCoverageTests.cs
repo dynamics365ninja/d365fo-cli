@@ -110,9 +110,10 @@ public class EvalCoverageTests
     [Fact]
     public void Every_registry_kind_with_a_generate_command_is_listed_under_that_capability()
     {
-        foreach (var type in ObjectTypeRegistry.All.Where(t => t.GenerateCommand is not null))
+        foreach (var type in ObjectTypeRegistry.All)
         {
-            var cap = GenerateSurface.Find(type.GenerateCommand);
+            if (type.GenerateCommand is not { } command) continue;
+            var cap = GenerateSurface.Find(command);
             Assert.True(cap is not null, $"Registry kind '{type.Kind}' names `generate {type.GenerateCommand}`, which GenerateSurface does not list.");
             Assert.Contains(type.RootElement, cap!.Roots);
         }

@@ -1,3 +1,5 @@
+#nullable enable
+
 using System;
 using System.Collections.Generic;
 
@@ -9,9 +11,9 @@ namespace D365FO.Core.ObjectTypes
     /// </summary>
     /// <remarks>
     /// Deliberately a plain class with a positional constructor and no records,
-    /// <c>init</c> accessors or nullable annotations: this file is compiled into
+    /// <c>init</c> accessors: this file is compiled into
     /// <c>D365FO.Bridge</c> too, which targets net48 (no <c>IsExternalInit</c>,
-    /// nullable disabled). Keep it dependency-free.
+    /// nullable disabled elsewhere). Keep it dependency-free.
     /// </remarks>
     public sealed class ObjectTypeInfo
     {
@@ -20,11 +22,11 @@ namespace D365FO.Core.ObjectTypes
             string rootElement,
             string aotSubfolder,
             string metaModelType,
-            string providerCollection,
-            string generateCommand,
-            string mcpObjectType,
+            string? providerCollection,
+            string? generateCommand,
+            string? mcpObjectType,
             string namingKind,
-            string contractNamespace,
+            string? contractNamespace,
             bool requiresXsiNamespace,
             bool abstractRoot,
             bool existsInStandardAot,
@@ -65,13 +67,13 @@ namespace D365FO.Core.ObjectTypes
         /// <c>IMetadataProvider</c> collection name ("Tables"), or null when this build of
         /// the platform exposes no provider channel for the type and it must be written as XML.
         /// </summary>
-        public string ProviderCollection { get; }
+        public string? ProviderCollection { get; }
 
         /// <summary><c>d365fo generate &lt;name&gt;</c> subcommand that emits this type, or null.</summary>
-        public string GenerateCommand { get; }
+        public string? GenerateCommand { get; }
 
         /// <summary>Discriminator accepted by the MCP <c>generate_object</c> tool, or null when not exposed.</summary>
-        public string McpObjectType { get; }
+        public string? McpObjectType { get; }
 
         /// <summary>Kind string understood by <see cref="ObjectNamingRules"/>.</summary>
         public string NamingKind { get; }
@@ -280,17 +282,17 @@ namespace D365FO.Core.ObjectTypes
         private static ObjectTypeInfo New(
             string kind,
             string rootElement,
-            string providerCollection,
-            string generateCommand,
-            string mcpObjectType,
+            string? providerCollection,
+            string? generateCommand,
+            string? mcpObjectType,
             string namingKind,
             bool xsi = false,
             bool abstractRoot = false,
             bool existsInStandardAot = true,
             bool indexed = true,
-            string aotSubfolder = null,
-            string metaModelType = null,
-            string ns = null)
+            string? aotSubfolder = null,
+            string? metaModelType = null,
+            string? ns = null)
             => new ObjectTypeInfo(
                 kind, rootElement,
                 aotSubfolder ?? rootElement,
@@ -306,9 +308,9 @@ namespace D365FO.Core.ObjectTypes
         }
 
         /// <summary>Normalise a caller-supplied kind: lower-case, drop separators ("menu-item" → "menuitem").</summary>
-        public static string NormalizeKind(string value)
+        public static string NormalizeKind(string? value)
         {
-            if (string.IsNullOrEmpty(value)) return string.Empty;
+            if (value is null || value.Length == 0) return string.Empty;
             var chars = new char[value.Length];
             var n = 0;
             for (var i = 0; i < value.Length; i++)
@@ -332,7 +334,7 @@ namespace D365FO.Core.ObjectTypes
         };
 
         /// <summary>Look up by kind id, root element, AOT folder name or CLI alias (<c>data-entity</c>). Null when unknown.</summary>
-        public static ObjectTypeInfo Find(string kindOrRoot)
+        public static ObjectTypeInfo? Find(string? kindOrRoot)
         {
             var key = NormalizeKind(kindOrRoot);
             if (key.Length == 0) return null;
@@ -356,7 +358,7 @@ namespace D365FO.Core.ObjectTypes
         /// <c>AxQuerySimpleExtension</c>, not the <c>AxQueryExtension</c> that no
         /// assembly declares) and the provider collection the bridge writes through.
         /// </summary>
-        public static ObjectTypeInfo ExtensionOf(string baseKindOrRoot)
+        public static ObjectTypeInfo? ExtensionOf(string? baseKindOrRoot)
         {
             var baseType = Find(baseKindOrRoot);
             if (baseType == null) return null;
@@ -384,8 +386,8 @@ namespace D365FO.Core.ObjectTypes
         {
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < _all.Length; i++)
-                if (_all[i].ProviderCollection != null)
-                    map[_all[i].Kind] = _all[i].ProviderCollection;
+                if (_all[i].ProviderCollection is { } collection)
+                    map[_all[i].Kind] = collection;
             return map;
         }
 

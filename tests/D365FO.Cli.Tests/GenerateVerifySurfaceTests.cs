@@ -263,9 +263,9 @@ public class GenerateVerifyPayloadTests
                     "ConVehicleNoteEventContract", payload: null),
                 Path.Combine(dir, "ConVehicleNoteEventContract.xml"));
 
-            Assert.Equal(
+            Assert.Equal<string?>(
                 ["ConVehicleNoteEvent", "ConVehicleNoteEventContract"],
-                gate.Artefacts.Select(a => a.Name).ToArray());
+                gate.Artefacts.Select(a => a.Name));
             Assert.All(gate.Artefacts, a => Assert.Equal("class", a.AxKind));
         }
         finally { Directory.Delete(dir, recursive: true); }

@@ -101,11 +101,6 @@ public static class FormPatternCatalog
 
     };
 
-    // Lazy, not a static readonly field: static initialisers run in textual order, and
-    // HandWrittenPatterns is declared below this point.
-    private static readonly Lazy<IReadOnlyList<FormPatternSpec>> PatternsLazy =
-        new(() => DeriveFromRegistry(HandWrittenPatterns));
-
     public static IReadOnlyList<FormPatternSpec> Patterns => PatternsLazy.Value;
 
     /// <summary>Replaces the structural half of every <see cref="RegistryDerived"/> entry with the registry's.</summary>
@@ -898,6 +893,9 @@ public static class FormPatternCatalog
             },
         },
     };
+
+    private static readonly Lazy<IReadOnlyList<FormPatternSpec>> PatternsLazy =
+        new(() => DeriveFromRegistry(HandWrittenPatterns));
 
     // ── Sub-patterns ─────────────────────────────────────────────────────────
 

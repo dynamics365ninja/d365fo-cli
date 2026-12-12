@@ -33,6 +33,8 @@ public static class EvalCluster
     /// the documented consequence of scoring one artifact in isolation rather
     /// than a defect — counting it would bury real clusters under known noise.
     /// </summary>
+    /// <param name="records">Corpus runs to group by classification and case id and rank by failure frequency.</param>
+    /// <param name="expectedReferenceGapCases">Case ids whose reference and build failures are expected and excluded from scoring; null exempts none.</param>
     /// <param name="onlyActionable">
     /// Keep only <c>TOOL_DEFECT</c>/<c>VALIDATOR_GAP</c>/<c>KNOWLEDGE_GAP</c>.
     /// <c>MODEL_ERROR</c>, <c>ENV_FLAKE</c> and untriaged runs are not fixes.

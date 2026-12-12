@@ -12,6 +12,11 @@ public enum MenuItemObjectType { Form, Class, Report, Query }
 /// </summary>
 public static class MenuItemScaffolder
 {
+    /// <param name="kind">Menu item kind selecting the display, action, or output AOT root.</param>
+    /// <param name="name">AOT name of the generated menu item.</param>
+    /// <param name="objectName">Name of the target object opened or invoked by the item.</param>
+    /// <param name="objectType">Target object kind; reports serialize as <c>SSRSReport</c>.</param>
+    /// <param name="label">Optional menu item label; omitted or empty leaves the property unset.</param>
     /// <param name="enumTypeParameter">Enum whose value is passed to the target as its parameter.</param>
     /// <param name="enumParameter">The enum value passed — meaningless without a type.</param>
     /// <param name="parameters">Free-text parameter string handed to the target object.</param>

@@ -127,6 +127,9 @@ public static class XppValidator
         "menuitemoutputstr", "varstr", "con2str", "int2str", "num2str",
     };
 
+    /// <param name="code">X++ source or AOT XML document to validate.</param>
+    /// <param name="codeType">Validation mode selecting X++ or table, report, or general XML rules; unrecognized values use X++.</param>
+    /// <param name="stats">Optional mined property statistics used by table and field property rules; null uses static defaults.</param>
     /// <param name="sourcePath">
     /// Where the document came from, when the caller knows. Only XML013 uses it — a file in the
     /// wrong AOT folder is not something stdin can be guilty of.

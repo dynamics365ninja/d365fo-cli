@@ -27,7 +27,7 @@
     <!--
       Shared source, not a project reference: D365FO.Core targets net10 and this
       process must stay net48. The registry file is deliberately written to compile
-      under both (no records, no init accessors, no nullable annotations), so the
+      under both (no records or init accessors; nullable annotations are file-local), so the
       bridge's kind → collection / kind → MetaModel type tables and the CLI's folder
       names cannot drift apart again (audit finding G2).
     -->
