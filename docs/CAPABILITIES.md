@@ -1024,7 +1024,7 @@ Wraps the Microsoft tools Visual Studio uses.
 d365fo build --project path/to/MyModel.rnrproj   # LabelC + xppc; or --model MyModel [--incremental]
 d365fo build --model MyModel --xref              # also write DYNAMICSXREFDB (xppc -xref), what find refs --xref reads
 d365fo sync --table MyTable,MyView               # partial sync; --full for everything
-d365fo test run --suite MyModel.Tests
+d365fo test run --test MyModelTest --results C:\Temp\tests.xml
 d365fo bp check --model MyModel
 ```
 
@@ -1035,6 +1035,16 @@ roots (`C:`, `K:`, `J:\AosService\PackagesLocalDirectory\bin`) and then `PATH`, 
 `-metadatabinaries` and a Windows-authentication `-connect` (server and database from the AOS
 `web.config`, else `localhost` / `AxDB`; `--server` / `--database` override). When the exe is not
 found, `SYNC_ENGINE_NOT_FOUND` lists every path it tried.
+
+`test run` finds the runner from `--runner`, `D365FO_SYSTESTCONSOLE_PATH`, `<packages>\bin` and the
+OneBox roots (`SysTestConsole.exe`, else the highest `SysTestConsole.<version>.exe`, as on a current
+OneBox) and then `PATH`. It passes `/unattended`, without which the runner waits for a key press
+and fails when it has no console. Before it starts, it reads the runner's `.config`: a
+`System.ValueTuple` redirect with no DLL next to the runner, or the shipped placeholder SQL
+credentials (`AOSUser` / `$CREDENTIAL_PLACEHOLDER$`), fail with `TEST_RUNNER_NOT_READY` and the
+change to make; a database that differs from the AOS `web.config` is a warning. d365fo does not
+change the runner's files. A run in which no test ran gives a warning, because the runner skips a
+class it does not know without an error.
 
 `build` on the xppc route validates the forms it built — those the project lists, else every form
 of the model — against their patterns, because Visual Studio fails such a build and xppc never
