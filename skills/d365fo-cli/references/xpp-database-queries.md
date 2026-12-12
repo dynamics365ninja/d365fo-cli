@@ -67,7 +67,7 @@ select sum(CostAmountAdjustment) from inventSettlement
 - **`forceLiterals`** reveals the where-clause values to the optimiser — avoid it, and never use it with values that come from user input (SQL injection). It is not *forbidden*: xppc accepts it and standard code uses it where the plan measurably needs the literal. The force* options are exactly `forceLiterals`, `forcePlaceholders`, `forceNestedLoop`, `forceSelectOrder` — "forceLaterals" is not a keyword.
 - **`validTimeState(dateFrom, dateTo)`** for date-effective tables (`ValidTimeStateFieldType ≠ None`). Don't query without it unless you specifically want all historical rows.
 - **Set-based ops** (`RecordInsertList`, `insert_recordset`, `update_recordset`, `delete_from`) over row-by-row loops for performance. They fall back to row-by-row only when an overridden table method, DB log, or alerts subscription forces it.
-- **SQL injection mitigation** — `executeQueryWithParameters` for dynamic queries; never concatenate strings into `where`.
+- **SQL injection mitigation** — `executeQueryWithParameters` / `executeUpdateWithParameters` for direct SQL; never concatenate values into the statement text. `d365fo validate xpp` warns **SEL018** when the text passed to `executeQuery` / `executeUpdate` is built with `+` or `strFmt` from anything but literals.
 - **Timeouts** — interactive 30 min, batch/services/OData 3 h. Override via `queryTimeout`. Catch `Exception::Timeout`.
 
 ## SysDa Framework — fluent query API
