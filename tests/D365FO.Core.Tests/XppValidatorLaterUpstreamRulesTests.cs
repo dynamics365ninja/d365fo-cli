@@ -262,6 +262,7 @@ public class XppValidatorLaterUpstreamRulesTests
     [InlineData("CustTable buf;\n    buf.setTmp();\n    delete_from buf;")]                     // setTmp()
     [InlineData("CustTable buf;\n    buf.linkPhysicalTableInstance(_other);\n    delete_from buf;")] // a temp instance
     [InlineData("MyStagingTemp stage;\n    update_recordset stage setting Done = 1;")]          // Temp at the end
+    [InlineData("delete_from BAAMetricTargetTmpTable;")]                                  // the table named directly
     public void Set001_stays_quiet_on_a_temporary_buffer(string body)
     {
         Assert.Empty(Rule($"public void wipe()\n{{\n    {body}\n}}", "SET001"));

@@ -30,7 +30,7 @@ was ported from.
     `BPXmlDocMalformed`. A `///` inside a string literal is not read as a doc comment.
   - **SET001** (warning): `update_recordset` or `delete_from` with no `where`, which touches every
     row. A `where` after `setting` or on a joined table counts. A buffer the source shows to be
-    temporary is skipped: `setTmp()`, `linkPhysicalTableInstance()`, or a type named with `Tmp` /
+    temporary is skipped: `setTmp()`, `linkPhysicalTableInstance()`, or a type or table named with `Tmp` /
     `Temp` as a word (`TmpCustTable`, `InventSumDeltaTmp`, not `SalesQuotationTemplate`).
   - **OP001** (warning): `a || b && c` unparenthesised. `&&` and `||` have equal precedence in X++
     and evaluate left to right, so it means `(a || b) && c`, not what C# reads. `a && b || c`
