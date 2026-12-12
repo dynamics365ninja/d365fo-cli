@@ -561,6 +561,11 @@ public static class XppScaffolder
     /// <param name="computedFields">
     /// Unmapped fields whose value comes from a static X++ method rather than a column.
     /// </param>
+    /// <param name="label">The entity's <c>Label</c>, or null for none.</param>
+    /// <param name="primaryCompanyContext">
+    /// <c>PrimaryCompanyContext</c>, <c>DataAreaId</c> for a company table's entity, or null for none.
+    /// </param>
+    /// <param name="supportsSetBasedSqlOperations">Write <c>SupportsSetBasedSqlOperations=Yes</c>.</param>
     public static XDocument DataEntity(
         string entityName,
         string table,
@@ -572,7 +577,10 @@ public static class XppScaffolder
         string? entityCategory = null,
         IEnumerable<string>? keyFields = null,
         IEnumerable<EntityRelationSpec>? relations = null,
-        IEnumerable<EntityComputedFieldSpec>? computedFields = null)
+        IEnumerable<EntityComputedFieldSpec>? computedFields = null,
+        string? label = null,
+        string? primaryCompanyContext = null,
+        bool supportsSetBasedSqlOperations = false)
     {
         var pubEntity = string.IsNullOrEmpty(publicEntityName) ? entityName : publicEntityName;
         var pubColl = string.IsNullOrEmpty(publicCollectionName) ? pubEntity + "s" : publicCollectionName;
@@ -632,6 +640,7 @@ public static class XppScaffolder
                 new XElement("SourceCode",
                     new XElement("Declaration", new XCData($"public class {entityName} extends common\n{{\n}}")),
                     new XElement("Methods")),
+                string.IsNullOrEmpty(label) ? null : new XElement("Label", label),
                 string.IsNullOrEmpty(entityCategory) ? null : new XElement("EntityCategory", entityCategory),
                 new XElement("PublicEntityName", pubEntity),
                 new XElement("PublicCollectionName", pubColl),
@@ -639,6 +648,9 @@ public static class XppScaffolder
                 stagingTable,
                 new XElement("IsPublic", isPublic ? "Yes" : "No"),
                 isPublic ? new XElement("PrimaryKey", "EntityKey") : null,
+                // A company table's entity without it reads and writes across companies.
+                string.IsNullOrEmpty(primaryCompanyContext) ? null : new XElement("PrimaryCompanyContext", primaryCompanyContext),
+                supportsSetBasedSqlOperations ? new XElement("SupportsSetBasedSqlOperations", "Yes") : null,
                 new XElement("Fields", fieldEls),
                 keysEl,
                 RelationsElement(relations),
