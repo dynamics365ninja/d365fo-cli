@@ -19,7 +19,7 @@ public static class LintRules
         "cache-lookup-mismatch", "missing-delete-action", "no-alternate-key",
         "interface-method-no-body", AotFileLint.TableNoDeclaration,
         AotFileLint.EntityNoDeclaration, AotFileLint.EntityNoQueryDeclaration, AotFileLint.EntityRelationNotWritten,
-        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted,
+        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted, AotFileLint.SuppressUnknownLabel,
     ];
 
     /// <summary>The categories that read the AOT files of the models rather than the index.</summary>
@@ -27,7 +27,7 @@ public static class LintRules
     [
         "interface-method-no-body", AotFileLint.TableNoDeclaration,
         AotFileLint.EntityNoDeclaration, AotFileLint.EntityNoQueryDeclaration, AotFileLint.EntityRelationNotWritten,
-        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted,
+        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted, AotFileLint.SuppressUnknownLabel,
     ];
 
     /// <summary>
@@ -116,6 +116,7 @@ public static class LintRules
                 AotFileLint.EntityNoDeclaration or AotFileLint.EntityNoQueryDeclaration or AotFileLint.EntityRelationNotWritten or AotFileLint.StagingIndexShape
                     or AotFileLint.EntityActionNotGranted
                     => Entities(cat),
+                AotFileLint.SuppressUnknownLabel => AotFileLint.SuppressedUnknownLabels(ModelDirs(), (file, key) => repo.LabelExists(key, file)),
                 _ => throw new ArgumentException($"Unknown lint category '{cat}'.", nameof(categories)),
             };
             hits[cat] = model is null
