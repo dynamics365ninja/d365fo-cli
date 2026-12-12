@@ -229,6 +229,44 @@ public class TableAugmentScaffolderTests
         Assert.Equal(3, doc.Root.Element("SourceCode")!.Element("Methods")!.Elements("Method").Count());
     }
 
+    [Fact]
+    public void MergeMethods_adds_a_missing_declaration_to_an_existing_SourceCode()
+    {
+        var doc = new XDocument(new XElement("AxTable",
+            new XElement("Name", "ConDemoOrderLine"),
+            new XElement("SourceCode", new XElement("Methods")),
+            new XElement("Fields")));
+
+        TableAugmentScaffolder.MergeMethods(doc, "ConDemoOrderLine",
+            TableAugmentScaffolder.BuildFindMethods("ConDemoOrderLine", []));
+
+        var sourceCode = Assert.Single(doc.Root!.Elements("SourceCode"));
+        Assert.Contains("public class ConDemoOrderLine extends common",
+            sourceCode.Element("Declaration")!.Value);
+    }
+
+    [Fact]
+    public void MergeMethods_moves_root_level_methods_into_SourceCode_before_merging()
+    {
+        var doc = new XDocument(new XElement("AxTable",
+            new XElement("Name", "ConDemoOrderLine"),
+            new XElement("Methods",
+                new XElement("Method",
+                    new XElement("Name", "findRecId"),
+                    new XElement("Source", new XCData("// authored")))),
+            new XElement("Fields")));
+
+        var added = TableAugmentScaffolder.MergeMethods(doc, "ConDemoOrderLine",
+            TableAugmentScaffolder.BuildFindMethods(
+                "ConDemoOrderLine", [new FindKeyField("OrderId", "ConDemoOrderId")]));
+
+        Assert.Equal(["find", "exist"], added);
+        Assert.Null(doc.Root!.Element("Methods"));
+        var methods = doc.Root.Element("SourceCode")!.Element("Methods")!.Elements("Method").ToList();
+        Assert.Equal(3, methods.Count);
+        Assert.Equal("// authored", methods.Single(m => m.Element("Name")!.Value == "findRecId").Element("Source")!.Value);
+    }
+
     // These two merge into a real AxTable file on disk, and no eval case covers them, so
     // the golden CDATA gate cannot see them. XElement.Value is identical for CDATA and
     // text, which is what let the gap survive elsewhere — assert the node type directly.

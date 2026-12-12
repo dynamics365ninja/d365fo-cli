@@ -33,6 +33,42 @@ public sealed class ScaffoldFileWriterJournalTests : IDisposable
 
     private ModificationJournal Journal() => ModificationJournal.ForIndex();
 
+    /// <summary>
+    /// <c>generate entity --overwrite</c> left <c>&lt;file&gt;.xml.bak</c> beside every entity and
+    /// privilege, in the version-controlled model folder. The journal holds the pre-image, so the
+    /// .bak goes once the entry is written.
+    /// </summary>
+    [Fact]
+    public void An_overwrite_journals_the_pre_image_and_leaves_no_backup()
+    {
+        var path = Path.Combine(_dir, "AxTable", "ConBak.xml");
+        ScaffoldFileWriter.Write(TableDoc("ConBak"), path);
+
+        var result = ScaffoldFileWriter.Write(TableDoc("ConBak"), path, overwrite: true);
+
+        Assert.Null(result.BackupPath);
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)!, "*.bak"));
+        var update = Journal().List(10).First();
+        Assert.Equal(JournalOperation.Update, update.Operation);
+        Assert.Contains("<Name>ConBak</Name>", update.PreImage);
+    }
+
+    [Fact]
+    public void An_overwrite_keeps_the_backup_when_the_journal_cannot_be_written()
+    {
+        // A file where the journal folder should be: the journal cannot be created.
+        Directory.CreateDirectory(Path.GetDirectoryName(_dbPath)!);
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(_dbPath)!, "journal"), "not a folder");
+        var path = Path.Combine(_dir, "AxTable", "ConKeep.xml");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "<AxTable><Name>Before</Name></AxTable>");
+
+        var result = ScaffoldFileWriter.Write(TableDoc("ConKeep"), path, overwrite: true);
+
+        Assert.Equal(path + ".bak", result.BackupPath);
+        Assert.Contains("Before", File.ReadAllText(result.BackupPath!));
+    }
+
     private static XDocument TableDoc(string name) => XDocument.Parse(
         $"<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>{name}</Name></AxTable>");
 
