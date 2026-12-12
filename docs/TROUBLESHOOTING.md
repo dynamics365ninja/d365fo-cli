@@ -341,6 +341,7 @@ d365fo-index.sqlite-shm      ← shared memory for WAL
 | Is the bridge enabled? | `echo $env:D365FO_BRIDGE_ENABLED` — must be `1` or `true` |
 | Is `D365FO_BIN_PATH` set? | Must point to the D365FO binaries folder (contains `Microsoft.Dynamics.Ax.Xpp.Support.dll`) |
 | Is the bridge executable present? | `d365fo doctor` → `bridge.executable`. Without `D365FO_BRIDGE_PATH` it is looked for next to `d365fo.exe` and in `..\D365FO.Bridge\` — where `install.ps1` puts it (`%LOCALAPPDATA%\d365fo-cli\D365FO.Bridge\`). Missing after an older install: re-run `install.ps1`, or `dotnet publish src\D365FO.Bridge -c Release -o "$env:LOCALAPPDATA\d365fo-cli\D365FO.Bridge"` |
+| `bridge.version` warns that the bridge and the CLI are different builds | The CLI and the bridge must come from the same revision. If `D365FO_BRIDGE_PATH` is set (in `settings.json` or the environment), it points at a bridge built earlier, typically `src\D365FO.Bridge\bin\Release\net48\` of a checkout that has since been updated. Either remove `D365FO_BRIDGE_PATH` so the bridge installed beside the CLI is used, or rebuild the one it names: `dotnet build src\D365FO.Bridge -c Release` in that checkout ([#371](https://github.com/dynamics365ninja/d365fo-cli/issues/371)). Without `D365FO_BRIDGE_PATH`, re-run `install.ps1` |
 | Is the target platform Windows? | Bridge is Windows-only; non-Windows always falls back |
 
 Bridge startup errors are written to stderr. Capture them:
