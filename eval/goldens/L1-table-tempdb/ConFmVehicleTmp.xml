@@ -9,7 +9,6 @@
   </SourceCode>
   <Label>Vehicle scratch table</Label>
   <TableGroup>Miscellaneous</TableGroup>
-  <ClusteredIndex>PrimaryIdx</ClusteredIndex>
   <TableType>TempDB</TableType>
   <FieldGroups>
     <AxTableFieldGroup>

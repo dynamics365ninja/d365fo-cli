@@ -587,6 +587,7 @@ order, which is what keeps a table's field groups from being dropped.
 | `ENT002` | Written joined data source with `UseRelations=Yes` and empty `<Relations/>`: the persister skips it | `AxDataEntityView` only |
 | `ENT003` (warning) | `ViewMetadata` without the `classDeclaration` of its query | `AxDataEntityView` only |
 | `TBL001` (warning) | Table without `<Declaration>`; staging tables are not reported | `AxTable` only |
+| `TBL002` (warning) | `<ClusteredIndex>` names an index whose first field is a GUID (1 of 18,688 shipped tables) | `AxTable` only |
 
 XML001–XML005 are AxTable-only by nature: they are property-presence rules mined from standard
 tables, and there is no equivalent evidence for other families. Everything from XML007 down is
