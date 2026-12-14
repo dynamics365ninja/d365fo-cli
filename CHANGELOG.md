@@ -18,6 +18,19 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — TYP001, TYP003: type mistakes xppc rejects
+
+- `validate xpp` reports two type mistakes that do not compile (compile probes, xppc
+  7.0.8358.21, platform 10.0.2919.42, December 2026). Both judge only locals and parameters the
+  method itself declares, and skip a name declared twice with different types:
+  - **TYP001** (error): `utcdatetime + int` or `utcdatetime - int` (use `DateTimeUtil::addDays`
+    and its siblings), and `date + date`. `date + int` and `date - date` compile and are not
+    reported. An EDT is not resolved, so `TransDateTime t; t + 1` is left alone.
+  - **TYP003** (error): an object in a container literal or in `conIns`. Reported only for a local
+    declared as a kernel class (`List`, `Map`, `Set`, `Query`, `QueryRun`, the Dict* classes, …):
+    shipped code puts an instance of an application class into a container literal and compiles.
+- The runtime-types skill names the rules.
+
 ### Added — SEL013, SEL014, SEL015: select shapes xppc rejects
 
 - `validate xpp` reports three select shapes that read naturally and do not compile (compile
