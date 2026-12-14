@@ -82,6 +82,10 @@ public AmountMST balanceMST(boolean _includeOpen = true) { … }
 
 Auto-generated stubs ("This method does foo.") do **not** count. Restate the contract.
 
+A `///` comment is parsed as XML: a bare `&` or `<` in its prose makes xppbp report
+`BPXmlDocMalformed` (`d365fo validate xpp` warns **DOC001**). Write the word ("and",
+"less than") instead of an entity, because an escaped entity does not survive the write path.
+
 ### No dupes on the inheritance chain
 
 Adding a method that already exists on a base class in the same model is rejected by the compiler as an invalid re-declaration (not a specific named BP rule — there is no `BPDuplicateMethod` rule in the shipped Best Practice rule assemblies). Run `d365fo get class <Base>` to confirm before adding.
