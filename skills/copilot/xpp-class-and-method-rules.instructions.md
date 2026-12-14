@@ -1,5 +1,5 @@
 ---
-description: Rules for X++ class declarations, method modifiers, parameter passing, constructors, and extension methods (separate from CoC). Invoke when authoring new classes, overrides, factory methods, or extension methods.
+description: Rules for X++ class declarations, method modifiers, parameter passing, constructors, extension methods (separate from CoC), attribute classes and static members / `TypeNew`. Invoke when authoring new classes, overrides, factory methods, extension methods, a custom attribute, or static state.
 applyTo: '**/*.xpp,**/AxClass/**'
 ---
 > ⛔ **NEVER write X++ AOT XML files directly** via PowerShell, terminal file commands (`Set-Content`, `Out-File`, `New-Item`), editor write tools, or any raw text approach. The XML schema (`<AxClass>`, `<AxTable>`, `<AxForm>`, `<Methods>`, `<SourceCode>`) is proprietary — LLMs have not been trained on it reliably. **ALWAYS use `d365fo generate …` commands** to produce correct AOT XML. If `d365fo` is unavailable in PATH, stop and ask the user to install it.
@@ -110,6 +110,85 @@ public void post(boolean _print)
 
         args.record(custInvoiceJour);
         new MenuFunction(menuItemOutputStr(SalesInvoiceOriginal), MenuItemType::Output).run(args);
+    }
+}
+```
+
+## Attribute classes (authoring side)
+
+> **Source:** [learn:xpp-attribute-classes](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-attribute-classes).
+
+- An attribute is a **non-abstract class that extends `SysAttribute`** (directly or through a descendant). `SysAttribute` itself is abstract and cannot be applied. An attribute can decorate a class, a class field, a method, an interface or a table.
+- **Constructor parameters must be literals** of primitive types (`int`, enum, `str`). No expressions, no variables, no method calls, no objects: the compiler does not run the constructor, it stores the attribute class name plus the literal values.
+- Because of that, **the constructor runs only when something reflects on the attribute**. An exception in it does not surface where the attribute is applied, it surfaces later in the code that reads the attribute. Keep the constructor to field assignments.
+- No parameters → the parentheses are optional when applied (`[MyMarker]`).
+- **Naming:** end the class name with `Attribute`. When applying it, the suffix may be omitted: `[MyRetention(30)]` means `[MyRetentionAttribute(30)]`. The suffix is a convention, not a requirement.
+- Expose what the constructor stored through `parmX()` accessors. Each attribute defines its own accessor names (`SysEntryPointAttribute` has `parmChecked()`), there is no common getter on `SysAttribute`.
+- **Reading it back is reflection:** `DictClass` (classes and interfaces) and `DictMethod` (methods on classes, interfaces and tables) offer `getAttribute`, `getAttributes`, `getAllAttributes` and `getAttributedClasses`. `getAttribute` returns an `Object`: test it with `is` before the `as`.
+- X++ has **no API that lists every class or method carrying a given attribute.** That information exists only in the cross-reference (`d365fo find references <Attribute>`).
+
+```xpp
+/// <summary>
+/// Marks a class with a retention period in days.
+/// </summary>
+public final class MyRetentionAttribute extends SysAttribute
+{
+    int retentionDays;
+
+    public void new(int _retentionDays)
+    {
+        retentionDays = _retentionDays;
+    }
+
+    public int parmRetentionDays()
+    {
+        return retentionDays;
+    }
+}
+
+[MyRetention(30)]                       // suffix omitted, literal argument only
+public final class MyCleanupJob
+{
+}
+
+// Reading it at run time
+DictClass dictClass = new DictClass(classNum(MyCleanupJob));
+Object    found     = dictClass.getAttribute(classStr(MyRetentionAttribute));
+
+if (found is MyRetentionAttribute)
+{
+    MyRetentionAttribute retention = found as MyRetentionAttribute;
+    info(int2Str(retention.parmRetentionDays()));
+}
+```
+
+## Static members and `static void TypeNew()`
+
+> **Source:** [learn:xpp-static-classes](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-static-classes).
+
+- A `static class` holds only static members and cannot be instantiated.
+- **Static fields are per user session.** Two sessions never share a static field's value. A static field is therefore **not an AOS-wide cache**: every session fills its own copy. For a value shared across sessions use `SysGlobalObjectCache` (`d365fo knowledge get performance-and-caching`).
+- **The static constructor is `static void TypeNew()`**: no parameters, never called explicitly. The runtime runs it **once per session**, before the first static or instance call on the class. Use it to initialise static fields (the singleton pattern below). A singleton built this way is one instance per session, not per AOS.
+- Inside its own class, access modifiers never restrict calls: a static method may call a `private new()`. It must construct an instance before it can call an instance method.
+- Call a static method as `ClassName::method()`. A static method can read static fields, never instance fields.
+
+```xpp
+public final class MySessionSettings
+{
+    private static MySessionSettings instance;
+
+    private void new()
+    {
+    }
+
+    static void TypeNew()
+    {
+        instance = new MySessionSettings();   // runs once per session
+    }
+
+    public static MySessionSettings current()
+    {
+        return MySessionSettings::instance;
     }
 }
 ```

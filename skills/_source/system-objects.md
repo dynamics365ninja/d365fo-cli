@@ -1,10 +1,10 @@
 ---
 id: system-objects
 description: The kernel (system) types X++ has that no AOT file declares — xRecord, Common, xSession, xApplication, Args, ClassFactory, the collection and reflection classes — why the metadata index cannot see them, and what that means for validation. Invoke when a type resolves at compile time but not in the index, when `validate references` warns about a declared type, or when reasoning about what every table buffer or object inherits.
-covers: kernel types, xRecord/Common members, system fields, kernel names in intrinsics (tableNum/fieldNum on UserInfo), why the index cannot carry them
+covers: kernel types, xRecord/Common members, system fields, kernel names in intrinsics (tableNum/fieldNum on UserInfo), why the index cannot carry them, casting table buffers (`is`/`as`)
 applyTo:
   - "**/*.xpp"
-appliesWhen: User intent involves a type with no AOT file (xRecord, Common, xSession, Args, Map, List, DictTable, Query…), an unknown-declared-type warning, or the methods and fields every table buffer already has.
+appliesWhen: User intent involves a type with no AOT file (xRecord, Common, xSession, Args, Map, List, DictTable, Query…), an unknown-declared-type warning, the methods and fields every table buffer already has, or casting a Common buffer to a table type.
 ---
 
 > ⛔ **NEVER write X++ AOT XML files directly** via PowerShell, terminal file commands (`Set-Content`, `Out-File`, `New-Item`), editor write tools, or any raw text approach. The XML schema is proprietary. **ALWAYS use `d365fo generate …` commands** to produce correct AOT XML. If `d365fo` is unavailable in PATH, stop and ask the user to install it.
@@ -72,6 +72,36 @@ index-only answer would say it does not exist.
 `RecId`, `TableId`, `DataAreaId`, `RecVersion`, `Partition`,
 `createdDateTime`, `createdBy`, `modifiedDateTime`, `modifiedBy`,
 `createdTransactionId`, `modifiedTransactionId`.
+
+## Casting table buffers: test with `is` before `as`
+
+Every table inherits from `Common` unless it inherits from another table, and
+`Common` sits on `xRecord` in a way the `is` / `as` operators do not treat as
+ordinary class inheritance. The reference and a run-time probe disagree on what
+an invalid `as` between table types returns:
+
+- [learn:xpp-operators](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-operators#expression-operators):
+  an invalid downcast among tables with `as` leaves the target referring to an
+  **unusable non-null** buffer, and any use of it stops the program with an error.
+- A probe in a UDE (`as` between two unrelated table types, empty buffer) got
+  **null**.
+
+So neither `if (buffer)` nor a null check after `as` proves the cast worked.
+Test the type with `is` first and cast only when it is true:
+
+```xpp
+public static void touch(Common _record)
+{
+    if (_record is CustTable)
+    {
+        CustTable custTable = _record as CustTable;
+        // safe to use custTable here
+    }
+}
+```
+
+For a buffer typed `Common`, `_record.TableId == tableNum(CustTable)` is the
+other reliable test.
 
 ## What every object has
 

@@ -111,6 +111,47 @@ d365fo generate event-handler MyClass_DelegateHandler \
 
 Attribute: `[SubscribesTo(classStr(SalesFormLetter), delegateStr(SalesFormLetter, onPosted))]`.
 
+## Declaring and raising your own delegate
+
+> **Sources:** [learn:xpp-events](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-events), [learn:xpp-cs-comparison (events)](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-cs-comparison#comparison-events), [learn:delegates-migration](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/migration-upgrade/delegates-migration).
+
+- **Shape:** `delegate void myDelegate(<params>) { }`. The return type is always `void` and the braces stay empty. A delegate is the contract, it does nothing itself. A result travels back through a parameter, usually an `EventHandlerResult` the handlers fill.
+- A delegate takes no access modifier and is effectively protected: only code in its own class can **raise** it (`this.myDelegate(...)`). Code outside the class can only subscribe or unsubscribe with `+=` / `-=`.
+- A delegate is not a type: it cannot be a parameter or be constructed. Pass the object that owns it instead.
+- Every subscriber must match the delegate's parameter list exactly.
+- **Two ways to subscribe, two ordering rules:**
+  - Static subscription, `[SubscribesTo(classStr(X), delegateStr(X, myDelegate))]` on a `public static` method: the binding is metadata, so **the call order between subscribers is not defined**.
+  - Run-time subscription, `x.myDelegate += eventHandler(Y::staticHandler)` or `+= eventHandler(y.instanceHandler)`: **subscribers run in the order they were added**, one after the other. The `eventHandler` keyword is required with `+=` and `-=`.
+- `-=` removes only a run-time subscription. A handler bound by `[SubscribesTo]` cannot be removed at run time.
+- A run-time subscription to an instance method keeps the subscriber object alive as long as the delegate's owner holds it. Unsubscribe with `-=` when the subscriber's work is done.
+- Choose a delegate to **notify**. Choose Chain of Command (`d365fo knowledge get coc-extension-authoring`) to change parameters, the return value or the flow.
+
+```xpp
+public class MyOrderProcessor
+{
+    delegate void orderProcessed(SalesId _salesId, EventHandlerResult _result)
+    {
+    }
+
+    public void process(SalesId _salesId)
+    {
+        EventHandlerResult result = new EventHandlerResult();
+
+        // ... the work ...
+        this.orderProcessed(_salesId, result);   // only this class can raise it
+    }
+}
+
+public final class MyOrderProcessorHandler
+{
+    [SubscribesTo(classStr(MyOrderProcessor), delegateStr(MyOrderProcessor, orderProcessed))]
+    public static void onOrderProcessed(SalesId _salesId, EventHandlerResult _result)
+    {
+        _result.result(true);
+    }
+}
+```
+
 ## Hard rules
 
 - Standard data events use `[DataEventHandler]`, NEVER `[SubscribesTo + delegateStr]`.

@@ -18,6 +18,32 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — X++ language knowledge from the refreshed language reference
+
+New sections in existing topics, each citing its Microsoft Learn page. Where the reference and a
+run-time probe in a UDE disagree, the topic follows the probe and states both.
+
+- `xpp-class-and-method-rules`: **attribute classes** (extend `SysAttribute`, literal-only
+  constructor arguments, the constructor runs only on reflection, the optional `Attribute`
+  suffix, reading attributes through `DictClass` / `DictMethod`, no API lists attributed
+  elements) and **static members** (static fields are per session, `static void TypeNew()` runs
+  once per session, a static singleton is not an AOS-wide cache).
+- `event-handler-authoring`: **declaring and raising a delegate** (void, empty body, raised only
+  by its own class, `+=` subscribers run in the order added, `[SubscribesTo]` order is not
+  defined, `-=` cannot remove an attribute subscription).
+- `transactions-and-concurrency`: **throwing, rethrowing, retry and time-outs** (`throw
+  error()` versus a bare `throw Exception::Error` that writes nothing to the Infolog, `throw;`
+  rethrow, CLR exceptions, `retry` needs a guard and erases the Infolog messages since the `try`
+  began, which catches run inside a transaction, SQL time-outs and retrying
+  `Exception::Timeout`).
+- `xpp-runtime-types`: **.NET generics and index bases** (generic types usable but not
+  declarable, `List<real>` works at run time although the reference says it does not, no
+  generic method calls, X++ arrays and containers 1-based against 0-based .NET arrays,
+  `conPeek(c, 0)` returns an empty value silently, `a[0] = x` clears the array).
+- `system-objects`: **casting table buffers** (test with `is` before `as`, because the reference
+  and the probe disagree on what an invalid `as` between table types returns).
+- `performance-and-caching`: a static field is not a cross-session cache.
+
 ### Added — `review branch`: is this branch complete?
 
 - `d365fo review branch --base <rev> [--model M] [--projects <dir|sln>] [--limit n]` (MCP
