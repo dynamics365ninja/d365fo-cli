@@ -45,6 +45,29 @@ was ported from.
 - The X++ skills name the rules where the trap is described (statement rules, database queries,
   best-practice rules, class and method rules).
 
+### Fixed — X++ language rules in the knowledge corpus and rule canon
+
+The `xpp-database-queries`, `xpp-statement-and-type-rules` and `xpp-class-and-method-rules`
+topics (and their canon blocks in the agent prompt and MCP server instructions) contradicted
+the compiler, the validator and the refreshed X++ reference. Corrected against xppc
+7.0.8358.21 (platform 10.0.2919.42) and run-time checks:
+
+- `in` works only on an enum field with a container variable (the canon said any primitive and
+  a container literal). `order by` / `group by` precede `where` within each select or join
+  clause (the canon said after the last join). New facts: outer-join `where` acts as an ON
+  condition, a `while select` condition is evaluated once, `delete_from` joins only with
+  exists/notexists, `insert_recordset` takes no literals, select-expression rules, what
+  `doInsert`/`doUpdate`/`doDelete` skip, SQL timeouts.
+- real→int and int64→int compile with a warning and truncate (not an error). Ternary may mix
+  `int` and `real`. No C-style cast. Local functions can assign enclosing locals. The switch
+  example used `mod(year, 4)` with case values it could never match. New: scope/shadowing,
+  `default` last, fall-through without warning, `anytype` retyping, `utcdatetime` arithmetic,
+  containers and objects, reserved and removed keywords, statement-level exception rules.
+- `byref` exists for .NET `ref`/`out` parameters. `final` is unrelated to CoC. `this.member`
+  compiles. `[ExtensionOf]` constructors, attributes on methods in one bracket (two bracket lines
+  stop the model build), no same-name methods, no empty argument slots, delegate and handler
+  shapes.
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,
