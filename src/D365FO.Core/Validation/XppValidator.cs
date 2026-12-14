@@ -25,7 +25,8 @@ public interface IPropertyStatsProvider
 /// later INT001, DOC001, SET001, OP001 and SEL011, and the runtime-only SEL012, SEL016, SEL017,
 /// EXC001, EXC002, TYP002, COL001 and EVT003,
 /// and SEL013, SEL014 and SEL015,
-/// and TYP001 and TYP003):
+/// and TYP001 and TYP003,
+/// and VAR001):
 /// checks generated code against the D365FO rule canon without requiring xppbp.exe or a
 /// Windows VM. Keyword scans run against a comment/string-masked copy of the source
 /// (<see cref="XppLexer"/>) so a keyword inside a literal cannot fire a rule, and the
@@ -72,6 +73,7 @@ public interface IPropertyStatsProvider
 ///   BP005   An enum SYMBOL (enum2Symbol / value2Symbol) in user-facing text — never translated
 ///   BP006   pause / window / tableLock / changeSite — removed from the language
 ///   BP007   A local declared in an outer block but used only inside one inner block (<see cref="LocalScopeRules"/>)
+///   VAR001  var without a value, const from a method call, a local declared again in a nested block (<see cref="LocalDeclarationRules"/>)
 ///   FN001   Fixed-arity built-in called with the wrong number of arguments
 ///   FN002   A call to a predefined function this platform version does not have
 ///   TTS001  Unbalanced ttsbegin / ttscommit
@@ -274,6 +276,7 @@ public static class XppValidator
         CheckMapConstructor(code, masked, violations);
         CheckDelegateShape(code, masked, violations);
         TypeCompileRules.Check(code, masked, violations);
+        LocalDeclarationRules.Check(code, masked, violations);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
