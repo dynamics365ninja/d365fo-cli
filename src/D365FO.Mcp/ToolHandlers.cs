@@ -1164,11 +1164,6 @@ public sealed partial class ToolHandlers
     // ---- developer experience handlers ----
 
     /// <summary>
-    /// <c>analyze mode=impact</c> with <c>gitBase</c>: the change-set impact of a git diff, the same
-    /// answer as <c>analyze impact --git</c>. <paramref name="gitBase"/> may carry the head itself
-    /// (<c>base..head</c>), in which case <paramref name="gitHead"/> must be empty.
-    /// </summary>
-    /// <summary>
     /// <c>get_workspace_info(review=branch)</c>: <see cref="D365FO.Core.Analysis.BranchReview"/>, the
     /// same composition as <c>review branch</c>. The head is the working tree, so a <c>headRev</c> is
     /// refused rather than ignored.
@@ -1184,6 +1179,12 @@ public sealed partial class ToolHandlers
                 "Check out the head you want reviewed and pass baseRev only.");
         return D365FO.Core.Analysis.BranchReview.Run(_repo, repoPath, baseRev ?? "", model, projects, limit);
     }
+
+    /// <summary>
+    /// <c>analyze mode=impact</c> with <c>gitBase</c>: the change-set impact of a git diff, the same
+    /// answer as <c>analyze impact --git</c>. <paramref name="gitBase"/> may carry the head itself
+    /// (<c>base..head</c>), in which case <paramref name="gitHead"/> must be empty.
+    /// </summary>
     public ToolResult<object> AnalyzeChangeSet(string? objectName, string gitBase, string? gitHead, string? repoPath, int limit)
     {
         if (!string.IsNullOrWhiteSpace(objectName))
