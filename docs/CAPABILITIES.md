@@ -405,6 +405,59 @@ files changed against HEAD plus the untracked ones.
 | `staging-index-shape` | DMF staging table with no index led by `DefinitionGroup, ExecutionId` | warning |
 | `entity-action-not-granted` | Data entity OData action (`[SysODataActionAttribute]` method) with no Invoke grant in any privilege that grants the entity. Reads the entity and privilege files of the models in scope; an entity that none of those privileges grants is not judged, and actions that a class extension adds are not seen | warning |
 
+### Team rule packs
+
+A team adds its own rules, for traps that are real in its code base and too specific to ship
+here, as JSON files in `.d365fo/rules/` in the repository. Format:
+[lint-rule-pack.schema.json](lint-rule-pack.schema.json).
+
+```json
+{
+  "rules": [
+    {
+      "id": "fleet/table-needs-label",
+      "severity": "warning",
+      "message": "Every table of the fleet models carries a label.",
+      "fix": "Set the table's Label property to a label id.",
+      "element": { "kind": "AxTable", "path": "Label", "condition": "required" }
+    },
+    {
+      "id": "fleet/vehicle-delete-from",
+      "severity": "error",
+      "message": "Vehicles are retired, never deleted with delete_from.",
+      "fix": "Call FmVehicleRetire::run() instead.",
+      "source": { "kind": "AxClass", "pattern": "\\bdelete_from\\b", "requires": "\\bFmVehicle\\b" }
+    }
+  ]
+}
+```
+
+```sh
+d365fo lint --list-rules                       # built-in and pack rules, each with its origin
+d365fo lint --category fleet/table-needs-label # one pack rule
+```
+
+- **Where packs come from.** The nearest `.d365fo/rules` folder above the current folder, the
+  nearest above `D365FO_WORKSPACE_PATH`, and every file or folder in `D365FO_LINT_RULES_PATH`
+  (semicolon-separated). The MCP `lint` tool loads them the same way (`listRules: true` lists them).
+- **Two shapes, nothing that runs code.** `element`: a path of element names under the root of
+  each file of the AOT kind (`*` for any one element), which is `required` (has content),
+  `forbidden`, `equals` a value or `notEquals` it. An element the AOT left out counts as not equal,
+  because the AOT leaves default values out. `source`: a .NET regular expression over each method
+  of the kind, comments removed, with an optional `requires` expression that must match the same
+  method. Each match has a 1 second timeout, and a method it times out on is named in `warnings`.
+- **Ids.** `<team-prefix>/<name>`, lower case. A prefix that is `d365fo` or a built-in category,
+  and an id two packs share, are refused.
+- **Where they run.** Where lint runs: custom models by default, `--model`, `--object`,
+  `--changed` and `--limit` apply. A pack rule is a category: it runs by default after the built-in
+  ones, and its section names its `pack` file, `severity` and `fix`. SARIF output carries the rule,
+  its level and `properties.pack`.
+- **A bad pack is refused.** Invalid JSON, an unknown property, a regular expression that does not
+  compile, an unknown kind or a missing field fails the run with `BAD_INPUT` naming the file. A
+  skipped pack would read as a clean result.
+- **Not yet.** A pack cannot change the severity of a built-in rule, and `validate` does not read
+  packs.
+
 ---
 
 ## Scaffolding (`generate`)

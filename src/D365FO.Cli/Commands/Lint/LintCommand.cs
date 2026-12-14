@@ -17,7 +17,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandOption("--category <NAMES>")]
-        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, table-no-declaration, entity-no-declaration, entity-no-query-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted.")]
+        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, table-no-declaration, entity-no-declaration, entity-no-query-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted, and the rule ids of the team rule packs loaded (see --list-rules).")]
         public string? Category { get; init; }
 
         [CommandOption("--all-models")]
@@ -43,17 +43,41 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         [CommandOption("--format <FMT>")]
         [System.ComponentModel.Description("Output shape: default envelope (json|table|raw) or 'sarif' for SARIF 2.1.0 (CI-friendly).")]
         public string? Format { get; init; }
+
+        [CommandOption("--list-rules")]
+        [System.ComponentModel.Description("List the built-in rules and the team rule pack rules (.d365fo/rules/*.json, D365FO_LINT_RULES_PATH) with their origin, and run none.")]
+        public bool ListRules { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
     {
         var kind = OutputMode.Resolve(settings.Output);
+        // A pack that cannot be read is refused: skipped, its rules would read as clean.
+        if (LintRulePacks.TryLoad(out var packs) is { } badPack) return RenderHelpers.Render(kind, badPack);
+
+        if (settings.ListRules)
+        {
+            var runOnly = new[]
+            {
+                (settings.Category is not null, "--category"), (settings.AllModels, "--all-models"),
+                (settings.Model is not null, "--model"), (settings.Limit != 0, "--limit"),
+                (settings.Objects.Length > 0, "--object"), (settings.Changed, "--changed"), (settings.Format is not null, "--format"),
+            }.Where(o => o.Item1).Select(o => o.Item2).ToList();
+            if (runOnly.Count > 0)
+            {
+                return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"--list-rules lists the rules and runs none, so {string.Join(", ", runOnly)} has no meaning with it.",
+                    "Drop --list-rules to run the rules, or drop the other options to list them."));
+            }
+            return RenderHelpers.Render(kind, ToolResult<object>.Success(new { packs = packs.Files, rules = LintRules.Catalog(packs) }));
+        }
+
         var repo = RepoFactory.Create();
-        var run = LintRules.Resolve(settings.Category is null ? null : [settings.Category], out var unknown);
+        var run = LintRules.Resolve(settings.Category is null ? null : [settings.Category], out var unknown, packs);
         var onlyCustom = !settings.AllModels;
 
         // An unknown category used to run nothing and report zero findings for it.
-        if (unknown.Count > 0) return RenderHelpers.Render(kind, LintRules.Unknown(unknown));
+        if (unknown.Count > 0) return RenderHelpers.Render(kind, LintRules.Unknown(unknown, packs));
 
         string? model = null;
         if (!string.IsNullOrWhiteSpace(settings.Model))
@@ -89,14 +113,18 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         }
 
         var warnings = new List<string>();
-        var hitsByCat = LintRules.Filter(LintRules.Run(repo, run, onlyCustom, warnings, model), null, objects);
+        var hitsByCat = LintRules.Filter(LintRules.Run(repo, run, onlyCustom, warnings, model, packs), null, objects);
 
         // SARIF 2.1.0 short-circuits the normal envelope: tooling (e.g. GitHub Code Scanning,
         // VS Code SARIF viewer) expects a raw SARIF document on stdout.
         if (string.Equals(settings.Format, "sarif", StringComparison.OrdinalIgnoreCase))
         {
-            var sarif = BuildSarif(hitsByCat);
-            Console.WriteLine(JsonSerializer.Serialize(sarif, new JsonSerializerOptions { WriteIndented = true }));
+            var sarif = BuildSarif(hitsByCat, packs);
+            Console.WriteLine(JsonSerializer.Serialize(sarif, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            }));
             // Stdout is the SARIF document, so what was not checked goes to stderr.
             foreach (var warning in warnings) Console.Error.WriteLine($"warning: {warning}");
             return hitsByCat.Values.Sum(l => l.Count) == 0 ? 0 : 0; // BP findings are not a build failure by default
@@ -110,7 +138,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
             total += hits.Count;
             sections.Add(LintRules.Section(cat,
                 hits.Select(h => new { target = h.TargetName, model = h.Model, detail = h.Detail }).ToList(),
-                settings.Limit));
+                settings.Limit, packs.Find(cat)));
         }
 
         var result = ToolResult<object>.Success(new
@@ -136,80 +164,40 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         });
     }
 
-    private static readonly Dictionary<string, (string Level, string Name, string Help)> RuleMeta = new()
-    {
-        ["table-no-index"] = ("warning", "TableWithoutIndex",
-            "Tables should have at least one cluster/alternate index for predictable query plans."),
-        ["ext-named-not-attributed"] = ("error", "ExtensionClassMissingAttribute",
-            "Classes named '*_Extension' must carry [ExtensionOf(...)] or CoC / event-handler attributes."),
-        ["string-without-edt"] = ("warning", "StringFieldWithoutEdt",
-            "String fields should use an Extended Data Type so they inherit length/label/help centrally."),
-        ["today-usage"] = ("warning", "BPUpgradeCodeToday",
-            "today() ignores the user time-zone. Use DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone())."),
-        ["do-insert-update"] = ("error", "DoInsertOrUpdateBypass",
-            "doInsert()/doUpdate()/doDelete() bypass overridden table methods and framework validation. Reserved for data-fix/migration scripts."),
-        ["doc-comment-missing"] = ("note", "BPXmlDocNoDocumentationComments",
-            "Public/protected methods should carry a meaningful /// <summary> XML doc comment."),
-        ["nested-select"] = ("warning", "NestedSelectStatement",
-            "Methods containing two or more 'while select' loops may indicate a nested query that should be replaced with a joined query."),
-        ["insert-in-loop"] = ("warning", "InsertInLoop",
-            ".insert() called inside a loop can cause excessive database round-trips. Use RecordInsertList/set-based operations instead."),
-        ["tts-try-catch"] = ("error", "TryCatchInsideTts",
-            "try/catch inside a ttsbegin/ttscommit block can silently swallow transaction errors. Handle exceptions outside the transaction scope."),
-        ["empty-table-method"] = ("note", "EmptyTableMethodOverride",
-            "Table method override has an empty body. Either implement the override or remove it to avoid confusion."),
-        ["batch-no-cango"] = ("warning", "RunBaseBatchMissingCanGoBatch",
-            "Classes extending RunBaseBatch should override canGoBatch() to return true to enable batch scheduling."),
-        ["force-literals"] = ("warning", "ForceLiteralsUsage",
-            "forceLiterals bypasses query parameter safety and can cause SQL injection risks. Use forcePlaceholders instead."),
-        ["public-instance-field"] = ("note", "PublicInstanceField",
-            "Public instance fields violate encapsulation. Use private/protected fields with accessor methods."),
-        ["cache-lookup-mismatch"] = ("note", "CacheLookupSet",
-            "CacheLookup does not fit the table's TableGroup (EntireTable on a table that is written often). Use Found, or NotInTTS for transaction tables."),
-        ["missing-delete-action"] = ("warning", "MissingDeleteAction",
-            "Table relation without a delete action may leave orphaned records. Add a delete action (Cascade/Restricted/Cascade+Restricted)."),
-        ["no-alternate-key"] = ("note", "UniqueIndexWithoutAlternateKey",
-            "Table has a unique index but no AlternateKey index. AlternateKey enables the framework to use the index as a surrogate key."),
-        ["interface-method-no-body"] = ("error", "InterfaceMethodWithoutBody",
-            "An X++ interface method needs an empty body ({ }), not a semicolon. xppc stops with \"'{' expected\"."),
-        ["entity-no-declaration"] = ("error", "DataEntityWithoutDeclaration",
-            "A data entity without <Declaration> builds and reads, but never writes a row. DMF reports \"Error(s) occurred while writing entity record\"."),
-        ["table-no-declaration"] = ("warning", "TableWithoutDeclaration",
-            "A table (not a staging table) without <Declaration> builds and syncs, but its methods misbehave at run time: a form cannot save it, an entity over it cannot insert."),
-        ["entity-no-query-declaration"] = ("warning", "DataEntityQueryWithoutDeclaration",
-            "A data entity whose ViewMetadata has no classDeclaration ([Query] public class Metadata extends QueryRun). Visual Studio writes it on every entity."),
-        ["entity-relation-not-written"] = ("warning", "DataEntityDynamicRelationNotWritten",
-            "A joined data source with UseRelations=Yes and no <Relations> is left out of the generated persister, so imports silently skip it."),
-        ["staging-index-shape"] = ("warning", "StagingIndexWithoutExecution",
-            "A DMF staging table needs an index that starts with DefinitionGroup, ExecutionId, or imports collide on \"The record already exists\"."),
-        ["entity-action-not-granted"] = ("warning", "DataEntityActionWithoutInvokeGrant",
-            "An entity OData action needs an Invoke grant (AxSecurityDataEntityMethodPermission) in a privilege. The entity grant does not cover it, and the call fails at run time with a permission error."),
-    };
-
-    private static object BuildSarif(Dictionary<string, IReadOnlyList<LintHit>> hitsByCat)
+    private static object BuildSarif(Dictionary<string, IReadOnlyList<LintHit>> hitsByCat, LintRulePackSet packs)
     {
         var version = D365FO.Core.ProductVersion.Version;
 
+        // A pack rule's SARIF rule names its pack, so a CI viewer tells a team rule from a built-in one.
         var rules = hitsByCat.Keys
-            .Where(RuleMeta.ContainsKey)
-            .Select(cat =>
-            {
-                var (level, name, help) = RuleMeta[cat];
-                return new
+            .Select(cat => LintRules.Meta.TryGetValue(cat, out var meta)
+                ? (object)new
                 {
                     id = cat,
-                    name,
-                    shortDescription = new { text = name },
-                    fullDescription = new { text = help },
-                    defaultConfiguration = new { level },
+                    name = meta.Name,
+                    shortDescription = new { text = meta.Name },
+                    fullDescription = new { text = meta.Help },
+                    defaultConfiguration = new { level = meta.Level },
                     helpUri = "https://github.com/dsg-tech/d365fo-cli/blob/main/docs/ROADMAP.md#7-code-quality--best-practices",
-                };
-            })
+                }
+                : packs.Find(cat) is { } rule
+                    ? new
+                    {
+                        id = cat,
+                        name = cat,
+                        shortDescription = new { text = rule.Message },
+                        fullDescription = new { text = $"{rule.Message} {rule.Fix}" },
+                        defaultConfiguration = new { level = rule.Severity },
+                        properties = new { pack = rule.Pack },
+                    }
+                    : null)
+            .Where(r => r is not null)
             .ToArray();
 
         var results = hitsByCat.SelectMany(kv => kv.Value.Select(h =>
         {
-            var level = RuleMeta.TryGetValue(kv.Key, out var meta) ? meta.Level : "warning";
+            var pack = packs.Find(kv.Key);
+            var level = LintRules.Meta.TryGetValue(kv.Key, out var meta) ? meta.Level : pack?.Severity ?? "warning";
             return new
             {
                 ruleId = kv.Key,
@@ -225,6 +213,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
                         }
                     }
                 },
+                properties = pack is null ? null : new { pack = pack.Pack },
             };
         })).ToArray();
 
