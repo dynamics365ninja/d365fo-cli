@@ -129,8 +129,13 @@ uow.saveChanges();
 - Every message is a **label token**. A literal fails `BPErrorLabelIsText`.
 - Accumulate validation results so the user sees every problem at once:
   `ret = ret && this.checkX();`
+- `throw Exception::Error;` on its own writes nothing to the infolog, so the user
+  sees the operation fail with no reason. Write the message and throw in one
+  step: `throw error("@Model:LabelId")` (`d365fo validate xpp` warns **EXC001**).
 - Catch **specific** exceptions. A bare `catch` hides `UpdateConflict` and
-  `CLRError`, both of which need different handling.
+  `CLRError`, both of which need different handling. An empty catch block
+  swallows the exception and the caller carries on as if the work was done
+  (**EXC002**): handle it, rethrow, or say in a comment why ignoring it is right.
 - The `Exception` enum's members are: `Error`, `Warning`, `Info`, `Deadlock`,
   `DuplicateKeyException`, `UpdateConflict` (each of the last two also has a
   `…NotRecovered` variant), `CLRError`, `Numeric`, `Internal`, `Break`,

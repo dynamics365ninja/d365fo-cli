@@ -156,6 +156,11 @@ Commands:
 
 Use `--category <name>[,<name>…]` to run specific rules. `--format sarif` emits SARIF 2.1.0 for CI.
 
+Team rule packs (`.d365fo/rules/*.json`, `D365FO_LINT_RULES_PATH`) add declarative rules, loaded and
+evaluated by `D365FO.Core.Analysis.LintRulePacks` over the AOT files: an element path with a
+condition, or a regular expression over method source with a timeout. `--list-rules` shows every
+rule with its origin. See [CAPABILITIES.md — Team rule packs](CAPABILITIES.md#team-rule-packs).
+
 ---
 
 ## Form pattern engine

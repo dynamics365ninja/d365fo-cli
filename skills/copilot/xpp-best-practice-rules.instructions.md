@@ -81,6 +81,10 @@ public AmountMST balanceMST(boolean _includeOpen = true) { … }
 
 Auto-generated stubs ("This method does foo.") do **not** count. Restate the contract.
 
+A `///` comment is parsed as XML: a bare `&` or `<` in its prose makes xppbp report
+`BPXmlDocMalformed` (`d365fo validate xpp` warns **DOC001**). Write the word ("and",
+"less than") instead of an entity, because an escaped entity does not survive the write path.
+
 ### No dupes on the inheritance chain
 
 Adding a method that already exists on a base class in the same model is rejected by the compiler as an invalid re-declaration (not a specific named BP rule — there is no `BPDuplicateMethod` rule in the shipped Best Practice rule assemblies). Run `d365fo get class <Base>` to confirm before adding.
@@ -112,6 +116,8 @@ d365fo bp check --output json
 ```
 
 Twenty-four categories are now available: `table-no-index`, `ext-named-not-attributed`, `string-without-edt`, `today-usage`, `do-insert-update`, `doc-comment-missing`, `nested-select`, `insert-in-loop`, `tts-try-catch`, `empty-table-method`, `batch-no-cango`, `force-literals`, `public-instance-field`, `cache-lookup-mismatch`, `missing-delete-action`, `no-alternate-key`, `interface-method-no-body`, `table-no-declaration`, `entity-no-declaration`, `entity-no-query-declaration`, `entity-relation-not-written`, `staging-index-shape`, `entity-action-not-granted`, `jobject-add-anytype`. `interface-method-no-body` reads the model's `AxClass` files (an interface method needs an empty `{ }` body, not a `;`) and warns when it cannot find a model's folder. `table-no-declaration` reads the `AxTable` files: a table (not a staging table) without `<Declaration>` misbehaves at run time. The entity categories read the `AxDataEntityView` files: an entity without `<Declaration>` never writes a row, an entity whose `ViewMetadata` has no `classDeclaration` is not in Visual Studio's shape, a written joined data source with `UseRelations=Yes` and no `<Relations>` is skipped by the persister, and a DMF staging table needs an index that starts with `DefinitionGroup, ExecutionId`. `jobject-add-anytype` reads the method sources: an anytype value (`conPeek(…)`, an enumerator's `current()`) passed straight to `JObject.Add(name, value)` or `set_Item` compiles and fails at run time with "Unable to cast object of type 'System.String' to type 'Newtonsoft.Json.Linq.JToken'", so assign it to a typed local first (`str id = conPeek(ids, i); obj.Add('id', id);`). The method-flag categories are populated at extract time by scanning `<Source>` text — no full body is stored. Re-run `d365fo index refresh` after editing source before linting.
+
+A repository can add its own rules in `.d365fo/rules/*.json` (team rule packs, ids like `fleet/table-needs-label`). They run with the built-in ones and their findings name the pack file. `d365fo lint --list-rules` (MCP `lint` with `listRules: true`) lists every rule with its origin, so you can tell a team rule from a built-in one. A finding from a team rule is that team's convention: fix it the way its `fix` says. If lint refuses with `BAD_INPUT` naming a pack file, the pack is broken: report it, do not work around it.
 
 **Never** auto-run `bp check`. It blocks the user (slow, Windows-only). Say *"Changes scaffolded. Run `d365fo bp check` when you're ready."*
 

@@ -613,14 +613,18 @@ public sealed partial class ToolHandlers
     public const int DefaultLintLimit = 20;
 
     public ToolResult<object> Lint(string[]? categories = null, bool onlyCustomModels = true,
-        string? model = null, int limit = DefaultLintLimit, string[]? objects = null)
+        string? model = null, int limit = DefaultLintLimit, string[]? objects = null, bool listRules = false)
     {
         // Same categories and queries as `d365fo lint`. This tool used to know three of them and
         // answer an empty section for the rest, which read like a clean result. Since it runs
         // every category by default, each section lists at most `limit` findings and still
-        // counts them all.
-        var run = D365FO.Core.Analysis.LintRules.Resolve(categories, out var unknown);
-        if (unknown.Count > 0) return D365FO.Core.Analysis.LintRules.Unknown(unknown);
+        // counts them all. Team rule packs load the same way too, and a bad one is refused.
+        if (D365FO.Core.Analysis.LintRulePacks.TryLoad(out var packs) is { } badPack) return badPack;
+        if (listRules)
+            return ToolResult<object>.Success(new { packs = packs.Files, rules = D365FO.Core.Analysis.LintRules.Catalog(packs) });
+
+        var run = D365FO.Core.Analysis.LintRules.Resolve(categories, out var unknown, packs);
+        if (unknown.Count > 0) return D365FO.Core.Analysis.LintRules.Unknown(unknown, packs);
 
         string? resolvedModel = null;
         if (!string.IsNullOrWhiteSpace(model))
@@ -632,7 +636,7 @@ public sealed partial class ToolHandlers
 
         var warnings = new List<string>();
         var hits = D365FO.Core.Analysis.LintRules.Filter(
-            D365FO.Core.Analysis.LintRules.Run(_repo, run, onlyCustomModels, warnings, resolvedModel), null, objects);
+            D365FO.Core.Analysis.LintRules.Run(_repo, run, onlyCustomModels, warnings, resolvedModel, packs), null, objects);
         var cut = limit > 0 && run.Any(cat => hits[cat].Count > limit);
         return ToolResult<object>.Success(new
         {
@@ -641,7 +645,7 @@ public sealed partial class ToolHandlers
             objects = objects is { Length: > 0 } ? objects : null,
             categories = run,
             totalFindings = hits.Values.Sum(h => h.Count),
-            sections = run.Select(cat => D365FO.Core.Analysis.LintRules.Section(cat, hits[cat], limit)).ToList(),
+            sections = run.Select(cat => D365FO.Core.Analysis.LintRules.Section(cat, hits[cat], limit, packs.Find(cat))).ToList(),
             hint = cut
                 ? $"Sections with more than {limit} findings list the first {limit}. Pass `categories` or `model` to narrow, or `limit: 0` for all."
                 : null,
