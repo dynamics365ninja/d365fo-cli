@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — a recorded source for each validator rule
+
+- `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
+  xppbp moniker (checked against the shipped `bp-monikers.json`), the compiler catalog in
+  `compiler-facts.json`, or a compile probe with its compiler version and date. This first step
+  records SEL001, SEL004, BP001, BP003, ATTR002 and XML001 (BP monikers) and FN001, FN002 and KW001
+  (compiler catalog). The other rules are on an explicit pending list, to be filled one rule
+  family at a time.
+- A test fails when a rule id appears in the validation sources with neither a source nor a
+  place on the pending list, so a new rule has to say where it comes from.
+
 ### Changed — `labels audit` reads the model's label uses from the index
 
 - `labels audit --model` read and parsed every XML file of the model on each run (1,600+ files on a
