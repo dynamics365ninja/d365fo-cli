@@ -23,9 +23,13 @@ public sealed class ReviewDiffCommand : Command<ReviewDiffCommand.Settings>
 
         [CommandOption("--repo <PATH>")]
         public string? RepoPath { get; init; }
+
+        [CommandOption("--metadata")]
+        [System.ComponentModel.Description("Also round-trip every changed AOT file through the metadata provider, as `validate metadata` does, and report the members it dropped on read. Needs the bridge. Without it the output says the check was skipped and how to enable it.")]
+        public bool Metadata { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings) =>
         RenderHelpers.Render(OutputMode.Resolve(settings.Output),
-            WorkspaceReview.Diff(settings.RepoPath, settings.BaseRev, settings.HeadRev));
+            WorkspaceReview.Diff(settings.RepoPath, settings.BaseRev, settings.HeadRev, settings.Metadata));
 }

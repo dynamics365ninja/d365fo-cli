@@ -19,6 +19,13 @@ public static class TableShapeRules
     /// <summary>A table with no class declaration.</summary>
     public const string RuleMissingDeclaration = "TBL001";
 
+    /// <summary>
+    /// A table clustered on an index whose first field is a GUID: rows land at random places in
+    /// the clustered index, so inserts split pages and fragment it. 37 shipped tables do
+    /// this (platform 10.0.2919.42), so it is a warning about cost, not an error.
+    /// </summary>
+    public const string RuleGuidClusteredIndex = "TBL002";
+
     /// <summary>The TBL001 fix, shared with the lint category.</summary>
     public static string MissingDeclarationFix(string table)
         => $"Add <Declaration><![CDATA[public class {table} extends common {{ }}]]></Declaration> as the first child of "
@@ -37,6 +44,7 @@ public static class TableShapeRules
         {
             return;
         }
+        CheckGuidClusteredIndex(root, violations);
         if (!IsMissingDeclaration(root)) return;
 
         var name = Child(root, "Name")?.Value.Trim();
@@ -47,6 +55,31 @@ public static class TableShapeRules
             ((IXmlLineInfo)at).LineNumber is var n && n > 0 ? n : null,
             "AxTable/SourceCode",
             MissingDeclarationFix(string.IsNullOrEmpty(name) ? "<Table>" : name)));
+    }
+
+    private static void CheckGuidClusteredIndex(XElement root, List<XppViolation> violations)
+    {
+        if (root.Name.LocalName != "AxTable") return;
+        var clustered = Child(root, "ClusteredIndex")?.Value.Trim();
+        if (string.IsNullOrEmpty(clustered)) return;
+        var index = Child(root, "Indexes")?.Elements().FirstOrDefault(i =>
+            string.Equals(Child(i, "Name")?.Value.Trim(), clustered, StringComparison.OrdinalIgnoreCase));
+        var first = Child(Child(index, "Fields"), "AxTableIndexField") is { } f ? Child(f, "DataField")?.Value.Trim() : null;
+        if (first is null) return;
+        XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
+        var field = Child(root, "Fields")?.Elements().FirstOrDefault(e =>
+            string.Equals(Child(e, "Name")?.Value.Trim(), first, StringComparison.OrdinalIgnoreCase));
+        var type = (string?)field?.Attribute(xsi + "type") ?? "";
+        if (!type.EndsWith("AxTableFieldGuid", StringComparison.Ordinal)) return;
+
+        violations.Add(new XppViolation(
+            RuleGuidClusteredIndex,
+            "warning",
+            ((IXmlLineInfo)Child(root, "ClusteredIndex")!).LineNumber is var n && n > 0 ? n : null,
+            $"<ClusteredIndex>{clustered}</ClusteredIndex>",
+            $"{clustered} starts with the GUID field {first}, so new rows land at random places in the clustered index and " +
+            "inserts split pages. Leave ClusteredIndex unset (the table is then clustered on RecId, as most shipped tables " +
+            $"are): `d365fo modify property table {Child(root, "Name")?.Value.Trim()} ClusteredIndex --clear`."));
     }
 
     /// <summary>True when <paramref name="root"/> is an <c>AxTable</c>, not a staging table, with no non-empty declaration.</summary>

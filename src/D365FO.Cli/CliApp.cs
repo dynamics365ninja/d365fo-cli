@@ -362,6 +362,7 @@ public static class CliApp
             {
                 b.SetDescription("Review utilities (Git-backed).");
                 b.AddCommand<ReviewDiffCommand>("diff").WithDescription("Inspect AOT changes vs. a git revision.");
+                b.AddCommand<ReviewBranchCommand>("branch").WithDescription("Is this branch complete? Impact, security, labels, projects and lint in one verdict.");
             });
 
             cfg.AddBranch("daemon", b =>
