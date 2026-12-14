@@ -146,11 +146,11 @@ public static class OperatorCompileRules
             || PrecedingWordIs(text, before, "else", "do");
         if (startsStatement && nextChar == ';') return true;
 
-        // A clause of a for header on its own: the iterator `for (…; …; i++)`, `i++, j++`, and the
-        // initialiser `for (++i; …)`.
+        // A clause of a for header on its own: the iterator `for (…; …; i++)` and the initialiser
+        // `for (++i; …)`. No comma: xppc rejects `i++, j++` with "')' expected".
         var paren = EnclosingParen(text, operandStart);
         if (paren < 0 || !PrecedingWordIs(text, PrevNonWs(text, paren - 1), "for")) return false;
-        return prevChar is ';' or ',' or '(' && nextChar is ')' or ',' or ';';
+        return prevChar is ';' or '(' && nextChar is ')' or ';';
     }
 
     private static bool IsOperandEnd(char c) => char.IsLetterOrDigit(c) || c is '_' or ']' or ')';

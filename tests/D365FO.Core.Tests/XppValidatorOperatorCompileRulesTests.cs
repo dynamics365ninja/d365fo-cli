@@ -43,7 +43,6 @@ public class XppValidatorOperatorCompileRulesTests
     [InlineData("    if (a) ++i;")]
     [InlineData("    else i--;")]
     [InlineData("    for (i = 0; i < b; i++) { }")]
-    [InlineData("    for (i = 0, x = 0; i < b; i++, x++) { }")]
     [InlineData("    for (++i; i <= b; ++i) { }")]
     [InlineData("    switch (a) { case 1: i++; break; }")]
     [InlineData("    this.counter++;")]
@@ -54,6 +53,11 @@ public class XppValidatorOperatorCompileRulesTests
     [InlineData("    // count the lines\n    i++;")]                      // a comment on the line before
     [InlineData("    /* next */ i++;")]
     public void Op002_stays_quiet(string body) => Assert.Empty(Rule(body));
+
+    [Fact]
+    public void Op002_flags_both_increments_of_a_comma_separated_for_clause()
+        // Compile probe: xppc answers "')' expected".
+        => Assert.Equal(2, Rule("    for (i = 0; i < b; i++, x++) { }").Count);
 
     [Fact]
     public void Op002_skips_macro_bodies()
