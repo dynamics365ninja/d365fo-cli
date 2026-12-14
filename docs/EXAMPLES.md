@@ -348,6 +348,7 @@ Change the declaration of an existing class later (Windows VM with the bridge):
 d365fo modify declaration class FmVehicleService --source-file FmVehicleService.declaration.xpp
 d365fo modify remove-method class FmVehicleService obsoleteHelper
 d365fo modify rename class FmVehicleService FmVehicleServiceRun   # lists what still names the old class
+d365fo modify rename table FmVehicle FmVehicleAsset --project Fleet.rnrproj   # find()/exist() and self-relations follow
 ```
 
 ### Chain-of-Command extension
@@ -1000,6 +1001,18 @@ Compare two revs with `--base main --head feature/my-branch`. Rules shipped toda
 - `HARDCODED_STRING` — verbatim string literal in X++ source.
 - `DYNAMIC_QUERY` — dynamic `Query` construction (flag for security review).
 
+Before a PR, ask whether the branch is complete:
+
+```sh
+d365fo review branch --base origin/main --projects Projects/Fleet --output json
+# { "ready": false, "blockingCount": 3,
+#   "blocking": [ { "check": "impact", "kind": "AxMenuItemDisplay", "name": "FmVehicleAudit", ... },
+#                 { "check": "security", "kind": "MenuItemDisplay", "name": "FmVehicleAudit",
+#                   "reason": "No role reaches it: the missing link is the privilege. ..." },
+#                 { "check": "labels", "kind": "Label", "name": "@Fleet:VehicleAudit",
+#                   "reason": "The branch added it in en-US and it is missing in da." } ],
+#   "sections": { "impact": {...}, "security": {...}, "labels": {...}, "projects": {...}, "lint": {...} } }
+```
 ---
 
 ## Verify the project

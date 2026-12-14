@@ -613,14 +613,18 @@ public sealed partial class ToolHandlers
     public const int DefaultLintLimit = 20;
 
     public ToolResult<object> Lint(string[]? categories = null, bool onlyCustomModels = true,
-        string? model = null, int limit = DefaultLintLimit, string[]? objects = null)
+        string? model = null, int limit = DefaultLintLimit, string[]? objects = null, bool listRules = false)
     {
         // Same categories and queries as `d365fo lint`. This tool used to know three of them and
         // answer an empty section for the rest, which read like a clean result. Since it runs
         // every category by default, each section lists at most `limit` findings and still
-        // counts them all.
-        var run = D365FO.Core.Analysis.LintRules.Resolve(categories, out var unknown);
-        if (unknown.Count > 0) return D365FO.Core.Analysis.LintRules.Unknown(unknown);
+        // counts them all. Team rule packs load the same way too, and a bad one is refused.
+        if (D365FO.Core.Analysis.LintRulePacks.TryLoad(out var packs) is { } badPack) return badPack;
+        if (listRules)
+            return ToolResult<object>.Success(new { packs = packs.Files, rules = D365FO.Core.Analysis.LintRules.Catalog(packs) });
+
+        var run = D365FO.Core.Analysis.LintRules.Resolve(categories, out var unknown, packs);
+        if (unknown.Count > 0) return D365FO.Core.Analysis.LintRules.Unknown(unknown, packs);
 
         string? resolvedModel = null;
         if (!string.IsNullOrWhiteSpace(model))
@@ -632,7 +636,7 @@ public sealed partial class ToolHandlers
 
         var warnings = new List<string>();
         var hits = D365FO.Core.Analysis.LintRules.Filter(
-            D365FO.Core.Analysis.LintRules.Run(_repo, run, onlyCustomModels, warnings, resolvedModel), null, objects);
+            D365FO.Core.Analysis.LintRules.Run(_repo, run, onlyCustomModels, warnings, resolvedModel, packs), null, objects);
         var cut = limit > 0 && run.Any(cat => hits[cat].Count > limit);
         return ToolResult<object>.Success(new
         {
@@ -641,7 +645,7 @@ public sealed partial class ToolHandlers
             objects = objects is { Length: > 0 } ? objects : null,
             categories = run,
             totalFindings = hits.Values.Sum(h => h.Count),
-            sections = run.Select(cat => D365FO.Core.Analysis.LintRules.Section(cat, hits[cat], limit)).ToList(),
+            sections = run.Select(cat => D365FO.Core.Analysis.LintRules.Section(cat, hits[cat], limit, packs.Find(cat))).ToList(),
             hint = cut
                 ? $"Sections with more than {limit} findings list the first {limit}. Pass `categories` or `model` to narrow, or `limit: 0` for all."
                 : null,
@@ -1164,6 +1168,23 @@ public sealed partial class ToolHandlers
     // ---- developer experience handlers ----
 
     /// <summary>
+    /// <c>get_workspace_info(review=branch)</c>: <see cref="D365FO.Core.Analysis.BranchReview"/>, the
+    /// same composition as <c>review branch</c>. The head is the working tree, so a <c>headRev</c> is
+    /// refused rather than ignored.
+    /// </summary>
+    public ToolResult<object> ReviewBranch(string review, string? headRev, string? repoPath, string? baseRev,
+        string? model, string? projects, int limit)
+    {
+        if (!string.Equals(review.Trim(), "branch", StringComparison.OrdinalIgnoreCase))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Unknown review '{review}'.",
+                "review=branch reviews a branch. For the shallow diff probe pass changes=true instead.");
+        if (!string.IsNullOrWhiteSpace(headRev))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "review=branch reviews the working tree, so headRev does not apply.",
+                "Check out the head you want reviewed and pass baseRev only.");
+        return D365FO.Core.Analysis.BranchReview.Run(_repo, repoPath, baseRev ?? "", model, projects, limit);
+    }
+
+    /// <summary>
     /// <c>analyze mode=impact</c> with <c>gitBase</c>: the change-set impact of a git diff, the same
     /// answer as <c>analyze impact --git</c>. <paramref name="gitBase"/> may carry the head itself
     /// (<c>base..head</c>), in which case <paramref name="gitHead"/> must be empty.
@@ -1648,11 +1669,10 @@ public sealed partial class ToolHandlers
     public ToolResult<object> RemoveMethod(string kind, string name, string method, string? model)
         => D365FO.Core.Bridge.MethodModifyEngine.RemoveMethod(kind, name, method, model, _repo);
 
-    /// <summary><c>d365fo modify rename class</c>.</summary>
+    /// <summary><c>d365fo modify rename &lt;class|table|edt|enum&gt;</c>.</summary>
+    /// <remarks>No <c>project</c>: no MCP write takes one (see <c>CliMcpParityTests.OutOfScope["project add"]</c>).</remarks>
     public ToolResult<object> RenameObject(string kind, string name, string newName, string? model)
-        => string.Equals(kind, "class", StringComparison.OrdinalIgnoreCase)
-            ? D365FO.Core.Bridge.MethodModifyEngine.RenameClass(name, newName, model, _repo)
-            : ToolResult<object>.Fail(D365FO.Core.D365FoErrorCodes.BadInput, $"Only classes can be renamed (got '{kind}').");
+        => D365FO.Core.Bridge.MethodModifyEngine.RenameObject(kind, name, newName, model, _repo);
 
     /// <summary>
     /// Structured method-level modify via D365FO.Bridge (issue #112) — parity with

@@ -1,0 +1,20 @@
+{
+  "$schema": "../../../docs/lint-rule-pack.schema.json",
+  "description": "Test fixture for the rule pack loader. Not a recommended rule set.",
+  "rules": [
+    {
+      "id": "fleet/table-needs-label",
+      "severity": "warning",
+      "message": "Every table of the fleet models carries a label.",
+      "fix": "Set the table's Label property to a label id.",
+      "element": { "kind": "AxTable", "path": "Label", "condition": "required" }
+    },
+    {
+      "id": "fleet/vehicle-delete-from",
+      "severity": "error",
+      "message": "Vehicles are retired, never deleted with delete_from.",
+      "fix": "Call FmVehicleRetire::run() instead.",
+      "source": { "kind": "AxClass", "pattern": "\\bdelete_from\\b", "requires": "\\bFmVehicle\\b" }
+    }
+  ]
+}

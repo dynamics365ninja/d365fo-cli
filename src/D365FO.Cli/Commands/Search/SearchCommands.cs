@@ -7,7 +7,7 @@ namespace D365FO.Cli.Commands.Search;
 
 public sealed class SearchClassCommand : Command<SearchClassCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<QUERY>")]
         public string Query { get; init; } = "";
@@ -109,7 +109,7 @@ public sealed class SearchLabelCommand : Command<SearchLabelCommand.Settings>
 
 public sealed class SearchTableCommand : Command<SearchTableCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<QUERY>")]
         public string Query { get; init; } = "";
@@ -174,7 +174,7 @@ public sealed class SearchEnumCommand : Command<SearchEnumCommand.Settings>
 
 public sealed class SearchQueryCommand : Command<SearchQueryCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<QUERY>")]
         public string Query { get; init; } = "";
@@ -191,7 +191,7 @@ public sealed class SearchQueryCommand : Command<SearchQueryCommand.Settings>
 
 public sealed class SearchViewCommand : Command<SearchViewCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<QUERY>")]
         public string Query { get; init; } = "";
@@ -208,7 +208,7 @@ public sealed class SearchViewCommand : Command<SearchViewCommand.Settings>
 
 public sealed class SearchEntityCommand : Command<SearchEntityCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<QUERY>")]
         public string Query { get; init; } = "";
@@ -225,7 +225,7 @@ public sealed class SearchEntityCommand : Command<SearchEntityCommand.Settings>
 
 public sealed class SearchReportCommand : Command<SearchReportCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<QUERY>")]
         public string Query { get; init; } = "";
@@ -242,7 +242,7 @@ public sealed class SearchReportCommand : Command<SearchReportCommand.Settings>
 
 public sealed class SearchServiceCommand : Command<SearchServiceCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<QUERY>")]
         public string Query { get; init; } = "";
@@ -259,7 +259,7 @@ public sealed class SearchServiceCommand : Command<SearchServiceCommand.Settings
 
 public sealed class SearchWorkflowCommand : Command<SearchWorkflowCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<QUERY>")]
         public string Query { get; init; } = "";
@@ -320,7 +320,7 @@ public sealed class SearchAnyCommand : Command<SearchAnyCommand.Settings>
 
 public sealed class SearchBusinessEventCommand : Command<SearchBusinessEventCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<QUERY>")]
         public string Query { get; init; } = "";
@@ -344,7 +344,7 @@ public sealed class SearchBusinessEventCommand : Command<SearchBusinessEventComm
 
 public sealed class SearchSecurityPolicyCommand : Command<SearchSecurityPolicyCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<QUERY>")]
         public string Query { get; init; } = "";
@@ -384,7 +384,7 @@ public sealed class SearchConfigurationKeyCommand : Command<SearchConfigurationK
 
 public sealed class SearchTileCommand : Command<SearchTileCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<QUERY>")]
         public string Query { get; init; } = "";
@@ -404,7 +404,7 @@ public sealed class SearchTileCommand : Command<SearchTileCommand.Settings>
 
 public sealed class SearchWorkspaceCommand : Command<SearchWorkspaceCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<QUERY>")]
         public string Query { get; init; } = "";
