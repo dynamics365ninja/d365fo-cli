@@ -15,7 +15,11 @@ public sealed partial class MetadataRepository
 {
     /// <summary>Current schema version tracked in PRAGMA user_version.</summary>
     /// <remarks>
-    /// v27: SecurityPolicies stores the real XDS shape (PrimaryTable, Enabled, ContextString,
+    /// v28: LabelUseFiles and LabelUses, the label tokens each XML file of a source-indexed model
+    /// uses with the file's size and write time, so <c>labels audit</c> reads only the files changed
+    /// since. They are only in the files, so the migration clears the SourceFingerprint of every
+    /// source-indexed model and the next <c>index refresh</c> records them.
+    /// &lt;para&gt;v27: SecurityPolicies stores the real XDS shape (PrimaryTable, Enabled, ContextString,
     /// RoleName, UseNotExistJoin, the ConstrainedTables tree) and an ExtractVersion marker; models
     /// holding legacy policy rows are re-extracted on the next <c>index refresh</c>.
     /// &lt;para&gt;v26: SecurityExtensionGrants (what role and duty extensions add), data entity grants kept
@@ -45,7 +49,7 @@ public sealed partial class MetadataRepository
     /// EnsureSchema, with no re-extract.&lt;/para&gt;
     /// &lt;para&gt;v17: LabelFiles table (per-label-file source paths for the disk check).&lt;/para&gt;
     /// </remarks>
-    public const int CurrentSchemaVersion = 27;
+    public const int CurrentSchemaVersion = 28;
 
     private static readonly Lazy<string> SchemaSql = new(LoadEmbeddedSchema);
 
@@ -403,6 +407,14 @@ public sealed partial class MetadataRepository
                                "AND (Signature LIKE 'static %' OR Signature LIKE 'static' || char(9) || '%')";
             conn.Execute(string.Format(fix, "Methods"), transaction: tx);
             conn.Execute(string.Format(fix, "TableMethods"), transaction: tx);
+        }
+
+        if (current > 0 && current < 28)
+        {
+            // v28: the label uses of each XML file are only in the files. A source-indexed model
+            // is read again on the next `index refresh`, which records them; until then
+            // `labels audit` reads its files from disk, as before.
+            conn.Execute("UPDATE Models SET SourceFingerprint = NULL WHERE SourceIndexed > 0", transaction: tx);
         }
 
         conn.Execute($"PRAGMA user_version = {CurrentSchemaVersion}", transaction: tx);
@@ -3167,6 +3179,8 @@ public sealed partial class MetadataRepository
         catch (Microsoft.Data.Sqlite.SqliteException) { indexMethodSource = false; }
         conn.Execute("UPDATE Models SET SourceIndexed=@s WHERE ModelId=@m",
             new { s = indexMethodSource ? SourceIndexLevel.WithForms : SourceIndexLevel.None, m = modelId }, tx);
+        // v28: the label uses `labels audit` reads, replaced the same way.
+        WriteLabelUses(conn, (SqliteTransaction)tx, modelId, batch.LabelUses);
         // Labels are keyed by file+lang, not model; we delete by file instead.
         foreach (var file in batch.Labels.Select(l => l.File).Distinct(StringComparer.OrdinalIgnoreCase))
             conn.Execute("DELETE FROM Labels WHERE LabelFile=@f", new { f = file }, tx);

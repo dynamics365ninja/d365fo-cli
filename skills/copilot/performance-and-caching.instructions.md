@@ -59,6 +59,11 @@ doubles as the OData `$key` and the dual-write match key.
   values. **Never** for volatile transactional data, and never with `Global`
   scope for anything user- or company-specific — that leaks across tenants of the
   same AOS.
+- **A static field is not a cache across sessions.** Static state, and what a
+  `static void TypeNew()` builds, lives per user session
+  ([learn:xpp-static-classes](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-static-classes)):
+  every session computes its own copy, and a batch task or a service call
+  starts empty. For a value shared across sessions use `SysGlobalObjectCache`.
 - **`RecordViewCache`** — pre-loads a record set into memory once so a tight loop
   re-reading the same working set stops hitting SQL. Construct it from a
   `select forUpdate` buffer before the loop.

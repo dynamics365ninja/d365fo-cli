@@ -15,9 +15,9 @@ namespace D365FO.Core.Index;
 /// </para>
 /// <list type="bullet">
 /// <item><description><b>Undefined</b>: a label token the model uses, in a metadata property or in
-/// an X++ string literal, that no label file defines. The model's own uses are read from its XML on
-/// disk, so every property counts (the index keeps only <c>Label</c> columns). Its own label files
-/// are read from disk in every language; every other model's from the index.</description></item>
+/// an X++ string literal, that no label file defines. Every property counts, not only the
+/// <c>Label</c> columns. Its own label files are read from disk in every language; every other
+/// model's from the index.</description></item>
 /// <item><description><b>Untranslated</b>: a key of one of the model's label files that exists in
 /// some of the file's languages and not in others. Read from disk, because the index holds only the
 /// configured <c>D365FO_LABEL_LANGUAGES</c>.</description></item>
@@ -25,6 +25,14 @@ namespace D365FO.Core.Index;
 /// refers to. With <c>allModels</c>, also nothing in the index: the <c>Label</c> columns of every
 /// model, and the method bodies of every model in the source index.</description></item>
 /// </list>
+/// <para>
+/// The model's uses come from the index when its last extract recorded them (source-indexed
+/// models, see <see cref="MetadataRepository.LabelUsesOf"/>): a file whose size and write time
+/// still match the indexed ones is answered from there, every other file of the model (changed,
+/// new, or the whole model when it was not recorded) is read from disk. Both give the same uses
+/// in the same order, so the findings do not depend on which answered; <c>scanned.usesFrom</c>
+/// says which did.
+/// </para>
 /// <para>
 /// Whether a defining label file is in a package the model references is not checked: the index
 /// does not record which package a label file belongs to, so a label of an unreferenced model reads
@@ -54,6 +62,13 @@ public static class LabelAudit
     /// <param name="Property">The property that holds the token, or <c>Source</c> for X++.</param>
     /// <param name="Method">The method, for a use in X++.</param>
     public sealed record Use(string Kind, string Object, string? Element, string Property, string? Method);
+
+    /// <summary>The uses of one XML file, with the size and write time they were read at.</summary>
+    /// <param name="Path">The file.</param>
+    /// <param name="LastWriteUtcTicks">Its last write time (UTC ticks) when it was read.</param>
+    /// <param name="Length">Its size in bytes when it was read.</param>
+    /// <param name="Uses">The tokens it uses, in document order.</param>
+    public sealed record FileUses(string Path, long LastWriteUtcTicks, long Length, IReadOnlyList<(string Token, Use Use)> Uses);
 
     /// <summary>The model's label files as read from disk: file → language → keys.</summary>
     public sealed class LabelFiles
@@ -181,7 +196,7 @@ public static class LabelAudit
         }
 
         var files = ReadLabelFiles(modelRoot);
-        var (uses, filesScanned) = ScanUses(modelRoot);
+        var (uses, filesScanned, filesFromIndex, filesFromDisk, usesNote) = CollectUses(repo, model, modelRoot);
 
         // ---- 1. Undefined ----
         var undefined = new List<object>();
@@ -283,6 +298,7 @@ public static class LabelAudit
             scanned = new
             {
                 xmlFiles = filesScanned,
+                usesFrom = new { index = filesFromIndex, disk = filesFromDisk, note = usesNote },
                 labelTokensUsed = uses.Count,
                 labelFiles = files.Files.Select(f => new
                 {
@@ -345,29 +361,116 @@ public static class LabelAudit
         return result;
     }
 
-    /// <summary>Every label token the model's XML uses, with where.</summary>
+    /// <summary>Every label token the model's XML uses, with where, read from disk.</summary>
     internal static (Dictionary<string, List<Use>> Uses, int FilesScanned) ScanUses(string modelRoot)
     {
+        var (uses, scanned, _, _, _) = CollectUses(null, null, modelRoot);
+        return (uses, scanned);
+    }
+
+    /// <summary>
+    /// Every label token the model's XML uses, with where: from the index for each file that has
+    /// not changed since the model's last extract recorded it, from disk for the rest. Files are
+    /// walked in the same order either way, so the uses (and the first <c>usedIn</c> of a token)
+    /// come out the same.
+    /// </summary>
+    internal static (Dictionary<string, List<Use>> Uses, int FilesScanned, int FromIndex, int FromDisk, string? Note)
+        CollectUses(MetadataRepository? repo, string? model, string modelRoot)
+    {
+        IReadOnlyDictionary<string, FileUses>? indexed = null;
+        if (repo is not null && !string.IsNullOrWhiteSpace(model))
+        {
+            try { indexed = repo.LabelUsesOf(model); }
+            catch { indexed = null; } // an index hiccup costs a disk read, never a wrong answer
+        }
+
         var uses = new Dictionary<string, List<Use>>(StringComparer.OrdinalIgnoreCase);
-        var scanned = 0;
+        int fromIndex = 0, fromDisk = 0;
+        foreach (var file in EnumerateUseFiles(modelRoot))
+        {
+            IReadOnlyList<(string Token, Use Use)> found;
+            if (indexed is not null && indexed.TryGetValue(file.FullName, out var hit) && Matches(file, hit))
+            {
+                found = hit.Uses;
+                fromIndex++;
+            }
+            else
+            {
+                var read = ScanFile(file);
+                if (read is null) continue;
+                found = read.Uses;
+                fromDisk++;
+            }
+            foreach (var (token, use) in found)
+            {
+                if (!uses.TryGetValue(token, out var list)) uses[token] = list = new List<Use>();
+                list.Add(use);
+            }
+        }
+
+        string? note = null;
+        if (fromDisk > 0)
+        {
+            note = indexed is null || indexed.Count == 0
+                ? (repo is null
+                    ? "No index: every file was read from disk."
+                    : "The index holds no label uses for this model, so every file was read from disk. "
+                      + "`d365fo index sync <Model> --index-source` records them.")
+                : $"{fromDisk} file(s) changed or were added since the model was last extracted, so they were read from disk. "
+                  + "`d365fo index refresh` records them again.";
+        }
+        return (uses, fromIndex + fromDisk, fromIndex, fromDisk, note);
+    }
+
+    /// <summary>The XML files whose uses count: every <c>Ax*</c> folder but the label files, in the order the file system lists them.</summary>
+    internal static IEnumerable<FileInfo> EnumerateUseFiles(string modelRoot)
+    {
         foreach (var dir in Directory.EnumerateDirectories(modelRoot, "Ax*"))
         {
             if (string.Equals(Path.GetFileName(dir), "AxLabelFile", StringComparison.OrdinalIgnoreCase)) continue;
             foreach (var path in Directory.EnumerateFiles(dir, "*.xml", SearchOption.AllDirectories))
-            {
-                string xml;
-                try { xml = File.ReadAllText(path); }
-                catch (IOException) { continue; }
-                scanned++;
-                if (!xml.Contains('@')) continue;
-                foreach (var (token, use) in ScanXml(xml))
-                {
-                    if (!uses.TryGetValue(token, out var list)) uses[token] = list = new List<Use>();
-                    list.Add(use);
-                }
-            }
+                yield return new FileInfo(path);
         }
-        return (uses, scanned);
+    }
+
+    /// <summary>The uses of one file read from disk, or null when it cannot be read.</summary>
+    internal static FileUses? ScanFile(FileInfo file)
+    {
+        long ticks, length;
+        string xml;
+        try
+        {
+            // Size and time first: a write during the read leaves a newer time behind, so the
+            // next audit reads the file again instead of trusting what was read here.
+            ticks = file.LastWriteTimeUtc.Ticks;
+            length = file.Length;
+            xml = File.ReadAllText(file.FullName);
+        }
+        catch (IOException) { return null; }
+        var found = xml.Contains('@') ? ScanXml(xml).ToList() : new List<(string, Use)>();
+        return new FileUses(file.FullName, ticks, length, found);
+    }
+
+    /// <summary>
+    /// Every XML file of the model with its uses, for the extractor to record: the same files, in
+    /// the same order, as an audit reads.
+    /// </summary>
+    public static IReadOnlyList<FileUses> ScanModel(string modelRoot)
+    {
+        if (!Directory.Exists(modelRoot)) return Array.Empty<FileUses>();
+        var result = new List<FileUses>();
+        foreach (var file in EnumerateUseFiles(modelRoot))
+        {
+            var read = ScanFile(file);
+            if (read is not null) result.Add(read);
+        }
+        return result;
+    }
+
+    private static bool Matches(FileInfo file, FileUses indexed)
+    {
+        try { return file.LastWriteTimeUtc.Ticks == indexed.LastWriteUtcTicks && file.Length == indexed.Length; }
+        catch (IOException) { return false; }
     }
 
     /// <summary>The label tokens of one AOT XML: whole property values, and string literals in X++.</summary>

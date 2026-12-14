@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using D365FO.Core.Bridge;
 
 namespace D365FO.Core.Analysis;
 
@@ -17,7 +18,43 @@ namespace D365FO.Core.Analysis;
 /// </remarks>
 public static class WorkspaceReview
 {
-    public static ToolResult<object> Diff(string? repoPath, string baseRev = "HEAD", string? headRev = null)
+    /// <summary>The changed files and the rule findings among them.</summary>
+    /// <param name="repoPath">A path inside the work tree, or null for the current directory.</param>
+    /// <param name="baseRev">The revision to compare from.</param>
+    /// <param name="headRev">The revision to compare to, or null for the working tree.</param>
+    /// <param name="metadata">Also round-trip every changed AOT file through the metadata provider
+    /// (<c>validate metadata</c>) and report the members it did not read. Needs the bridge.</param>
+    public static ToolResult<object> Diff(string? repoPath, string baseRev = "HEAD", string? headRev = null,
+        bool metadata = false)
+    {
+        if (!metadata) return Diff(repoPath, baseRev, headRev, roundTrip: null, skipReason: null);
+        // The same gate and the same call as `validate metadata`, so the two never disagree about
+        // a file. A disabled bridge answers every file with null, which the review reports as a
+        // skip with the reason rather than as a pass.
+        return BridgeGate.ShouldTry()
+            ? Diff(repoPath, baseRev, headRev, xml => BridgeGate.TryValidateArtifact(null, xml), BridgeDidNotAnswer)
+            : Diff(repoPath, baseRev, headRev, _ => null, BridgeNotEnabled);
+    }
+
+    internal const string BridgeNotEnabled =
+        "The metadata provider is not enabled here, so no changed file was round-tripped.";
+
+    internal const string BridgeDidNotAnswer =
+        "The bridge did not answer, so the metadata check stopped.";
+
+    internal const string BridgeHint =
+        "Set D365FO_BRIDGE_ENABLED=1, D365FO_BRIDGE_PATH to D365FO.Bridge.exe and " +
+        "D365FO_BIN_PATH to the folder holding Microsoft.Dynamics.AX.Metadata.dll, then run it again. " +
+        "`d365fo doctor` reports which of the three is missing.";
+
+    /// <summary>
+    /// The review with the metadata round-trip as a seam: <paramref name="roundTrip"/> is
+    /// <see cref="BridgeGate.TryValidateArtifact"/> in production and a fake in tests, so the
+    /// check is testable on a machine with no bridge. Null skips the check. A null verdict means
+    /// the provider did not answer, and <paramref name="skipReason"/> says why.
+    /// </summary>
+    internal static ToolResult<object> Diff(string? repoPath, string baseRev, string? headRev,
+        Func<string, BridgeGate.MetadataVerdict?>? roundTrip, string? skipReason)
     {
         var failure = TryListChangedFiles(repoPath, baseRev, headRev, includeUntracked: false,
             fromMergeBase: false, out var repo, out var changed, out _);
@@ -37,15 +74,44 @@ public static class WorkspaceReview
 
         var violations = new List<object>();
         var skipped = new List<string>();
+        var roundTripped = new HashSet<string>(StringComparer.Ordinal);
+        var metadataInvalid = 0;
+        string? metadataSkipped = null;
 
         foreach (var rel in changed)
         {
             var full = Path.Combine(repo, rel);
+
+            if (roundTrip is not null && metadataSkipped is null && IsAotXml(rel) && File.Exists(full))
+            {
+                string xml;
+                try { xml = File.ReadAllText(full); } catch (IOException) { xml = ""; }
+                if (xml.Length > 0)
+                {
+                    var verdict = roundTrip(xml);
+                    if (verdict is null)
+                    {
+                        // Stop at the first file the provider does not answer: the files after it
+                        // would be skipped for the same reason, one by one.
+                        metadataSkipped = skipReason ?? BridgeDidNotAnswer;
+                    }
+                    else
+                    {
+                        roundTripped.Add(rel);
+                        if (!verdict.Valid)
+                        {
+                            metadataInvalid++;
+                            violations.Add(MetadataViolation(rel, verdict));
+                        }
+                    }
+                }
+            }
             var table = rel.Contains("/AxTable/", StringComparison.Ordinal);
             var cls = rel.Contains("/AxClass/", StringComparison.Ordinal);
             if (!(table || cls) || !rel.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
             {
-                skipped.Add(rel);
+                // A file the provider read back is reviewed, even when no rule reads it.
+                if (!roundTripped.Contains(rel)) skipped.Add(rel);
                 continue;
             }
 
@@ -70,8 +136,45 @@ public static class WorkspaceReview
             // The rules read AxTable and AxClass XML only; everything else changed is named, so
             // "no violations" is not read as "every change was reviewed".
             notInspected = skipped.Count > 0 ? skipped : null,
+            // Present only when the check was asked for. A skip is stated with its fix, never
+            // left to look like a clean pass.
+            metadata = roundTrip is null ? null : (object)new
+            {
+                @checked = roundTripped.Count,
+                invalid = metadataInvalid,
+                skipped = metadataSkipped is not null,
+                reason = metadataSkipped,
+                hint = metadataSkipped is not null ? BridgeHint : null,
+            },
         });
     }
+
+    /// <summary>
+    /// An AOT object file: <c>…/Ax&lt;Type&gt;/&lt;Name&gt;.xml</c>. Descriptors, label text and
+    /// anything outside an Ax folder are not metadata the provider reads as an object.
+    /// </summary>
+    internal static bool IsAotXml(string rel)
+    {
+        if (!rel.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) return false;
+        var parts = rel.Split('/');
+        return parts.Length >= 2
+               && parts[^2].StartsWith("Ax", StringComparison.Ordinal)
+               && parts[^2].Length > 2 && char.IsUpper(parts[^2][2]);
+    }
+
+    private static object MetadataViolation(string file, BridgeGate.MetadataVerdict v) => new
+    {
+        file,
+        rule = "METADATA_ROUNDTRIP",
+        severity = "error",
+        rootElement = v.RootElement,
+        errorCode = v.ErrorCode,
+        dropped = v.Dropped.Count > 0 ? v.Dropped : null,
+        message = !v.Deserialized
+            ? $"The metadata provider cannot read this file: {v.ErrorCode} {v.ErrorMessage}".TrimEnd()
+            : $"The metadata provider dropped {v.Dropped.Count} member(s) on read: a member written after one the " +
+              "reader reads later, or one the type does not declare. The build stays clean and the value is lost.",
+    };
 
     /// <summary>
     /// The files <c>git diff --name-only</c> reports from <paramref name="baseRev"/> to

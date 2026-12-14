@@ -8,8 +8,8 @@ using D365FO.Core.Validation;
 namespace D365FO.Core.Bridge;
 
 /// <summary>
-/// The class-level edits next to method bodies: replace a declaration, remove a method, rename a
-/// class. Same contract as the rest of the engine — read the live object through the bridge, edit
+/// The object-level edits next to method bodies: replace a declaration, remove a method, rename a
+/// class, table, EDT or base enum. Same contract as the rest of the engine — read the live object through the bridge, edit
 /// the parsed document, journal the pre-image, write back — so each one is undoable.
 /// </summary>
 public static partial class MethodModifyEngine
@@ -219,59 +219,105 @@ public static partial class MethodModifyEngine
         }, warnings);
     }
 
-    // ------------------------------------------------------------------ rename a class
 
-    /// <summary>Rename a class in a custom model: create it under the new name, delete the old one.</summary>
-    public static ToolResult<object> RenameClass(
-        string oldName, string newName, string? model, MetadataRepository? repo, BridgeOptions? bridgeOptions = null)
+    // ------------------------------------------------------------------ rename an object
+
+    /// <summary>The kinds <c>modify rename</c> takes, each only in a custom model.</summary>
+    /// <remarks>
+    /// These four are named by their own file and by references the index can list. Other kinds
+    /// carry their name in places a rename of the one object cannot follow: a data entity in its
+    /// public entity and collection names and its staging table, a form, view or query in the
+    /// menu items, privileges and data sources that bind it, a menu item or security object in
+    /// the role tree. Those stay with Visual Studio. An extension is named after the object it
+    /// extends, so it is refused rather than renamed.
+    /// </remarks>
+    public static readonly IReadOnlyList<string> RenameKinds = new[] { "class", "table", "edt", "enum" };
+
+    /// <summary>Methods listed in <c>data.codeReferences</c> before the list is cut.</summary>
+    internal const int RenameCodeReferenceLimit = 50;
+
+    /// <summary>
+    /// Rename a class, table, EDT or base enum in a custom model: create it under the new name,
+    /// delete the old one, and keep <paramref name="project"/> in step when one is named.
+    /// </summary>
+    public static ToolResult<object> RenameObject(
+        string kind, string oldName, string newName, string? model, MetadataRepository? repo,
+        string? project = null, BridgeOptions? bridgeOptions = null)
     {
-        if (CheckRenameInput(oldName, newName) is { } inputFailure) return inputFailure;
-        return WithBridge("modify rename", bridgeOptions, client => RenameClassCore(oldName, newName, model, repo, client));
+        if (CheckRenameInput(kind, oldName, newName) is { } inputFailure) return inputFailure;
+        return WithBridge("modify rename", bridgeOptions,
+            client => RenameObjectCore(kind, oldName, newName, model, repo, client, project: project));
     }
 
-    internal static ToolResult<object>? CheckRenameInput(string oldName, string newName)
+    internal static ToolResult<object>? CheckRenameInput(string kind, string oldName, string newName)
     {
+        var type = string.IsNullOrWhiteSpace(kind) ? null : ObjectTypes.ObjectTypeRegistry.Find(kind);
+        // An extension's name is <Base>.<Suffix>: it says which object it extends, so a new name
+        // would detach it or collide with another model's extension.
+        if (type?.Kind.EndsWith("extension", StringComparison.Ordinal) == true || (oldName ?? string.Empty).Contains('.'))
+        {
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"'{oldName}' is an extension, and an extension is not renamed: its name says which object it extends.",
+                "Create a new extension with `d365fo generate extension` and move the members to it, then delete this one.");
+        }
+        if (type is null || !RenameKinds.Contains(type.Kind))
+        {
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"Kind '{kind}' cannot be renamed here. Supported: {string.Join(", ", RenameKinds)}.",
+                "A table field: `d365fo modify rename-field`. Forms, data entities, views, queries, menu items and security objects: " +
+                "rename in Visual Studio, then fix what `d365fo find refs <Name>` lists.");
+        }
         if (string.IsNullOrWhiteSpace(oldName) || string.IsNullOrWhiteSpace(newName))
-            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "The old and the new class name are required.");
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"The old and the new {type.Kind} name are required.");
         if (!Regex.IsMatch(newName, @"^[A-Za-z_]\w*$"))
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"'{newName}' is not a valid X++ identifier.");
-        // X++ names are case-insensitive: a case-only "rename" would create over the class and then delete it.
+        // X++ names are case-insensitive: a case-only "rename" would create over the object and then delete it.
         if (string.Equals(oldName, newName, StringComparison.OrdinalIgnoreCase))
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "The new name is the old name (X++ names ignore case).");
         return null;
     }
 
     /// <summary>
-    /// The class's own source is rewritten (declaration and every self-reference such as
-    /// <c>Old::construct()</c> / <c>new Old()</c>); references from other objects are listed,
-    /// not changed.
+    /// The object's own XML is rewritten: its <c>&lt;Name&gt;</c>, every self-reference in its
+    /// X++ (<c>Old::find()</c>, <c>select ... from Old</c>, <c>new Old()</c>), and for a table the
+    /// relations and delete actions that point at itself. References from other objects are
+    /// listed, not changed.
     /// </summary>
-    internal static ToolResult<object> RenameClassCore(
-        string oldName, string newName, string? model, MetadataRepository? repo,
-        BridgeClient client, string? journalDbOverride = null)
+    internal static ToolResult<object> RenameObjectCore(
+        string kind, string oldName, string newName, string? model, MetadataRepository? repo,
+        BridgeClient client, string? journalDbOverride = null, string? project = null)
     {
-        if (CheckRenameInput(oldName, newName) is { } inputFailure) return inputFailure;
-        model = ResolveModel("class", oldName, model, repo);
-        if (string.IsNullOrWhiteSpace(model)) return ModelNotResolved("class", oldName);
-        if (!ObjectModifyEngine.IsCustomModel(model!, repo))
+        if (CheckRenameInput(kind, oldName, newName) is { } inputFailure) return inputFailure;
+        var type = ObjectTypes.ObjectTypeRegistry.Find(kind)!;
+        kind = type.Kind;
+        var noun = kind switch { "edt" => "EDT", "enum" => "Enum", _ => char.ToUpperInvariant(kind[0]) + kind[1..] };
+        if (!string.IsNullOrWhiteSpace(project) && !RnrProjRegistry.IsProjectFile(project))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"'{project}' is not an existing .rnrproj file.", "Nothing was renamed.");
+
+        model = ResolveModel(kind, oldName, model, repo);
+        if (string.IsNullOrWhiteSpace(model)) return ModelNotResolved(kind, oldName);
+        if (NotCustomModel(kind, oldName, model!, repo) is { } locked)
         {
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"Class '{oldName}' belongs to model '{model}', which is not a configured custom model, so it cannot be renamed.");
+                $"{noun} '{oldName}' belongs to model '{locked}', which is not a configured custom model, so it cannot be renamed.",
+                $"Only an object you own is renamed. If {locked} is yours: `d365fo config set D365FO_CUSTOM_MODELS --add {locked}`. " +
+                $"Otherwise create your own {kind} under the new name.");
         }
         if (repo?.SymbolKinds(newName) is { Count: > 0 } taken)
         {
             return ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
-                $"'{newName}' is already a {string.Join("/", taken)} in the index.");
+                $"'{newName}' is already a {string.Join("/", taken)} in the index.", "Pick another name.");
         }
 
-        var (xml, doc, readFailure) = ReadLive(client, "class", oldName);
+        var (xml, doc, readFailure) = ReadLive(client, kind, oldName);
         if (readFailure is not null) return readFailure;
 
         var root = doc!.Root!;
         var nameEl = root.Elements().FirstOrDefault(e => e.Name.LocalName == "Name");
-        if (nameEl is null) return ToolResult<object>.Fail("READ_FAILED", $"Class '{oldName}' has no <Name>.");
+        if (nameEl is null) return ToolResult<object>.Fail("READ_FAILED", $"{noun} '{oldName}' has no <Name>.");
         nameEl.Value = newName;
 
+        // Case-sensitive on purpose: `ContosoTable contosoTable;` keeps its variable name.
         var word = new Regex($@"(?<![\w.]){Regex.Escape(oldName)}\b");
         var selfReferences = 0;
         foreach (var source in root.Descendants().Where(e => e.Name.LocalName is "Declaration" or "Source"))
@@ -281,49 +327,132 @@ public static partial class MethodModifyEngine
             source.ReplaceAll(new XCData(ReplaceOutsideStrings(text, word, newName)));
         }
 
-        // The index can be behind the model (a class written a moment ago), so ask the provider too.
-        if (ReadLive(client, "class", newName).Failure is null)
-            return ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists, $"A class '{newName}' already exists.");
+        // A table that relates to itself (a parent row, a hierarchy) names itself in the relation
+        // and in a cascading delete action. Field groups and indexes name fields, not the table.
+        var selfRelations = 0;
+        if (kind == "table")
+        {
+            foreach (var target in root.Descendants().Where(e =>
+                         (e.Name.LocalName == "RelatedTable"
+                          || (e.Name.LocalName == "Table" && e.Ancestors().Any(a => a.Name.LocalName == "DeleteActions")))
+                         && !e.HasElements
+                         && string.Equals(e.Value.Trim(), oldName, StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                target.Value = newName;
+                selfRelations++;
+            }
+        }
 
-        // Create first: a failed create leaves the old class untouched. Each step is journaled only
+        // The index can be behind the model (an object written a moment ago), so ask the provider too.
+        if (ReadLive(client, kind, newName).Failure is null)
+            return ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists, $"A {kind} '{newName}' already exists.", "Pick another name.");
+
+        var command = $"modify rename {kind} {oldName} {newName}";
+        var projectNotes = new List<string>();
+
+        // Create first: a failed create leaves the old object untouched. Each step is journaled only
         // once it has happened — undoing a "create" that failed would delete whatever holds the name.
         if (Send(client, "createObject", new JsonObject
             {
-                ["kind"] = "class", ["name"] = newName, ["model"] = model, ["xml"] = doc.ToString(SaveOptions.DisableFormatting),
+                ["kind"] = kind, ["name"] = newName, ["model"] = model, ["xml"] = doc.ToString(SaveOptions.DisableFormatting),
             }) is { } createFailure)
         {
             return createFailure;
         }
-        RecordRenameJournal(newName, model!, null, JournalOperation.Create, $"modify rename class {oldName} {newName}", journalDbOverride);
+        var added = ProjectStep(project, projectNotes, () =>
+        {
+            var registration = RnrProjRegistry.RegisterInProject(project!, type.AotSubfolder, newName, model);
+            projectNotes.Add(registration.Added
+                ? $"project: added {registration.Include} to {project}."
+                : $"project: {registration.Include} was already in {project}.");
+            return registration.Delta;
+        }, $"{newName} was created but not added to {project}");
+        RecordRenameJournal(kind, newName, model!, null, JournalOperation.Create, command, journalDbOverride, added);
 
-        if (Send(client, "deleteObject", new JsonObject { ["kind"] = "class", ["name"] = oldName, ["model"] = model }) is { } deleteFailure)
+        if (Send(client, "deleteObject", new JsonObject { ["kind"] = kind, ["name"] = oldName, ["model"] = model }) is { } deleteFailure)
         {
             return ToolResult<object>.Fail(deleteFailure.Error!.Code,
                 $"'{newName}' was created but '{oldName}' could not be deleted: {deleteFailure.Error.Message}",
-                "Delete the old class with `d365fo delete --kind class --name " + oldName + " --install-to " + model + "`, or `d365fo undo` to drop the new one.");
+                $"Delete the old {kind} with `d365fo delete --kind {kind} --name {oldName} --install-to {model}`, or `d365fo undo` to drop the new one.");
         }
-        RecordRenameJournal(oldName, model!, xml, JournalOperation.Delete, $"modify rename class {oldName} {newName}", journalDbOverride);
+        var removed = ProjectStep(project, projectNotes, () =>
+        {
+            var delta = RnrProjRegistry.RemoveFromProject(project!, type.AotSubfolder, oldName);
+            projectNotes.Add(delta is null
+                ? $"project: {project} did not list {oldName}."
+                : $"project: removed {delta.Include} from {project}.");
+            return delta;
+        }, $"{oldName} was deleted but not taken out of {project}");
+        RecordRenameJournal(kind, oldName, model!, xml, JournalOperation.Delete, command, journalDbOverride, removed);
 
+        // Who still names the old object. The index has not been refreshed yet, so it still knows
+        // the old name; the renamed object's own rows are left out, they were rewritten above.
         IReadOnlyList<MetadataRepository.StructuralReference> references = Array.Empty<MetadataRepository.StructuralReference>();
-        try { references = repo?.FindStructuralReferences(oldName) ?? references; }
+        try
+        {
+            references = (repo?.FindStructuralReferences(oldName) ?? references)
+                .Where(r => !string.Equals(r.Name, oldName, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
         catch { /* listing only */ }
+
+        IReadOnlyList<SourceRefHit> code = Array.Empty<SourceRefHit>();
+        var codeTruncated = false;
+        string? codeCaveat = null;
+        if (repo is not null)
+        {
+            try
+            {
+                var found = MethodSourceSearch.Find(repo, oldName, kind: null, model: null,
+                    limit: RenameCodeReferenceLimit, sampleLinesPerHit: 0);
+                code = found.Hits.Where(h => !string.Equals(h.Name, oldName, StringComparison.OrdinalIgnoreCase)).ToList();
+                codeTruncated = found.Truncated;
+                codeCaveat = found.Caveat;
+            }
+            catch { /* listing only */ }
+        }
 
         var warnings = new List<string>
         {
-            $"Other objects that use '{oldName}' are not changed. Code references: `d365fo find refs {oldName}`." +
-            (references.Count > 0 ? $" Metadata references: {references.Count} (listed in data.references)." : string.Empty),
+            $"Other objects that use '{oldName}' are not changed: {references.Count} metadata reference(s) in data.references, " +
+            $"{code.Count}{(codeTruncated ? "+" : string.Empty)} method(s) in data.codeReferences. " +
+            $"`d365fo find refs {oldName} --all-models` also searches the models outside the default scope.",
             "Two journal entries were written (create + delete): `d365fo undo --steps 2` reverts the rename.",
         };
+        if (codeCaveat is not null) warnings.Add(codeCaveat);
+        if (kind == "table")
+        {
+            warnings.Add($"A table's name is its database table's name: the next database synchronization creates '{newName}' empty. " +
+                         $"Rows in '{oldName}' are not carried over.");
+        }
+        warnings.AddRange(projectNotes);
         return ToolResult<object>.Success(new
         {
-            kind = "class",
+            kind,
             oldName,
             newName,
             model,
             source = "bridge",
             selfReferencesRewritten = selfReferences,
+            selfRelationsRewritten = selfRelations,
             references = references.Select(r => new { r.Kind, r.Name, r.Model, r.Via }).ToList(),
+            codeReferences = code.Select(h => new { h.Kind, h.Name, h.Model, h.Method }).ToList(),
+            codeReferencesTruncated = codeTruncated,
         }, warnings);
+    }
+
+    /// <summary>
+    /// One project edit of a rename. It never fails the rename: the object is already written,
+    /// so a project that could not be changed is reported and the delta is null.
+    /// </summary>
+    private static RnrProjDelta? ProjectStep(string? project, List<string> notes, Func<RnrProjDelta?> step, string failure)
+    {
+        if (string.IsNullOrWhiteSpace(project)) return null;
+        try { return step(); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or System.Xml.XmlException or InvalidDataException)
+        {
+            notes.Add($"project: {failure}: {ex.Message}");
+            return null;
+        }
     }
 
     private static string ReplaceOutsideStrings(string text, Regex word, string replacement)
@@ -336,7 +465,8 @@ public static partial class MethodModifyEngine
     }
 
     private static void RecordRenameJournal(
-        string name, string model, string? preImage, JournalOperation operation, string command, string? journalDbOverride)
+        string kind, string name, string model, string? preImage, JournalOperation operation, string command,
+        string? journalDbOverride, RnrProjDelta? projectDelta)
     {
         try
         {
@@ -345,7 +475,7 @@ public static partial class MethodModifyEngine
                 TimestampUtc: DateTimeOffset.UtcNow,
                 Command: command,
                 TargetType: JournalTargetType.AotObject,
-                Kind: "class",
+                Kind: kind,
                 ObjectName: name,
                 SecondaryKey: null,
                 Model: model,
@@ -354,7 +484,7 @@ public static partial class MethodModifyEngine
                 TargetPath: null,
                 PreImage: preImage,
                 IsTombstone: operation == JournalOperation.Create,
-                RnrProjDelta: null));
+                RnrProjDelta: projectDelta));
         }
         catch { /* best-effort, as every journal write */ }
     }

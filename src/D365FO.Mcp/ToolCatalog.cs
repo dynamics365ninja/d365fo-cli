@@ -84,10 +84,36 @@ public static class ToolCatalog
         }
         if (raw is ToolResult<object> read)
             raw = D365FO.Core.Index.IndexReadFreshness.Attach(read, freshness);
+        if (raw is ToolResult<object> listed && WantsRelativePaths(descriptor, args))
+            raw = D365FO.Core.Index.RelativeSourcePaths.Apply(listed);
         return scope.Flush() is { } refreshed && raw is ToolResult<object> result
             ? D365FO.Core.Index.IndexAutoRefresh.Attach(result, refreshed)
             : raw;
     }
+
+    /// <summary>
+    /// Tools that take <c>relativePaths</c>: their list answers repeat an absolute
+    /// <c>sourcePath</c> per hit (see <see cref="D365FO.Core.Index.RelativeSourcePaths"/>).
+    /// </summary>
+    public static readonly IReadOnlySet<string> RelativePathTools = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "search", "find_references", "extension_info",
+    };
+
+    /// <summary>
+    /// <c>relativePaths</c> when the call passes it, otherwise <c>D365FO_RELATIVE_PATHS</c>, so a host
+    /// turns it on once in the server's environment and a single call can still ask for absolute paths.
+    /// </summary>
+    internal static bool WantsRelativePaths(in Descriptor descriptor, JsonElement args) =>
+        RelativePathTools.Contains(descriptor.Name)
+        && Bool(args, RelativePathsArgument, D365FO.Core.Index.RelativeSourcePaths.EnabledBySetting);
+
+    private const string RelativePathsArgument = "relativePaths";
+
+    private const string RelativePathsHelp =
+        " `relativePaths: true` makes each hit's file path relative to its packages root and lists the root(s) " +
+        "once in `data.sourceRoots` (`sourceRoot` indexes it when there are several); D365FO_RELATIVE_PATHS=1 makes " +
+        "it the default, `relativePaths: false` turns it off for one call.";
 
     /// <summary>
     /// Read tools that answer about the index, the configuration or bundled knowledge rather than
@@ -173,9 +199,10 @@ public static class ToolCatalog
             "exactly `query`, with kind, objectType, label and model. " +
             "Pass `queries` (array) to run several searches in one call (batch). Omit `type` (or use `any`) " +
             "for a scope-agnostic search across every kind. `model` filters class/table searches; " +
-            "`category` filters business-event searches.",
+            "`category` filters business-event searches." + RelativePathsHelp,
             Schema(("type", "string", false), ("query", "string", false), ("queries", "array", false),
-                   ("model", "string", false), ("category", "string", false), ("limit", "integer", false)),
+                   ("model", "string", false), ("category", "string", false), ("limit", "integer", false),
+                   (RelativePathsArgument, "boolean", false)),
             (h, p) =>
             {
                 var queries = StrArray(p, "queries");
@@ -396,10 +423,10 @@ public static class ToolCatalog
             "strategy (enumerate existing extensions/handlers/CoC on `target` and recommend the least-invasive change). " +
             "Use before writing any extension to check for conflicts and pick the right mechanism. " +
             "`target` may be the base object (CustTable) or the full extension name (CustTable.Extension) — both resolve to the base. " +
-            "coc and events return at most `limit` rows (default 100, 0 = all), with `total` when cut.",
+            "coc and events return at most `limit` rows (default 100, 0 = all), with `total` when cut." + RelativePathsHelp,
             Schema(("mode", "string", true), ("target", "string", true),
                    ("method", "string", false), ("objectType", "string", false), ("kind", "string", false),
-                   ("limit", "integer", false)),
+                   ("limit", "integer", false), (RelativePathsArgument, "boolean", false)),
             (h, p) => StrOr(p, "mode", "").ToLowerInvariant() switch
             {
                 "coc"         => h.FindCoc(Str(p, "target"), StrOrNull(p, "method"), Int(p, "limit", ToolHandlers.DefaultListLimit)),
@@ -429,10 +456,10 @@ public static class ToolCatalog
             "(also `Enum::Value`, `Form.DataSource.method`) scopes to one member, and `resolved: false` means the database " +
             "has no such name. Returns one row per " +
             "referencing object (`limit` caps objects, default 200); `lines: N` returns one row per method with " +
-            "up to N sample lines (xref: one row per reference with line/column).",
+            "up to N sample lines (xref: one row per reference with line/column)." + RelativePathsHelp,
             Schema(("name", "string", true), ("kind", "string", false), ("model", "string", false), ("limit", "integer", false),
                    ("lines", "integer", false), ("allModels", "boolean", false), ("xref", "boolean", false),
-                   ("structural", "boolean", false)),
+                   ("structural", "boolean", false), (RelativePathsArgument, "boolean", false)),
             (h, p) => h.FindReferences(Str(p, "name"), StrOrNull(p, "kind"), StrOrNull(p, "model"), Int(p, "limit", 200),
                                        Int(p, "lines", 0), Bool(p, "xref"), Bool(p, "allModels"), Bool(p, "structural"))),
 
@@ -482,12 +509,28 @@ public static class ToolCatalog
             + "subfolder or a linked worktree, from `baseRev` to `headRev`) plus a "
             + "cheap rule pass over the changed AOT XML — fields with no EDT or label, hard-coded strings, "
             + "dynamic query construction. Shallow on purpose: it tells you whether a build or a BP check is "
-            + "worth its minutes, and says plainly when the directory is not a git work tree.",
+            + "worth its minutes, and says plainly when the directory is not a git work tree. "
+            + "`metadata=true` also round-trips every changed AOT file through Microsoft's metadata provider "
+            + "(the `validate` mode=metadata check) and reports, per file, the members it dropped on read "
+            + "(METADATA_ROUNDTRIP), such as a member written after one the reader reads later. Needs the "
+            + "bridge. Without it `metadata.skipped` is true with the reason and the fix. "
+            + "`review=branch` asks whether the branch is complete: from the merge base of `baseRev` (required) "
+            + "and HEAD to the working tree, it runs the change-set impact, security coverage of the changed "
+            + "entry points, label parity across languages, project membership (`projects`: a folder or .sln "
+            + "of .rnrproj files, else beside each model folder) and lint on the changed objects, and answers "
+            + "`ready` with the `blocking` items and one section per check, each with its own ok, counts and "
+            + "warnings. `model` narrows it to one model, `limit` caps the lists.",
             Schema(("changes", "boolean", false), ("repo", "string", false),
-                   ("baseRev", "string", false), ("headRev", "string", false)),
-            (h, p) => Bool(p, "changes")
+                   ("baseRev", "string", false), ("headRev", "string", false), ("metadata", "boolean", false),
+                   ("review", "string", false), ("model", "string", false),
+                   ("projects", "string", false), ("limit", "integer", false)),
+            (h, p) => StrOrNull(p, "review") is { } review
+                      ? h.ReviewBranch(review, StrOrNull(p, "headRev"), StrOrNull(p, "repo"), StrOrNull(p, "baseRev"),
+                            StrOrNull(p, "model"), StrOrNull(p, "projects"), Int(p, "limit", 50))
+                      : Bool(p, "changes")
                       ? D365FO.Core.Analysis.WorkspaceReview.Diff(
-                            StrOrNull(p, "repo"), StrOr(p, "baseRev", "HEAD"), StrOrNull(p, "headRev"))
+                            StrOrNull(p, "repo"), StrOr(p, "baseRev", "HEAD"), StrOrNull(p, "headRev"),
+                            Bool(p, "metadata"))
                       : h.GetWorkspaceInfo()),
 
         // ---- Knowledge ----
@@ -506,7 +549,9 @@ public static class ToolCatalog
             "contain; `canonicalOnly` drops the rule-assembly strings no rule set declares) · `action=suppress` " +
             "(render the `_BPSuppressions.xml` <Diagnostic> block for `moniker` at dynamics:// `path`, with " +
             "`justification`, `message` and `severity`; refused for a moniker the catalog does not know, because " +
-            "a suppression naming a rule that does not exist suppresses nothing while looking deliberate).",
+            "a suppression naming a rule that does not exist suppresses nothing while looking deliberate).\n" +
+            "`kind=tool` returns the per-objectType / per-action parameter reference of generate_object and " +
+            "modify_object: `topic` the tool, `section` the objectType or action (omit both for the section list).",
             Schema(("kind", "string", false), ("action", "string", false), ("topic", "string", false),
                    ("section", "string", false), ("query", "string", false), ("limit", "integer", false),
                    ("outline", "boolean", false), ("moniker", "string", false), ("path", "string", false),
@@ -522,6 +567,7 @@ public static class ToolCatalog
                                     StrOr(p, "severity", "Warning")),
                     _          => BpMonikerAnswers.Validate(Str(p, "moniker")),
                 },
+                "tool" => ToolReference.Answer(StrOrNull(p, "topic"), StrOrNull(p, "section")),
                 _ => h.GetKnowledge(StrOr(p, "action", "list"), StrOrNull(p, "topic"), StrOrNull(p, "section"),
                                     StrOrNull(p, "query"), Int(p, "limit", 10), Bool(p, "outline")),
             }),
@@ -592,64 +638,17 @@ public static class ToolCatalog
         // ---- Generation ----
 
         new Descriptor("generate_object", ToolEffect.Destructive,
-            "Scaffold an AOT object from `objectType`. Every objectType that WRITES runs the same grounding "
-            + "gate the CLI runs: the generated X++ is proved against the index and checked by the offline BP "
-            + "validator, findings come back in `grounding`, and under D365FO_GROUNDING_ENFORCE=true a write "
-            + "needs a valid `groundingToken` (from `prepare`, bound to this object) and is refused when an "
-            + "identifier cannot be proved. Two families share this one tool:\n" +
-            "• WRITE to disk (requires `installTo` model name — resolves the path from the configured packages " +
-            "paths — or `out` explicit path): table (pattern-aware, `fields` \"<name>:<edt>[:mandatory]\", " +
-            "`pattern` main|transaction|parameter|group|reference|miscellaneous) · class (`extends`, `nonFinal`, `access` public|internal, `abstract`, `summary` doc comment, `attributes`, `members` member variables) · " +
-            "coc (`target` + `methods`; each wrapper copies the target's declaration, and a target that is internal, " +
-            "private, Hookable/Wrappable(false) or unreadable is refused; `name` or `suffix` names the class " +
-            "<target>_<suffix>_Class_Extension, default <target>_Extension; `allowStub` writes an unchecked stub " +
-            "when the declaration cannot be read; `targetKind` class|table|form|data-entity|view|map, default detected — " +
-            "a class or table wins over a same-named form) · form (`table`, `pattern` SimpleList|" +
-            "SimpleListDetails|DetailsMaster|DetailsTransaction|Dialog|TableOfContents|Lookup|ListPage|Workspace, " +
-            "`caption`, `fields`, `linesTable`).\n" +
-            "• XML-only, no file written (cloud/Linux friendly): edt (`extends`, `label`, `size`) · enum (`label`, " +
-            "`values`) · query (`rootTable`, `label`) · sysoperation (`executionMode`; Contract+Service+Controller) · " +
-            "business-event (`contractName`, `category`) · runbase (`batch`) · security-policy (`constrainedTable`, " +
-            "`policyQuery`) · menu-item (`objectName`, `menuKind` Display|Action|Output, `objectTypeTarget` " +
-            "Form|Class|Report|Query, `neededPermission`) · privilege (`entryPoint` + `entryKind`, or `dataEntity`; " +
-            "`access` Read|Update|Create|Correct|Delete; `dataEntityAccess` view|maintain; `dataEntityMethods` = entity " +
-            "methods (OData actions) to grant Invoke on, by X++ method name, \"*\" = every action the entity has) · duty (`privileges`) · role (`duties`, `privileges`) · " +
-            "entity (`table`, `fields` \"<entityField>[:<tableField>]\", `entityCategory`) · extension " +
-            "(`extensionKind` table|form|edt|enum|view|query|dataEntityView|map|menu, `target`, `suffix`; a menu extension " +
-            "takes the menu spellings — `submenus`, `items` \"[<parent>/]<menuItem>\" where <parent> is a new submenu or " +
-            "an existing element of the base menu, `tiles`, `menuRefs`, `position` Begin|End|AfterItem, `after`) · " +
-            "event-handler (`sourceKind` Form|FormDataSource|FormControl|Table|Class, `sourceObject`, `event`, " +
-            "`method`) · view (`query` — a view projects an AxQuery — plus `fields` \"<name>:<dataSource>" +
-            "[:<dataField>]\" and `computed` \"<name>:<viewMethod>:<type>\", `configurationKey`) · map " +
-            "(`fields` \"<name>:<edt>[:<label>]\", `mapTo` \"<table>[:<mapField>=<tableField>,…]\") · systest " +
-            "(`targetClass` or `targetTable`, `methods`, `dataAreaId`, `atl` — the scaffold fails on purpose so " +
-            "the first run is red) · migration-script (`sourceTable`, `targetTable`, `mode` insert|update|upsert, " +
-            "`batchSize`) · custom-service (`className`, `externalName`, `groupName`, `operationSpecs` " +
-            "\"<name>[:<returnType>]\", `contractParam`; returns class + AxService + AxServiceGroup) · " +
-            "number-sequence (`name` is the module, `edt`, `scope` company|shared, `table` to also get the form " +
-            "handler) · workflow (`table`, `approvalName`, `taskName`, `category`, `documentMenuItem`, " +
-            "`submitMenuItem`, `documentClass`, `query`) · report (the whole SSRS stack — AxReport + DP + " +
-            "contract + TmpTable + controller; `dpClass`, `tmpTable`, `datasetName`, `fields`, `parameters` " +
-            "\"<name>[:<dataType>]\", `preProcess`, `controllerType` standard|print-mgmt, `uiBuilder`. The RDL " +
-            "design is authored in Visual Studio — nothing here produces it) · report-extension (`pattern` " +
-            "dataset|custom-design|menu-redirect, with `dpClass`+`tmpTable`, or `report`+`design`, or " +
-            "`controller`+`report`+`design`) · find-methods (`table` — static find/exists/findRecId keyed on its " +
-            "unique index; returns method bodies to merge, not a document) · table-relation (`table`, `fields` — " +
-            "AxTableRelation fragments derived from the EDTs the fields use) · form-clone (`from` an indexed form " +
-            "name or an XML path, `rebind` \"<OldTable>=<NewTable>\" also drops datasource fields the new table lacks and " +
-            "reports controls bound to them, `caption` sets the design caption) · datasource-method / control-method " +
-            "(`form` plus `dataSource`/`control`; omit `method` to list what is overridable, pass it to get the " +
-            "whole form back with the method injected) · configuration-key (`label`, `parentKey`, `licenseCode`, " +
-            "`disabledByDefault`) · form-part (`form`, `caption`) · label-file (`name` is the label file id, " +
-            "`language`, `model`, `entries` \"<Key>=<Text>\"; returns the manifest plus the content to write beside " +
-            "it) · menu (`submenus` \"<name>[:<label>]\", `items` \"[<submenu>/]<menuItem>[:Action|Output]\", " +
-            "`tiles`, `menuRefs`, `inContentArea`, `setCompany`) · resource (`fileName`, `model`, `resourceType`; " +
-            "the content file is yours to place) · tile (`tileType` Standard|Count|KPI|Link and the target it " +
-            "implies — `menuItem` for Standard/Count, `kpi` for KPI, `url` for Link; plus `tileSize` " +
-            "Medium|Wide|ShortWide|Large, `image`, `display`, `query`) · workflow-category (`module` — a ModuleAxapta value, checked " +
-            "against the index) · composite-entity (`roots` \"<entity>[:<ref>]\", `embedded` " +
-            "\"<entity>:<relation>[:<parentRef>]\") · aggregate-entity (`measurement`, `measures` " +
-            "\"<field>:<group>:<measure>:<edt>\", `dimensions` \"<field>:<group>:<dimension>:<attribute>:<edt>\").",
+            "Scaffold an AOT object from `objectType`. WRITE to disk (needs `installTo` model or `out` path): "
+            + "table · class · coc · form. XML-only, no file written: edt · enum · query · sysoperation · "
+            + "business-event · runbase · security-policy · menu-item · privilege · duty · role · entity · extension · "
+            + "event-handler · view · map · systest · migration-script · custom-service · number-sequence · workflow · "
+            + "report · report-extension · find-methods · table-relation · form-clone · datasource-method · "
+            + "control-method · configuration-key · form-part · label-file · menu · resource · tile · "
+            + "workflow-category · composite-entity · aggregate-entity. Writes run the grounding gate (findings in "
+            + "`grounding`; under D365FO_GROUNDING_ENFORCE=true pass a `groundingToken` from `prepare`). Each "
+            + "objectType reads different parameters, several with a value format of their own (`fields` "
+            + "\"<name>:<edt>[:mandatory]\" for a table): fetch them before the call with "
+            + "get_knowledge(kind=tool, topic=generate_object, section=<objectType>).",
             Schema(("objectType", "string", true), ("name", "string", false), ("label", "string", false),
                    ("fields", "array", false), ("pattern", "string", false),
                    ("extends", "string", false), ("nonFinal", "boolean", false), ("access", "string", false), ("abstract", "boolean", false), ("summary", "string", false),
@@ -801,7 +800,8 @@ public static class ToolCatalog
                         + "security-policy, menu-item, privilege, duty, role, entity, extension, event-handler, view, map, "
                         + "systest, migration-script, custom-service, number-sequence, workflow, report, report-extension, "
                         + "find-methods, table-relation, form-clone, datasource-method, control-method, configuration-key, "
-                        + "form-part, label-file, menu, resource, tile, workflow-category, composite-entity, aggregate-entity."),
+                        + "form-part, label-file, menu, resource, tile, workflow-category, composite-entity, aggregate-entity. "
+                        + "Parameters per objectType: get_knowledge(kind=tool, topic=generate_object, section=<objectType>)."),
             }),
 
         new Descriptor("modify_method", ToolEffect.Destructive,
@@ -820,7 +820,9 @@ public static class ToolCatalog
             "`action` reaches the class-level edits: `declaration` replaces the declaration of a class/table/form/entity " +
             "with `source` (doc comment, attributes, header, member variables; `d365fo modify declaration`), " +
             "`remove` removes `method` from a class/table/form in a custom model (`modify remove-method`), and " +
-            "`rename` renames class `name` to `newName` in a custom model (`modify rename class`). `method` is " +
+            "`rename` renames the class, table, EDT or base enum `name` to `newName` in a custom model (`modify rename`): " +
+            "its own self-references (a table's own methods and self-relations too) are rewritten, other objects that use " +
+            "the old name are listed in `references` and `codeReferences`, not changed; extensions are refused. `method` is " +
             "required except for declaration and rename.",
             Schema(("kind", "string", true), ("name", "string", true), ("method", "string", false),
                    ("body", "string", false), ("source", "string", false), ("model", "string", false),
@@ -839,78 +841,20 @@ public static class ToolCatalog
             }),
 
         new Descriptor("modify_object", ToolEffect.Destructive,
-            "Structured edits to an EXISTING object beyond its method bodies, via D365FO.Bridge (Windows VM, " +
-            "requires D365FO_BRIDGE_ENABLED=1). `action` names the edit — the same twenty-five the CLI's `d365fo " +
-            "modify` sub-commands carry:\n" +
-            "• property — set `member` (Label, ConfigurationKey, TableGroup, …) to `value` on any kind; checked " +
-            "against the object's AOT contract. A property with child elements is set one child at a time with a " +
-            "dotted `member` (`SubscriberAccessLevel.Read` = Allow). `clear: true` instead of `value` removes the property, " +
-            "which puts it back to its default\n" +
-            "• add-field / remove-field / rename-field — a field on table `name`; on add, `type` is the EDT and " +
-            "decides the concrete AxTableField subtype (`label`, `mandatory`, `noEdit`, `noEditOnCreate` optional); on rename, `newName`. " +
-            "add-field also takes a data entity (`kind` entity): mapped to `dataSource` (`dataField` defaults to " +
-            "`member`, no `type`), or `virtual: true` with `type` as the EDT\n" +
-            "• field-property — set `property` (AllowEdit, AllowEditOnCreate, Mandatory, Visible, HelpText, " +
-            "IgnoreEDTRelation, StringSize, …) of table or data entity (`kind` entity) field `member` to `value`; checked against the field's " +
-            "AOT contract, NoYes properties take Yes/No\n" +
-            "• add-index / remove-index — an index `member` over `fields` (order is the key order); unique " +
-            "unless `allowDuplicates`, `alternateKey` marks it an alternate key\n" +
-            "• add-relation / remove-relation — a foreign key `member` to `relatedTable`.`relatedField`; add takes " +
-            "`fixed` / `relatedFixed` arrays of Field=Value constraints (value an integer or Enum::Value), " +
-            "`cardinality`, `relatedCardinality` (default ZeroOne for an optional field), `relationshipType`, `noValidate`\n" +
-            "• relation-property — set `property` (Validate, RelatedTableCardinality, Cardinality, RelationshipType, …) of " +
-            "relation `member` on table `name` to `value`; checked against the AxTableRelation contract\n" +
-            "• add-field-group / remove-field-group — a field group `member` over `fields` (an existing group takes the " +
-            "missing ones; in a table extension a group of the base table is extended)\n" +
-            "• add-delete-action / remove-delete-action — `relatedTable` governed with `deleteAction` " +
-            "(Cascade | Restricted | CascadeRestricted | None); the remove form is addressed by that table\n" +
-            "• add-enum-value / remove-enum-value — a value `member` on base enum `name`; numbered after the highest " +
-            "value, or left unnumbered where the platform numbers it (UseEnumValue=No, an enum extension)\n" +
-            "• add-control / remove-control — control `member` of `type` (Grid, Group, TabPage, String, …; leave it out with " +
-            "`dataSource` + `dataField` and it follows from the field: CheckBox for NoYes, ComboBox for an enum, Date, Real, …) on " +
-            "form `name`, optionally inside `parent` and bound to `dataSource` plus `dataField` or " +
-            "`dataMethod` (a display/edit method, `Class.method` for one an extension class adds); " +
-            "remove takes everything nested under it too. A `type` the parent cannot take fails " +
-            "CONTROL_NOT_ALLOWED. `properties` {Caption, Text, Style, Pattern, PatternVersion, Command, DataGroup, " +
-            "MenuItemName, …} are written on the new control, each checked against the control type's AOT contract\n" +
-            "• control-property — set `property` of control `member` on form `name` to `value` (Caption, Text, Style, " +
-            "Pattern, NeedsRecord, Skip, WidthMode, MenuItemName, …); checked against the control type's AOT contract. " +
-            "Form writes report the form-pattern rules they newly break in `warnings`\n" +
-            "• add-data-source — datasource `member` over `table` on form `name`, joined with `joinSource` " +
-            "and `linkType` (InnerJoin, OuterJoin, Delayed, …). On a data entity (`kind` entity) it joins `table` into the " +
-            "entity's query under `joinSource` (default: the root data source): `fields` are the links " +
-            "<joinSourceField>=<newField> (required), `linkType` the join mode (InnerJoin default, OuterJoin, ExistsJoin, " +
-            "NoExistsJoin), `noEdit` IsReadOnly=Yes\n" +
-            "• add-query-range / remove-query-range — a range on field `member` of query `name`, in " +
-            "`dataSourceName` (optional when the query has one datasource); `rangeValue` is the range " +
-            "EXPRESSION, and empty is legal — that is a range whose value is set at run time\n" +
-            "• add-entry-point / remove-entry-point — grant/revoke `member` on security privilege `name`, " +
-            "with `entryPointType` (MenuItemDisplay, Form, …) and `access` (Read | Update | Create | Correct | " +
-            "Delete | Invoke)\n" +
-            "• add-entity-method-grant / remove-entity-method-grant — grant/revoke Invoke on method `member` of data " +
-            "entity `dataEntity` (an OData action) in security privilege `name`. `member` is the X++ method name, not " +
-            "the action name in [SysODataActionAttribute]. The entity grant alone does not let a caller invoke an action. " +
-            "When the privilege does not grant the entity yet, pass `entityAccess` (view | maintain) to add that grant too\n" +
-            "• add-menu-element — element `member` on menu `name` (`kind` menu) of a custom model: `type` SubMenu | MenuItem " +
-            "(default) | Tile | MenuReference, `target` the object it opens (defaults to `member`), `menuItemType` " +
-            "Display | Action | Output, `parent` a submenu anywhere in the menu, `after` a sibling, `label` for a submenu. " +
-            "Another model's menu takes a menu extension instead (generate_object objectType=extension)\n" +
-            "• move-control — move control `member` of form `name` after `after` / before `before` a sibling, or into " +
-            "container `parent` (Design for the root). POSITION: add-control, add-field and add-field-group also take " +
-            "`after` or `before` (for an existing group: a field of the group; for a new group: another group)\n" +
-            "BATCHING: `operations: [{operation, member, …}]` applies several edits to the SAME object in one " +
-            "read-edit-write — one bridge round trip, one journal entry, and no intermediate state published " +
-            "(a table is never briefly on disk carrying a field no index covers). Steps inherit `kind`, `name` " +
-            "and `model`; a step that refuses discards the whole batch with nothing written. Steps that name their " +
-            "own object (`{kind, object, model?, operation, …}`) make it a batch over MANY objects in one call " +
-            "(`kind`/`name` are then optional defaults): each object is all-or-nothing, the others still run, and " +
-            "`data.results` has one entry per object (BATCH_PARTIAL when some were written and some refused). " +
-            "`dryRun: true` applies every step in memory and reports it without writing.\n" +
-            "EXTENSION FALLBACK: when the object's model is not in D365FO_CUSTOM_MODELS the edit is written to " +
-            "the <Target>.<Suffix> extension in a custom model instead of the object itself, creating that " +
-            "extension if needed, and says so in `warnings`. Force it with `extensionSuffix`, or refuse the " +
-            "in-place path entirely with `requireExtension`. Every write is journaled — revert with " +
-            "undo_last_modification. No on-disk fallback: fails BRIDGE_REQUIRED when the bridge is unavailable.",
+            "Structured edits to an EXISTING object beyond its method bodies, via D365FO.Bridge (Windows VM, "
+            + "D365FO_BRIDGE_ENABLED=1, else BRIDGE_REQUIRED). `kind` + `name` address the object, `member` the "
+            + "element. `action` is one of the CLI's `d365fo modify` sub-commands: property · add-field / "
+            + "remove-field / rename-field · field-property · add-index / remove-index · add-relation / "
+            + "remove-relation · relation-property · add-field-group / remove-field-group · add-delete-action / "
+            + "remove-delete-action · add-enum-value / remove-enum-value · add-control / remove-control · "
+            + "control-property · add-data-source · add-query-range / remove-query-range · add-entry-point / "
+            + "remove-entry-point · add-entity-method-grant / remove-entity-method-grant · add-menu-element · "
+            + "move-control. `operations: [{operation, member, …}]` batches edits, all-or-nothing per object, "
+            + "`dryRun: true` reports without writing. An object outside D365FO_CUSTOM_MODELS is edited through its "
+            + "extension in a custom model instead. Every write is journaled — undo_last_modification "
+            + "reverts it. Each action reads different parameters with its own rules: fetch them before the call "
+            + "with get_knowledge(kind=tool, topic=modify_object, section=<action>) (section=batching and "
+            + "section=extension-fallback for the two rules above).",
             Schema(("action", "string", false), ("kind", "string", false), ("name", "string", false),
                    ("member", "string", false), ("value", "string", false), ("clear", "boolean", false), ("type", "string", false),
                    ("label", "string", false), ("mandatory", "boolean", false), ("noEdit", "boolean", false),
@@ -1015,13 +959,15 @@ public static class ToolCatalog
             "ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, " +
             "insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, " +
             "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, table-no-declaration, " +
-            "entity-no-declaration, entity-no-query-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted. An unknown category is refused. " +
+            "entity-no-declaration, entity-no-query-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted, " +
+            "jobject-add-anytype, suppress-unknown-label, plus the rule ids (`team/name`) of the team rule packs in `.d365fo/rules/*.json` and D365FO_LINT_RULES_PATH. An unknown category is refused. " +
             "`model` lints one model, custom or not; `objects` keeps only the findings on those objects. " +
-            "Each section counts every finding and lists the first `limit` (default 20, 0 = all).",
+            "Each section counts every finding and lists the first `limit` (default 20, 0 = all). " +
+            "`listRules: true` lists every rule with its origin (built-in or the pack file) and runs none.",
             Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false), ("model", "string", false),
-                   ("limit", "integer", false), ("objects", "array", false)),
+                   ("limit", "integer", false), ("objects", "array", false), ("listRules", "boolean", false)),
             (h, p) => h.Lint(StrArray(p, "categories"), Bool(p, "onlyCustomModels", true), StrOrNull(p, "model"),
-                Int(p, "limit", ToolHandlers.DefaultLintLimit), StrArray(p, "objects"))),
+                Int(p, "limit", ToolHandlers.DefaultLintLimit), StrArray(p, "objects"), Bool(p, "listRules", false))),
 
         new Descriptor("stats", ToolEffect.Read,
             "Aggregate counters over the index: totals + top-N tables (by fields), top-N classes (by methods), top-N CoC targets, and per-model counts.",
@@ -1296,7 +1242,8 @@ public static class ToolCatalog
                 string.IsNullOrWhiteSpace(Str(p, "action"))
                     ? "`action` is required (or pass `operations` for a batch)."
                     : $"Unknown action '{Str(p, "action")}' for modify_object.",
-                $"Use one of: {string.Join(", ", ObjectModifyEngine.OperationNames)}.");
+                $"Use one of: {string.Join(", ", ObjectModifyEngine.OperationNames)}. Parameters per action: "
+                + "get_knowledge(kind=tool, topic=modify_object, section=<action>).");
 
         return h.ModifyObject(Request(p, operation, kind, name, model));
     }

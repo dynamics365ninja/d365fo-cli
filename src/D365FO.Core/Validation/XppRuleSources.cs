@@ -81,6 +81,9 @@ public static class XppRuleSources
         "XML002", "XML003", "XML004", "XML005", "XML007", "XML008", "XML009", "XML010",
         "XML011", "XML012", "XML013", "XML014", "XML015",
         "ENT001", "ENT002", "ENT003", "TBL001",
+        "INT001", "DOC001", "SET001", "OP001", "OP002", "VAR001", "EVT003", "TBL002",
+        "SEL011", "SEL012", "SEL013", "SEL014", "SEL015", "SEL016", "SEL017", "SEL018",
+        "EXC001", "EXC002", "TYP001", "TYP002", "TYP003", "COL001", "COL002",
     };
 
     /// <summary>The rules that have a recorded source.</summary>

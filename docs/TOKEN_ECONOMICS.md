@@ -3,7 +3,7 @@
 # 📊 Token Economics
 
 > **TL;DR** — measured on this repository, not estimated: the bundled MCP adapter puts
-> **49 076 characters** of tool schemas into the agent's context **every turn** (32 tools). The CLI's
+> **48 721 characters** of tool schemas into the agent's context **every turn** (32 tools). The CLI's
 > one-skill layout puts **600**. Everything else — the command manifest, a knowledge topic — is
 > pulled only when the agent asks for it.
 
@@ -26,7 +26,7 @@ approximate. The ratios, which are what the decision turns on, do not depend on 
 
 | | Chars | ≈ tokens | Paid |
 |---|---:|---:|---|
-| **MCP tool schemas** (32 tools) | 49 076 | ~13 600 | **every turn** |
+| **MCP tool schemas** (32 tools) | 48 721 | ~13 500 | **every turn** |
 | MCP server instructions (`--legacy` and `--http`: full rule canon) | 6 959 | ~1 900 | once per session |
 | MCP server instructions (default SDK stdio: routing only, rules via `get_knowledge`) | 1 076 | ~300 | once per session |
 | **CLI skill, one-skill layout** | 600 | ~170 | **every turn** |
@@ -51,9 +51,9 @@ the model every turn — 15 766 characters standing. Both are emitted from the s
 
 ```mermaid
 flowchart LR
-    subgraph MCP["MCP adapter — 49 076 chars / turn"]
+    subgraph MCP["MCP adapter — 48 721 chars / turn"]
         direction TB
-        M1["32 tool schemas<br/>injected every turn<br/>largest: generate_object, 9 454"]
+        M1["32 tool schemas<br/>injected every turn<br/>largest: generate_object, 5 829"]
         M2["+ 6 959 chars of<br/>server instructions,<br/>once per session"]
     end
     subgraph CLI["d365fo + one skill — 600 chars / turn"]
@@ -67,7 +67,7 @@ flowchart LR
 
 There is no "load on demand" for MCP tool definitions: a host injects the full `tools/list` schema
 set into the model's context on every request, which is why the per-turn figure is the whole
-49 076 characters and not an average of what the turn used. The CLI's cost is the skill's trigger
+48 721 characters and not an average of what the turn used. The CLI's cost is the skill's trigger
 line; the agent runs `d365fo schema` (or `--help`) when it needs the surface, and reads a topic
 when the topic is actually on the table.
 
@@ -80,16 +80,16 @@ standard table and wire it into a form":
 
 | | Chars in context | ≈ tokens |
 |---|---:|---:|
-| MCP adapter | 490 760 + 6 959 | ~138 300 |
+| MCP adapter | 487 210 + 6 959 | ~137 300 |
 | CLI, one-skill layout | 6 000 + 10 201 + 13 772 | ~8 300 |
 | CLI, per-topic layout | 157 660 + 10 201 | ~46 600 |
 
 | Turns | MCP | CLI (one skill) | Saving |
 |---:|---:|---:|---:|
-| 5 | 252 339 | 26 973 | **89 %** |
-| 10 | 497 719 | 29 973 | **94 %** |
-| 15 | 743 099 | 32 973 | **96 %** |
-| 20 | 988 479 | 35 973 | **96 %** |
+| 5 | 250 564 | 26 973 | **89 %** |
+| 10 | 494 169 | 29 973 | **94 %** |
+| 15 | 737 774 | 32 973 | **96 %** |
+| 20 | 981 379 | 35 973 | **96 %** |
 
 The saving grows with session length because the MCP cost is per turn and the CLI's on-demand
 pulls are per session. It is a floor, not a ceiling: it counts only what is injected, and not the
@@ -118,12 +118,24 @@ shrinks with it:
 
 | `MCP_TOOLSETS` | Tools | Schema chars | ≈ tokens |
 |---|---:|---:|---:|
-| `all` (default) | 32 | 49 076 | ~13 600 |
-| `read,knowledge,check` | 19 | 22 462 | ~6 200 |
-| `read,knowledge` | 15 | 17 177 | ~4 800 |
-| `read` | 10 | 11 490 | ~3 200 |
+| `all` (default) | 32 | 48 721 | ~13 500 |
+| `read,knowledge,check` | 19 | 26 484 | ~7 400 |
+| `read,knowledge` | 15 | 19 026 | ~5 300 |
+| `author` | 8 | 17 034 | ~4 700 |
+| `read` | 10 | 13 023 | ~3 600 |
 
-`MCP_TOOLSETS=read python scripts/measure-context-cost.py` reproduces a row. The groups are
+`MCP_TOOLSETS=read python scripts/measure-context-cost.py` reproduces a row. A selection that
+includes `generate_object` or `modify_object` also gets `get_knowledge` (hence 8 tools for
+`author`), because that is where their per-kind parameters are.
+
+## Per-kind detail on demand
+
+`generate_object` serves 41 object types and `modify_object` 28 actions through one flat schema
+each. Their descriptions used to carry every type's and every action's options, value formats and
+caveats, 12 427 characters paid on every turn. They now name every objectType and action and say
+where the rest is: `get_knowledge(kind=tool, topic=generate_object, section=<objectType>)` returns
+that type's parameters plus the rules every write shares, at a few hundred characters per call.
+Measured on the same build, that took the full `tools/list` from 58 727 to 48 721 characters. The groups are
 listed in [MCP_CONFIG.md](MCP_CONFIG.md#toolsets).
 
 ---
@@ -153,7 +165,7 @@ python scripts/measure-context-cost.py
 The script asks the adapter for its tool list over the `--legacy` stdio dispatcher (the same
 `ToolCatalog` the SDK transport serves), minifies it, and counts. It reads the skill frontmatter
 for the standing cost and calls `d365fo schema` for the on-demand figures. Numbers here were taken
-on 2026-11-27; they move whenever a tool or a command is added, which is the point.
+on 2026-11-27 (MCP tool schemas on 2026-12-12); they move whenever a tool or a command is added, which is the point.
 
 ---
 

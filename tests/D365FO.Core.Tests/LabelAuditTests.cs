@@ -190,6 +190,120 @@ public sealed class LabelAuditTests : IDisposable
         Assert.DoesNotContain("@ContosoExt:InComment", Labels(data, "undefined"));
     }
 
+    /// <summary>Extract the fixture model as `index sync --index-source` does, so its uses are recorded.</summary>
+    private void ExtractModel(bool indexSource = true)
+    {
+        var batch = new D365FO.Core.Extract.MetadataExtractor { CaptureMethodSource = indexSource }
+            .ExtractModel(_model, "ContosoExt", isCustom: true);
+        _repo.ApplyExtract(batch, sourceFingerprint: null, indexMethodSource: indexSource);
+    }
+
+    private JsonElement AuditModel(bool allModels = false, int limit = 50)
+    {
+        var result = LabelAudit.Run(_repo, "ContosoExt", _model, LabelAudit.Checks.All, allModels, limit);
+        Assert.True(result.Ok, result.Error?.Message);
+        return JsonSerializer.SerializeToElement(result.Data);
+    }
+
+    private static (int Index, int Disk) UsesFrom(JsonElement data)
+    {
+        var from = data.GetProperty("scanned").GetProperty("usesFrom");
+        return (from.GetProperty("index").GetInt32(), from.GetProperty("disk").GetInt32());
+    }
+
+    /// <summary>Everything but where the uses were read from.</summary>
+    private static string Findings(JsonElement data)
+    {
+        var scanned = data.GetProperty("scanned");
+        return string.Join("\n",
+            data.GetProperty("counts").GetRawText(),
+            scanned.GetProperty("xmlFiles").GetRawText(),
+            scanned.GetProperty("labelTokensUsed").GetRawText(),
+            scanned.GetProperty("labelFiles").GetRawText(),
+            data.GetProperty("undefined").GetRawText(),
+            data.GetProperty("untranslated").GetRawText(),
+            data.GetProperty("unused").GetRawText(),
+            data.GetProperty("unusedScope").GetRawText());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Uses_read_from_the_index_give_the_same_findings_as_the_disk_scan(bool allModels)
+    {
+        var fromDisk = AuditModel(allModels);
+        Assert.Equal((0, 2), UsesFrom(fromDisk));
+
+        ExtractModel();
+        var fromIndex = AuditModel(allModels);
+
+        Assert.Equal((2, 0), UsesFrom(fromIndex));
+        Assert.Equal(Findings(fromDisk), Findings(fromIndex));
+        Assert.Equal(JsonValueKind.Null, fromIndex.GetProperty("scanned").GetProperty("usesFrom").GetProperty("note").ValueKind);
+    }
+
+    [Fact]
+    public void A_file_changed_after_the_extract_is_read_from_disk_not_from_the_stale_index()
+    {
+        ExtractModel();
+        var table = Path.Combine(_model, "AxTable", "ContosoOrderTable.xml");
+        File.WriteAllText(table, File.ReadAllText(table).Replace(
+            "<HelpText>@ContosoExt:OrderNotFound</HelpText>", "<HelpText>@ContosoExt:AddedSinceExtract</HelpText>"));
+        File.SetLastWriteTimeUtc(table, DateTime.UtcNow.AddMinutes(1));
+
+        var data = AuditModel();
+
+        Assert.Equal((1, 1), UsesFrom(data));
+        var undefined = Labels(data, "undefined");
+        Assert.Contains("@ContosoExt:AddedSinceExtract", undefined);
+        Assert.DoesNotContain("@ContosoExt:OrderNotFound", undefined);
+        Assert.Contains("changed or were added", data.GetProperty("scanned").GetProperty("usesFrom").GetProperty("note").GetString());
+    }
+
+    [Fact]
+    public void A_file_deleted_after_the_extract_no_longer_counts()
+    {
+        ExtractModel();
+        File.Delete(Path.Combine(_model, "AxClass", "ContosoOrderService.xml"));
+
+        var data = AuditModel();
+
+        Assert.Equal((1, 0), UsesFrom(data));
+        Assert.DoesNotContain("@ContosoExt:MissingInCode", Labels(data, "undefined"));
+        Assert.Contains("@ContosoExt:InCode", Labels(data, "unused"));
+    }
+
+    [Fact]
+    public void An_extract_without_the_source_index_clears_the_recorded_uses()
+    {
+        ExtractModel();
+        ExtractModel(indexSource: false);
+
+        var data = AuditModel();
+
+        Assert.Equal((0, 2), UsesFrom(data));
+        Assert.Contains("--index-source", data.GetProperty("scanned").GetProperty("usesFrom").GetProperty("note").GetString());
+    }
+
+    [Fact]
+    public void A_folder_outside_the_indexed_one_is_read_from_disk()
+    {
+        ExtractModel();
+        var copy = Path.Combine(_root, "Copy", "ContosoExt");
+        foreach (var file in Directory.EnumerateFiles(_model, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(copy, Path.GetRelativePath(_model, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+            File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(file));
+        }
+
+        var result = LabelAudit.Run(_repo, "ContosoExt", copy, LabelAudit.Checks.All);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal((0, 2), UsesFrom(JsonSerializer.SerializeToElement(result.Data)));
+    }
+
     [Theory]
     [InlineData("nope", "Unknown check")]
     [InlineData("all", "Unknown check")]
