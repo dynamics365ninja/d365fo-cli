@@ -66,7 +66,7 @@ select sum(CostAmountAdjustment) from inventSettlement
 - **Field list before table** when you don't need the full row — `select FieldA, FieldB from myTable where …`. Never `select * from`.
 - **`firstOnly`** when at most one row is expected. Never follow it with `next`: xppc accepts `next` after `select firstOnly`, but the result is wrong.
 - **`while select` evaluates its `where` once.** A condition on a local variable is bound when the loop starts: changing the variable inside the loop does not stop it (runtime-verified: `while select tmp where n < 1` ran all 3 rows although `n` became 1 after the first). Use `break`, or test the variable in the body.
-- **`forUpdate`** required before any `.update()` / `.delete()`; pair with `ttsbegin` / `ttscommit`.
+- **`forUpdate`** required before any `.update()` / `.delete()`; pair with `ttsbegin` / `ttscommit`. Without it the call compiles and throws at run time ("the record was not selected for update"); `d365fo validate xpp` warns **SEL011** when a buffer is selected in the same method without `forUpdate`, `pessimisticLock` or `optimisticLock` and then updated or deleted.
 - **`exists join` / `notExists join`** instead of nested `while select` for filter-only joins.
 - **Outer join** — only LEFT outer; no RIGHT outer, no `left` keyword. Default values fill non-matching rows (never null); distinguish "no match" vs "real zero" by checking the joined buffer's `RecId`. The outer-joined clause's `where` acts like a SQL `ON` condition: it filters the joined rows, never the parent rows, which are all kept.
 - **Join criteria use `where`, not `on`.** X++ has no `on` keyword.
@@ -78,7 +78,7 @@ select sum(CostAmountAdjustment) from inventSettlement
   - Non-aggregated fields in the select list must be in `group by`.
 - **`forceLiterals`** reveals the where-clause values to the optimiser — avoid it, and never use it with values that come from user input (SQL injection). It is not *forbidden*: xppc accepts it and standard code uses it where the plan measurably needs the literal. The force* options are exactly `forceLiterals`, `forcePlaceholders`, `forceNestedLoop`, `forceSelectOrder` — "forceLaterals" is not a keyword.
 - **`validTimeState(dateFrom, dateTo)`** for date-effective tables (`ValidTimeStateFieldType ≠ None`). Don't query without it unless you specifically want all historical rows.
-- **Set-based ops** (`RecordInsertList`, `insert_recordset`, `update_recordset`, `delete_from`) over row-by-row loops for performance. They fall back to row-by-row only when an overridden table method, DB log, or alerts subscription forces it.
+- **Set-based ops** (`RecordInsertList`, `insert_recordset`, `update_recordset`, `delete_from`) over row-by-row loops for performance. They fall back to row-by-row only when an overridden table method, DB log, or alerts subscription forces it. An `update_recordset` or `delete_from` with no `where` touches every row; `d365fo validate xpp` warns **SET001** (say so in a comment when it is meant, for a temp or staging table).
   - `delete_from` accepts only `exists join` / `notExists join`; a plain join answers `Only exists or notexists joins are allowed in this context.`
   - `insert_recordset` maps target fields to source fields **by position**, and its source `select` takes no literals (`Invalid token`) — put constants in local variables and select those.
   - A duplicate key raised by a set-based insert cannot be caught as `Exception::DuplicateKeyException` and retried the way a row insert can.

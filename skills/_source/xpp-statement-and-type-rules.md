@@ -20,7 +20,9 @@ appliesWhen: User intent involves X++ control flow, switch statements, casting, 
 - **TRAP: `&&` and `||` have EQUAL precedence** and evaluate left-to-right —
   `a || b && c` means `(a || b) && c`, NOT `a || (b && c)` as in C#. Always
   parenthesize mixed `&&`/`||` chains. Runtime-verified: `true || true && false`
-  evaluates to `false` ([operator precedence](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-operator-precedence)).
+  evaluates to `false` ([operator precedence](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-operator-precedence)). `d365fo validate xpp` warns **OP001**
+  on an unparenthesised `||` followed by `&&` (the order that reads differently
+  from C#; `a && b || c` groups the same in both and is not reported).
 - Precedence (high→low): unary (`-` `~` `!`) → `*` `/` `div` `mod` `<<` `>>`
   `&` `^` → `+` `-` `|` → relational (`<` `<=` `==` `!=` `>` `>=` `like` `as`
   `is`) → `&&` and `||` (equal) → `?:`.

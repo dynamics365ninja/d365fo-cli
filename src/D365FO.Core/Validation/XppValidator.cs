@@ -21,7 +21,8 @@ public interface IPropertyStatsProvider
 
 /// <summary>
 /// Offline X++ / XML Best Practice validator. Port of the upstream MCP server's
-/// <c>validate_code(mode="syntax")</c> static rule set (40 rules as of upstream 1.15.0):
+/// <c>validate_code(mode="syntax")</c> static rule set (40 rules as of upstream 1.15.0, plus the
+/// later INT001, DOC001, SET001, OP001 and SEL011):
 /// checks generated code against the D365FO rule canon without requiring xppbp.exe or a
 /// Windows VM. Keyword scans run against a comment/string-masked copy of the source
 /// (<see cref="XppLexer"/>) so a keyword inside a literal cannot fire a rule, and the
@@ -39,6 +40,11 @@ public interface IPropertyStatsProvider
 ///   SEL008  order by / group by after the where of the same segment
 ///   SEL009  the in operator with an inline container literal
 ///   SEL010  a select expression on an aliased buffer; validTimeState given an expression
+///   SEL011  buf.update() / buf.delete() on a buffer selected without forupdate (runtime error)
+///   SET001  update_recordset / delete_from with no where (touches every row)
+///   OP001   a || b &amp;&amp; c unparenthesised — equal precedence in X++, unlike C#
+///   INT001  An interface method ending in ';' instead of an empty body (xppc: '{' expected)
+///   DOC001  A bare &amp; or &lt; in a /// doc comment (BPXmlDocMalformed)
 ///   COC001  Default param value copied into CoC wrapper signature
 ///   COC002  [ExtensionOf] class neither final nor static
 ///   COC003  [ExtensionOf] class name not ending _Extension
@@ -237,6 +243,11 @@ public static class XppValidator
         CheckExtensionMethodClassShape(code, masked, violations);
         CheckReservedIdentifiers(code, masked, violations);
         LocalScopeRules.Check(code, masked, violations);
+        CheckInterfaceMethodBody(code, masked, violations);
+        CheckDocCommentXml(code, masked, violations);
+        CheckSetBasedWithoutWhere(code, masked, violations);
+        CheckMixedBooleanOperators(code, masked, violations);
+        CheckUpdateWithoutForUpdate(code, masked, violations);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
@@ -1779,6 +1790,369 @@ public static class XppValidator
                 $"\"{name}\" is a reserved word in X++ (the parser's own keyword set) and cannot name a " +
                 "variable. Rename it — the compiler reports the failure on the token that follows, not on " +
                 "the name, so the message will not point here."));
+        }
+    }
+
+    // ── Ported later: DOC001/SET001/OP001 (upstream 1.16.0), SEL011 (1.22.0), INT001 (1.26.0) ──
+
+    private static readonly Regex InterfaceDeclaration = new(@"\binterface\s+[A-Za-z_]\w*", RegexOptions.IgnoreCase);
+
+    private static readonly Regex BodilessMethodHeader = new(
+        @"^\s*(?:\[[^\]]*\]\s*)*(?:(?:public|protected|private|internal|static|final|abstract|client|server)\s+)*" +
+        @"([A-Za-z_][\w.]*)(?:\[\])?\s+([A-Za-z_]\w*)\s*\([\s\S]*\)\s*$",
+        RegexOptions.IgnoreCase);
+
+    private static readonly Regex ReservedTypeNames = new(
+        "^(str|int|int64|real|date|utcdatetime|guid|container|anytype|var)$", RegexOptions.IgnoreCase);
+
+    /// <summary>A word that can stand as a declaration's type: any EDT, table or class, or a primitive.</summary>
+    private static bool IsDeclarationType(string type)
+        => ReservedTypeNames.IsMatch(type) || !CompilerFacts.IsReservedKeyword(type);
+
+    /// <summary>
+    /// INT001 — an interface method declared without a body. C# and Java end an interface member
+    /// with <c>;</c>; X++ does not: every interface method has an empty body,
+    /// <c>public void run(str _a) { }</c>. Written C#-style, xppc stops with a fatal
+    /// "'{' expected" on the interface, and the errors it then reports on the implementing classes
+    /// and the callers point everywhere except at the cause.
+    /// </summary>
+    /// <remarks>
+    /// Checked after an <c>interface</c> declaration only: inside its braces, or after them when
+    /// the methods follow the declaration as separate blocks, the way AxClass XML stores them. A
+    /// statement at that level with a method header's shape that ends in <c>;</c> is reported.
+    /// <c>d365fo lint --category interface-method-no-body</c> answers the same question for the
+    /// AxClass files already on disk; this rule answers it before the write.
+    /// </remarks>
+    private static void CheckInterfaceMethodBody(string code, string masked, List<XppViolation> v)
+    {
+        var decl = InterfaceDeclaration.Match(masked);
+        if (!decl.Success) return;
+        var lines = code.Split('\n');
+
+        // Statements at the interface's own level: depth 1 inside its braces, depth 0 after
+        // them. A method with a body opens a brace, so it never ends in ';' here.
+        int depth = 0, parens = 0;
+        int start = decl.Index + decl.Length;
+        for (int i = start; i < masked.Length; i++)
+        {
+            var ch = masked[i];
+            if (ch == '(') parens++;
+            else if (ch == ')') parens--;
+            if (parens > 0) continue;
+            if (ch is '{' or '}')
+            {
+                depth += ch == '{' ? 1 : -1;
+                start = i + 1;
+            }
+            else if (ch == ';')
+            {
+                // The masker blanks a comment's text but keeps its // and /* markers, so a
+                // comment in front of the method would hide the header. Blank the markers too,
+                // keeping offsets, so the reported line is the header's own.
+                var statement = Regex.Replace(masked[start..i], @"//[^\n]*|/\*|\*/", c => new string(' ', c.Length));
+                var header = depth <= 1 ? BodilessMethodHeader.Match(statement) : Match.Empty;
+                var type = header.Success ? header.Groups[1].Value : "";
+                if (header.Success && (type.Equals("void", StringComparison.OrdinalIgnoreCase) || IsDeclarationType(type)))
+                {
+                    var firstNonSpace = statement.Length - statement.TrimStart().Length;
+                    var lineNo = LineNumber(masked, start + firstNonSpace);
+                    v.Add(new XppViolation("INT001", "error", lineNo,
+                        lineNo - 1 < lines.Length ? lines[lineNo - 1].Trim() : header.Value.Trim(),
+                        "An X++ interface method has an empty body, not a semicolon: " +
+                        $"\"public {type} {header.Groups[2].Value}(…) {{ }}\". Written with \";\" the compiler stops with " +
+                        "\"'{' expected\", and the errors it reports on the implementing classes and the " +
+                        "callers disappear once the interface is fixed."));
+                }
+                start = i + 1;
+            }
+        }
+    }
+
+    /// <summary>
+    /// DOC001 — a bare <c>&amp;</c> or <c>&lt;</c> inside a <c>///</c> doc comment. X++ doc
+    /// comments are parsed as XML, so xppbp answers BPXmlDocMalformed. Pre-escaping it as
+    /// <c>&amp;amp;</c> does not survive the write path, so the fix is to rewrite the sentence.
+    /// </summary>
+    /// <remarks>
+    /// A warning, not an error: Microsoft ships a bare <c>&amp;</c> ("F&amp;O") or <c>&lt;</c>
+    /// ("version &lt; CTP8") in a handful of doc comments, and BPXmlDocMalformed is a
+    /// best-practice finding, not a compile failure.
+    /// </remarks>
+    private static void CheckDocCommentXml(string code, string masked, List<XppViolation> v)
+    {
+        var lines = code.Split('\n');
+        var maskedLines = masked.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            var at = line.IndexOf("///", StringComparison.Ordinal);
+            if (at < 0) continue;
+            // A "///" inside a string literal is not a doc comment: the masker keeps a comment's
+            // "//" and blanks a string's content.
+            if (i < maskedLines.Length && (maskedLines[i].Length < at + 2 || maskedLines[i].Substring(at, 2) != "//")) continue;
+            var text = line[(at + 3)..];
+
+            // '&' that does not open a character entity (&amp; &#39; &lt;), or '<' that cannot
+            // start a tag: followed by a space, a digit or an operator.
+            var found = Regex.Match(text, @"&(?!#?\w+;)");
+            if (!found.Success) found = Regex.Match(text, @"<(?![/!?a-zA-Z])");
+            if (!found.Success) continue;
+
+            var excerpt = line.Trim();
+            v.Add(new XppViolation("DOC001", "warning", i + 1, excerpt.Length > 120 ? excerpt[..120] : excerpt,
+                $"A /// comment is parsed as XML, so a bare \"{found.Value}\" makes xppbp report " +
+                "BPXmlDocMalformed. Name the operator in words (\"and\", \"less than\") rather than escaping it: " +
+                "an entity written here does not survive the write path, so the escape silently comes back."));
+        }
+    }
+
+    /// <summary>
+    /// SET001 — <c>update_recordset</c> / <c>delete_from</c> with no <c>where</c>. Both compile and
+    /// both touch every row of the table in every company the statement can see.
+    /// </summary>
+    /// <remarks>
+    /// A warning, not an error: the compiler accepts it and shipped code does it on purpose
+    /// (staging tables, temp tables). A buffer this source shows to be temporary is skipped:
+    /// it calls <c>setTmp()</c> or <c>linkPhysicalTableInstance()</c>, or its declared type is
+    /// named as a temporary table (<c>Tmp</c> or <c>Temp</c> as a word of the name, the platform's
+    /// convention for InMemory and TempDB tables). Clearing one of those touches only this
+    /// session's rows. A table whose TableType is temporary but whose name does not say so is
+    /// not visible to a text scan and is still reported.
+    /// </remarks>
+    private static void CheckSetBasedWithoutWhere(string code, string masked, List<XppViolation> v)
+    {
+        foreach (Match m in Regex.Matches(masked, @"\b(update_recordset|delete_from)\b", RegexOptions.IgnoreCase))
+        {
+            // The statement runs to its terminating semicolon; where may follow setting … or a
+            // join …, so the whole statement has to be read.
+            var end = masked.IndexOf(';', m.Index);
+            var statement = masked[m.Index..(end < 0 ? masked.Length : end)];
+            if (Regex.IsMatch(statement, @"\bwhere\b", RegexOptions.IgnoreCase)) continue;
+            if (IsTemporaryBuffer(masked, statement)) continue;
+            var excerpt = code.Substring(m.Index, Math.Min(90, code.Length - m.Index)).Split('\n')[0].Trim();
+            v.Add(new XppViolation("SET001", "warning", LineNumber(code, m.Index), excerpt,
+                $"{m.Groups[1].Value} with no where clause touches EVERY row of the table (and, unless the query is " +
+                "restricted, every company it can see). If that is deliberate — a temp or staging table — say " +
+                "so in a comment; otherwise add the where before this reaches data anyone cares about."));
+        }
+    }
+
+    /// <summary>
+    /// True when the buffer a set-based statement names is visibly a temporary table in this
+    /// source: <c>buf.setTmp()</c>, <c>buf.linkPhysicalTableInstance(…)</c>, or a declared type
+    /// or a table named directly with <c>Tmp</c> / <c>Temp</c> as a word of its name
+    /// (TmpCustTable, InventSumDeltaTmp, not SalesQuotationTemplate).
+    /// </summary>
+    private static bool IsTemporaryBuffer(string masked, string statement)
+    {
+        var words = Regex.Matches(statement, @"[A-Za-z_]\w*").Select(w => w.Value).Skip(1)
+            .SkipWhile(w => SelectHint.IsMatch(w) || w.Equals("crosscompany", StringComparison.OrdinalIgnoreCase));
+        var buffer = words.FirstOrDefault();
+        if (buffer is null) return false;
+        // The table named directly (`delete_from MyTmpTable;`), with no buffer variable.
+        if (IsTemporaryTypeName(buffer)) return true;
+        var name = Regex.Escape(buffer);
+        if (Regex.IsMatch(masked, $@"\b{name}\s*\.\s*(?:setTmp|linkPhysicalTableInstance)\s*\(", RegexOptions.IgnoreCase)) return true;
+        foreach (Match d in Regex.Matches(masked, $@"\b([A-Za-z_]\w*)\s+{name}\s*[;,=)]", RegexOptions.IgnoreCase))
+        {
+            var type = d.Groups[1].Value;
+            if (NotADeclaringType.Contains(type)) continue;
+            if (IsTemporaryTypeName(type) || IsTemporaryTypeName(buffer)) return true;
+        }
+        return false;
+    }
+
+    private static bool IsTemporaryTypeName(string name) => Regex.IsMatch(name, "(?:Tmp|Temp)(?![a-z])");
+
+    /// <summary>
+    /// OP001 — <c>||</c> followed by <c>&amp;&amp;</c> in one expression, unparenthesised. In X++
+    /// the two have equal precedence and evaluate left to right, so <c>a || b &amp;&amp; c</c> is
+    /// <c>(a || b) &amp;&amp; c</c>, where C#, Java and SQL read <c>a || (b &amp;&amp; c)</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Only that order diverges: <c>a &amp;&amp; b || c</c> groups the same in every language, so
+    /// it is not reported (upstream measured that order as half of 971 findings on shipped code).
+    /// </para>
+    /// <para>
+    /// Read as expressions, not lines: a condition written over several lines keeps its
+    /// parenthesis depth from one line to the next, so an <c>||</c> inside a group opened on an
+    /// earlier line is never paired with an <c>&amp;&amp;</c> outside it. Each parenthesis or
+    /// bracket group is judged on its own operators. A statement end, a block brace, a comma
+    /// (one argument from the next), the <c>?</c> and <c>:</c> of a conditional, and the
+    /// <c>where</c> / <c>join</c> of a select start the reading over.
+    /// </para>
+    /// </remarks>
+    private static void CheckMixedBooleanOperators(string code, string masked, List<XppViolation> v)
+    {
+        var original = code.Split('\n');
+        var reported = new HashSet<int>();
+        // One flag per open group: has an || been seen at this group's own depth?
+        var sawOr = new Stack<bool>();
+        sawOr.Push(false);
+        for (int i = 0; i < masked.Length; i++)
+        {
+            var ch = masked[i];
+            var next = i + 1 < masked.Length ? masked[i + 1] : '\0';
+            switch (ch)
+            {
+                case '(' or '[':
+                    sawOr.Push(false);
+                    continue;
+                case ')' or ']':
+                    if (sawOr.Count > 1) sawOr.Pop();
+                    continue;
+                case ';' or '{' or '}':
+                    // A statement or block boundary: any group left open is a parse this scan
+                    // cannot follow, so start over at the top.
+                    sawOr.Clear();
+                    sawOr.Push(false);
+                    continue;
+                case ',' or '?':
+                    Reset();
+                    continue;
+                case ':':
+                    if (next == ':' || (i > 0 && masked[i - 1] == ':')) continue; // Enum::Value
+                    Reset();
+                    continue;
+                case '|' when next == '|':
+                    sawOr.Pop();
+                    sawOr.Push(true);
+                    i++;
+                    continue;
+                case '&' when next == '&':
+                    i++;
+                    if (!sawOr.Peek()) continue;
+                    var lineNo = LineNumber(masked, i);
+                    if (!reported.Add(lineNo)) continue;
+                    var excerpt = lineNo - 1 < original.Length ? original[lineNo - 1].Trim() : "&&";
+                    v.Add(new XppViolation("OP001", "warning", lineNo, excerpt.Length > 120 ? excerpt[..120] : excerpt,
+                        "&& and || have EQUAL precedence in X++ and evaluate left to right — unlike C#, Java and SQL, " +
+                        "where && binds tighter. So \"a || b && c\" is (a || b) && c HERE and a || (b && c) almost " +
+                        "everywhere else, and the line reads correct under both. Parenthesise the intended grouping " +
+                        "so it means the same thing to the compiler and to the next reader. " +
+                        "(\"a && b || c\" needs nothing — that order groups the same in every language.)"));
+                    continue;
+            }
+            // `where` and `join` begin a new condition inside a select.
+            if ((ch is 'w' or 'W' or 'j' or 'J') && (i == 0 || !IsWordChar(masked[i - 1]))
+                && Regex.IsMatch(masked.AsSpan(i, Math.Min(6, masked.Length - i)).ToString(), @"^(?:where|join)\b", RegexOptions.IgnoreCase))
+            {
+                Reset();
+            }
+        }
+
+        void Reset()
+        {
+            sawOr.Pop();
+            sawOr.Push(false);
+        }
+    }
+
+    private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
+
+    /// <summary>Words that can sit where <c>Type</c> sits in <c>Type buf;</c> without declaring anything.</summary>
+    private static readonly HashSet<string> NotADeclaringType = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "select", "join", "from", "next", "return", "exists", "notexists", "outer", "firstonly",
+        "firstonly10", "firstonly100", "firstonly1000", "firstfast", "forupdate", "nofetch",
+        "reverse", "crosscompany", "forceplaceholders", "forceliterals", "forceselectorder",
+        "forcenestedloop", "repeatableread", "validtimestate", "pessimisticlock", "optimisticlock",
+        "generateonly", "desc", "asc", "by", "new", "case", "else", "delete_from", "update_recordset",
+    };
+
+    private static readonly Regex LockHint = new(@"\b(?:forupdate|pessimisticlock|optimisticlock)\b", RegexOptions.IgnoreCase);
+
+    /// <summary>What may stand between <c>select</c>/<c>join</c> and the buffer it binds.</summary>
+    private static readonly Regex SelectHint = new(
+        "^(?:firstonly\\d*|firstfast|forupdate|nofetch|reverse|crosscompany|forceplaceholders|forceliterals|" +
+        "forceselectorder|forcenestedloop|repeatableread|validtimestate|pessimisticlock|optimisticlock|" +
+        "generateonly|exists|notexists|outer)$",
+        RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// The buffers one select statement binds — <c>select [hints] buf</c>,
+    /// <c>select [hints] f1, f2 from buf</c>, and the same after each <c>join</c>. Field names in
+    /// the field list and <c>x.Field == buf.RecId</c> in the where clause are not bindings.
+    /// </summary>
+    private static List<string> SelectBoundBuffers(string statement)
+    {
+        var buffers = new List<string>();
+        foreach (Match kw in Regex.Matches(statement, @"\b(?:select|join)\b", RegexOptions.IgnoreCase))
+        {
+            var clause = Regex.Split(statement[(kw.Index + kw.Length)..], @"\b(?:where|join|order|group|index)\b",
+                RegexOptions.IgnoreCase)[0];
+            var from = Regex.Match(clause, @"\bfrom\s+([A-Za-z_]\w*)", RegexOptions.IgnoreCase);
+            if (from.Success) { buffers.Add(from.Groups[1].Value); continue; }
+            var stripped = Regex.Replace(Regex.Replace(clause, @"\([^)]*\)", " "), @":\s*\w+", " ");
+            var first = Regex.Matches(stripped, @"[A-Za-z_]\w*").Select(t => t.Value).FirstOrDefault(t => !SelectHint.IsMatch(t));
+            if (first is not null) buffers.Add(first);
+        }
+        return buffers;
+    }
+
+    /// <summary>
+    /// SEL011 — <c>buf.update()</c> / <c>buf.delete()</c> on a buffer that was never selected for
+    /// update. It passes the compiler and throws at run time: "Cannot edit a record in &lt;table&gt;
+    /// … the record was not selected for update."
+    /// </summary>
+    /// <remarks>
+    /// Deliberately narrow, because a buffer can get its update permission in ways a text scan
+    /// cannot follow. It fires only when the buffer IS selected since its last declaration and
+    /// every such select lacks forupdate / pessimisticlock / optimisticlock. It stays quiet when
+    /// the buffer calls <c>selectForUpdate()</c> or <c>setTmp()</c> anywhere, is assigned,
+    /// inserted or filled with <c>data()</c> after its last select, is declared as a copy of
+    /// another buffer, has a declared type that looks temporary, or is <c>this</c>.
+    /// </remarks>
+    private static void CheckUpdateWithoutForUpdate(string code, string masked, List<XppViolation> v)
+    {
+        foreach (Match m in Regex.Matches(masked, @"\b([A-Za-z_]\w*)\s*\.\s*(update|delete)\s*\(\s*\)"))
+        {
+            var buf = m.Groups[1].Value;
+            if (Regex.IsMatch(buf, "^(?:this|super|element)$", RegexOptions.IgnoreCase)) continue;
+            var before = masked[..m.Index];
+            var name = Regex.Escape(buf);
+
+            // Scope: from the buffer's last declaration (local, parameter or member).
+            int scopeStart = -1;
+            string declaredType = "";
+            bool copiedFromBuffer = false;
+            foreach (Match d in Regex.Matches(before,
+                         $@"\b([A-Za-z_]\w*)\s+{name}\s*([;,=)])(\s*[A-Za-z_]\w*\s*;)?", RegexOptions.IgnoreCase))
+            {
+                if (NotADeclaringType.Contains(d.Groups[1].Value)) continue;
+                scopeStart = d.Index;
+                declaredType = d.Groups[1].Value;
+                // T tmpref = stampJournalTable; — a copy of another buffer, which may be a
+                // temporary-table instance, and those need no forupdate.
+                copiedFromBuffer = d.Groups[2].Value == "=" && d.Groups[3].Success;
+            }
+            if (scopeStart < 0 || copiedFromBuffer) continue; // origin unknown
+            if (Regex.IsMatch(declaredType, "tmp|temp", RegexOptions.IgnoreCase)) continue;
+            if (Regex.IsMatch(masked, $@"\b{name}\s*\.\s*(?:selectForUpdate|setTmp)\s*\(", RegexOptions.IgnoreCase)) continue;
+            var scope = masked[scopeStart..m.Index];
+
+            // Every select statement in scope that binds this buffer.
+            int lastSelectEnd = -1;
+            bool anySelect = false, anyLocked = false;
+            foreach (Match s in Regex.Matches(scope, @"\bselect\b[^;{]*", RegexOptions.IgnoreCase))
+            {
+                if (!SelectBoundBuffers(s.Value).Any(x => x.Equals(buf, StringComparison.OrdinalIgnoreCase))) continue;
+                anySelect = true;
+                if (LockHint.IsMatch(s.Value)) anyLocked = true;
+                lastSelectEnd = s.Index + s.Length;
+            }
+            if (!anySelect || anyLocked) continue;
+
+            // Re-filled after the select: assigned, or inserted (an inserted buffer may be updated).
+            if (Regex.IsMatch(scope[lastSelectEnd..], $@"\b{name}\s*=(?!=)|\b{name}\s*\.\s*(?:insert|data)\s*\(",
+                    RegexOptions.IgnoreCase)) continue;
+
+            var call = m.Groups[2].Value;
+            v.Add(new XppViolation("SEL011", "warning", LineNumber(code, m.Index), $"{buf}.{call}()",
+                $"{buf} is selected without forupdate, so {buf}.{call}() throws at runtime (\"the record was not " +
+                $"selected for update\"). Add forupdate to the select that fetches it (select forupdate {buf} where …), " +
+                $"or call {buf}.selectForUpdate(true) before the select."));
         }
     }
 
