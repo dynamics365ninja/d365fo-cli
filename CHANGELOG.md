@@ -18,6 +18,24 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `jobject-add-anytype`: anytype values passed to a Newtonsoft `JObject`
+
+- **`lint --category jobject-add-anytype`** (warning, also in the MCP `lint` tool) reports an
+  anytype value passed straight to `JObject.Add(name, value)`, or to `set_Item` on a `JObject` or
+  `JArray`, such as `obj.Add('id', conPeek(ids, i))`. Those parameters are typed `JToken`. The
+  compiler converts a typed `str` or `int` to a `JValue` but passes an anytype through, so the call
+  builds clean and fails at run time with "Unable to cast object of type 'System.String' to type
+  'Newtonsoft.Json.Linq.JToken'". The fix is a typed local: `str id = conPeek(ids, i); obj.Add('id', id);`.
+- Anytype here means the whole argument is `conPeek(…)`, `current()`, `currentKey()` or
+  `currentValue()` on a declared `SetEnumerator`, `MapEnumerator` or `ListEnumerator`, `value()` or
+  `key()` on a declared iterator, or a local declared `anytype`. The receiver must be declared
+  `JObject` or `JArray` in the method or its class, so `Set.add(conPeek(…))` stays silent.
+- `JArray.Add(value)` is not reported: it also takes `object` and wraps the value. Three shipped
+  methods pass an enumerator's `current()` to it. Over the 319 standard files that name `JObject`
+  or `JArray` the rule reports nothing.
+- `lint` without `--category` (and the MCP `lint` tool without `categories`) runs it, reading the
+  model's `AxClass`, `AxTable`, `AxForm`, `AxMap`, `AxView` and `AxDataEntityView` files.
+
 ### Added — team rule packs for `lint`
 
 - `lint` and the MCP `lint` tool load extra rules from `.d365fo/rules/*.json` (the nearest such

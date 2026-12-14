@@ -19,7 +19,7 @@ public static class LintRules
         "cache-lookup-mismatch", "missing-delete-action", "no-alternate-key",
         "interface-method-no-body", AotFileLint.TableNoDeclaration,
         AotFileLint.EntityNoDeclaration, AotFileLint.EntityNoQueryDeclaration, AotFileLint.EntityRelationNotWritten,
-        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted,
+        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted, AotFileLint.JObjectAddAnytype,
     ];
 
     /// <summary>The categories that read the AOT files of the models rather than the index.</summary>
@@ -27,7 +27,7 @@ public static class LintRules
     [
         "interface-method-no-body", AotFileLint.TableNoDeclaration,
         AotFileLint.EntityNoDeclaration, AotFileLint.EntityNoQueryDeclaration, AotFileLint.EntityRelationNotWritten,
-        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted,
+        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted, AotFileLint.JObjectAddAnytype,
     ];
 
     /// <summary>
@@ -130,6 +130,8 @@ public static class LintRules
             "A DMF staging table needs an index that starts with DefinitionGroup, ExecutionId, or imports collide on \"The record already exists\"."),
         ["entity-action-not-granted"] = ("warning", "DataEntityActionWithoutInvokeGrant",
             "An entity OData action needs an Invoke grant (AxSecurityDataEntityMethodPermission) in a privilege. The entity grant does not cover it, and the call fails at run time with a permission error."),
+        ["jobject-add-anytype"] = ("warning", "JsonAddOfAnytype",
+            "An anytype value (conPeek, an enumerator's current()) passed straight to JObject.Add or JArray.Add compiles, but fails at run time with \"Unable to cast object of type 'System.String' to type 'Newtonsoft.Json.Linq.JToken'\". Assign it to a typed local first."),
     };
 
     /// <summary>
@@ -199,6 +201,7 @@ public static class LintRules
                 AotFileLint.EntityNoDeclaration or AotFileLint.EntityNoQueryDeclaration or AotFileLint.EntityRelationNotWritten or AotFileLint.StagingIndexShape
                     or AotFileLint.EntityActionNotGranted
                     => Entities(cat),
+                AotFileLint.JObjectAddAnytype => AotFileLint.JsonAddsOfAnytype(ModelDirs()),
                 _ when packs?.Find(cat) is { } rule => LintRulePacks.Run(rule, ModelDirs(), warnings),
                 _ => throw new ArgumentException($"Unknown lint category '{cat}'.", nameof(categories)),
             };

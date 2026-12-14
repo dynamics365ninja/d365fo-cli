@@ -356,7 +356,7 @@ read form <F> [--lines 10-40]
 
 ## Lint
 
-`d365fo lint` runs 21 in-process heuristics against the index without touching the VM.
+`d365fo lint` runs 24 in-process heuristics against the index without touching the VM.
 
 ```sh
 d365fo lint                                         # all rules, custom models only
@@ -404,6 +404,7 @@ files changed against HEAD plus the untracked ones.
 | `entity-relation-not-written` | Written joined data source with `UseRelations=Yes` and no `<Relations>`: imports skip it | warning |
 | `staging-index-shape` | DMF staging table with no index led by `DefinitionGroup, ExecutionId` | warning |
 | `entity-action-not-granted` | Data entity OData action (`[SysODataActionAttribute]` method) with no Invoke grant in any privilege that grants the entity. Reads the entity and privilege files of the models in scope; an entity that none of those privileges grants is not judged, and actions that a class extension adds are not seen | warning |
+| `jobject-add-anytype` | Anytype value (`conPeek`, an enumerator's `current()`) passed straight to `JObject.Add(name, value)` or `set_Item` on a `JObject` or `JArray`: it compiles and fails at run time with a cast to `JToken`. Assign it to a typed local first. `JArray.Add(value)` takes `object` and is not reported | warning |
 
 ### Team rule packs
 
