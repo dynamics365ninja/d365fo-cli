@@ -83,7 +83,7 @@ select sum(CostAmountAdjustment) from inventSettlement
   - `insert_recordset` maps target fields to source fields **by position**, and its source `select` takes no literals (`Invalid token`) — put constants in local variables and select those. The validator reports a literal there as **SEL014**.
   - A duplicate key raised by a set-based insert cannot be caught as `Exception::DuplicateKeyException` and retried the way a row insert can.
 - **Select expressions** — `(select firstOnly CustTable where CustTable.AccountNum == id).Name`: name the **table**, not a buffer variable (`Table 'ct' is not found`, validator rule `SEL010`); no joins (`Data lookup statements cannot contain joins.`); qualify every field in its `where` with the table name (`The qualifier 'AccountNum' is not valid in this context`). The validator reports a join or an unqualified field there as **SEL015**.
-- **SQL injection mitigation** — `executeQueryWithParameters` for dynamic queries; never concatenate strings into `where`.
+- **SQL injection mitigation** — `executeQueryWithParameters` / `executeUpdateWithParameters` for direct SQL; never concatenate values into the statement text. `d365fo validate xpp` warns **SEL018** when the text passed to `executeQuery` / `executeUpdate` is built with `+` or `strFmt` from anything but literals.
 - **Timeouts** — a SQL statement times out after 30 min interactive, 3 h in batch, services and OData. Override via `queryTimeout`. `Exception::Timeout` can be caught (outside a transaction) and retried.
 
 ## SysDa Framework — fluent query API

@@ -18,6 +18,20 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — SEL018: direct SQL built from values
+
+- `validate xpp` warns **SEL018** when the SQL text passed to `executeQuery` / `executeUpdate`
+  is built with `+` or `strFmt` from anything but literals and macros: inline, or in a local the
+  same method assigns (`=`, `+=`) before the call. The statement runs as written, so a value that
+  can come from a user is a SQL injection. Pass values with `executeQueryWithParameters` /
+  `executeUpdateWithParameters`.
+- A warning: shipped code builds statements from AOT names (`tableId2Name`, `SqlDictionary`),
+  which the rule cannot tell from user input. A call with no argument (a form data source's
+  `executeQuery()`), the `…WithParameters` methods and a call that passes its parameters as a
+  second argument (`SysRunSQLManager.executeUpdate(sql, params)`) are not this pattern. SEL002
+  (`forceLiterals`) covers the select-statement side.
+- The database-queries skill names the rule.
+
 ### Added — OP002: C operators X++ does not have
 
 - `validate xpp` reports **OP002** (error) for two operator habits from C that do not compile

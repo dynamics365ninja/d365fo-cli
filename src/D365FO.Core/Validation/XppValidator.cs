@@ -27,7 +27,8 @@ public interface IPropertyStatsProvider
 /// and SEL013, SEL014 and SEL015,
 /// and TYP001 and TYP003,
 /// and VAR001,
-/// and OP002):
+/// and OP002,
+/// and SEL018):
 /// checks generated code against the D365FO rule canon without requiring xppbp.exe or a
 /// Windows VM. Keyword scans run against a comment/string-masked copy of the source
 /// (<see cref="XppLexer"/>) so a keyword inside a literal cannot fire a rule, and the
@@ -61,6 +62,7 @@ public interface IPropertyStatsProvider
 ///   SEL013  delete_from joined other than by exists / notexists join (<see cref="SelectCompileRules"/>)
 ///   SEL014  a literal in the field list of the select that feeds insert_recordset
 ///   SEL015  a join inside a select expression, (select … T).Field
+///   SEL018  executeQuery / executeUpdate SQL text built with + or strFmt from non-literals (<see cref="SqlStatementRules"/>)
 ///   COC001  Default param value copied into CoC wrapper signature
 ///   COC002  [ExtensionOf] class neither final nor static
 ///   COC003  [ExtensionOf] class name not ending _Extension
@@ -280,6 +282,7 @@ public static class XppValidator
         TypeCompileRules.Check(code, masked, violations);
         LocalDeclarationRules.Check(code, masked, violations);
         OperatorCompileRules.Check(code, masked, violations);
+        SqlStatementRules.Check(code, masked, violations);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
