@@ -29,6 +29,126 @@ was ported from.
 - Macro bodies, `#` directive lines, comments and string literals are not read.
 - The statement and type rules skill names the rule.
 
+### Added — VAR001: local declarations xppc rejects
+
+- `validate xpp` reports **VAR001** (error) for three declarations that do not compile (compile
+  probes, xppc 7.0.8358.21, platform 10.0.2919.42, December 2026):
+  - `var x;` with no value: `var` takes its type from the value.
+  - a `const` initialised by a method call (`this.f()`, `X::f()`). Predefined functions are not
+    reported (shipped code initialises a const with `conNull()`), nor are the compile-time
+    intrinsics (`tableNum`, `classStr`, …).
+  - a name declared again in a nested block of the same method when an enclosing block declared
+    it before (xppc: *"would give a different meaning to 'i'"*). Sibling blocks, a `for (int k …)`
+    loop variable and a local that shadows a class member are not reported.
+- BP007 says where a local belongs; VAR001 says whether the declaration compiles. The class and
+  method rules skill names it.
+
+### Added — TYP001, TYP003: type mistakes xppc rejects
+
+- `validate xpp` reports two type mistakes that do not compile (compile probes, xppc
+  7.0.8358.21, platform 10.0.2919.42, December 2026). Both judge only locals and parameters the
+  method itself declares, and skip a name declared twice with different types:
+  - **TYP001** (error): `utcdatetime + int` or `utcdatetime - int` (use `DateTimeUtil::addDays`
+    and its siblings), and `date + date`. `date + int` and `date - date` compile and are not
+    reported. An EDT is not resolved, so `TransDateTime t; t + 1` is left alone.
+  - **TYP003** (error): an object in a container literal or in `conIns`. Reported only for a local
+    declared as a kernel class (`List`, `Map`, `Set`, `Query`, `QueryRun`, the Dict* classes, …):
+    shipped code puts an instance of an application class into a container literal and compiles.
+- The runtime-types skill names the rules.
+
+### Added — SEL013, SEL014, SEL015: select shapes xppc rejects
+
+- `validate xpp` reports three select shapes that read naturally and do not compile (compile
+  probes, xppc 7.0.8358.21, platform 10.0.2919.42, December 2026):
+  - **SEL013** (error): `delete_from` whose join onto the deleted table is not `exists join` /
+    `notexists join` (xppc: *"Only exists or notexists joins are allowed"*). A plain join after an
+    exists join belongs to that subquery and compiles, so it is not reported.
+  - **SEL014** (error): a string or number literal standing alone in the field list of the select
+    that feeds `insert_recordset`. Assign it to a local first.
+  - **SEL015** (error): a `join` inside a select expression, `(select … T).Field`.
+- The probes also rejected a select expression on a buffer variable (SEL010 already reports it)
+  and one whose `where` names a field without its table. The second is not checked: a bare name
+  can as well be an inherited member, and every such name in shipped code was one.
+- The database-queries skill names the rules.
+
+### Added — SEL012, SEL016, SEL017, EXC001, EXC002, TYP002, COL001, EVT003 (runtime-only defects)
+
+- `validate xpp` gains the eight rules the upstream MCP server added for X++ that compiles cleanly
+  and is wrong at run time, with the same ids, severities and detection. Upstream confirmed each
+  shape twice: xppc 7.0.8358.21 accepts it, and a 10.0.2919.42 runtime misbehaves. Every finding
+  ends with the Learn page that documents the rule.
+  - **SEL012** (warning): `next buf` where every select of `buf` before it was `firstOnly`, which
+    closes the cursor, so the loop runs once. Only a buffer declared in the same method counts.
+  - **SEL016** (warning): a `while select` whose `where` tests no field of a buffer it selects. The
+    condition is sent to the database once, so changing the variable inside the loop does not end
+    it. Quiet on `buf.(fieldId)`, an unqualified field name, macros and nested selects.
+  - **SEL017** (warning): a buffer selected `forUpdate` in one `ttsbegin`/`ttscommit` block and
+    updated or deleted in a later one, which the ttsLevel check rejects. A reselect, `reread()`,
+    `selectForUpdate()` or an assignment in between clears it.
+  - **EXC001** (warning): `throw Exception::Error;` (or `::Info`, `::Warning`) with nothing written
+    to the Infolog. Quiet inside a try or catch, after an `error(...)`/`checkFailed(...)` or a
+    validate/check call, and under an `if` whose condition calls a method.
+  - **EXC002** (warning): an empty catch block. A catch that holds only a comment is left alone.
+  - **TYP002** (warning): `conPeek(c, 0)`. Containers are 1-based.
+  - **COL001** (error): a `Map` constructed with one type. `Types::AnyType` as an element type is
+    not reported (shipped code uses it hundreds of times).
+  - **EVT003** (error): a delegate that is not `void`, or whose body holds code.
+- `oracle sweep --warnings` over a full installation (244 756 files, 109 908 X++ blocks): the
+  eight rules add no error-severity finding, and 233 warnings (EXC002 122, EXC001 105, SEL012 2,
+  SEL016 2, TYP002 2, SEL017 0), the same counts the upstream sweep reports.
+- The X++ skills name the rules where the trap is described (database queries, transactions and
+  concurrency, event handlers, runtime types).
+
+### Added — INT001, DOC001, SET001, OP001, SEL011 (upstream 1.16.0, 1.22.0, 1.26.0)
+
+- `validate xpp` (and every write path that runs the same rules) gains the five static rules the
+  upstream MCP server added after the 1.15.0 wave, with the same ids, severities and detection:
+  - **INT001** (error): an interface method ending in `;` instead of an empty body `{ }`. xppc
+    stops with *"'{' expected"* and reports misleading errors on implementors and callers. The
+    existing `lint --category interface-method-no-body` finds the same mistake in AxClass files
+    already on disk; INT001 catches it before the write.
+  - **DOC001** (warning): a bare `&` or `<` in a `///` doc comment, which xppbp reports as
+    `BPXmlDocMalformed`. A `///` inside a string literal is not read as a doc comment.
+  - **SET001** (warning): `update_recordset` or `delete_from` with no `where`, which touches every
+    row. A `where` after `setting` or on a joined table counts. A buffer the source shows to be
+    temporary is skipped: `setTmp()`, `linkPhysicalTableInstance()`, or a type or table named with `Tmp` /
+    `Temp` as a word (`TmpCustTable`, `InventSumDeltaTmp`, not `SalesQuotationTemplate`).
+  - **OP001** (warning): `a || b && c` unparenthesised. `&&` and `||` have equal precedence in X++
+    and evaluate left to right, so it means `(a || b) && c`, not what C# reads. `a && b || c`
+    groups the same in both and is not reported. A condition written over several lines is read as
+    one expression with its parenthesis depth, so an `||` inside a group opened on an earlier line
+    is not paired with an `&&` outside it. A comma, `?` / `:`, and a select's `where` / `join`
+    start the reading over.
+  - **SEL011** (warning): `buf.update()` / `buf.delete()` on a buffer selected in the same scope
+    without `forupdate`, `pessimisticlock` or `optimisticlock`, which throws at run time. Quiet on
+    `selectForUpdate()`, a buffer re-assigned or inserted after the select, temp tables, buffer
+    copies, `this`, and a buffer whose select it cannot see.
+- The X++ skills name the rules where the trap is described (statement rules, database queries,
+  best-practice rules, class and method rules).
+
+### Fixed — X++ language rules in the knowledge corpus and rule canon
+
+The `xpp-database-queries`, `xpp-statement-and-type-rules` and `xpp-class-and-method-rules`
+topics (and their canon blocks in the agent prompt and MCP server instructions) contradicted
+the compiler, the validator and the refreshed X++ reference. Corrected against xppc
+7.0.8358.21 (platform 10.0.2919.42) and run-time checks:
+
+- `in` works only on an enum field with a container variable (the canon said any primitive and
+  a container literal). `order by` / `group by` precede `where` within each select or join
+  clause (the canon said after the last join). New facts: outer-join `where` acts as an ON
+  condition, a `while select` condition is evaluated once, `delete_from` joins only with
+  exists/notexists, `insert_recordset` takes no literals, select-expression rules, what
+  `doInsert`/`doUpdate`/`doDelete` skip, SQL timeouts.
+- real→int and int64→int compile with a warning and truncate (not an error). Ternary may mix
+  `int` and `real`. No C-style cast. Local functions can assign enclosing locals. The switch
+  example used `mod(year, 4)` with case values it could never match. New: scope/shadowing,
+  `default` last, fall-through without warning, `anytype` retyping, `utcdatetime` arithmetic,
+  containers and objects, reserved and removed keywords, statement-level exception rules.
+- `byref` exists for .NET `ref`/`out` parameters. `final` is unrelated to CoC. `this.member`
+  compiles. `[ExtensionOf]` constructors, attributes on methods in one bracket (two bracket lines
+  stop the model build), no same-name methods, no empty argument slots, delegate and handler
+  shapes.
+
 ## [0.6.0] - 2026-12-12
 
 Data entities that can be built the way a model's own are (data sources, label, company context,
