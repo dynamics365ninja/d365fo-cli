@@ -1000,6 +1000,18 @@ Compare two revs with `--base main --head feature/my-branch`. Rules shipped toda
 - `HARDCODED_STRING` — verbatim string literal in X++ source.
 - `DYNAMIC_QUERY` — dynamic `Query` construction (flag for security review).
 
+Before a PR, ask whether the branch is complete:
+
+```sh
+d365fo review branch --base origin/main --projects Projects/Fleet --output json
+# { "ready": false, "blockingCount": 3,
+#   "blocking": [ { "check": "impact", "kind": "AxMenuItemDisplay", "name": "FmVehicleAudit", ... },
+#                 { "check": "security", "kind": "MenuItemDisplay", "name": "FmVehicleAudit",
+#                   "reason": "No role reaches it: the missing link is the privilege. ..." },
+#                 { "check": "labels", "kind": "Label", "name": "@Fleet:VehicleAudit",
+#                   "reason": "The branch added it in en-US and it is missing in da." } ],
+#   "sections": { "impact": {...}, "security": {...}, "labels": {...}, "projects": {...}, "lint": {...} } }
+```
 ---
 
 ## Verify the project

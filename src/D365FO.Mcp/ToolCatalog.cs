@@ -486,10 +486,21 @@ public static class ToolCatalog
             + "`metadata=true` also round-trips every changed AOT file through Microsoft's metadata provider "
             + "(the `validate` mode=metadata check) and reports, per file, the members it dropped on read "
             + "(METADATA_ROUNDTRIP), such as a member written after one the reader reads later. Needs the "
-            + "bridge. Without it `metadata.skipped` is true with the reason and the fix.",
+            + "bridge. Without it `metadata.skipped` is true with the reason and the fix. "
+            + "`review=branch` asks whether the branch is complete: from the merge base of `baseRev` (required) "
+            + "and HEAD to the working tree, it runs the change-set impact, security coverage of the changed "
+            + "entry points, label parity across languages, project membership (`projects`: a folder or .sln "
+            + "of .rnrproj files, else beside each model folder) and lint on the changed objects, and answers "
+            + "`ready` with the `blocking` items and one section per check, each with its own ok, counts and "
+            + "warnings. `model` narrows it to one model, `limit` caps the lists.",
             Schema(("changes", "boolean", false), ("repo", "string", false),
-                   ("baseRev", "string", false), ("headRev", "string", false), ("metadata", "boolean", false)),
-            (h, p) => Bool(p, "changes")
+                   ("baseRev", "string", false), ("headRev", "string", false), ("metadata", "boolean", false),
+                   ("review", "string", false), ("model", "string", false),
+                   ("projects", "string", false), ("limit", "integer", false)),
+            (h, p) => StrOrNull(p, "review") is { } review
+                      ? h.ReviewBranch(review, StrOrNull(p, "headRev"), StrOrNull(p, "repo"), StrOrNull(p, "baseRev"),
+                            StrOrNull(p, "model"), StrOrNull(p, "projects"), Int(p, "limit", 50))
+                      : Bool(p, "changes")
                       ? D365FO.Core.Analysis.WorkspaceReview.Diff(
                             StrOrNull(p, "repo"), StrOr(p, "baseRev", "HEAD"), StrOrNull(p, "headRev"),
                             Bool(p, "metadata"))

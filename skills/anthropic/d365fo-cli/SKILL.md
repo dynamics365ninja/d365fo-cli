@@ -265,7 +265,7 @@ Load the matching one before writing or reviewing code in that area:
 | [`posting-and-financials`](../posting-and-financials/SKILL.md) | Financial dimensions, voucher posting, currency, pricing |
 | [`rdl-design-expressions`](../rdl-design-expressions/SKILL.md) | RDL expression syntax, aggregate scope, formatting, where RDL lives |
 | [`report-print-destinations`](../report-print-destinations/SKILL.md) | SRSPrintDestinationSettings, SRSPrintMediumType, setting a destination on a controller |
-| [`review-and-checkpoint-workflow`](../review-and-checkpoint-workflow/SKILL.md) | Git checkpoint, `d365fo review diff`, accept/reject workflow |
+| [`review-and-checkpoint-workflow`](../review-and-checkpoint-workflow/SKILL.md) | Git checkpoint, `d365fo review diff`, `d365fo review branch`, accept/reject workflow |
 | [`runtime-frameworks`](../runtime-frameworks/SKILL.md) | Feature Management, SysExtension, telemetry, Global Address Book |
 | [`security-hierarchy-trace`](../security-hierarchy-trace/SKILL.md) | Role to duty to privilege to entry-point tracing |
 | [`security-modeling`](../security-modeling/SKILL.md) | Privilege/duty/role chain, XDS policies, configuration keys |
