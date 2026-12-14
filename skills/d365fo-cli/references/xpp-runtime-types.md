@@ -17,7 +17,11 @@ Two families. The kernel collection classes (`List`, `Map`, `Set`, `Struct`,
 | `container` | value type, 1-based | `conLen`, `conPeek`, `conIns`, `conDel`, `conFind`, `conNull` |
 
 - Element types are declared at construction with the `Types` enum:
-  `new List(Types::String)`, `new Map(Types::Int64, Types::Class)`.
+  `new List(Types::String)`, `new Map(Types::Int64, Types::Class)`. A `Map` needs
+  both the key and the value type: `new Map(Types::String)` compiles and fails when
+  the map is used (`d365fo validate xpp` reports **COL001**, error).
+- Containers are **1-based**: `conPeek(c, 0)` returns an empty value without an
+  error (**TYP002**).
 - **`Map.lookup()` throws when the key is absent.** Guard with `exists()` or
   iterate with a `MapEnumerator`.
 - Use a `Set` for membership and de-duplication instead of scanning a `List`.
