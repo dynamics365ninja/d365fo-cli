@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — the Claude installer script removes the topics it no longer ships
+
+- `scripts/Install-D365FoClaudeSkills.ps1` now keeps the same record as `d365fo skills install`
+  (`.claude/skills/.d365fo-cli-skills.json`, `{ Version, Files }`) and, on the next run, removes the
+  recorded `SKILL.md` files of topics this version no longer has, with their folders when empty.
+  A renamed topic no longer stays behind as a second, outdated skill. Skills it never recorded are
+  never touched, and a record entry that points outside `.claude/skills` is ignored. Either
+  installer can take over from the other. Works in Windows PowerShell 5.1 and PowerShell 7.
+
 ### Added — X++ language knowledge from the refreshed language reference
 
 New sections in existing topics, each citing its Microsoft Learn page. Where the reference and a
