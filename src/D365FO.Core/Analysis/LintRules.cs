@@ -19,7 +19,7 @@ public static class LintRules
         "cache-lookup-mismatch", "missing-delete-action", "no-alternate-key",
         "interface-method-no-body", AotFileLint.TableNoDeclaration,
         AotFileLint.EntityNoDeclaration, AotFileLint.EntityNoQueryDeclaration, AotFileLint.EntityRelationNotWritten,
-        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted,
+        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted, AotFileLint.JObjectAddAnytype, AotFileLint.SuppressUnknownLabel,
     ];
 
     /// <summary>The categories that read the AOT files of the models rather than the index.</summary>
@@ -27,29 +27,114 @@ public static class LintRules
     [
         "interface-method-no-body", AotFileLint.TableNoDeclaration,
         AotFileLint.EntityNoDeclaration, AotFileLint.EntityNoQueryDeclaration, AotFileLint.EntityRelationNotWritten,
-        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted,
+        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted, AotFileLint.JObjectAddAnytype, AotFileLint.SuppressUnknownLabel,
     ];
 
     /// <summary>
     /// The requested categories, lower-cased and each once, or every category when none is named.
+    /// The rules of <paramref name="packs"/> count as categories, after the built-in ones.
     /// Unknown names come back in <paramref name="unknown"/> so the caller can refuse them.
     /// </summary>
-    public static IReadOnlyList<string> Resolve(IEnumerable<string>? requested, out IReadOnlyList<string> unknown)
+    public static IReadOnlyList<string> Resolve(IEnumerable<string>? requested, out IReadOnlyList<string> unknown,
+        LintRulePackSet? packs = null)
     {
+        var known = Known(packs);
         var names = (requested ?? [])
             .SelectMany(r => r.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .Select(r => r.ToLowerInvariant())
             .Distinct()
             .ToList();
-        unknown = names.Where(n => !All.Contains(n)).ToList();
-        return names.Count == 0 ? All : names;
+        unknown = names.Where(n => !known.Contains(n)).ToList();
+        return names.Count == 0 ? known : names;
     }
 
     /// <summary>The refusal for <paramref name="unknown"/> categories.</summary>
-    public static ToolResult<object> Unknown(IReadOnlyList<string> unknown)
+    public static ToolResult<object> Unknown(IReadOnlyList<string> unknown, LintRulePackSet? packs = null)
         => ToolResult<object>.Fail("BAD_INPUT",
             $"Unknown lint category '{string.Join("', '", unknown)}'.",
-            $"Use any of: {string.Join(", ", All)}.");
+            $"Use any of: {string.Join(", ", Known(packs))}.");
+
+    private static IReadOnlyList<string> Known(LintRulePackSet? packs)
+        => packs is null || packs.Rules.Count == 0 ? All : [.. All, .. packs.Rules.Select(r => r.Id)];
+
+    /// <summary>
+    /// Every rule a run can use, built-in first, each with where it comes from (<c>built-in</c>
+    /// or the pack file), its severity and what it checks.
+    /// </summary>
+    public static IReadOnlyList<object> Catalog(LintRulePackSet? packs)
+        => All.Select(id => (object)new
+            {
+                id,
+                origin = "built-in",
+                severity = Meta[id].Level,
+                description = Meta[id].Help,
+            })
+            .Concat((packs?.Rules ?? []).Select(r => (object)new
+            {
+                id = r.Id,
+                origin = r.Pack,
+                severity = r.Severity,
+                description = r.Message,
+                fix = r.Fix,
+                shape = r.Element is not null ? "element" : "source",
+            }))
+            .ToList();
+
+    /// <summary>The SARIF level, rule name and help text of each built-in category.</summary>
+    public static readonly IReadOnlyDictionary<string, (string Level, string Name, string Help)> Meta =
+        new Dictionary<string, (string Level, string Name, string Help)>
+    {
+        ["table-no-index"] = ("warning", "TableWithoutIndex",
+            "Tables should have at least one cluster/alternate index for predictable query plans."),
+        ["ext-named-not-attributed"] = ("error", "ExtensionClassMissingAttribute",
+            "Classes named '*_Extension' must carry [ExtensionOf(...)] or CoC / event-handler attributes."),
+        ["string-without-edt"] = ("warning", "StringFieldWithoutEdt",
+            "String fields should use an Extended Data Type so they inherit length/label/help centrally."),
+        ["today-usage"] = ("warning", "BPUpgradeCodeToday",
+            "today() ignores the user time-zone. Use DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone())."),
+        ["do-insert-update"] = ("error", "DoInsertOrUpdateBypass",
+            "doInsert()/doUpdate()/doDelete() bypass overridden table methods and framework validation. Reserved for data-fix/migration scripts."),
+        ["doc-comment-missing"] = ("note", "BPXmlDocNoDocumentationComments",
+            "Public/protected methods should carry a meaningful /// <summary> XML doc comment."),
+        ["nested-select"] = ("warning", "NestedSelectStatement",
+            "Methods containing two or more 'while select' loops may indicate a nested query that should be replaced with a joined query."),
+        ["insert-in-loop"] = ("warning", "InsertInLoop",
+            ".insert() called inside a loop can cause excessive database round-trips. Use RecordInsertList/set-based operations instead."),
+        ["tts-try-catch"] = ("error", "TryCatchInsideTts",
+            "try/catch inside a ttsbegin/ttscommit block can silently swallow transaction errors. Handle exceptions outside the transaction scope."),
+        ["empty-table-method"] = ("note", "EmptyTableMethodOverride",
+            "Table method override has an empty body. Either implement the override or remove it to avoid confusion."),
+        ["batch-no-cango"] = ("warning", "RunBaseBatchMissingCanGoBatch",
+            "Classes extending RunBaseBatch should override canGoBatch() to return true to enable batch scheduling."),
+        ["force-literals"] = ("warning", "ForceLiteralsUsage",
+            "forceLiterals bypasses query parameter safety and can cause SQL injection risks. Use forcePlaceholders instead."),
+        ["public-instance-field"] = ("note", "PublicInstanceField",
+            "Public instance fields violate encapsulation. Use private/protected fields with accessor methods."),
+        ["cache-lookup-mismatch"] = ("note", "CacheLookupSet",
+            "CacheLookup does not fit the table's TableGroup (EntireTable on a table that is written often). Use Found, or NotInTTS for transaction tables."),
+        ["missing-delete-action"] = ("warning", "MissingDeleteAction",
+            "Table relation without a delete action may leave orphaned records. Add a delete action (Cascade/Restricted/Cascade+Restricted)."),
+        ["no-alternate-key"] = ("note", "UniqueIndexWithoutAlternateKey",
+            "Table has a unique index but no AlternateKey index. AlternateKey enables the framework to use the index as a surrogate key."),
+        ["interface-method-no-body"] = ("error", "InterfaceMethodWithoutBody",
+            "An X++ interface method needs an empty body ({ }), not a semicolon. xppc stops with \"'{' expected\"."),
+        ["entity-no-declaration"] = ("error", "DataEntityWithoutDeclaration",
+            "A data entity without <Declaration> builds and reads, but never writes a row. DMF reports \"Error(s) occurred while writing entity record\"."),
+        ["table-no-declaration"] = ("warning", "TableWithoutDeclaration",
+            "A table (not a staging table) without <Declaration> builds and syncs, but its methods misbehave at run time: a form cannot save it, an entity over it cannot insert."),
+        ["entity-no-query-declaration"] = ("warning", "DataEntityQueryWithoutDeclaration",
+            "A data entity whose ViewMetadata has no classDeclaration ([Query] public class Metadata extends QueryRun). Visual Studio writes it on every entity."),
+        ["entity-relation-not-written"] = ("warning", "DataEntityDynamicRelationNotWritten",
+            "A joined data source with UseRelations=Yes and no <Relations> is left out of the generated persister, so imports silently skip it."),
+        ["staging-index-shape"] = ("warning", "StagingIndexWithoutExecution",
+            "A DMF staging table needs an index that starts with DefinitionGroup, ExecutionId, or imports collide on \"The record already exists\"."),
+        ["entity-action-not-granted"] = ("warning", "DataEntityActionWithoutInvokeGrant",
+            "An entity OData action needs an Invoke grant (AxSecurityDataEntityMethodPermission) in a privilege. The entity grant does not cover it, and the call fails at run time with a permission error."),
+        ["jobject-add-anytype"] = ("warning", "JsonAddOfAnytype",
+            "An anytype value (conPeek, an enumerator's current()) passed straight to JObject.Add or JArray.Add compiles, but fails at run time with \"Unable to cast object of type 'System.String' to type 'Newtonsoft.Json.Linq.JToken'\". Assign it to a typed local first."),
+        ["suppress-unknown-label"] = ("warning", "MethodSuppressesUnknownLabels",
+            "A method-level SuppressBPWarning('BPErrorUnknownLabel') or ('BPUnusedStrFmtArgument') hides every unknown label of the method. Reported when the method also uses a label that does not resolve or one of its own label file. Create the label, or suppress only the other package's label in the model's best practice suppressions."),
+    };
 
     /// <summary>
     /// Run the categories. The file-based rules read the folders of the models in scope, found
@@ -57,10 +142,11 @@ public static class LintRules
     /// line when such a rule could not read some models, so that its empty section is not taken
     /// for a clean result. <paramref name="model"/> (the indexed name, see <see cref="FindModel"/>)
     /// limits the run to one model, custom or not, and then <paramref name="onlyCustom"/> does not apply.
+    /// A category that is a rule of <paramref name="packs"/> reads the files like the file-based rules.
     /// </summary>
     public static Dictionary<string, IReadOnlyList<LintHit>> Run(
         MetadataRepository repo, IReadOnlyList<string> categories, bool onlyCustom,
-        ICollection<string>? warnings = null, string? model = null)
+        ICollection<string>? warnings = null, string? model = null, LintRulePackSet? packs = null)
     {
         // The index queries filter on custom or all models only. For one model they run over the
         // smallest of those that holds it, and only that model's hits are kept.
@@ -73,7 +159,8 @@ public static class LintRules
         {
             if (modelDirs is not null) return modelDirs;
             modelDirs = ModelFolders(repo, models, onlyCustom, model, out var missing);
-            if (missing.Count > 0) warnings?.Add(NotChecked(categories.Where(FileBased.Contains).ToList(), missing));
+            if (missing.Count > 0)
+                warnings?.Add(NotChecked(categories.Where(c => FileBased.Contains(c) || packs?.Find(c) is not null).ToList(), missing));
             return modelDirs;
         }
 
@@ -116,6 +203,9 @@ public static class LintRules
                 AotFileLint.EntityNoDeclaration or AotFileLint.EntityNoQueryDeclaration or AotFileLint.EntityRelationNotWritten or AotFileLint.StagingIndexShape
                     or AotFileLint.EntityActionNotGranted
                     => Entities(cat),
+                AotFileLint.SuppressUnknownLabel => AotFileLint.SuppressedUnknownLabels(ModelDirs(), (file, key) => repo.LabelExists(key, file)),
+                AotFileLint.JObjectAddAnytype => AotFileLint.JsonAddsOfAnytype(ModelDirs()),
+                _ when packs?.Find(cat) is { } rule => LintRulePacks.Run(rule, ModelDirs(), warnings),
                 _ => throw new ArgumentException($"Unknown lint category '{cat}'.", nameof(categories)),
             };
             hits[cat] = model is null
@@ -172,17 +262,21 @@ public static class LintRules
     /// <summary>
     /// One category's section. <c>count</c> is every finding. With <paramref name="limit"/> above
     /// zero, <c>items</c> holds the first <paramref name="limit"/> and the section says it was cut.
+    /// A pack rule's section also names its pack file, severity and fix.
     /// </summary>
-    public static object Section<T>(string category, IReadOnlyList<T> items, int limit)
+    public static object Section<T>(string category, IReadOnlyList<T> items, int limit, LintPackRule? rule = null)
     {
-        if (limit <= 0 || items.Count <= limit) return new { category, count = items.Count, items };
+        var cut = limit > 0 && items.Count > limit;
         return new
         {
             category,
+            pack = rule?.Pack,
+            severity = rule?.Severity,
+            fix = rule?.Fix,
             count = items.Count,
-            shown = limit,
-            truncated = true,
-            items = items.Take(limit).ToList(),
+            shown = cut ? limit : (int?)null,
+            truncated = cut ? true : (bool?)null,
+            items = cut ? items.Take(limit).ToList() : items,
         };
     }
 

@@ -301,7 +301,7 @@ public static class CliApp
                 b.AddCommand<ModifyAddMethodCommand>("add-method").WithDescription("Add a new instance or static method to a class/table/form/data entity in a custom model.");
                 b.AddCommand<ModifyDeclarationCommand>("declaration").WithDescription("Replace the declaration (doc comment, attributes, header, member variables) of a class/table/form/entity, validated like a method edit. An entity also gets its ViewMetadata query declaration when it has none.");
                 b.AddCommand<ModifyRemoveMethodCommand>("remove-method").WithDescription("Remove a method from a class/table/form in a custom model.");
-                b.AddCommand<ModifyRenameCommand>("rename").WithDescription("Rename a class in a custom model (file, name and self-references); lists the objects that still use the old name.");
+                b.AddCommand<ModifyRenameCommand>("rename").WithDescription("Rename a class, table, EDT or base enum in a custom model (file, name and self-references); lists the objects that still use the old name.");
                 b.AddCommand<ModifyPropertyCommand>("property").WithDescription("Set a property (Label, ConfigurationKey, TableGroup, …) on a live object.");
                 b.AddCommand<ModifyAddFieldCommand>("add-field").WithDescription("Add a field to a live table — concrete AxTableField subtype resolved from the EDT — or a mapped or virtual field to a live data entity.");
                 b.AddCommand<ModifyAddEnumValueCommand>("add-enum-value").WithDescription("Add a value to a live base enum; numbered after the highest value unless the enum is positional (UseEnumValue=No).");
@@ -362,6 +362,7 @@ public static class CliApp
             {
                 b.SetDescription("Review utilities (Git-backed).");
                 b.AddCommand<ReviewDiffCommand>("diff").WithDescription("Inspect AOT changes vs. a git revision.");
+                b.AddCommand<ReviewBranchCommand>("branch").WithDescription("Is this branch complete? Impact, security, labels, projects and lint in one verdict.");
             });
 
             cfg.AddBranch("daemon", b =>

@@ -276,15 +276,15 @@ public sealed class ModifyRenameCommand : Command<ModifyRenameCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandArgument(0, "<KIND>")]
-        [System.ComponentModel.Description("Object kind. Only `class` is supported.")]
+        [System.ComponentModel.Description("Object kind: class, table, edt or enum.")]
         public string Kind { get; init; } = "";
 
         [CommandArgument(1, "<OLD>")]
-        [System.ComponentModel.Description("Current class name.")]
+        [System.ComponentModel.Description("Current name.")]
         public string OldName { get; init; } = "";
 
         [CommandArgument(2, "<NEW>")]
-        [System.ComponentModel.Description("New class name.")]
+        [System.ComponentModel.Description("New name.")]
         public string NewName { get; init; } = "";
 
         [CommandOption("--model <MODEL>")]
@@ -292,30 +292,17 @@ public sealed class ModifyRenameCommand : Command<ModifyRenameCommand.Settings>
         public string? Model { get; init; }
 
         [CommandOption("--project <RNRPROJ>")]
-        [System.ComponentModel.Description("After the write, list the object in this Visual Studio project, once.")]
+        [System.ComponentModel.Description("Visual Studio project that lists the object: the old entry is replaced by the new one, and `undo` reverts both.")]
         public string? Project { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
     {
         var kind = OutputMode.Resolve(settings.Output);
-        if (!string.Equals(settings.Kind, "class", StringComparison.OrdinalIgnoreCase))
-        {
-            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"Only classes can be renamed (got '{settings.Kind}').",
-                "A table field: `d365fo modify rename-field`. Other objects: rename in Visual Studio."));
-        }
         MetadataRepository? repo = null;
         try { repo = RepoFactory.Create(); } catch { /* degrade to bridge-only */ }
-        var result = MethodModifyEngine.RenameClass(settings.OldName, settings.NewName, settings.Model, repo);
-        if (result.Ok && !string.IsNullOrWhiteSpace(settings.Project))
-        {
-            // The old name leaves the project with the old file; the new one takes its place.
-            try { RnrProjRegistry.RemoveFromProject(settings.Project!, "AxClass", settings.OldName); }
-            catch (Exception ex) when (ex is ArgumentException or IOException or System.Xml.XmlException) { /* reported by the add below */ }
-            result = ProjectItems.RegisterAfterWrite(result, settings.Project, "class", settings.NewName, settings.Model);
-        }
-        return RenderHelpers.Render(kind, result);
+        return RenderHelpers.Render(kind, MethodModifyEngine.RenameObject(
+            settings.Kind, settings.OldName, settings.NewName, settings.Model, repo, settings.Project));
     }
 }
 

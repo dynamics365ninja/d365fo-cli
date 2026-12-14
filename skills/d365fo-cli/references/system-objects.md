@@ -64,6 +64,36 @@ index-only answer would say it does not exist.
 `createdDateTime`, `createdBy`, `modifiedDateTime`, `modifiedBy`,
 `createdTransactionId`, `modifiedTransactionId`.
 
+## Casting table buffers: test with `is` before `as`
+
+Every table inherits from `Common` unless it inherits from another table, and
+`Common` sits on `xRecord` in a way the `is` / `as` operators do not treat as
+ordinary class inheritance. The reference and a run-time probe disagree on what
+an invalid `as` between table types returns:
+
+- [learn:xpp-operators](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-operators#expression-operators):
+  an invalid downcast among tables with `as` leaves the target referring to an
+  **unusable non-null** buffer, and any use of it stops the program with an error.
+- A probe in a UDE (`as` between two unrelated table types, empty buffer) got
+  **null**.
+
+So neither `if (buffer)` nor a null check after `as` proves the cast worked.
+Test the type with `is` first and cast only when it is true:
+
+```xpp
+public static void touch(Common _record)
+{
+    if (_record is CustTable)
+    {
+        CustTable custTable = _record as CustTable;
+        // safe to use custTable here
+    }
+}
+```
+
+For a buffer typed `Common`, `_record.TableId == tableNum(CustTable)` is the
+other reliable test.
+
 ## What every object has
 
 `Object` gives every class instance `new`, `finalize`, `toString`, `handle`,

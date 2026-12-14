@@ -206,7 +206,36 @@ if shell:
         assert frontmatter.check(installed / "xpp-class-authoring" / "SKILL.md") == []
         assert unrelated.read_text(encoding="utf-8") == unrelated_text
         assert (installed / "d365fo-cli" / "SKILL.md").is_file()
-    print("OK - PowerShell emitter content parity and Claude installer migration.")
+
+        # A second run removes a skill file the first run recorded and this version no longer
+        # ships. The record has the format of `d365fo skills install` (SkillInstaller.Manifest).
+        import json
+        manifest_path = installed / ".d365fo-cli-skills.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        assert set(manifest) == {"Version", "Files"}, manifest.keys()
+        assert "d365fo-cli/SKILL.md" in manifest["Files"]
+        assert "x++-class-authoring/SKILL.md" not in manifest["Files"], "Record names a skill the installer did not write"
+        assert "unrelated/SKILL.md" not in manifest["Files"], "Record names an unrelated project skill"
+        retired = installed / "retired-topic" / "SKILL.md"
+        retired.parent.mkdir()
+        retired.write_text("---\nname: retired-topic\n---\nUse d365fo.\n", encoding="utf-8")
+        outside = root / "outside.md"
+        outside.write_text("keep", encoding="utf-8")
+        manifest["Files"] += ["retired-topic/SKILL.md", "../../../outside.md"]
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        result = subprocess.run(
+            [shell, "-NoProfile", "-File", str(emit.ROOT / "scripts" / "Install-D365FoClaudeSkills.ps1"),
+             "-CliRepo", str(emit.ROOT), "-XppRepo", str(project)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert not retired.parent.exists(), "Installer kept a retired skill it recorded"
+        assert outside.is_file(), "Installer followed a record entry outside the skills folder"
+        assert unrelated.read_text(encoding="utf-8") == unrelated_text
+        assert legacy.read_text(encoding="utf-8") == legacy_text
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        assert "retired-topic/SKILL.md" not in manifest["Files"]
+    print("OK - PowerShell emitter content parity, Claude installer migration and retired-skill removal.")
 else:
     print("SKIP - PowerShell emitter/installer checks require pwsh or powershell.")
 

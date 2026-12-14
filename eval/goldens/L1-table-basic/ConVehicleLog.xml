@@ -45,7 +45,6 @@ public static boolean exist(ConVehiclePlateNumber _vehicleId)
   </SourceCode>
   <Label>Vehicle activity log</Label>
   <TableGroup>Transaction</TableGroup>
-  <ClusteredIndex>PrimaryIdx</ClusteredIndex>
   <FieldGroups>
     <AxTableFieldGroup>
       <Name>AutoReport</Name>
