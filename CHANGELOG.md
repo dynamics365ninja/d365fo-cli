@@ -18,33 +18,6 @@ was ported from.
 
 ## [Unreleased]
 
-### Added — INT001, DOC001, SET001, OP001, SEL011 (upstream 1.16.0, 1.22.0, 1.26.0)
-
-- `validate xpp` (and every write path that runs the same rules) gains the five static rules the
-  upstream MCP server added after the 1.15.0 wave, with the same ids, severities and detection:
-  - **INT001** (error): an interface method ending in `;` instead of an empty body `{ }`. xppc
-    stops with *"'{' expected"* and reports misleading errors on implementors and callers. The
-    existing `lint --category interface-method-no-body` finds the same mistake in AxClass files
-    already on disk; INT001 catches it before the write.
-  - **DOC001** (warning): a bare `&` or `<` in a `///` doc comment, which xppbp reports as
-    `BPXmlDocMalformed`. A `///` inside a string literal is not read as a doc comment.
-  - **SET001** (warning): `update_recordset` or `delete_from` with no `where`, which touches every
-    row. A `where` after `setting` or on a joined table counts. A buffer the source shows to be
-    temporary is skipped: `setTmp()`, `linkPhysicalTableInstance()`, or a type or table named with `Tmp` /
-    `Temp` as a word (`TmpCustTable`, `InventSumDeltaTmp`, not `SalesQuotationTemplate`).
-  - **OP001** (warning): `a || b && c` unparenthesised. `&&` and `||` have equal precedence in X++
-    and evaluate left to right, so it means `(a || b) && c`, not what C# reads. `a && b || c`
-    groups the same in both and is not reported. A condition written over several lines is read as
-    one expression with its parenthesis depth, so an `||` inside a group opened on an earlier line
-    is not paired with an `&&` outside it. A comma, `?` / `:`, and a select's `where` / `join`
-    start the reading over.
-  - **SEL011** (warning): `buf.update()` / `buf.delete()` on a buffer selected in the same scope
-    without `forupdate`, `pessimisticlock` or `optimisticlock`, which throws at run time. Quiet on
-    `selectForUpdate()`, a buffer re-assigned or inserted after the select, temp tables, buffer
-    copies, `this`, and a buffer whose select it cannot see.
-- The X++ skills name the rules where the trap is described (statement rules, database queries,
-  best-practice rules, class and method rules).
-
 ### Added — SEL012, SEL016, SEL017, EXC001, EXC002, TYP002, COL001, EVT003 (runtime-only defects)
 
 - `validate xpp` gains the eight rules the upstream MCP server added for X++ that compiles cleanly
@@ -72,6 +45,56 @@ was ported from.
   SEL016 2, TYP002 2, SEL017 0), the same counts the upstream sweep reports.
 - The X++ skills name the rules where the trap is described (database queries, transactions and
   concurrency, event handlers, runtime types).
+
+### Added — INT001, DOC001, SET001, OP001, SEL011 (upstream 1.16.0, 1.22.0, 1.26.0)
+
+- `validate xpp` (and every write path that runs the same rules) gains the five static rules the
+  upstream MCP server added after the 1.15.0 wave, with the same ids, severities and detection:
+  - **INT001** (error): an interface method ending in `;` instead of an empty body `{ }`. xppc
+    stops with *"'{' expected"* and reports misleading errors on implementors and callers. The
+    existing `lint --category interface-method-no-body` finds the same mistake in AxClass files
+    already on disk; INT001 catches it before the write.
+  - **DOC001** (warning): a bare `&` or `<` in a `///` doc comment, which xppbp reports as
+    `BPXmlDocMalformed`. A `///` inside a string literal is not read as a doc comment.
+  - **SET001** (warning): `update_recordset` or `delete_from` with no `where`, which touches every
+    row. A `where` after `setting` or on a joined table counts. A buffer the source shows to be
+    temporary is skipped: `setTmp()`, `linkPhysicalTableInstance()`, or a type or table named with `Tmp` /
+    `Temp` as a word (`TmpCustTable`, `InventSumDeltaTmp`, not `SalesQuotationTemplate`).
+  - **OP001** (warning): `a || b && c` unparenthesised. `&&` and `||` have equal precedence in X++
+    and evaluate left to right, so it means `(a || b) && c`, not what C# reads. `a && b || c`
+    groups the same in both and is not reported. A condition written over several lines is read as
+    one expression with its parenthesis depth, so an `||` inside a group opened on an earlier line
+    is not paired with an `&&` outside it. A comma, `?` / `:`, and a select's `where` / `join`
+    start the reading over.
+  - **SEL011** (warning): `buf.update()` / `buf.delete()` on a buffer selected in the same scope
+    without `forupdate`, `pessimisticlock` or `optimisticlock`, which throws at run time. Quiet on
+    `selectForUpdate()`, a buffer re-assigned or inserted after the select, temp tables, buffer
+    copies, `this`, and a buffer whose select it cannot see.
+- The X++ skills name the rules where the trap is described (statement rules, database queries,
+  best-practice rules, class and method rules).
+
+### Fixed — X++ language rules in the knowledge corpus and rule canon
+
+The `xpp-database-queries`, `xpp-statement-and-type-rules` and `xpp-class-and-method-rules`
+topics (and their canon blocks in the agent prompt and MCP server instructions) contradicted
+the compiler, the validator and the refreshed X++ reference. Corrected against xppc
+7.0.8358.21 (platform 10.0.2919.42) and run-time checks:
+
+- `in` works only on an enum field with a container variable (the canon said any primitive and
+  a container literal). `order by` / `group by` precede `where` within each select or join
+  clause (the canon said after the last join). New facts: outer-join `where` acts as an ON
+  condition, a `while select` condition is evaluated once, `delete_from` joins only with
+  exists/notexists, `insert_recordset` takes no literals, select-expression rules, what
+  `doInsert`/`doUpdate`/`doDelete` skip, SQL timeouts.
+- real→int and int64→int compile with a warning and truncate (not an error). Ternary may mix
+  `int` and `real`. No C-style cast. Local functions can assign enclosing locals. The switch
+  example used `mod(year, 4)` with case values it could never match. New: scope/shadowing,
+  `default` last, fall-through without warning, `anytype` retyping, `utcdatetime` arithmetic,
+  containers and objects, reserved and removed keywords, statement-level exception rules.
+- `byref` exists for .NET `ref`/`out` parameters. `final` is unrelated to CoC. `this.member`
+  compiles. `[ExtensionOf]` constructors, attributes on methods in one bracket (two bracket lines
+  stop the model build), no same-name methods, no empty argument slots, delegate and handler
+  shapes.
 
 ## [0.6.0] - 2026-12-12
 
