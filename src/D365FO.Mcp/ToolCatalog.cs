@@ -1016,13 +1016,14 @@ public static class ToolCatalog
             "insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, " +
             "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, table-no-declaration, " +
             "entity-no-declaration, entity-no-query-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted, " +
-            "suppress-unknown-label. An unknown category is refused. " +
+            "jobject-add-anytype, suppress-unknown-label, plus the rule ids (`team/name`) of the team rule packs in `.d365fo/rules/*.json` and D365FO_LINT_RULES_PATH. An unknown category is refused. " +
             "`model` lints one model, custom or not; `objects` keeps only the findings on those objects. " +
-            "Each section counts every finding and lists the first `limit` (default 20, 0 = all).",
+            "Each section counts every finding and lists the first `limit` (default 20, 0 = all). " +
+            "`listRules: true` lists every rule with its origin (built-in or the pack file) and runs none.",
             Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false), ("model", "string", false),
-                   ("limit", "integer", false), ("objects", "array", false)),
+                   ("limit", "integer", false), ("objects", "array", false), ("listRules", "boolean", false)),
             (h, p) => h.Lint(StrArray(p, "categories"), Bool(p, "onlyCustomModels", true), StrOrNull(p, "model"),
-                Int(p, "limit", ToolHandlers.DefaultLintLimit), StrArray(p, "objects"))),
+                Int(p, "limit", ToolHandlers.DefaultLintLimit), StrArray(p, "objects"), Bool(p, "listRules", false))),
 
         new Descriptor("stats", ToolEffect.Read,
             "Aggregate counters over the index: totals + top-N tables (by fields), top-N classes (by methods), top-N CoC targets, and per-model counts.",
