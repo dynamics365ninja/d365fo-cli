@@ -125,6 +125,9 @@ Attribute: `[SubscribesTo(classStr(SalesFormLetter), delegateStr(SalesFormLetter
 - A custom delegate is *declared* as `delegate void myDelegate(...) { }` — void
   return, empty body; it is raised with `this.myDelegate(...)` and subscribed
   either with the attribute above or at runtime via `+= eventhandler(...)`.
+  A delegate never returns a value (pass an `EventHandlerResult` parameter for
+  subscribers to fill) and its body never runs; `d365fo validate xpp` reports
+  either mistake as **EVT003** (error).
 - Handler methods must be `public static` (the runtime invokes them
   reflectively).
 - Never create a parallel handler class when an existing target/model handler
