@@ -17,15 +17,26 @@ Two families. The kernel collection classes (`List`, `Map`, `Set`, `Struct`,
 | `container` | value type, 1-based | `conLen`, `conPeek`, `conIns`, `conDel`, `conFind`, `conNull` |
 
 - Element types are declared at construction with the `Types` enum:
-  `new List(Types::String)`, `new Map(Types::Int64, Types::Class)`.
+  `new List(Types::String)`, `new Map(Types::Int64, Types::Class)`. A `Map` needs
+  both the key and the value type: `new Map(Types::String)` compiles and fails when
+  the map is used (`d365fo validate xpp` reports **COL001**, error).
+- Containers are **1-based**: `conPeek(c, 0)` returns an empty value without an
+  error (**TYP002**).
 - **`Map.lookup()` throws when the key is absent.** Guard with `exists()` or
   iterate with a `MapEnumerator`.
 - Use a `Set` for membership and de-duplication instead of scanning a `List`.
+- **Never add to or remove from a collection inside its own enumerator's
+  `moveNext()` loop**: the loop skips or repeats elements, or `moveNext()` fails.
+  Collect the changes in a second collection and apply them after the loop
+  (`d365fo validate xpp` warns **COL002**).
 - **The container anti-pattern:** `c += [value]` inside a loop reallocates the
   whole container every iteration — O(n²). Accumulate in a `List` and convert once
   at the end.
 - The `conXxx` accessors are intrinsics, not methods: they return a new container
   and mutate nothing.
+- A container holds values and table buffers, **not objects**: a `List`, `Query` or
+  any class instance in `[a, b]` or `conIns` does not compile (`d365fo validate xpp`
+  reports **TYP003**). Store `obj.pack()` instead.
 - Only a `container` (and the `pack()`/`unpack()` pattern built on it) can cross
   the client/server boundary or live in a table field. `List`, `Map` and `Set`
   implement `pack()`/`unpack()` so they can be marshalled through one.
@@ -78,6 +89,8 @@ report, file export.
   with `DateTimeUtil::date()` / `::time()`.
 - Arithmetic through `DateTimeUtil::addDays/addHours/addMinutes/addSeconds/addMonths/addYears`
   — never by casting to `int64` and adding seconds.
+  — `utcdatetime + int` does not compile, and neither does `date + date` (`date + int`
+  and `date - date` do). `d365fo validate xpp` reports **TYP001**.
 - Sentinels are `DateTimeUtil::minValue()` / `::maxValue()`, not `0` or
   `dateNull()`. Date-effective (`ValidTimeState`) tables use `maxValue()` for
   "no end date".
@@ -185,6 +198,40 @@ public static server str buildCsvLine(container _values)
 }
 ```
 
+### Generics and index bases
+
+> **Sources:** [learn:xpp-variables-data-types (.NET types)](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-variables-data-types), [learn:xpp-data-composite](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-data-composite). Points marked *runtime-confirmed* were checked by running code in a UDE.
+
+- **X++ can use .NET generic types, never declare them.** Write the type
+  arguments in angle brackets:
+  `System.Collections.Generic.List<int> ids = new System.Collections.Generic.List<int>();`
+  or `var map = new System.Collections.Generic.Dictionary<str, int>();`.
+  An X++ class, method or interface cannot have type parameters of its own.
+- `List<real>` works (*runtime-confirmed*). The reference (March 2026) says
+  `real` cannot be a type argument and to use `System.Decimal`. The probe ran
+  `System.Collections.Generic.List<real>` without error. If a `real` type
+  argument fails on your platform version, `System.Decimal` is the fallback.
+- The compiler does **not check generic type arguments on method calls**: a
+  wrong value type compiles and fails at run time with a conversion exception.
+- X++ cannot call a generic .NET **method** (`Enumerable.Cast<T>()` and the like)
+  and cannot derive an X++ class from a generic .NET class.
+- To assign a generic collection to a generic interface, go through `CLRObject`
+  first:
+  `CLRObject o = new System.Collections.Generic.List<int>(); System.Collections.Generic.IEnumerable<int> e = o;`.
+
+**Index bases differ, and nothing warns you:**
+
+| Kind | First element | Notes |
+|---|---|---|
+| X++ array (`int a[];`, `str names[10];`) | `[1]` | **`a[0] = x;` resets every element** of the array to its default value. It is the clear operation, not element zero. |
+| `container` | `conPeek(c, 1)` | **`conPeek(c, 0)` returns an empty value silently**, no exception (*runtime-confirmed*). So does any index past `conLen(c)`. |
+| .NET array (`new System.String[5]()`) | `GetValue(0)` | 0-based, accessed only through `GetValue` / `SetValue` |
+
+- An off-by-one at an X++ / .NET boundary is a silent wrong value, not a crash.
+  Convert the index where the data crosses (`i - 1` into .NET, `i + 1` back).
+- Assigning one whole X++ array to another copies the reference, not the
+  elements.
+
 ## 4. Reflection — the `Dict*` API
 
 `DictTable`, `DictField`, `DictClass`, `DictEnum` expose the AOT at runtime. Use
@@ -254,6 +301,8 @@ A macro library is an `AxMacroDictionary` element whose entire body is its
 - Every `utcdatetime` in the database is UTC; convert only for display.
 - `Exception::CLRError` for interop failures, with the message from
   `CLRInterop::getLastException()`.
+- X++ arrays and containers start at 1, .NET arrays at 0. `conPeek(c, 0)` is a
+  silent empty value and `a[0] = x` clears the whole array.
 - Seed every `Dict*` object from `tableNum` / `fieldNum` / `classNum` / `enumNum`.
 - Ground the class names — `d365fo get class SysDictClass --output json` — before
   calling a method; the kernel/application split in this area is easy to get wrong.

@@ -17,9 +17,13 @@
     regenerates it first, using whichever host is available: pwsh, Windows
     PowerShell, or python.
 
-    Other skill folders are left alone because previously installed topics have
-    no reliable ownership marker. Review and remove obsolete bundled skills
-    manually; the script warns about the renamed x++-class-authoring topic.
+    The installer records the files it wrote in .claude/skills/.d365fo-cli-skills.json,
+    the same record `d365fo skills install` keeps, so either installer can take
+    over from the other. On the next run it removes the recorded files this
+    version no longer ships (a renamed or retired topic). Files it never
+    recorded (project skills, other tools) are never touched. Installs made
+    before the record existed have none, so the renamed x++-class-authoring
+    topic is still reported with a warning.
 
     Re-run after pulling updates to d365fo-cli to keep the skills current.
 
@@ -120,10 +124,27 @@ if ($skillDirs.Count -eq 0) {
     Write-Error "No skills to install. Expected skills/anthropic/<id>/SKILL.md under $CliRepo."
 }
 
-# -- Copy each skill folder ----------------------------------------------------
+# -- Read the record of the previous install ------------------------------------
+# Same file and format as `d365fo skills install` (SkillInstaller.ManifestName), so either
+# installer can take over from the other: { "Version": ..., "Files": [ "<topic>/SKILL.md", ... ] }.
 New-Item -ItemType Directory -Force -Path $dstRoot | Out-Null
+$rootFull     = [System.IO.Path]::GetFullPath($dstRoot).TrimEnd('\', '/')
+$manifestPath = Join-Path $dstRoot '.d365fo-cli-skills.json'
+$recorded = @()
+if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+    try {
+        $record = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        if ($record.PSObject.Properties.Name -contains 'Files') { $recorded = @($record.Files | ForEach-Object { [string]$_ }) }
+    } catch {
+        # An unreadable record removes nothing, as in `d365fo skills install`.
+        Write-Warning "Could not read $manifestPath. No retired skill is removed on this run."
+        $recorded = @()
+    }
+}
 
+# -- Copy each skill folder ----------------------------------------------------
 $copied = 0
+$files = New-Object System.Collections.Generic.List[string]
 foreach ($dir in $skillDirs) {
     $src = Join-Path $dir.FullName 'SKILL.md'
     if (-not (Test-Path $src)) {
@@ -133,16 +154,46 @@ foreach ($dir in $skillDirs) {
     $dst = Join-Path $dstRoot $dir.Name
     New-Item -ItemType Directory -Force -Path $dst | Out-Null
     Copy-Item -Path $src -Destination $dst -Force
+    $files.Add("$($dir.Name)/SKILL.md")
     Write-Host "[OK] .claude\skills\$($dir.Name)\SKILL.md"
     $copied++
 }
 
-# -- Warn about the renamed topic without deleting project-owned files ----------
+# -- Remove recorded files this version no longer ships ------------------------
+# Only files the record names are removed: a skill someone else put here is never touched.
+# An entry that resolves outside the skills folder is ignored.
+$removed = 0
+foreach ($relative in @($recorded | Sort-Object -Unique)) {
+    if ([string]::IsNullOrWhiteSpace($relative) -or [System.IO.Path]::IsPathRooted($relative)) { continue }
+    if ($files.Contains($relative)) { continue }
+    $full = [System.IO.Path]::GetFullPath((Join-Path $rootFull $relative))
+    if (-not $full.StartsWith($rootFull + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::Ordinal)) { continue }
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
+    Remove-Item -LiteralPath $full -Force
+    $parent = Split-Path -Parent $full
+    while ($parent.Length -gt $rootFull.Length -and -not (Get-ChildItem -LiteralPath $parent -Force)) {
+        Remove-Item -LiteralPath $parent -Force
+        $parent = Split-Path -Parent $parent
+    }
+    Write-Host "[--] removed retired skill file .claude\skills\$($relative -replace '/', '\')"
+    $removed++
+}
+
+# -- Write the record for the next run -----------------------------------------
+$version = 'scripts/Install-D365FoClaudeSkills.ps1'
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    $sha = & git -C $CliRepo rev-parse --short HEAD 2>$null
+    if ($LASTEXITCODE -eq 0 -and $sha) { $version = "$version@$sha" }
+}
+$json = [ordered]@{ Version = $version; Files = @($files) } | ConvertTo-Json -Depth 3
+[System.IO.File]::WriteAllText($manifestPath, $json + "`n", (New-Object System.Text.UTF8Encoding($false)))
+
+# -- Warn about the renamed topic from installs that kept no record -------------
 $legacy = Join-Path $dstRoot 'x++-class-authoring'
 if (Test-Path -LiteralPath (Join-Path $legacy 'SKILL.md') -PathType Leaf) {
-    Write-Warning "Legacy x++-class-authoring skill remains at '$legacy'. Review and remove it manually if it was installed by d365fo-cli."
+    Write-Warning "Legacy x++-class-authoring skill remains at '$legacy'. Review and remove it manually if it was installed by d365fo-cli (or run 'd365fo skills install', which reports it)."
 }
 
 Write-Host ""
-Write-Host "$copied skill(s) installed to $dstRoot"
+Write-Host "$copied skill(s) installed to $dstRoot, $removed retired skill(s) removed"
 Write-Host "Next: install the CLI itself if you have not already - see docs/SETUP.md."

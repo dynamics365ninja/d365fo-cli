@@ -322,9 +322,11 @@ Reference the `skills/anthropic/*/SKILL.md` files from your session prompt or `A
 CLI and MCP knowledge is embedded at build time; copied agent skills are separate
 snapshots. After a tooling update, publish both executables, rerun
 `scripts\Install-D365FoCopilotSkills.ps1` or `scripts\Install-D365FoClaudeSkills.ps1`
-for each project, and refresh any personal skill copy. The Claude installer preserves
-other skills; review and remove any obsolete bundled folders manually, including the
-renamed `x++-class-authoring` folder if present. Restart the MCP server and
+for each project, and refresh any personal skill copy. Both `d365fo skills install` and the
+Claude installer script keep the same record (`.claude/skills/.d365fo-cli-skills.json`) and
+remove the topics they wrote that a later version no longer has. Other skills are never
+touched. An install from before that record has none, so remove the renamed
+`x++-class-authoring` folder by hand if it is still there. Restart the MCP server and
 start a new chat so old processes/context do not retain old guidance. Legacy MCP
 initialization publishes the shared rule canon; the default SDK initialization
 publishes compact routing guidance and serves detailed rules through knowledge tools.

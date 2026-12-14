@@ -85,7 +85,13 @@ d365fo generate table FmVehicle \
 ```
 
 `--primary-key <Field>` is repeatable. Falls back to "all mandatory fields",
-then "first field" so `BPCheckAlternateKeyAbsent` never trips.
+then "first field" so `BPCheckAlternateKeyAbsent` never trips. It makes
+`PrimaryIdx` the unique alternate key only: `ClusteredIndex` stays unset, so the
+table is clustered on RecId, as 69% of shipped tables are. Pass
+`--clustered-index <Index>` (`PrimaryIdx` or an `--index` name) only when you
+have a reason to cluster on it. The output's `indexes` block says what the table
+is keyed and clustered on. `validate` warns `TBL002` for a clustered index that
+starts with a GUID field.
 
 What the patterns add on top of the fields:
 
@@ -171,6 +177,12 @@ Treat the defaults as a *starting point* — always replace placeholder fields
   StringSize, …), checked against the field type's AOT contract. A key field is
   typically `Mandatory=Yes`, `AllowEdit=No`; `modify add-field … --mandatory
   --no-edit` writes both when the field is added.
+- **Renaming** — `d365fo modify rename table <Old> <New>` (also `edt`, `enum`,
+  `class`) renames an object of your own model, with its `find()`/`exist()`,
+  its other self-references and its relations to itself. Callers are listed in
+  `references` and `codeReferences`, not rewritten: fix each one, then build.
+  The next database sync creates the renamed table empty. An extension is not
+  renamed. Create a new one instead.
 
 ## Validation and defaulting on the table
 
