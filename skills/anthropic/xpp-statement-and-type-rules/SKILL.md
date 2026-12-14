@@ -27,6 +27,8 @@ applies_when: User intent involves X++ control flow, switch statements, casting,
 - `++` and `--` are **statements** with no prefix/postfix value distinction —
   `int y = i++;`, `x = y++;` and `f(y++)` are syntax errors; increment on its
   own line.
+  `a % b` and `x %= y` do not compile either (*"Invalid token '%'"*): use `mod`.
+  `d365fo validate xpp` reports both as **OP002**.
 - Assignment operators: `=` `+=` `-=` `*=` `/=` (xppc-verified — `*=` and `/=`
   do compile, contrary to the language reference). There is no `%=`, no `<<=`
   and no `??=`.

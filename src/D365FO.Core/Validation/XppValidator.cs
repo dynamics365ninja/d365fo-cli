@@ -26,7 +26,8 @@ public interface IPropertyStatsProvider
 /// EXC001, EXC002, TYP002, COL001 and EVT003,
 /// and SEL013, SEL014 and SEL015,
 /// and TYP001 and TYP003,
-/// and VAR001):
+/// and VAR001,
+/// and OP002):
 /// checks generated code against the D365FO rule canon without requiring xppbp.exe or a
 /// Windows VM. Keyword scans run against a comment/string-masked copy of the source
 /// (<see cref="XppLexer"/>) so a keyword inside a literal cannot fire a rule, and the
@@ -80,6 +81,7 @@ public interface IPropertyStatsProvider
 ///   TTS002  Dead catch inside an open tts scope (only UpdateConflict/DuplicateKeyException reach it)
 ///   TTS003  retry with no visible guard in its catch block (infinite-loop risk)
 ///   CS001   C# constructs that do not compile in X++ ($"…", =&gt;, foreach, ??, string type, …)
+///   OP002   the % / %= operators, and ++ / -- used inside an expression (<see cref="OperatorCompileRules"/>)
 ///   MAC001  A precompiler directive written without its dot (#define X)
 ///   ATTR001 An attribute argument that is not a compile-time literal
 ///   ATTR002 [SysObsolete] without message, isError AND date (xppbp moniker)
@@ -277,6 +279,7 @@ public static class XppValidator
         CheckDelegateShape(code, masked, violations);
         TypeCompileRules.Check(code, masked, violations);
         LocalDeclarationRules.Check(code, masked, violations);
+        OperatorCompileRules.Check(code, masked, violations);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
