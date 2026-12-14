@@ -30,6 +30,56 @@ was ported from.
 - `validate` warns **TBL002** when `ClusteredIndex` names an index whose first field is a GUID:
   rows land at random places, so inserts split pages. 37 shipped tables do this.
 
+### Added — COL002: changing a collection while enumerating it
+
+- `validate xpp` warns **COL002** when a loop `while (en.moveNext())` calls `add` or `remove` on
+  the collection `en` enumerates (`en = coll.getEnumerator()` or `new SetEnumerator(coll)` and its
+  siblings, in the same method). The enumerator then skips or repeats elements, or `moveNext()`
+  fails. Collect the changes and apply them after the loop.
+- Narrow on purpose: `Map.insert` (replacing the current key's value) and `List.addEnd` /
+  `addStart` are not reported, because shipped code does both on purpose. A loop that assigns
+  the collection variable again, and iterators (`more()` / `next()`), are left alone.
+- The runtime-types skill names the rule.
+
+### Added — SEL018: direct SQL built from values
+
+- `validate xpp` warns **SEL018** when the SQL text passed to `executeQuery` / `executeUpdate`
+  is built with `+` or `strFmt` from anything but literals and macros: inline, or in a local the
+  same method assigns (`=`, `+=`) before the call. The statement runs as written, so a value that
+  can come from a user is a SQL injection. Pass values with `executeQueryWithParameters` /
+  `executeUpdateWithParameters`.
+- A warning: shipped code builds statements from AOT names (`tableId2Name`, `SqlDictionary`),
+  which the rule cannot tell from user input. A call with no argument (a form data source's
+  `executeQuery()`), the `…WithParameters` methods and a call that passes its parameters as a
+  second argument (`SysRunSQLManager.executeUpdate(sql, params)`) are not this pattern. SEL002
+  (`forceLiterals`) covers the select-statement side.
+- The database-queries skill names the rule.
+
+### Added — OP002: C operators X++ does not have
+
+- `validate xpp` reports **OP002** (error) for two operator habits from C that do not compile
+  (compile probes, xppc 7.0.8358.21, platform 10.0.2919.42, December 2026):
+  - `a % b` and `x %= y` (xppc: *"Invalid token '%'"*). The remainder is `mod`, integer division
+    `div`; both compile.
+  - `++` / `--` used as a value: `x = i++`, `f(i--)`, `a[i++]`, `while (i++ < n)`. They are
+    statements (`i++;`) and the iterator of a `for` header, which are not reported.
+- Macro bodies, `#` directive lines, comments and string literals are not read.
+- The statement and type rules skill names the rule.
+
+### Added — VAR001: local declarations xppc rejects
+
+- `validate xpp` reports **VAR001** (error) for three declarations that do not compile (compile
+  probes, xppc 7.0.8358.21, platform 10.0.2919.42, December 2026):
+  - `var x;` with no value: `var` takes its type from the value.
+  - a `const` initialised by a method call (`this.f()`, `X::f()`). Predefined functions are not
+    reported (shipped code initialises a const with `conNull()`), nor are the compile-time
+    intrinsics (`tableNum`, `classStr`, …).
+  - a name declared again in a nested block of the same method when an enclosing block declared
+    it before (xppc: *"would give a different meaning to 'i'"*). Sibling blocks, a `for (int k …)`
+    loop variable and a local that shadows a class member are not reported.
+- BP007 says where a local belongs; VAR001 says whether the declaration compiles. The class and
+  method rules skill names it.
+
 ### Added — TYP001, TYP003: type mistakes xppc rejects
 
 - `validate xpp` reports two type mistakes that do not compile (compile probes, xppc

@@ -25,6 +25,10 @@ Two families. The kernel collection classes (`List`, `Map`, `Set`, `Struct`,
 - **`Map.lookup()` throws when the key is absent.** Guard with `exists()` or
   iterate with a `MapEnumerator`.
 - Use a `Set` for membership and de-duplication instead of scanning a `List`.
+- **Never add to or remove from a collection inside its own enumerator's
+  `moveNext()` loop**: the loop skips or repeats elements, or `moveNext()` fails.
+  Collect the changes in a second collection and apply them after the loop
+  (`d365fo validate xpp` warns **COL002**).
 - **The container anti-pattern:** `c += [value]` inside a loop reallocates the
   whole container every iteration — O(n²). Accumulate in a `List` and convert once
   at the end.
