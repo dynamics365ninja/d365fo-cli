@@ -6,43 +6,47 @@ What is known to be missing, written down so it is a decision rather than a surp
 here is either measured by a gate in this repository or was found by running the tool against a
 live installation.
 
-Last reviewed: 2026-09-02.
+Last reviewed: 2026-12-12.
 
 ---
 
-## Ten AOT families with no generator
+## Every AOT family has a generator
 
 `d365fo eval coverage` scores every family and every `generate` subcommand on **K ∧ E ∧ T** —
-taught by the knowledge corpus, proven by an eval case, built by a command. **64 of 74** leaves
-are complete. The ten that are not all fail on the same leg:
+taught by the knowledge corpus, proven by an eval case, built by a command. **84 of 84** leaves
+are complete (42 families, 42 capabilities). The ten families this section used to list as
+having no generator now each have one, an eval case and a compiled golden:
 
-| Family | Has | Missing |
-|---|---|---|
-| `AxConfigurationKey` | — | A `generate` subcommand. Small, well-understood XML. |
-| `AxWorkflowCategory` | — | Same shape — a name and a module. |
-| `AxMenu` | knowledge | A generator. `generate menu-item` builds the items; nothing builds the menu that holds them. |
-| `AxTile` | knowledge | A generator. |
-| `AxFormPart` | — | A generator. |
-| `AxResource` | — | A generator, and a decision about how the payload file is supplied. |
-| `AxLabelFile` | knowledge | A `generate` route. `labels create` writes label files today; the family is reported untooled because no `generate` subcommand claims it. |
-| `AxMapExtension` | knowledge | Nothing to build it with, and nothing to build: `generate extension` has no Map kind, and no standard model ships a file in the folder. Extending the mapped tables is the real answer. |
-| `AxAggregateDataEntity` | — | A generator. Analytical entities are a larger design than the rest of this list. |
-| `AxCompositeDataEntityView` | — | A generator, and a composition model for the entities it wraps. |
+| Family | Built by |
+|---|---|
+| `AxConfigurationKey` | `generate configuration-key` |
+| `AxWorkflowCategory` | `generate workflow-category` |
+| `AxMenu` | `generate menu` (and `generate extension Menu` for a menu another model owns) |
+| `AxTile` | `generate tile` |
+| `AxFormPart` | `generate form-part` |
+| `AxResource` | `generate resource` (`--source` copies the payload file into the model) |
+| `AxLabelFile` | `generate label-file` |
+| `AxMapExtension` | `generate extension Map` |
+| `AxAggregateDataEntity` | `generate aggregate-entity` |
+| `AxCompositeDataEntityView` | `generate composite-entity` |
 
-This is surface work — wave 04's kind, not corpus work — which is why wave 05 closed the corpus
-side and left these named. Six of the ten are a day's work; `AxResource`,
-`AxAggregateDataEntity` and `AxCompositeDataEntityView` are not.
+Each is reachable over MCP through `generate_object` with the same `objectType` (the parity table
+is in [MCP_TOOLS.md](MCP_TOOLS.md)). Nothing on the surface side of the coverage report is open.
+A family that joins the table later without a generator shows up here again.
 
 ---
 
 ## L4: no runtime dimension in the eval loop
 
 The eval corpus scores four dimensions and can prove three: the artefact validates, its references
-resolve, and it **compiles** (`eval verify-build`, 60 of 60 goldens against the real `xppc`).
-Nothing runs it.
+resolve, and it **compiles** (`eval verify-build`: the committed record has 71 of 71 goldens clean
+against the real `xppc`). The corpus now holds 72 goldens. `L1-privilege-data-entity-method` was
+added after that record was captured and has not been through the compiler yet. Nothing runs any
+of them.
 
 `oracle runtime` is the groundwork — it says whether `SysTestConsole` is configured and whether it
-can tell a passing test from a failing one — but a case's golden is still never executed. Until it
+can tell a passing test from a failing one — and `test run` now finds and drives the runner on a
+OneBox. But the eval loop does not call either, so a case's golden is still never executed. Until it
 is, "correct" in this repository means "compiles and matches a reviewed golden", which is not the
 same as "does what it should at runtime". `EvalScoreCard.RuntimeFailures` exists and is always
 zero for the honest reason: nothing has run.
@@ -64,8 +68,9 @@ one-shot CLI reads without `D365FO_READ_FRESHNESS_CLI=1`, still answer from the 
 **`prepare change` resolves one object.** Where a name is a table *and* a form — `CustTable` is —
 it picks one and reports which in `objectType`. Pass `--type` when you know.
 
-**Warnings are not the bar.** `oracle sweep` reports zero errors and 41 473 warnings across a full
-installation. The warnings are style rules that shipped code legitimately breaks; nobody should
+**Warnings are not the bar.** The last full `oracle sweep` recorded in the changelog reported zero
+errors and 41 473 warnings across an installation. Rules added since (BP007, XML015) have not been
+through a full sweep yet, so treat the count as that run's, not today's. The warnings are style rules that shipped code legitimately breaks; nobody should
 read that number as 41 473 problems, and nothing gates on it.
 
 ---
@@ -84,7 +89,7 @@ read that number as 41 473 problems, and nothing gates on it.
 ## Where the numbers come from
 
 ```sh
-d365fo eval coverage             # the 74 leaves and their K/E/T status
+d365fo eval coverage             # the 84 leaves and their K/E/T status
 d365fo eval verify-build         # do the goldens compile
 d365fo oracle sweep              # errors and warnings on a whole installation
 python scripts/measure-context-cost.py
