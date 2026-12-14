@@ -39,6 +39,9 @@ public sealed record ExtractBatch(
     // v17: where each indexed .label.txt physically lives (per file+language),
     // so label search/resolve can confirm a hit against the disk.
     public IReadOnlyList<ExtractedLabelFile> LabelFiles { get; init; } = Array.Empty<ExtractedLabelFile>();
+    // v28: the label tokens each XML file uses, as `labels audit` reads them. Recorded with the
+    // method bodies (--index-source) and null otherwise, which clears the model's rows.
+    public IReadOnlyList<LabelAudit.FileUses>? LabelUses { get; init; }
 
     // v11 additions
     public IReadOnlyList<ExtractedBusinessEvent>    BusinessEvents    { get; init; } = Array.Empty<ExtractedBusinessEvent>();

@@ -938,8 +938,13 @@ Three checks, counts first, then up to `--limit` findings per check (default 50)
   also counts the `Label` columns of every indexed model and the X++ of every model in the source
   index; `unusedScope` says how many models' code was not seen.
 
-The model's XML and its `*.label.txt` files are read from disk (every property, every language). Every
-other model's labels come from the index. Not checked: whether the package that defines a label is
+Every property and every language counts. The model's `*.label.txt` files are read from disk. Its uses
+come from the index when the model is source-indexed (`index sync <Model> --index-source`, the default
+for custom models): the last extract recorded each XML file's label tokens with the file's size and
+write time, and a file that still matches is not opened. A file changed or added since, or every file
+of a model the index has not recorded, is read from disk, so the answer is the same either way.
+`scanned.usesFrom` says how many files came from each (`index`, `disk`) and, when any was read, why.
+Every other model's labels come from the index. Not checked: whether the package that defines a label is
 referenced by the model — the build reports that one. MCP parity: `labels (action=audit)`.
 
 **`--base <ref>`** (MCP `base`) adds `parity`: the label changes since the merge base of the ref and

@@ -139,6 +139,35 @@ public sealed class LabelParityTests : IDisposable
         Assert.False(data.TryGetProperty("parity", out var parity) && parity.ValueKind != JsonValueKind.Null);
     }
 
+    [Fact]
+    public void The_base_comparison_still_runs_when_the_uses_come_from_the_index()
+    {
+        var table = Path.Combine(_model, "AxTable", "FmVehicle.xml");
+        Directory.CreateDirectory(Path.GetDirectoryName(table)!);
+        File.WriteAllText(table, "<AxTable><Name>FmVehicle</Name><Label>@Fleet:Plan</Label></AxTable>");
+        WriteLabels("en-us", "Plan=Plan", "Kpi=Key figure", "Old=Old text", "Gone=Gone", "Debt=Debt", "New=New");
+        var dbPath = Path.Combine(_repoRoot, "index.sqlite");
+        try
+        {
+            var repo = new MetadataRepository(dbPath);
+            repo.EnsureSchema();
+            var batch = new D365FO.Core.Extract.MetadataExtractor { CaptureMethodSource = true }
+                .ExtractModel(_model, "Fleet", isCustom: true);
+            repo.ApplyExtract(batch, sourceFingerprint: null, indexMethodSource: true);
+
+            var data = Data(LabelAudit.Run(repo, "Fleet", _model, LabelAudit.Checks.All, baseRef: "base"));
+
+            Assert.Equal(1, data.GetProperty("scanned").GetProperty("usesFrom").GetProperty("index").GetInt32());
+            Assert.Equal("@Fleet:New", Assert.Single(data.GetProperty("parity").GetProperty("added").EnumerateArray())
+                .GetProperty("label").GetString());
+            Assert.DoesNotContain("@Fleet:Plan", data.GetProperty("unused").EnumerateArray().Select(e => e.GetString()));
+        }
+        finally
+        {
+            SqlitePool.ReleaseFor(dbPath);
+        }
+    }
+
     private JsonElement Parity()
         => Data(LabelAudit.Run(null, "Fleet", _model, LabelAudit.Checks.Untranslated, baseRef: "base")).GetProperty("parity");
 
