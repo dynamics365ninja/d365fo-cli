@@ -82,6 +82,8 @@ git diff <ref> -- AxClass/ AxTable/ AxForm/
 # vs --base (git diff --name-only under the hood; not a full structural diff)
 d365fo review diff --base <ref> --output json
 d365fo review diff --base HEAD~1 --output json | jq '.data.violations'
+# Plus the metadata provider's verdict on every changed AOT file (needs the bridge)
+d365fo review diff --base main --metadata --output json
 ```
 
 `review diff` is **complementary** to `git diff`, not a replacement — and it
@@ -94,8 +96,15 @@ construction in changed `AxClass/…` XML. Against the working tree (no
 `--head`) untracked files count as changed too, so new objects nobody has
 `git add`ed are reviewed. Output shape: `{repo, baseRev, headRev,
 changedFiles, untrackedFiles, violationCount, violations: [{file, rule,
-severity, message, …}], notInspected}` — `notInspected` names the changed
-files the probes do not read (forms, EDTs, …). `--repo` (default the current directory) may be the
+severity, message, …}], notInspected, metadata}` — `notInspected` names the changed
+files the probes do not read (forms, EDTs, …). `--metadata` adds the
+provider's own verdict: every changed AOT file is round-tripped through
+Microsoft's metadata reader (as `validate metadata` does) and each member it
+drops on read is reported as `METADATA_ROUNDTRIP`. The reader is forward-only,
+so a member written after one it reads later (a table `Label` after `Fields`)
+is lost while the build stays clean, and no offline rule catches most of
+these. It needs the bridge. Without it `metadata.skipped` is true with the
+fix, which is not a pass. `--repo` (default the current directory) may be the
 repository root, any folder inside it, or a linked `git worktree`. `repo` in
 the output is the work-tree root git resolved, and the diff always covers the
 whole work tree.
