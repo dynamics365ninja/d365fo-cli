@@ -34,6 +34,7 @@ public class XppValidatorTypeCompileRulesTests
     [InlineData("    TransDateTime t;\n    t = t + 1;")]                    // an EDT: type unknown here
     [InlineData("    int64 x = _at.ticks + 1;")]                            // a member access, not the local
     [InlineData("    str s = 'at + 1';")]
+    [InlineData("    date a, b, c;\n    date r = b - a + c;")]                // int + date compiles
     public void Typ001_stays_quiet(string body) => Assert.Empty(Rule(body, "TYP001"));
 
     [Fact]

@@ -91,7 +91,7 @@ public static class TypeCompileRules
                           "DateTimeUtil::addDays / addHours / addMinutes / addSeconds (a negative amount subtracts), " +
                           "and DateTimeUtil::getDifference for the seconds between two values.";
             }
-            else if (op == "+" && lt == "date" && rt == "date")
+            else if (op == "+" && lt == "date" && rt == "date" && !ContinuesAdditiveChain(body, m.Index))
             {
                 message = $"Two dates cannot be added: \"{left} + {right}\" does not compile. date + int moves a " +
                           "date by days, and date - date gives the days between them.";
@@ -100,6 +100,18 @@ public static class TypeCompileRules
             var line = LineNumber(masked, open + m.Index);
             v.Add(new XppViolation("TYP001", "error", line, Excerpt(lines, line), message));
         }
+    }
+
+    /// <summary>
+    /// Whether the operand at <paramref name="at"/> follows a <c>+</c> or <c>-</c>: then the left
+    /// side is the whole chain before it, not this operand. <c>d2 - d1 + d3</c> is int + date,
+    /// which xppc accepts.
+    /// </summary>
+    private static bool ContinuesAdditiveChain(string body, int at)
+    {
+        var i = at - 1;
+        while (i >= 0 && char.IsWhiteSpace(body[i])) i--;
+        return i >= 0 && body[i] is '+' or '-';
     }
 
     private static string? TypeOf(string operand, Dictionary<string, string> types)
