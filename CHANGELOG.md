@@ -28,7 +28,7 @@ was ported from.
 - The output has an `indexes` block: the alternate key and its fields, and what the table is
   clustered on, its primary index and its replacement key.
 - `validate` warns **TBL002** when `ClusteredIndex` names an index whose first field is a GUID:
-  rows land at random places, so inserts split pages. One shipped table does this.
+  rows land at random places, so inserts split pages. 37 shipped tables do this.
 
 ### Added — TYP001, TYP003: type mistakes xppc rejects
 

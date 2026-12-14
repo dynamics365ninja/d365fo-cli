@@ -21,8 +21,8 @@ public static class TableShapeRules
 
     /// <summary>
     /// A table clustered on an index whose first field is a GUID: rows land at random places in
-    /// the clustered index, so inserts split pages and fragment it. One of the 18,688 shipped
-    /// tables does this.
+    /// the clustered index, so inserts split pages and fragment it. 37 shipped tables do
+    /// this (platform 10.0.2919.42), so it is a warning about cost, not an error.
     /// </summary>
     public const string RuleGuidClusteredIndex = "TBL002";
 
