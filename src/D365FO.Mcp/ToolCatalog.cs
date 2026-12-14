@@ -482,12 +482,17 @@ public static class ToolCatalog
             + "subfolder or a linked worktree, from `baseRev` to `headRev`) plus a "
             + "cheap rule pass over the changed AOT XML — fields with no EDT or label, hard-coded strings, "
             + "dynamic query construction. Shallow on purpose: it tells you whether a build or a BP check is "
-            + "worth its minutes, and says plainly when the directory is not a git work tree.",
+            + "worth its minutes, and says plainly when the directory is not a git work tree. "
+            + "`metadata=true` also round-trips every changed AOT file through Microsoft's metadata provider "
+            + "(the `validate` mode=metadata check) and reports, per file, the members it dropped on read "
+            + "(METADATA_ROUNDTRIP), such as a member written after one the reader reads later. Needs the "
+            + "bridge. Without it `metadata.skipped` is true with the reason and the fix.",
             Schema(("changes", "boolean", false), ("repo", "string", false),
-                   ("baseRev", "string", false), ("headRev", "string", false)),
+                   ("baseRev", "string", false), ("headRev", "string", false), ("metadata", "boolean", false)),
             (h, p) => Bool(p, "changes")
                       ? D365FO.Core.Analysis.WorkspaceReview.Diff(
-                            StrOrNull(p, "repo"), StrOr(p, "baseRev", "HEAD"), StrOrNull(p, "headRev"))
+                            StrOrNull(p, "repo"), StrOr(p, "baseRev", "HEAD"), StrOrNull(p, "headRev"),
+                            Bool(p, "metadata"))
                       : h.GetWorkspaceInfo()),
 
         // ---- Knowledge ----

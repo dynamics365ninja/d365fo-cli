@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `review diff --metadata` round-trips the changed files through the metadata provider
+
+- `d365fo review diff --metadata` (MCP `get_workspace_info` with `changes=true, metadata=true`)
+  hands every changed AOT file of the diff to the same check as `validate metadata` and reports,
+  per file, the members the provider dropped on read as `METADATA_ROUNDTRIP` errors. Microsoft's
+  metadata reader is forward-only: a member written after one it reads later is silently lost and
+  the build stays clean. XML015 can only cover a late AxTable `OperationalDomain` offline, because
+  shipped files write other members late, so a late table `Label` passed the review unnoticed.
+  The check needs the bridge. Without it the output carries `metadata.skipped: true` with the
+  reason and the fix, never a silent pass. A file the provider read back is no longer listed in
+  `notInspected`.
+
 ### Added — `suppress-unknown-label`: a method suppression that hides missing labels
 
 - **`lint --category suppress-unknown-label`** (warning, also in the MCP `lint` tool) reports a
