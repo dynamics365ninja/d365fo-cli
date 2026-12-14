@@ -123,9 +123,9 @@ Commands:
 
 ---
 
-## Lint rule categories (20 rules)
+## Lint rule categories (24 rules)
 
-`d365fo lint` runs in-process heuristics against the SQLite index, without touching the VM. Four rules read the model's AOT files as well, and the answer warns when it cannot find a model's folder.
+`d365fo lint` runs in-process heuristics against the SQLite index, without touching the VM. Several rules read the model's AOT files as well, and the answer warns when it cannot find a model's folder.
 
 | Category | What it finds | Severity |
 |----------|--------------|---------|
@@ -151,8 +151,16 @@ Commands:
 | `entity-no-query-declaration` | `AxDataEntityView` whose `ViewMetadata` has no `classDeclaration` (ENT003). Read from the files | warning |
 | `entity-relation-not-written` | Joined data source with `UseRelations=Yes` and no `<Relations>` on a writable entity: the generated persister never saves it (ENT002). Read from the files | warning |
 | `staging-index-shape` | DMF staging table with no index that starts with `DefinitionGroup, ExecutionId`. Entity read from the files, staging indexes from the index. A staging table the index lacks is named in `warnings` | warning |
+| `entity-action-not-granted` | Data entity OData action with no Invoke grant in any privilege that grants the entity. Read from the entity and privilege files | warning |
+| `suppress-unknown-label` | Method-level `[SuppressBPWarning('BPErrorUnknownLabel', …)]` or `('BPUnusedStrFmtArgument', …)` on a method that uses a label that does not resolve in the index, or a label of the model's own label file. It hides every unknown label of the method. A method whose labels all come from another package and resolve is the intended use and is not reported. Read from the model's method sources | warning |
+| `jobject-add-anytype` | An anytype value (`conPeek(…)`, an enumerator's `current()`, an iterator's `value()`, an `anytype` local) passed straight to `JObject.Add(name, value)` or `set_Item` on a variable declared `JObject` or `JArray`. Compiles, fails at run time with "Unable to cast object of type 'System.String' to type 'Newtonsoft.Json.Linq.JToken'". Read from the model's method sources | warning |
 
 Use `--category <name>[,<name>…]` to run specific rules. `--format sarif` emits SARIF 2.1.0 for CI.
+
+Team rule packs (`.d365fo/rules/*.json`, `D365FO_LINT_RULES_PATH`) add declarative rules, loaded and
+evaluated by `D365FO.Core.Analysis.LintRulePacks` over the AOT files: an element path with a
+condition, or a regular expression over method source with a timeout. `--list-rules` shows every
+rule with its origin. See [CAPABILITIES.md — Team rule packs](CAPABILITIES.md#team-rule-packs).
 
 ---
 
