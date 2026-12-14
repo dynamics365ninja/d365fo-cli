@@ -404,6 +404,7 @@ files changed against HEAD plus the untracked ones.
 | `entity-relation-not-written` | Written joined data source with `UseRelations=Yes` and no `<Relations>`: imports skip it | warning |
 | `staging-index-shape` | DMF staging table with no index led by `DefinitionGroup, ExecutionId` | warning |
 | `entity-action-not-granted` | Data entity OData action (`[SysODataActionAttribute]` method) with no Invoke grant in any privilege that grants the entity. Reads the entity and privilege files of the models in scope; an entity that none of those privileges grants is not judged, and actions that a class extension adds are not seen | warning |
+| `suppress-unknown-label` | Method-level `SuppressBPWarning('BPErrorUnknownLabel')` or `('BPUnusedStrFmtArgument')` on a method that uses a label that does not resolve, or one of its own model's label file. The suppression is right for labels of another package, which xppbp cannot read, so a method whose labels all come from another package and resolve is not reported. Fix: create the label, or suppress only the other package's label in the model's best practice suppressions | warning |
 | `jobject-add-anytype` | Anytype value (`conPeek`, an enumerator's `current()`) passed straight to `JObject.Add(name, value)` or `set_Item` on a `JObject` or `JArray`: it compiles and fails at run time with a cast to `JToken`. Assign it to a typed local first. `JArray.Add(value)` takes `object` and is not reported | warning |
 
 ### Team rule packs

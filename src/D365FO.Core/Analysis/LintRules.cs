@@ -19,7 +19,7 @@ public static class LintRules
         "cache-lookup-mismatch", "missing-delete-action", "no-alternate-key",
         "interface-method-no-body", AotFileLint.TableNoDeclaration,
         AotFileLint.EntityNoDeclaration, AotFileLint.EntityNoQueryDeclaration, AotFileLint.EntityRelationNotWritten,
-        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted, AotFileLint.JObjectAddAnytype,
+        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted, AotFileLint.JObjectAddAnytype, AotFileLint.SuppressUnknownLabel,
     ];
 
     /// <summary>The categories that read the AOT files of the models rather than the index.</summary>
@@ -27,7 +27,7 @@ public static class LintRules
     [
         "interface-method-no-body", AotFileLint.TableNoDeclaration,
         AotFileLint.EntityNoDeclaration, AotFileLint.EntityNoQueryDeclaration, AotFileLint.EntityRelationNotWritten,
-        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted, AotFileLint.JObjectAddAnytype,
+        AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted, AotFileLint.JObjectAddAnytype, AotFileLint.SuppressUnknownLabel,
     ];
 
     /// <summary>
@@ -132,6 +132,8 @@ public static class LintRules
             "An entity OData action needs an Invoke grant (AxSecurityDataEntityMethodPermission) in a privilege. The entity grant does not cover it, and the call fails at run time with a permission error."),
         ["jobject-add-anytype"] = ("warning", "JsonAddOfAnytype",
             "An anytype value (conPeek, an enumerator's current()) passed straight to JObject.Add or JArray.Add compiles, but fails at run time with \"Unable to cast object of type 'System.String' to type 'Newtonsoft.Json.Linq.JToken'\". Assign it to a typed local first."),
+        ["suppress-unknown-label"] = ("warning", "MethodSuppressesUnknownLabels",
+            "A method-level SuppressBPWarning('BPErrorUnknownLabel') or ('BPUnusedStrFmtArgument') hides every unknown label of the method. Reported when the method also uses a label that does not resolve or one of its own label file. Create the label, or suppress only the other package's label in the model's best practice suppressions."),
     };
 
     /// <summary>
@@ -201,6 +203,7 @@ public static class LintRules
                 AotFileLint.EntityNoDeclaration or AotFileLint.EntityNoQueryDeclaration or AotFileLint.EntityRelationNotWritten or AotFileLint.StagingIndexShape
                     or AotFileLint.EntityActionNotGranted
                     => Entities(cat),
+                AotFileLint.SuppressUnknownLabel => AotFileLint.SuppressedUnknownLabels(ModelDirs(), (file, key) => repo.LabelExists(key, file)),
                 AotFileLint.JObjectAddAnytype => AotFileLint.JsonAddsOfAnytype(ModelDirs()),
                 _ when packs?.Find(cat) is { } rule => LintRulePacks.Run(rule, ModelDirs(), warnings),
                 _ => throw new ArgumentException($"Unknown lint category '{cat}'.", nameof(categories)),

@@ -18,6 +18,24 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `suppress-unknown-label`: a method suppression that hides missing labels
+
+- **`lint --category suppress-unknown-label`** (warning, also in the MCP `lint` tool) reports a
+  method-level `[SuppressBPWarning('BPErrorUnknownLabel', …)]` or
+  `[SuppressBPWarning('BPUnusedStrFmtArgument', …)]` on a method that also uses a label that does
+  not resolve in the index, or a label of the model's own label file. The attribute is right for a
+  label of another package, which xppbp cannot read, but it hides every unknown label of the method,
+  so a label of the model's own that was never created builds clean and users see the raw label id.
+- A method whose labels all come from another label file and resolve is the intended use and is
+  not reported. The model's own label files are read from its `AxLabelFile` folder.
+- The finding lists the labels that do not resolve, those of the model's own label file and those
+  of another, and gives the fix: create the label, or suppress only the other package's label in
+  the model's best practice suppressions (Edit Best Practice Suppressions in Visual Studio).
+- Over the standard models 17 methods carry such an attribute and one is reported, a method that
+  uses a label the index does not have. The other 16 use labels of other packages that resolve.
+- `lint` without `--category` (and the MCP `lint` tool without `categories`) runs it, reading the
+  model's `AxClass`, `AxTable`, `AxForm`, `AxMap`, `AxView` and `AxDataEntityView` files.
+
 ### Added — `jobject-add-anytype`: anytype values passed to a Newtonsoft `JObject`
 
 - **`lint --category jobject-add-anytype`** (warning, also in the MCP `lint` tool) reports an
