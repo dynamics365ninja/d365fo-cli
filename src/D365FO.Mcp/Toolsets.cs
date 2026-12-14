@@ -41,7 +41,10 @@ public static class Toolsets
     /// Resolve a comma- or space-separated selection. Each entry is a group name, a tool name, or
     /// <c>all</c>. Empty, unset or <c>all</c> means every tool (null). An unknown entry is an
     /// error rather than ignored: a typo must not start a server with fewer tools than meant,
-    /// nor quietly with all of them.
+    /// nor quietly with all of them. A selection that includes a tool whose per-kind parameters
+    /// live in <see cref="ToolReference"/> also gets <c>get_knowledge</c>, the only route to them:
+    /// <c>generate_object</c> without it is a tool whose description says where its parameters are
+    /// and a server that will not answer.
     /// </summary>
     public static IReadOnlySet<string>? Resolve(string? raw, out string? error)
     {
@@ -60,6 +63,8 @@ public static class Toolsets
             if (tool.Name is not null) { tools.Add(tool.Name); continue; }
             unknown.Add(entry);
         }
+
+        if (tools.Overlaps(ToolReference.Tools.Keys)) tools.Add("get_knowledge");
 
         if (unknown.Count > 0)
         {
