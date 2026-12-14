@@ -482,12 +482,28 @@ public static class ToolCatalog
             + "subfolder or a linked worktree, from `baseRev` to `headRev`) plus a "
             + "cheap rule pass over the changed AOT XML — fields with no EDT or label, hard-coded strings, "
             + "dynamic query construction. Shallow on purpose: it tells you whether a build or a BP check is "
-            + "worth its minutes, and says plainly when the directory is not a git work tree.",
+            + "worth its minutes, and says plainly when the directory is not a git work tree. "
+            + "`metadata=true` also round-trips every changed AOT file through Microsoft's metadata provider "
+            + "(the `validate` mode=metadata check) and reports, per file, the members it dropped on read "
+            + "(METADATA_ROUNDTRIP), such as a member written after one the reader reads later. Needs the "
+            + "bridge. Without it `metadata.skipped` is true with the reason and the fix. "
+            + "`review=branch` asks whether the branch is complete: from the merge base of `baseRev` (required) "
+            + "and HEAD to the working tree, it runs the change-set impact, security coverage of the changed "
+            + "entry points, label parity across languages, project membership (`projects`: a folder or .sln "
+            + "of .rnrproj files, else beside each model folder) and lint on the changed objects, and answers "
+            + "`ready` with the `blocking` items and one section per check, each with its own ok, counts and "
+            + "warnings. `model` narrows it to one model, `limit` caps the lists.",
             Schema(("changes", "boolean", false), ("repo", "string", false),
-                   ("baseRev", "string", false), ("headRev", "string", false)),
-            (h, p) => Bool(p, "changes")
+                   ("baseRev", "string", false), ("headRev", "string", false), ("metadata", "boolean", false),
+                   ("review", "string", false), ("model", "string", false),
+                   ("projects", "string", false), ("limit", "integer", false)),
+            (h, p) => StrOrNull(p, "review") is { } review
+                      ? h.ReviewBranch(review, StrOrNull(p, "headRev"), StrOrNull(p, "repo"), StrOrNull(p, "baseRev"),
+                            StrOrNull(p, "model"), StrOrNull(p, "projects"), Int(p, "limit", 50))
+                      : Bool(p, "changes")
                       ? D365FO.Core.Analysis.WorkspaceReview.Diff(
-                            StrOrNull(p, "repo"), StrOr(p, "baseRev", "HEAD"), StrOrNull(p, "headRev"))
+                            StrOrNull(p, "repo"), StrOr(p, "baseRev", "HEAD"), StrOrNull(p, "headRev"),
+                            Bool(p, "metadata"))
                       : h.GetWorkspaceInfo()),
 
         // ---- Knowledge ----
@@ -1017,13 +1033,15 @@ public static class ToolCatalog
             "ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, " +
             "insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, " +
             "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, table-no-declaration, " +
-            "entity-no-declaration, entity-no-query-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted. An unknown category is refused. " +
+            "entity-no-declaration, entity-no-query-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted, " +
+            "jobject-add-anytype, suppress-unknown-label, plus the rule ids (`team/name`) of the team rule packs in `.d365fo/rules/*.json` and D365FO_LINT_RULES_PATH. An unknown category is refused. " +
             "`model` lints one model, custom or not; `objects` keeps only the findings on those objects. " +
-            "Each section counts every finding and lists the first `limit` (default 20, 0 = all).",
+            "Each section counts every finding and lists the first `limit` (default 20, 0 = all). " +
+            "`listRules: true` lists every rule with its origin (built-in or the pack file) and runs none.",
             Schema(("categories", "array", false), ("onlyCustomModels", "boolean", false), ("model", "string", false),
-                   ("limit", "integer", false), ("objects", "array", false)),
+                   ("limit", "integer", false), ("objects", "array", false), ("listRules", "boolean", false)),
             (h, p) => h.Lint(StrArray(p, "categories"), Bool(p, "onlyCustomModels", true), StrOrNull(p, "model"),
-                Int(p, "limit", ToolHandlers.DefaultLintLimit), StrArray(p, "objects"))),
+                Int(p, "limit", ToolHandlers.DefaultLintLimit), StrArray(p, "objects"), Bool(p, "listRules", false))),
 
         new Descriptor("stats", ToolEffect.Read,
             "Aggregate counters over the index: totals + top-N tables (by fields), top-N classes (by methods), top-N CoC targets, and per-model counts.",

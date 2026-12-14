@@ -136,7 +136,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("suggest extension", "Recommend CoC/event-handler/AOT-extension strategy.", ["<TARGET>"], ["--kind", "--output"], ["extension_info (mode=strategy)"], true),
         C("validate name", "Check object name against naming conventions.", ["<KIND>", "<NAME>"], ["--prefix", "--output"], ["validate_object_naming"], true),
         C("stats", "Aggregate counters over the index.", [], ["--top", "--output"], ["stats"], true),
-        C("lint", "In-process best-practice gate over the index.", [], ["--category", "--all-models", "--model", "--limit", "--object", "--changed", "--format", "--output"], ["lint"], true),
+        C("lint", "In-process best-practice gate over the index.", [], ["--category", "--all-models", "--model", "--limit", "--object", "--changed", "--format", "--list-rules", "--output"], ["lint"], true),
         C("schema", "Emit this JSON command manifest.", [], ["--full", "--output"], [], true),
         C("agent-prompt", "Emit the CLI-first LLM system prompt.", [], ["--out"], [], true),
 
@@ -249,7 +249,8 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("analyze implementations", "Who else implements this method, with the signature each declared.", ["<METHOD>"], ["--model", "--limit", "--output"], ["analyze (mode=implementations)"]),
         C("analyze api-usage", "How an API is really reached: constructed, called statically, or declared.", ["<API>"], ["--model", "--limit", "--output"], ["analyze (mode=api-usage)"]),
         C("report-integrations", "Aggregated integration surface report.", [], ["--model", "--output"], ["analyze (mode=report)"]),
-        C("review diff", "Inspect AOT changes vs. a git revision.", [], ["--base", "--head", "--repo", "--output"], ["get_workspace_info (changes=true)"]),
+        C("review diff", "Inspect AOT changes vs. a git revision.", [], ["--base", "--head", "--repo", "--metadata", "--output"], ["get_workspace_info (changes=true)"]),
+        C("review branch", "Is this branch complete? Impact, security coverage, label parity, project membership and lint over what it changed since --base, with a ready verdict and the items that block it.", [], ["--base", "--model", "--projects", "--repo", "--limit", "--output"], ["get_workspace_info (review=branch)"]),
         C("build", "Compile a D365FO project or model: X++ projects with LabelC/xppc, anything else with MSBuild.", [], ["--project", "--model", "--engine", "--incremental", "--xref", "--no-pattern-check", "--packages", "--msbuild", "--config", "--xppc-log", "--output"], ["sdlc (action=build)"]),
         C("sync", "Run DB sync.", [], ["--tool", "--full", "--output"], ["sdlc (action=sync)"]),
         C("test run", "Invoke the platform SysTest console runner (SysTestConsole.exe).", [], ["--runner", "--test", "--suite", "--granularity", "--results", "--parallel", "--output"], ["sdlc (action=test)"]),

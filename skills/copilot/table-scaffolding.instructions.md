@@ -85,7 +85,13 @@ d365fo generate table FmVehicle \
 ```
 
 `--primary-key <Field>` is repeatable. Falls back to "all mandatory fields",
-then "first field" so `BPCheckAlternateKeyAbsent` never trips.
+then "first field" so `BPCheckAlternateKeyAbsent` never trips. It makes
+`PrimaryIdx` the unique alternate key only: `ClusteredIndex` stays unset, so the
+table is clustered on RecId, as 69% of shipped tables are. Pass
+`--clustered-index <Index>` (`PrimaryIdx` or an `--index` name) only when you
+have a reason to cluster on it. The output's `indexes` block says what the table
+is keyed and clustered on. `validate` warns `TBL002` for a clustered index that
+starts with a GUID field.
 
 What the patterns add on top of the fields:
 

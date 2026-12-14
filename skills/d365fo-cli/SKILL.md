@@ -292,7 +292,7 @@ terminal. Its `body` field holds the same text, and it works from any folder.
 | [`data-entity-scaffolding`](references/data-entity-scaffolding.md) | Data entity (`AxDataEntityView`) patterns, OData exposure |
 | [`discovery-and-failure-recovery`](references/discovery-and-failure-recovery.md) | discover before use, recovering from METHOD_NOT_FOUND / *_NOT_FOUND / BAD_INPUT, which failures genuinely block |
 | [`document-attachments`](references/document-attachments.md) | DocuRef, DocuValue, DocuType, DocumentManagement::attachFile, attachment retrieval |
-| [`event-handler-authoring`](references/event-handler-authoring.md) | `[DataEventHandler]`, `[SubscribesTo]`, pre/post handlers |
+| [`event-handler-authoring`](references/event-handler-authoring.md) | `[DataEventHandler]`, `[SubscribesTo]`, pre/post handlers, declaring delegates, subscriber order |
 | [`form-pattern-scaffolding`](references/form-pattern-scaffolding.md) | FormRun lifecycle, 9 form patterns, Display/Action/Output menu items |
 | [`forms-and-navigation`](references/forms-and-navigation.md) | Form lifecycle extension points, menus and submenu nesting |
 | [`global-class-statics`](references/global-class-statics.md) | Global statics, bare vs qualified calls, overlap with predefined functions |
@@ -307,24 +307,24 @@ terminal. Its `body` field holds the same text, and it works from any folder.
 | [`posting-and-financials`](references/posting-and-financials.md) | Financial dimensions, voucher posting, currency, pricing |
 | [`rdl-design-expressions`](references/rdl-design-expressions.md) | RDL expression syntax, aggregate scope, formatting, where RDL lives |
 | [`report-print-destinations`](references/report-print-destinations.md) | SRSPrintDestinationSettings, SRSPrintMediumType, setting a destination on a controller |
-| [`review-and-checkpoint-workflow`](references/review-and-checkpoint-workflow.md) | Git checkpoint, `d365fo review diff`, accept/reject workflow |
+| [`review-and-checkpoint-workflow`](references/review-and-checkpoint-workflow.md) | Git checkpoint, `d365fo review diff`, `d365fo review branch`, accept/reject workflow |
 | [`runtime-frameworks`](references/runtime-frameworks.md) | Feature Management, SysExtension, telemetry, Global Address Book |
 | [`security-hierarchy-trace`](references/security-hierarchy-trace.md) | Role to duty to privilege to entry-point tracing |
 | [`security-modeling`](references/security-modeling.md) | Privilege/duty/role chain, XDS policies, configuration keys |
 | [`ssrs-report-authoring`](references/ssrs-report-authoring.md) | TmpTable to Contract to DP to Controller to AxReport, Print management |
 | [`sysoperation-batch-patterns`](references/sysoperation-batch-patterns.md) | SysOperation batch jobs, RunBase, migration scripts, retryable/async batch |
-| [`system-objects`](references/system-objects.md) | kernel types, xRecord/Common members, system fields, kernel names in intrinsics (tableNum/fieldNum on UserInfo), why the index cannot carry them |
+| [`system-objects`](references/system-objects.md) | kernel types, xRecord/Common members, system fields, kernel names in intrinsics (tableNum/fieldNum on UserInfo), why the index cannot carry them, casting table buffers (`is`/`as`) |
 | [`table-scaffolding`](references/table-scaffolding.md) | Table creation, EDTs, relations, indexes, `TableGroup` vs `TableType`, inheritance, validation and defaulting methods |
 | [`testing-and-quality`](references/testing-and-quality.md) | SysTestCase, ATL, and the offline validate/lint gates |
-| [`transactions-and-concurrency`](references/transactions-and-concurrency.md) | tts scoping, OCC retry, `UnitOfWork`, error handling |
+| [`transactions-and-concurrency`](references/transactions-and-concurrency.md) | tts scoping, OCC retry, `UnitOfWork`, error handling, throw/rethrow, retry, time-outs |
 | [`warehouse-mobile-app`](references/warehouse-mobile-app.md) | warehouse-app screens, ProcessGuide flows, legacy WHSWorkExecuteDisplay, work execution |
 | [`workflow-authoring`](references/workflow-authoring.md) | `AxWorkflowTemplate`, document class, approvals and tasks |
 | [`xpp-best-practice-rules`](references/xpp-best-practice-rules.md) | BP rules: `today()`, labels, nested loops, alternate keys, `[SysObsolete]` |
-| [`xpp-class-and-method-rules`](references/xpp-class-and-method-rules.md) | Method modifiers, override visibility, optional params, `this` |
+| [`xpp-class-and-method-rules`](references/xpp-class-and-method-rules.md) | Method modifiers, override visibility, optional params, `this`, attribute classes, static members |
 | [`xpp-class-authoring`](references/xpp-class-authoring.md) | Class hierarchy, CoC, access modifiers, constructor patterns |
 | [`xpp-data-access-apis`](references/xpp-data-access-apis.md) | `Query`/`QueryRun`, SysDa, direct SQL |
 | [`xpp-database-queries`](references/xpp-database-queries.md) | `select` grammar, `crossCompany`, `in`, joins, aggregates |
 | [`xpp-runtime-functions`](references/xpp-runtime-functions.md) | predefined function catalog, arities, gone/obsolete names |
-| [`xpp-runtime-types`](references/xpp-runtime-types.md) | Collections, date/time zones, .NET interop, `Dict*`, macros |
+| [`xpp-runtime-types`](references/xpp-runtime-types.md) | Collections, date/time zones, .NET interop and generics, index bases, `Dict*`, macros |
 | [`xpp-statement-and-type-rules`](references/xpp-statement-and-type-rules.md) | `switch`, ternary, null handling, `using`, casting, `is`/`as` |
 <!-- END references -->

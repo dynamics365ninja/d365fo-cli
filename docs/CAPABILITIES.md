@@ -356,7 +356,7 @@ read form <F> [--lines 10-40]
 
 ## Lint
 
-`d365fo lint` runs 21 in-process heuristics against the index without touching the VM.
+`d365fo lint` runs 24 in-process heuristics against the index without touching the VM.
 
 ```sh
 d365fo lint                                         # all rules, custom models only
@@ -404,6 +404,61 @@ files changed against HEAD plus the untracked ones.
 | `entity-relation-not-written` | Written joined data source with `UseRelations=Yes` and no `<Relations>`: imports skip it | warning |
 | `staging-index-shape` | DMF staging table with no index led by `DefinitionGroup, ExecutionId` | warning |
 | `entity-action-not-granted` | Data entity OData action (`[SysODataActionAttribute]` method) with no Invoke grant in any privilege that grants the entity. Reads the entity and privilege files of the models in scope; an entity that none of those privileges grants is not judged, and actions that a class extension adds are not seen | warning |
+| `suppress-unknown-label` | Method-level `SuppressBPWarning('BPErrorUnknownLabel')` or `('BPUnusedStrFmtArgument')` on a method that uses a label that does not resolve, or one of its own model's label file. The suppression is right for labels of another package, which xppbp cannot read, so a method whose labels all come from another package and resolve is not reported. Fix: create the label, or suppress only the other package's label in the model's best practice suppressions | warning |
+| `jobject-add-anytype` | Anytype value (`conPeek`, an enumerator's `current()`) passed straight to `JObject.Add(name, value)` or `set_Item` on a `JObject` or `JArray`: it compiles and fails at run time with a cast to `JToken`. Assign it to a typed local first. `JArray.Add(value)` takes `object` and is not reported | warning |
+
+### Team rule packs
+
+A team adds its own rules, for traps that are real in its code base and too specific to ship
+here, as JSON files in `.d365fo/rules/` in the repository. Format:
+[lint-rule-pack.schema.json](lint-rule-pack.schema.json).
+
+```json
+{
+  "rules": [
+    {
+      "id": "fleet/table-needs-label",
+      "severity": "warning",
+      "message": "Every table of the fleet models carries a label.",
+      "fix": "Set the table's Label property to a label id.",
+      "element": { "kind": "AxTable", "path": "Label", "condition": "required" }
+    },
+    {
+      "id": "fleet/vehicle-delete-from",
+      "severity": "error",
+      "message": "Vehicles are retired, never deleted with delete_from.",
+      "fix": "Call FmVehicleRetire::run() instead.",
+      "source": { "kind": "AxClass", "pattern": "\\bdelete_from\\b", "requires": "\\bFmVehicle\\b" }
+    }
+  ]
+}
+```
+
+```sh
+d365fo lint --list-rules                       # built-in and pack rules, each with its origin
+d365fo lint --category fleet/table-needs-label # one pack rule
+```
+
+- **Where packs come from.** The nearest `.d365fo/rules` folder above the current folder, the
+  nearest above `D365FO_WORKSPACE_PATH`, and every file or folder in `D365FO_LINT_RULES_PATH`
+  (semicolon-separated). The MCP `lint` tool loads them the same way (`listRules: true` lists them).
+- **Two shapes, nothing that runs code.** `element`: a path of element names under the root of
+  each file of the AOT kind (`*` for any one element), which is `required` (has content),
+  `forbidden`, `equals` a value or `notEquals` it. An element the AOT left out counts as not equal,
+  because the AOT leaves default values out. `source`: a .NET regular expression over each method
+  of the kind, comments removed, with an optional `requires` expression that must match the same
+  method. Each match has a 1 second timeout, and a method it times out on is named in `warnings`.
+- **Ids.** `<team-prefix>/<name>`, lower case. A prefix that is `d365fo` or a built-in category,
+  and an id two packs share, are refused.
+- **Where they run.** Where lint runs: custom models by default, `--model`, `--object`,
+  `--changed` and `--limit` apply. A pack rule is a category: it runs by default after the built-in
+  ones, and its section names its `pack` file, `severity` and `fix`. SARIF output carries the rule,
+  its level and `properties.pack`.
+- **A bad pack is refused.** Invalid JSON, an unknown property, a regular expression that does not
+  compile, an unknown kind or a missing field fails the run with `BAD_INPUT` naming the file. A
+  skipped pack would read as a clean result.
+- **Not yet.** A pack cannot change the severity of a built-in rule, and `validate` does not read
+  packs.
 
 ---
 
@@ -587,6 +642,7 @@ order, which is what keeps a table's field groups from being dropped.
 | `ENT002` | Written joined data source with `UseRelations=Yes` and empty `<Relations/>`: the persister skips it | `AxDataEntityView` only |
 | `ENT003` (warning) | `ViewMetadata` without the `classDeclaration` of its query | `AxDataEntityView` only |
 | `TBL001` (warning) | Table without `<Declaration>`; staging tables are not reported | `AxTable` only |
+| `TBL002` (warning) | `<ClusteredIndex>` names an index whose first field is a GUID (37 shipped tables do, about 0.2%) | `AxTable` only |
 
 XML001–XML005 are AxTable-only by nature: they are property-presence rules mined from standard
 tables, and there is no equivalent evidence for other families. Everything from XML007 down is
@@ -986,6 +1042,43 @@ Rules: `FIELD_WITHOUT_EDT`, `FIELD_WITHOUT_LABEL`, `HARDCODED_STRING`, `DYNAMIC_
 Against the working tree (no `--head`) untracked files are reviewed too — new objects an agent
 created are usually not `git add`ed yet — and `untrackedFiles` counts them. `notInspected` lists
 the changed files the rules do not read (only `AxTable` and `AxClass` XML are inspected).
+
+```sh
+d365fo review diff --base main --metadata
+```
+
+`--metadata` also round-trips every changed AOT file (`…/Ax<Type>/<Name>.xml`) through the
+metadata provider, the same check as `validate metadata`, and reports each file that does not
+survive the read as a `METADATA_ROUNDTRIP` error with the `dropped` members. The reader is
+forward-only, so a member written after one it reads later (a table `Label` after `Fields`) is
+lost on read while the build stays clean. The offline XML015 covers only a late `OperationalDomain`.
+The `metadata` block reports `checked`, `invalid` and `skipped`. Without the bridge
+(`D365FO_BRIDGE_ENABLED=1`, `D365FO_BRIDGE_PATH`, `D365FO_BIN_PATH`) the check is skipped with the
+reason and the fix, never reported as a pass. A file the provider read back is not listed in
+`notInspected`. MCP: `get_workspace_info` with `changes=true, metadata=true`.
+
+### Is the branch complete? `review branch`
+
+```sh
+d365fo review branch --base origin/main
+d365fo review branch --base origin/main --model Fleet --projects Projects/Fleet --limit 20
+```
+
+One read-only answer composed from the checks that already exist, run on what the branch changed
+since its merge base with `--base` (the head is the working tree, untracked files included):
+
+| Section | Runs | Blocks |
+|---|---|---|
+| `impact` | `analyze impact --git <base>` | added menu items and public entities no privilege grants |
+| `security` | `security coverage --changed --base <base>` | changed menu items, entities and service operations no role reaches |
+| `labels` | `labels audit --base <base>` per changed model | keys added or removed in some languages only, and undefined labels a changed object uses (with an index) |
+| `projects` | `verify --projects` per changed model | project entries whose file is gone, and changed objects no project lists |
+| `lint` | `lint` on the changed objects | nothing: advisory |
+
+`ready` is true when no section that ran found a blocking item, and `blocking` names each one with
+its check and reason. A check that cannot run (no index for `security` and `lint`, no project for
+`projects`) is listed in `skipped`, so `ready` is not read as covering it. Exit code 2 when not
+ready. MCP: `get_workspace_info` with `review=branch`, `baseRev`, `model`, `projects`, `limit`.
 
 ---
 
