@@ -7,7 +7,6 @@
 }
 ]]></Declaration>
   </SourceCode>
-  <ClusteredIndex>PrimaryIdx</ClusteredIndex>
   <TableType>TempDB</TableType>
   <FieldGroups>
     <AxTableFieldGroup>

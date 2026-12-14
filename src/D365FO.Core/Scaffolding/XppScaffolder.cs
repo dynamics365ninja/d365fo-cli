@@ -72,6 +72,7 @@ public static class XppScaffolder
     /// written explicitly.
     /// </param>
     /// <param name="edtEnumTypeResolver">The base enum behind an enum EDT (NoYesId → NoYes), written as the field's EnumType.</param>
+    /// <param name="clusteredIndex">The index to cluster on, written as ClusteredIndex. Null leaves it unset: clustered on RecId.</param>
     public static XDocument Table(
         string name,
         string? label = null,
@@ -84,7 +85,8 @@ public static class XppScaffolder
         Func<string, string?>? edtBaseTypeResolver = null,
         IEnumerable<TableFieldGroupSpec>? fieldGroups = null,
         IEnumerable<TableIndexSpec>? indexes = null,
-        Func<string, string?>? edtEnumTypeResolver = null)
+        Func<string, string?>? edtEnumTypeResolver = null,
+        string? clusteredIndex = null)
     {
         // Resolve effective field list: caller-supplied wins; otherwise use the
         // pattern preset (if any). When neither is supplied, emit nothing —
@@ -231,9 +233,11 @@ public static class XppScaffolder
                 keyed ? new XElement("PrimaryIndex", "PrimaryIdx") : null,
                 keyed ? new XElement("ReplacementKey", "PrimaryIdx") : null,
                 tableType  is null ? null : new XElement("TableType",  tableType),
-                // Standard models pin the clustered index to the PK index for
-                // predictable physical ordering (validate xpp XML005).
-                indexesEl is null ? null : new XElement("ClusteredIndex", "PrimaryIdx"),
+                // Only when asked for. This used to pin every table to PrimaryIdx, said to be what
+                // standard models do: 69% of the 18,535 shipped tables leave ClusteredIndex unset
+                // (clustered on RecId), and a caller who passed --primary-key got a clustered
+                // alternate key without being told.
+                string.IsNullOrWhiteSpace(clusteredIndex) ? null : new XElement("ClusteredIndex", clusteredIndex),
                 new XElement("Fields", fieldEls),
                 // Visual Studio / the AOT stamps every new table with five default
                 // field groups, all initially empty (issue #110). Ground-truthed

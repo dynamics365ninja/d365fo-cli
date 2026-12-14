@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Changed — `generate table` no longer clusters on the primary key
+
+- `generate table` wrote `<ClusteredIndex>PrimaryIdx</ClusteredIndex>` on every table with an
+  index, so `--primary-key` also made the key the clustered index, without a word. The comment
+  said standard models do this; 69% of the 18,535 shipped tables leave `ClusteredIndex` unset
+  and are clustered on RecId. Now it is left unset unless you pass `--clustered-index <Index>`
+  (`PrimaryIdx` or an `--index` name; an unknown name is refused with the table's indexes).
+- The output has an `indexes` block: the alternate key and its fields, and what the table is
+  clustered on, its primary index and its replacement key.
+- `validate` warns **TBL002** when `ClusteredIndex` names an index whose first field is a GUID:
+  rows land at random places, so inserts split pages. 37 shipped tables do this.
+
 ### Added — COL002: changing a collection while enumerating it
 
 - `validate xpp` warns **COL002** when a loop `while (en.moveNext())` calls `add` or `remove` on

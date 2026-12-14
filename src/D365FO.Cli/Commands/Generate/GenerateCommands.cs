@@ -789,6 +789,10 @@ public sealed class GenerateTableCommand : Command<GenerateTableCommand.Settings
         [System.ComponentModel.Description("Repeatable: <Name>[[:<F1>,<F2>,…]]. Adds a caller-defined field group after the built-ins (Auto*, Overview, General); one named General or Overview replaces that built-in group. Example: --field-group Pricing:Price,Currency")]
         public string[] FieldGroups { get; init; } = Array.Empty<string>();
 
+        [CommandOption("--clustered-index <INDEX>")]
+        [System.ComponentModel.Description("Cluster the table on this index: PrimaryIdx (the alternate key) or the name of an --index. Omitted, ClusteredIndex is left unset and the table is clustered on RecId, as most shipped tables are.")]
+        public string? ClusteredIndex { get; init; }
+
         [CommandOption("--index <SPEC>")]
         [System.ComponentModel.Description("Repeatable: <Name>:<F1>,<F2>[[:unique]][[:alternate-key]][[:valid-time-state[[=Gap|NoGap]]]]. Adds an index after the derived PrimaryIdx. Example: --index DateIdx:ValidFrom,ValidTo:valid-time-state=Gap")]
         public string[] Indexes { get; init; } = Array.Empty<string>();
@@ -816,8 +820,15 @@ public sealed class GenerateTableCommand : Command<GenerateTableCommand.Settings
         // Resolve each field's EDT base type from the index so the scaffold
         // stamps the concrete i:type discriminator on every <AxTableField>.
         var edtResolver = GenerateInstaller.BuildEdtBaseTypeResolver();
+        var clustered = string.IsNullOrWhiteSpace(settings.ClusteredIndex) ? null : settings.ClusteredIndex.Trim();
         var doc = XppScaffolder.Table(settings.Name, settings.Label, fields2, pattern, storage, settings.PrimaryKey,
-            settings.ConfigurationKey, settings.FormRef, edtResolver.Resolve, fieldGroupSpecs, indexSpecs, edtResolver.EnumType);
+            settings.ConfigurationKey, settings.FormRef, edtResolver.Resolve, fieldGroupSpecs, indexSpecs, edtResolver.EnumType,
+            clustered);
+        var indexChoices = TableIndexChoices.Of(doc);
+        if (clustered is not null && !indexChoices.Indexes.Contains(clustered, StringComparer.OrdinalIgnoreCase))
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail("BAD_INPUT",
+                $"--clustered-index '{clustered}' is not an index of the table.",
+                $"Its indexes: {string.Join(", ", indexChoices.Indexes)}. Add one with --index <Name>:<F1>,<F2>."));
 
         var fieldCount = fields2.Count > 0 ? fields2.Count : TablePatternPresets.DefaultFieldsFor(pattern).Count;
         var patternStr = pattern == TablePattern.None ? null : pattern.ToString();
@@ -875,6 +886,16 @@ public sealed class GenerateTableCommand : Command<GenerateTableCommand.Settings
                 configurationKey = settings.ConfigurationKey,
                 formRef = settings.FormRef,
                 usedPatternDefaults = usedDefaults,
+                // What the table is keyed and clustered on, so a choice the caller did not make
+                // is visible rather than discovered at test time.
+                indexes = new
+                {
+                    alternateKey = indexChoices.AlternateKey,
+                    alternateKeyFields = indexChoices.AlternateKeyFields,
+                    clustered = indexChoices.Clustered ?? "RecId (ClusteredIndex unset)",
+                    primaryIndex = indexChoices.PrimaryIndex ?? "SurrogateKey (PrimaryIndex unset)",
+                    replacementKey = indexChoices.ReplacementKey,
+                },
                 findMethods,
                 model = settings.InstallTo,
                 grounding = gate.Grounding,
