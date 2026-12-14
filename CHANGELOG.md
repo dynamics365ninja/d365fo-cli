@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — COL002: changing a collection while enumerating it
+
+- `validate xpp` warns **COL002** when a loop `while (en.moveNext())` calls `add` or `remove` on
+  the collection `en` enumerates (`en = coll.getEnumerator()` or `new SetEnumerator(coll)` and its
+  siblings, in the same method). The enumerator then skips or repeats elements, or `moveNext()`
+  fails. Collect the changes and apply them after the loop.
+- Narrow on purpose: `Map.insert` (replacing the current key's value) and `List.addEnd` /
+  `addStart` are not reported, because shipped code does both on purpose. A loop that assigns
+  the collection variable again, and iterators (`more()` / `next()`), are left alone.
+- The runtime-types skill names the rule.
+
 ### Added — SEL018: direct SQL built from values
 
 - `validate xpp` warns **SEL018** when the SQL text passed to `executeQuery` / `executeUpdate`
