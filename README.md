@@ -246,7 +246,7 @@ More whole tasks: [docs/USAGE_EXAMPLES.md](docs/USAGE_EXAMPLES.md).
 | 🧠 **Understand** | `security` · `form-pattern` · `table-pattern` · `report-pattern` · `mobile-pattern` · `knowledge` · `explain-error` · `analyze` · `models` · `stats` |
 | 🛡️ **Ground & validate** | `prepare change\|create\|test` · `validate name\|xpp\|references\|form-pattern` · `bp-moniker` · `lint` · `suggest` |
 | ✍️ **Generate & change** | `generate` (42 kinds) · `modify` · `labels` · `delete` · `undo` · `journal` |
-| 🏗️ **Build & verify** | `build` · `sync` · `test run` · `bp check` · `verify` · `review diff` |
+| 🏗️ **Build & verify** | `build` · `sync` · `test run` · `bp check` · `verify` · `review diff` · `review branch` |
 | ⚙️ **Installation** | `init` · `doctor` · `update` · `skills install` · `config` · `index` · `daemon` · `connect` · `version` |
 
 One worked example per command: **[docs/EXAMPLES.md](docs/EXAMPLES.md)**. Every option and the

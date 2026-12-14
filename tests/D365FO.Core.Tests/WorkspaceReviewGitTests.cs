@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics;
 using System.Text.Json;
 using D365FO.Core.Analysis;
+using D365FO.Core.Bridge;
 using Xunit;
 
 namespace D365FO.Core.Tests;
@@ -9,7 +10,9 @@ namespace D365FO.Core.Tests;
 /// <see cref="WorkspaceReview.Diff"/> against real git repositories. The review used to look
 /// for a <c>.git</c> directory at the path it was given, so it refused a linked worktree (where
 /// <c>.git</c> is a file) and any subfolder of a repository with NOT_A_GIT_REPO (issue #255).
+/// In the environment collection because the no-bridge test sets D365FO_BRIDGE_ENABLED.
 /// </summary>
+[Collection(EnvironmentCollectionDefinition.Name)]
 public sealed class WorkspaceReviewGitTests : IDisposable
 {
     private const string TablePath = "Metadata/ContosoExt/ContosoExt/AxTable/ContosoRentEquipmentTable.xml";
@@ -187,6 +190,115 @@ public sealed class WorkspaceReviewGitTests : IDisposable
         Assert.Equal(["ContosoNewClass"], Unregistered(changedOnly));
         Assert.Equal(2, Data(changedOnly).GetProperty("changedObjects").GetInt32());
     }
+
+    /// <summary>
+    /// The forward-only reader drops a table's Label written after the Fields it reads later.
+    /// XML015 covers only OperationalDomain, so without the round-trip the review passes it.
+    /// </summary>
+    [GitFact]
+    public void Review_with_metadata_reports_per_file_the_members_the_provider_dropped()
+    {
+        CommitTable();
+        File.WriteAllText(Path.Combine(_repo, TablePath), TypedTable.Replace("</AxTable>", "  <Label>Late</Label>\n</AxTable>"));
+        var seen = new List<string>();
+
+        var r = WorkspaceReview.Diff(_repo, "HEAD", null, xml =>
+        {
+            seen.Add(xml);
+            return new BridgeGate.MetadataVerdict(true, false, "AxTable", "AxTable", null, null, ["AxTable/Label = Late"]);
+        }, WorkspaceReview.BridgeDidNotAnswer);
+
+        Assert.True(r.Ok, r.Error?.Message);
+        var data = Data(r);
+        Assert.Single(seen);
+        Assert.Contains("<Label>Late</Label>", seen[0]);
+        var v = data.GetProperty("violations").EnumerateArray().Single(x => x.GetProperty("rule").GetString() == "METADATA_ROUNDTRIP");
+        Assert.Equal(TablePath, v.GetProperty("file").GetString());
+        Assert.Equal("AxTable/Label = Late", v.GetProperty("dropped")[0].GetString());
+        var m = data.GetProperty("metadata");
+        Assert.Equal(1, m.GetProperty("checked").GetInt32());
+        Assert.Equal(1, m.GetProperty("invalid").GetInt32());
+        Assert.False(m.GetProperty("skipped").GetBoolean());
+    }
+
+    [GitFact]
+    public void Review_with_metadata_counts_a_form_it_round_tripped_as_inspected()
+    {
+        CommitTable();
+        var form = "Metadata/ContosoExt/ContosoExt/AxForm/ContosoNewForm.xml";
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_repo, form))!);
+        File.WriteAllText(Path.Combine(_repo, form), "<AxForm><Name>ContosoNewForm</Name></AxForm>");
+        var readme = "README.md";
+        File.WriteAllText(Path.Combine(_repo, readme), "notes");
+
+        var data = Data(WorkspaceReview.Diff(_repo, "HEAD", null,
+            _ => new BridgeGate.MetadataVerdict(true, true, "AxForm", "AxForm", null, null, []), null));
+
+        Assert.Equal(1, data.GetProperty("metadata").GetProperty("checked").GetInt32());
+        Assert.Equal(0, data.GetProperty("violationCount").GetInt32());
+        var notInspected = data.GetProperty("notInspected").EnumerateArray().Select(f => f.GetString()).ToList();
+        Assert.DoesNotContain(form, notInspected);
+        Assert.Contains(readme, notInspected);
+    }
+
+    [GitFact]
+    public void Review_with_metadata_and_no_bridge_says_it_skipped_rather_than_passing()
+    {
+        CommitTable();
+        File.WriteAllText(Path.Combine(_repo, TablePath), TypedTable.Replace("</AxTable>", "  <Label>Late</Label>\n</AxTable>"));
+        var old = Environment.GetEnvironmentVariable("D365FO_BRIDGE_ENABLED");
+        Environment.SetEnvironmentVariable("D365FO_BRIDGE_ENABLED", "0");
+        try
+        {
+            var data = Data(WorkspaceReview.Diff(_repo, metadata: true));
+
+            var m = data.GetProperty("metadata");
+            Assert.True(m.GetProperty("skipped").GetBoolean());
+            Assert.Equal(0, m.GetProperty("checked").GetInt32());
+            Assert.Equal(WorkspaceReview.BridgeNotEnabled, m.GetProperty("reason").GetString());
+            Assert.Contains("D365FO_BRIDGE_ENABLED=1", m.GetProperty("hint").GetString());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("D365FO_BRIDGE_ENABLED", old);
+        }
+    }
+
+    [GitFact]
+    public void Review_with_metadata_stops_and_says_so_when_the_bridge_stops_answering()
+    {
+        CommitTable();
+        File.WriteAllText(Path.Combine(_repo, TablePath), UntypedTable);
+
+        var data = Data(WorkspaceReview.Diff(_repo, "HEAD", null, _ => null, WorkspaceReview.BridgeDidNotAnswer));
+
+        var m = data.GetProperty("metadata");
+        Assert.True(m.GetProperty("skipped").GetBoolean());
+        Assert.Equal(WorkspaceReview.BridgeDidNotAnswer, m.GetProperty("reason").GetString());
+        // The offline rules still ran.
+        Assert.Contains(Rules(data), rule => rule == "FIELD_WITHOUT_EDT");
+    }
+
+    [GitFact]
+    public void Review_without_metadata_has_no_metadata_block()
+    {
+        CommitTable();
+        File.WriteAllText(Path.Combine(_repo, TablePath), UntypedTable);
+
+        var data = Data(WorkspaceReview.Diff(_repo));
+
+        Assert.True(data.GetProperty("metadata").ValueKind == JsonValueKind.Null);
+    }
+
+    [Theory]
+    [InlineData("Metadata/M/M/AxTable/T.xml", true)]
+    [InlineData("Metadata/M/M/AxFormExtension/F.Ext.xml", true)]
+    [InlineData("Metadata/M/Descriptor/M.xml", false)]
+    [InlineData("Metadata/M/M/AxLabelFile/LabelResources/en-US/L.en-US.label.txt", false)]
+    [InlineData("Projects/Axe/build.xml", false)]
+    [InlineData("T.xml", false)]
+    public void Only_files_in_an_Ax_folder_are_round_tripped(string rel, bool expected) =>
+        Assert.Equal(expected, WorkspaceReview.IsAotXml(rel));
 
     private void CommitTable()
     {

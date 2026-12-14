@@ -21,15 +21,26 @@ Two families. The kernel collection classes (`List`, `Map`, `Set`, `Struct`,
 | `container` | value type, 1-based | `conLen`, `conPeek`, `conIns`, `conDel`, `conFind`, `conNull` |
 
 - Element types are declared at construction with the `Types` enum:
-  `new List(Types::String)`, `new Map(Types::Int64, Types::Class)`.
+  `new List(Types::String)`, `new Map(Types::Int64, Types::Class)`. A `Map` needs
+  both the key and the value type: `new Map(Types::String)` compiles and fails when
+  the map is used (`d365fo validate xpp` reports **COL001**, error).
+- Containers are **1-based**: `conPeek(c, 0)` returns an empty value without an
+  error (**TYP002**).
 - **`Map.lookup()` throws when the key is absent.** Guard with `exists()` or
   iterate with a `MapEnumerator`.
 - Use a `Set` for membership and de-duplication instead of scanning a `List`.
+- **Never add to or remove from a collection inside its own enumerator's
+  `moveNext()` loop**: the loop skips or repeats elements, or `moveNext()` fails.
+  Collect the changes in a second collection and apply them after the loop
+  (`d365fo validate xpp` warns **COL002**).
 - **The container anti-pattern:** `c += [value]` inside a loop reallocates the
   whole container every iteration — O(n²). Accumulate in a `List` and convert once
   at the end.
 - The `conXxx` accessors are intrinsics, not methods: they return a new container
   and mutate nothing.
+- A container holds values and table buffers, **not objects**: a `List`, `Query` or
+  any class instance in `[a, b]` or `conIns` does not compile (`d365fo validate xpp`
+  reports **TYP003**). Store `obj.pack()` instead.
 - Only a `container` (and the `pack()`/`unpack()` pattern built on it) can cross
   the client/server boundary or live in a table field. `List`, `Map` and `Set`
   implement `pack()`/`unpack()` so they can be marshalled through one.
@@ -82,6 +93,8 @@ report, file export.
   with `DateTimeUtil::date()` / `::time()`.
 - Arithmetic through `DateTimeUtil::addDays/addHours/addMinutes/addSeconds/addMonths/addYears`
   — never by casting to `int64` and adding seconds.
+  — `utcdatetime + int` does not compile, and neither does `date + date` (`date + int`
+  and `date - date` do). `d365fo validate xpp` reports **TYP001**.
 - Sentinels are `DateTimeUtil::minValue()` / `::maxValue()`, not `0` or
   `dateNull()`. Date-effective (`ValidTimeState`) tables use `maxValue()` for
   "no end date".

@@ -12,20 +12,23 @@ appliesWhen: User intent involves declaring an X++ class, choosing access modifi
 
 # X++ class & method authoring rules
 
-> **Source of truth:** [learn:xpp-classes-methods](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-classes-methods).
+> **Source of truth:** [learn:xpp-classes-methods](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-classes-methods), with [events and delegates](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-events) and [Chain of Command](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/extensibility/method-wrapping-coc). Compile facts verified with xppc 7.0.8358.21 (platform 10.0.2919.42), 2026-12-12. Where the reference and the compiler disagree, this topic follows the compiler and says so.
 > **Pre-flight:** `d365fo get class <Name> --output json` for the base class signatures and `d365fo find usages` before any refactor.
 
 ## Class-level rules
 
 - **Default class access = `public`.** Removing `public` does not make a class non-public. Use:
   - `internal` to scope to the same model.
-  - `final` to prevent extension by inheritance (enables CoC instead).
+  - `final` to prevent extension by inheritance. Chain of Command does not depend on it: CoC can wrap methods of final and non-final classes alike.
   - `abstract` for base-only types (cannot mix with `final` / `static`).
 - **Instance fields default = `protected`.** **NEVER make instance fields `public`.** Expose state via `parmFoo` accessors. Public fields tightly couple consumers to internal layout and break encapsulation.
+- **Interface methods have an empty body**, `public void run(str _a) { }`, never the C# `;`. With a `;` xppc stops with *"'{' expected"* and the errors it reports on implementing classes and callers point away from the cause. `d365fo validate xpp` reports **INT001** before the write; `d365fo lint --category interface-method-no-body` finds the ones already on disk.
 - **Constructor pattern:** one `new()` per class (compiler generates an empty default if absent). Convention:
   - `protected void new()` — internal use only.
   - `public static MyClass construct()` — factory entry point.
   - `protected void init(...)` — post-construction setup.
+- **Extension class (`[ExtensionOf]`) constructor:** only a parameterless `new()` — `private` or `public` both compile; `new(int _x)` answers `An extension class can only have a parameterless constructor.`
+- **Attributes:** on a **method**, put several attributes in ONE bracket separated by commas (`[SysObsolete('…', false), Hookable(false)]`). Two bracket lines on one method are a parse error that is also FATAL — it stops the build of the whole model (validator rule `ATTR003`). On a **class**, separate bracket lines compile.
 
 ## Method modifier order
 
@@ -36,19 +39,19 @@ appliesWhen: User intent involves declaring an X++ class, choosing access modifi
 - `static final` is permitted; `abstract` cannot mix with `final` / `static`.
 - `display` / `edit` cannot mix with `static` — xppc: *"Conflicting modifiers 'static display'"*.
 - `protected internal` **compiles**; `private protected` does **not** (*"Conflicting modifiers"*). X++ has no `override` / `virtual` keywords — redeclaring the signature overrides, `final` forbids further overriding.
-- No method or constructor **overloading**, no generics of your own, no lambdas — one method per name; optional parameters are the overloading substitute.
+- No method or constructor **overloading**, no generics of your own, no lambdas — one method per name; optional parameters are the overloading substitute. Two methods with the same name cannot even be stored: the AOT XML fails to deserialize and the model build stops.
 - **Override visibility rule:** an override must be at least as accessible as the base method. `public` → `public` only; `protected` → `public` or `protected`; `private` → not overridable.
 
 ## Parameters
 
-- **Optional parameters** must come after all required parameters. Callers cannot skip — every preceding parameter must be supplied.
+- **Optional parameters** must come after all required parameters (`Non-default parameter '_b' cannot follow default parameters.`). Callers cannot skip — every preceding parameter must be supplied; an empty slot (`m(1, , 3)`) is a compile error.
 - Use `prmIsDefault(_x)` inside a `parmX(_x = x)` accessor to detect "was this caller-supplied?".
-- **All parameters are pass-by-value.** *Reassigning* a parameter to a different value/object inside the method does NOT affect the caller's variable. But for reference types (table buffers, class instances), the value being copied is the reference itself — so *mutating fields on the object the parameter refers to* (e.g. `_custTable.CreditMax = 5000;` on a passed `CustTable` buffer) **does** persist back to the caller, because both point at the same underlying object. Don't rely on in-place field mutation through a parameter to look "safe" just because parameters are pass-by-value — only reassignment is isolated.
+- **X++ to X++, all parameters are pass-by-value.** `byref` exists only for calling a .NET method's `ref`/`out` parameter (`netObj.TryGet(key, byref value)`); an X++ method cannot declare a by-reference parameter. *Reassigning* a parameter to a different value/object inside the method does NOT affect the caller's variable. But for reference types (table buffers, class instances), the value being copied is the reference itself — so *mutating fields on the object the parameter refers to* (e.g. `_custTable.CreditMax = 5000;` on a passed `CustTable` buffer) **does** persist back to the caller, because both point at the same underlying object. Don't rely on in-place field mutation through a parameter to look "safe" just because parameters are pass-by-value — only reassignment is isolated.
 
 ## `this` rules
 
-- Required (or qualified) for instance method calls.
-- **Cannot** qualify class-declaration member variables — write the bare name.
+- Required (or a variable) for instance method calls — a bare `m()` answers `The name 'm' does not denote a predefined function, a static method on the Global class nor a previously defined local function.`
+- Class-declaration member variables are normally written bare; `this.x` also compiles (the reference says it cannot be used).
 - **Cannot** be used in a `static` method.
 - **Cannot** qualify static methods — use `ClassName::method()`.
 
@@ -73,11 +76,17 @@ public static class CustTable_Extension
 amount = custTable.balanceWithBuffer(1000);
 ```
 
+## Delegates and event handlers
+
+- A delegate is `void` with an **empty body**: a return type or any code in the body is a fatal parse error (stops the model build). Return values travel through an `EventHandlerResult` parameter.
+- Subscribe in code with `this.myDelegate += eventhandler(this.instanceHandler);` — an instance method compiles, as does `Class::staticHandler`.
+- Attribute-based handlers (`[SubscribesTo]`, `[PreHandlerFor]`, `[PostHandlerFor]`, `[DataEventHandler]`, …) are `public static` methods.
+
 ## Constants & locals
 
 - **Constants over macros.** `public const str FOO = 'bar';` at class scope (cross-referenced, scoped, IntelliSense-aware) instead of `#define.FOO('bar')`. Reference via `ClassName::FOO`.
 - **`var` keyword** for type-inferred locals when the type is obvious from the right-hand side (`var sum = decimal + amount;`). Skip `var` when the RHS is non-obvious — readability beats brevity.
-- **Declare locals in the smallest scope** — in the block that covers every use, just before the first use. Do not copy the top-of-method style of older X++, even in a method written that way: that was a pre-D365FO language limit. `d365fo validate xpp` (and `modify add-method` / `modify method`) reports **BP007** when a local is declared in an outer block but used only in one inner block. Keep a variable outside a loop when its value is carried from one iteration to the next, and in the enclosing block when it is read after the inner block. The compiler rejects shadowing of an outer variable with the same name.
+- **Declare locals in the smallest scope** — in the block that covers every use, just before the first use. Do not copy the top-of-method style of older X++, even in a method written that way: that was a pre-D365FO language limit. `d365fo validate xpp` (and `modify add-method` / `modify method`) reports **BP007** when a local is declared in an outer block but used only in one inner block. Keep a variable outside a loop when its value is carried from one iteration to the next, and in the enclosing block when it is read after the inner block. The compiler rejects declaring a name an enclosing block of the same method already declared (*"would give a different meaning to 'i'"*); sibling blocks may reuse a name, a `for (int k …)` variable belongs to its loop, and a local may shadow a class member. `var x;` needs a value (`var x = …;`), and a `const` needs a compile-time value, not a call. `d365fo validate xpp` reports all three as **VAR001**.
 
 ```xpp
 // Not this:
@@ -215,9 +224,20 @@ d365fo find usages <method> --output json              # caller risk
 - Modifier order: `[edit|display] [public|protected|private|internal] [static|abstract|final]`.
 - Override visibility ≥ base.
 - Optional params last; no skipping; `prmIsDefault(_x)` in `parmX`.
-- All parameters pass-by-value.
-- `this`: required for instance calls; never on member vars / static methods;
-  not in static methods.
+- Parameters pass by value between X++ methods; `byref` exists only for
+  .NET `ref`/`out` parameters. Reassigning a parameter never reaches the
+  caller, but mutating the object it refers to does.
+- `this` (or a variable) required for instance calls (compile error without);
+  `this.member` compiles; never in static methods; static calls use
+  `ClassName::method()`.
+- No overloading (two methods of one name are a fatal metadata error); no
+  empty argument slots; required params before optional ones.
+- `[ExtensionOf]` class: only a parameterless `new()` (private or public).
+- Several attributes on one METHOD go in ONE bracket, comma-separated; two
+  bracket lines on a method are a fatal parse error that stops the model build.
+- Delegates: `void`, empty body. `+= eventhandler(this.instanceMethod)` is
+  fine; `SubscribesTo`/`PreHandlerFor`/`PostHandlerFor` handlers are
+  `public static`.
 - Extension methods: `static class _Extension`; methods `public static`;
   first param is target type (caller omits).
 - `public const str FOO = 'bar';` over `#define.FOO('bar')`.

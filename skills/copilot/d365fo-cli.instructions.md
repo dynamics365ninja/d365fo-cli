@@ -282,7 +282,7 @@ yourself for tasks where no such file is (bug investigation, questions, reviews)
 | [`posting-and-financials`](posting-and-financials.instructions.md) | Financial dimensions, voucher posting, currency, pricing |
 | [`rdl-design-expressions`](rdl-design-expressions.instructions.md) | RDL expression syntax, aggregate scope, formatting, where RDL lives |
 | [`report-print-destinations`](report-print-destinations.instructions.md) | SRSPrintDestinationSettings, SRSPrintMediumType, setting a destination on a controller |
-| [`review-and-checkpoint-workflow`](review-and-checkpoint-workflow.instructions.md) | Git checkpoint, `d365fo review diff`, accept/reject workflow |
+| [`review-and-checkpoint-workflow`](review-and-checkpoint-workflow.instructions.md) | Git checkpoint, `d365fo review diff`, `d365fo review branch`, accept/reject workflow |
 | [`runtime-frameworks`](runtime-frameworks.instructions.md) | Feature Management, SysExtension, telemetry, Global Address Book |
 | [`security-hierarchy-trace`](security-hierarchy-trace.instructions.md) | Role to duty to privilege to entry-point tracing |
 | [`security-modeling`](security-modeling.instructions.md) | Privilege/duty/role chain, XDS policies, configuration keys |
