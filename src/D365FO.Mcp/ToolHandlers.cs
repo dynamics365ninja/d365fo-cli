@@ -1669,11 +1669,10 @@ public sealed partial class ToolHandlers
     public ToolResult<object> RemoveMethod(string kind, string name, string method, string? model)
         => D365FO.Core.Bridge.MethodModifyEngine.RemoveMethod(kind, name, method, model, _repo);
 
-    /// <summary><c>d365fo modify rename class</c>.</summary>
+    /// <summary><c>d365fo modify rename &lt;class|table|edt|enum&gt;</c>.</summary>
+    /// <remarks>No <c>project</c>: no MCP write takes one (see <c>CliMcpParityTests.OutOfScope["project add"]</c>).</remarks>
     public ToolResult<object> RenameObject(string kind, string name, string newName, string? model)
-        => string.Equals(kind, "class", StringComparison.OrdinalIgnoreCase)
-            ? D365FO.Core.Bridge.MethodModifyEngine.RenameClass(name, newName, model, _repo)
-            : ToolResult<object>.Fail(D365FO.Core.D365FoErrorCodes.BadInput, $"Only classes can be renamed (got '{kind}').");
+        => D365FO.Core.Bridge.MethodModifyEngine.RenameObject(kind, name, newName, model, _repo);
 
     /// <summary>
     /// Structured method-level modify via D365FO.Bridge (issue #112) — parity with

@@ -836,7 +836,9 @@ public static class ToolCatalog
             "`action` reaches the class-level edits: `declaration` replaces the declaration of a class/table/form/entity " +
             "with `source` (doc comment, attributes, header, member variables; `d365fo modify declaration`), " +
             "`remove` removes `method` from a class/table/form in a custom model (`modify remove-method`), and " +
-            "`rename` renames class `name` to `newName` in a custom model (`modify rename class`). `method` is " +
+            "`rename` renames the class, table, EDT or base enum `name` to `newName` in a custom model (`modify rename`): " +
+            "its own self-references (a table's own methods and self-relations too) are rewritten, other objects that use " +
+            "the old name are listed in `references` and `codeReferences`, not changed; extensions are refused. `method` is " +
             "required except for declaration and rename.",
             Schema(("kind", "string", true), ("name", "string", true), ("method", "string", false),
                    ("body", "string", false), ("source", "string", false), ("model", "string", false),
