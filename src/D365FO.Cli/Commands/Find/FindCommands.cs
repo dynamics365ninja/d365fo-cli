@@ -144,7 +144,7 @@ public sealed class FindFieldsCommand : Command<FindFieldsCommand.Settings>
 
 public sealed class FindExtensionsCommand : Command<FindExtensionsCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<TARGET>")]
         [System.ComponentModel.Description("Target artifact name (e.g. CustTable, SalesTable).")]
@@ -204,7 +204,7 @@ public sealed class FindHandlersCommand : Command<FindHandlersCommand.Settings>
 /// </summary>
 public sealed class FindRefsCommand : Command<FindRefsCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<NAME>")]
         [System.ComponentModel.Description("Symbol to search for (class / table / EDT / enum / label). With --xref, qualify a method, field, enum value, index or field group as \"Owner.member\" (e.g. SalesTable.initFromSalesQuotationTable, NoYes::Yes), a form data source method as \"Form.DataSource.method\", or pass an AOT path to scope the where-used to its declaring type; a bare member name matches that name on every type. A label reference (\"@WAX2194\" or \"@LabelFile:LabelId\") returns that label's where-used: X++ code in `items`, and the metadata properties that hold it (Label, HelpText, a control's Text, …) in `properties`.")]
@@ -459,7 +459,7 @@ public sealed class FindRelatedCommand : Command<FindRelatedCommand.Settings>
 /// <summary>Find all RunBaseBatch / SysOperationServiceController subclasses in the index.</summary>
 public sealed class FindBatchJobsCommand : Command<FindBatchJobsCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandOption("--model <NAME>")]
         [System.ComponentModel.Description("Restrict to a single model.")]
@@ -483,7 +483,7 @@ public sealed class FindBatchJobsCommand : Command<FindBatchJobsCommand.Settings
 /// </summary>
 public sealed class FindObjectCommand : Command<FindObjectCommand.Settings>
 {
-    public sealed class Settings : D365OutputSettings
+    public sealed class Settings : D365PathOutputSettings
     {
         [CommandArgument(0, "<NAME>")]
         [System.ComponentModel.Description("Exact object name (case ignored). An extension matches by its own name, such as CustTable.MyModel.")]

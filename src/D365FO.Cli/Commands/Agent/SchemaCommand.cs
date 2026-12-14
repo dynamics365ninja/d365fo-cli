@@ -159,17 +159,17 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
 
         // Typed search/get commands (kind-specific) — all fold into the unified
         // `search` / `get_object_info` MCP tools via a `type`/`objectType` field.
-        C("search class", "Find X++ classes by substring.", ["<QUERY>"], ["--model", "--limit", "--output"], ["search (type=class)"]),
-        C("search table", "Find tables by substring.", ["<QUERY>"], ["--model", "--limit", "--output"], ["search (type=table)"]),
+        C("search class", "Find X++ classes by substring.", ["<QUERY>"], ["--model", "--limit", "--relative-paths", "--output"], ["search (type=class)"]),
+        C("search table", "Find tables by substring.", ["<QUERY>"], ["--model", "--limit", "--relative-paths", "--output"], ["search (type=table)"]),
         C("search edt", "Find Extended Data Types by substring.", ["<QUERY>"], ["--limit", "--output"], ["search (type=edt)"]),
         C("search enum", "Find base enums by substring.", ["<QUERY>"], ["--limit", "--output"], ["search (type=enum)"]),
         C("search label", "Search label keys/values; FTS5 is preferred automatically.", ["<QUERY>"], ["--lang", "--limit", "--fts", "--raw-text", "--output"], ["labels (action=search)"]),
-        C("search query", "Find AOT queries.", ["<QUERY>"], ["--limit", "--output"], ["search (type=query)"]),
-        C("search view", "Find AOT views.", ["<QUERY>"], ["--limit", "--output"], ["search (type=view)"]),
-        C("search entity", "Find data entities by AOT/OData name.", ["<QUERY>"], ["--limit", "--output"], ["search (type=entity)"]),
-        C("search report", "Find SSRS/RDL reports.", ["<QUERY>"], ["--limit", "--output"], ["search (type=report)"]),
-        C("search service", "Find SOAP services.", ["<QUERY>"], ["--limit", "--output"], ["search (type=service)"]),
-        C("search workflow", "Find workflow types.", ["<QUERY>"], ["--limit", "--output"], ["search (type=workflow)"]),
+        C("search query", "Find AOT queries.", ["<QUERY>"], ["--limit", "--relative-paths", "--output"], ["search (type=query)"]),
+        C("search view", "Find AOT views.", ["<QUERY>"], ["--limit", "--relative-paths", "--output"], ["search (type=view)"]),
+        C("search entity", "Find data entities by AOT/OData name.", ["<QUERY>"], ["--limit", "--relative-paths", "--output"], ["search (type=entity)"]),
+        C("search report", "Find SSRS/RDL reports.", ["<QUERY>"], ["--limit", "--relative-paths", "--output"], ["search (type=report)"]),
+        C("search service", "Find SOAP services.", ["<QUERY>"], ["--limit", "--relative-paths", "--output"], ["search (type=service)"]),
+        C("search workflow", "Find workflow types.", ["<QUERY>"], ["--limit", "--relative-paths", "--output"], ["search (type=workflow)"]),
 
         C("get table", "Get table fields, relations, indexes, methods, and delete actions; --merged folds in every extension, --brief returns a summary.", ["<NAME>"], ["--include", "--merged", "--brief", "--output", "--resolve-labels"], ["get_object_info (objectType=table)", "get_object_info (objectType=table, detail=brief)", "extension_info (mode=table-merge)"]),
         C("get edt", "Get an EDT definition.", ["<NAME>"], ["--output"], ["get_object_info (objectType=edt)"]),
@@ -195,12 +195,12 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("find relations", "Find table relations.", ["<TABLE>"], ["--output"], ["get_object_info (objectType=table,relations)"]),
         C("find usages", "Find indexed entities whose names contain a substring.", ["<SYMBOL>"], ["--limit", "--output"], ["search (type=any)"]),
         C("find fields", "Find tables that declare a field name or EDT (exact match) — precise field-level lookup, not relation/FK or source-code search.", ["<NAME>"], ["--model", "--limit", "--output"], ["find_tables_by_field"]),
-        C("find extensions", "Find Table/Form/Edt/Enum extensions targeting an object.", ["<TARGET>"], ["--kind", "--output"], ["extension_info (mode=points)"]),
+        C("find extensions", "Find Table/Form/Edt/Enum extensions targeting an object.", ["<TARGET>"], ["--kind", "--relative-paths", "--output"], ["extension_info (mode=points)"]),
         C("find handlers", "Find event subscribers.", ["<OBJECT>"], ["--kind", "--limit", "--output"], ["extension_info (mode=events)"]),
         C("find event-handlers", "Alias of `find handlers`.", ["<OBJECT>"], ["--kind", "--limit", "--output"], ["extension_info (mode=events)"]),
         C("find tables-by-field", "Alias of `find fields`, named like the MCP tool.", ["<NAME>"], ["--model", "--limit", "--output"], ["find_tables_by_field"]),
-        C("find refs", "Where a symbol is used: text scan of indexed X++ source, the compiler's xref with --xref, or metadata references from the index with --structural.", ["<NAME>"], ["--kind", "--model", "--limit", "--lines", "--all-models", "--structural", "--xref", "--repair-localdb", "--output"], ["find_references"]),
-        C("find references", "Alias of `find refs`.", ["<NAME>"], ["--kind", "--model", "--limit", "--lines", "--all-models", "--structural", "--xref", "--repair-localdb", "--output"], ["find_references"]),
+        C("find refs", "Where a symbol is used: text scan of indexed X++ source, the compiler's xref with --xref, or metadata references from the index with --structural.", ["<NAME>"], ["--kind", "--model", "--limit", "--lines", "--all-models", "--structural", "--xref", "--repair-localdb", "--relative-paths", "--output"], ["find_references"]),
+        C("find references", "Alias of `find refs`.", ["<NAME>"], ["--kind", "--model", "--limit", "--lines", "--all-models", "--structural", "--xref", "--repair-localdb", "--relative-paths", "--output"], ["find_references"]),
         C("find where-used", "Where an object is referenced in metadata: form/query data sources, relations, field EDTs, menu items, security, extensions, CoC, handlers. From the index, no build.", ["<NAME>"], ["--kind", "--model", "--limit", "--output"], ["find_references (structural=true)"]),
         C("find form-patterns", "Find forms by Microsoft form pattern, table, or peer form.", [], ["--pattern", "--table", "--similar-to", "--output"], ["object_patterns (domain=form, action=analyze)"]),
 
@@ -280,18 +280,18 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         // surface, the knowledge corpus, the BP-moniker catalog, three pattern catalogs and
         // eleven `generate` sub-commands. `CliMcpParityTests` now fails the build when a
         // registered command appears in neither this table nor its declared exclusions.
-        C("search business-event", "Find business events (classes extending BusinessEventsBase).", ["<QUERY>"], ["--category", "--limit", "--output"], ["search (type=business-event)"]),
+        C("search business-event", "Find business events (classes extending BusinessEventsBase).", ["<QUERY>"], ["--category", "--limit", "--relative-paths", "--output"], ["search (type=business-event)"]),
         C("search configuration-key", "Find configuration keys.", ["<QUERY>"], ["--limit", "--output"], ["search (type=configuration-key)"]),
-        C("search security-policy", "Find XDS security policies.", ["<QUERY>"], ["--limit", "--output"], ["search (type=security-policy)"]),
-        C("search tile", "Find navigation tiles.", ["<QUERY>"], ["--limit", "--output"], ["search (type=tile)"]),
-        C("search workspace", "Find workspace descriptors.", ["<QUERY>"], ["--limit", "--output"], ["search (type=workspace)"]),
+        C("search security-policy", "Find XDS security policies.", ["<QUERY>"], ["--limit", "--relative-paths", "--output"], ["search (type=security-policy)"]),
+        C("search tile", "Find navigation tiles.", ["<QUERY>"], ["--limit", "--relative-paths", "--output"], ["search (type=tile)"]),
+        C("search workspace", "Find workspace descriptors.", ["<QUERY>"], ["--limit", "--relative-paths", "--output"], ["search (type=workspace)"]),
 
         C("get business-event", "Business event: class, category, contract.", ["<NAME>"], ["--output"], ["get_object_info (objectType=business-event)"]),
         C("get form-pattern", "Form pattern spec catalog: structure tree, versions, when-to-use, reference forms. Omit NAME to list all.", ["[NAME]"], ["--output"], ["object_patterns (domain=form, action=spec)"]),
         C("get security-policy", "XDS security policy: constrained table, query, operation type.", ["<NAME>"], ["--output"], ["get_object_info (objectType=security-policy)"]),
 
-        C("find batch-jobs", "Find all RunBaseBatch / SysOperationServiceController subclasses.", [], ["--model", "--output"], ["search (type=batch-jobs)"]),
-        C("find object", "What an object name is: kind, model and file of every indexed object with that exact name. A bare `find <NAME>` runs this.", ["<NAME>"], ["--output"], ["search (type=object)"]),
+        C("find batch-jobs", "Find all RunBaseBatch / SysOperationServiceController subclasses.", [], ["--model", "--relative-paths", "--output"], ["search (type=batch-jobs)"]),
+        C("find object", "What an object name is: kind, model and file of every indexed object with that exact name. A bare `find <NAME>` runs this.", ["<NAME>"], ["--relative-paths", "--output"], ["search (type=object)"]),
         C("find menu-items", "Which menu items open a form, class or report: Display/Action/Output items whose Object is exactly <OBJECT>, with kind, object type, label and model.", ["<OBJECT>"], ["--output"], ["search (type=menu-items)"]),
 
         C("resolve label", "Resolve @SYS12345-style label tokens to their text; several tokens give one result each.", ["<TOKEN>..."], ["--lang", "--output"], ["labels (action=resolve)"]),

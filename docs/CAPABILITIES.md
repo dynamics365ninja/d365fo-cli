@@ -185,6 +185,15 @@ search form|menu-item|map <query>   — runs `search any <query> --kind form|men
 word. It now runs `search any CustTable --kind form`, with every other option passed on. Adding
 `--kind` as well is not rewritten, so two filters fail rather than one being dropped.
 
+**Relative paths.** `--relative-paths` (MCP `relativePaths: true`, or `D365FO_RELATIVE_PATHS=1` for
+every call) shortens the file of each hit to `<Package>\<Model>\<AxFolder>\<Name>.xml` and lists the
+packages root(s) once in `data.sourceRoots`. `Path.Combine(sourceRoots[sourceRoot ?? 0], sourcePath)`
+is the file. It is taken by the `search` kinds whose hits carry a file (class, table, query, view,
+entity, report, service, workflow, business-event, security-policy, tile, workspace) and by
+`find extensions`, `find refs`, `find batch-jobs` and `find object`. The hits of `search any`, `edt`,
+`enum`, `configuration-key`, `label` and `models objects` carry no file, and `get` stays absolute,
+since one path repeated once saves nothing.
+
 ### `get`
 
 Full metadata for one named object. Returns a structured JSON envelope.

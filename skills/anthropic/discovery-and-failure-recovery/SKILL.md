@@ -32,6 +32,11 @@ operation stops.
 Never invent a method name or a signature. If it is not in a CLI result, it
 is a guess, and `d365fo validate references` will say so.
 
+Long search and find answers repeat the packages root in every hit's
+`sourcePath`. Add `--relative-paths` (MCP `relativePaths: true`) to get each
+path relative to its root and the roots once in `data.sourceRoots`. The file
+is `sourceRoots[sourceRoot ?? 0]` joined with `sourcePath`.
+
 ## Recover from read-only discovery failures
 
 Report the failed probe in one line, then continue with a grounded

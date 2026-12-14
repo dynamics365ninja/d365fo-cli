@@ -84,10 +84,36 @@ public static class ToolCatalog
         }
         if (raw is ToolResult<object> read)
             raw = D365FO.Core.Index.IndexReadFreshness.Attach(read, freshness);
+        if (raw is ToolResult<object> listed && WantsRelativePaths(descriptor, args))
+            raw = D365FO.Core.Index.RelativeSourcePaths.Apply(listed);
         return scope.Flush() is { } refreshed && raw is ToolResult<object> result
             ? D365FO.Core.Index.IndexAutoRefresh.Attach(result, refreshed)
             : raw;
     }
+
+    /// <summary>
+    /// Tools that take <c>relativePaths</c>: their list answers repeat an absolute
+    /// <c>sourcePath</c> per hit (see <see cref="D365FO.Core.Index.RelativeSourcePaths"/>).
+    /// </summary>
+    public static readonly IReadOnlySet<string> RelativePathTools = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "search", "find_references", "extension_info",
+    };
+
+    /// <summary>
+    /// <c>relativePaths</c> when the call passes it, otherwise <c>D365FO_RELATIVE_PATHS</c>, so a host
+    /// turns it on once in the server's environment and a single call can still ask for absolute paths.
+    /// </summary>
+    internal static bool WantsRelativePaths(in Descriptor descriptor, JsonElement args) =>
+        RelativePathTools.Contains(descriptor.Name)
+        && Bool(args, RelativePathsArgument, D365FO.Core.Index.RelativeSourcePaths.EnabledBySetting);
+
+    private const string RelativePathsArgument = "relativePaths";
+
+    private const string RelativePathsHelp =
+        " `relativePaths: true` makes each hit's file path relative to its packages root and lists the root(s) " +
+        "once in `data.sourceRoots` (`sourceRoot` indexes it when there are several); D365FO_RELATIVE_PATHS=1 makes " +
+        "it the default, `relativePaths: false` turns it off for one call.";
 
     /// <summary>
     /// Read tools that answer about the index, the configuration or bundled knowledge rather than
@@ -173,9 +199,10 @@ public static class ToolCatalog
             "exactly `query`, with kind, objectType, label and model. " +
             "Pass `queries` (array) to run several searches in one call (batch). Omit `type` (or use `any`) " +
             "for a scope-agnostic search across every kind. `model` filters class/table searches; " +
-            "`category` filters business-event searches.",
+            "`category` filters business-event searches." + RelativePathsHelp,
             Schema(("type", "string", false), ("query", "string", false), ("queries", "array", false),
-                   ("model", "string", false), ("category", "string", false), ("limit", "integer", false)),
+                   ("model", "string", false), ("category", "string", false), ("limit", "integer", false),
+                   (RelativePathsArgument, "boolean", false)),
             (h, p) =>
             {
                 var queries = StrArray(p, "queries");
@@ -396,10 +423,10 @@ public static class ToolCatalog
             "strategy (enumerate existing extensions/handlers/CoC on `target` and recommend the least-invasive change). " +
             "Use before writing any extension to check for conflicts and pick the right mechanism. " +
             "`target` may be the base object (CustTable) or the full extension name (CustTable.Extension) — both resolve to the base. " +
-            "coc and events return at most `limit` rows (default 100, 0 = all), with `total` when cut.",
+            "coc and events return at most `limit` rows (default 100, 0 = all), with `total` when cut." + RelativePathsHelp,
             Schema(("mode", "string", true), ("target", "string", true),
                    ("method", "string", false), ("objectType", "string", false), ("kind", "string", false),
-                   ("limit", "integer", false)),
+                   ("limit", "integer", false), (RelativePathsArgument, "boolean", false)),
             (h, p) => StrOr(p, "mode", "").ToLowerInvariant() switch
             {
                 "coc"         => h.FindCoc(Str(p, "target"), StrOrNull(p, "method"), Int(p, "limit", ToolHandlers.DefaultListLimit)),
@@ -429,10 +456,10 @@ public static class ToolCatalog
             "(also `Enum::Value`, `Form.DataSource.method`) scopes to one member, and `resolved: false` means the database " +
             "has no such name. Returns one row per " +
             "referencing object (`limit` caps objects, default 200); `lines: N` returns one row per method with " +
-            "up to N sample lines (xref: one row per reference with line/column).",
+            "up to N sample lines (xref: one row per reference with line/column)." + RelativePathsHelp,
             Schema(("name", "string", true), ("kind", "string", false), ("model", "string", false), ("limit", "integer", false),
                    ("lines", "integer", false), ("allModels", "boolean", false), ("xref", "boolean", false),
-                   ("structural", "boolean", false)),
+                   ("structural", "boolean", false), (RelativePathsArgument, "boolean", false)),
             (h, p) => h.FindReferences(Str(p, "name"), StrOrNull(p, "kind"), StrOrNull(p, "model"), Int(p, "limit", 200),
                                        Int(p, "lines", 0), Bool(p, "xref"), Bool(p, "allModels"), Bool(p, "structural"))),
 

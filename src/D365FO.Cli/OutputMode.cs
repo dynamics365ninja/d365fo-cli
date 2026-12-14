@@ -59,3 +59,22 @@ public abstract class D365OutputSettings : CommandSettings
         return ValidationResult.Success();
     }
 }
+
+/// <summary>
+/// Output settings of the list commands whose hits carry a <c>sourcePath</c>: adds
+/// <c>--relative-paths</c>. Only these accept the option, so no command takes it and ignores it.
+/// </summary>
+public abstract class D365PathOutputSettings : D365OutputSettings
+{
+    [CommandOption("--relative-paths")]
+    [System.ComponentModel.Description("Each hit's sourcePath relative to its packages root, with the root(s) listed once in data.sourceRoots. D365FO_RELATIVE_PATHS=1 makes it the default.")]
+    public bool RelativePaths { get; init; }
+
+    public override ValidationResult Validate()
+    {
+        // Same AsyncLocal route as --resolve-labels: Validate runs before Execute.
+        if (RelativePaths || D365FO.Core.Index.RelativeSourcePaths.EnabledBySetting)
+            RenderHelpers.EnableRelativePaths(true);
+        return base.Validate();
+    }
+}
