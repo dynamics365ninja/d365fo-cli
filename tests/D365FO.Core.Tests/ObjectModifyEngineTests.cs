@@ -2439,6 +2439,43 @@ public sealed class ObjectModifyEngineTests : IDisposable
     }
 
     [Theory]
+    [InlineData("VehicleTile", "tile", """<Value i:nil="true" />""")]
+    [InlineData("VehiclePart", "targetName", """<Value i:nil="1" />""")]
+    [InlineData("VehicleTile", "tile", "")]
+    public void Control_property_updates_an_unset_binding_without_discarding_metadata(
+        string control, string property, string previousValueXml)
+    {
+        var form = XDocument.Parse(TileFormXml);
+        var properties = form.Descendants("AxFormControl").Single(e => (string?)e.Element("Name") == control)
+            .Descendants("ExtensionProperties").Single();
+        properties.Add(XElement.Parse($"""
+            <AxFormControlExtensionProperty xmlns:i="http://www.w3.org/2001/XMLSchema-instance" marker="keep">
+              <Name>{property}</Name>
+              <Type>String</Type>
+              <TypeName>ExampleBinding</TypeName>
+              <Tags>example</Tags>
+              {previousValueXml}
+            </AxFormControlExtensionProperty>
+            """));
+        var capture = new BridgeCapture(form.ToString());
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetControlProperty, Kind = "form", ObjectName = "x",
+            Member = control, Property = property, Value = "ExampleTarget",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var entry = Control(capture, control).Descendants("AxFormControlExtensionProperty").Single();
+        Assert.Equal("keep", (string?)entry.Attribute("marker"));
+        Assert.Equal("ExampleBinding", (string?)entry.Element("TypeName"));
+        Assert.Equal("example", (string?)entry.Element("Tags"));
+        var design = D365FO.Core.Scaffolding.FormDesignReader.Parse((string)capture.WriteArgs!["xml"]!);
+        var updated = Assert.Single(design!.Controls, c => c.Name == control);
+        Assert.Equal("ExampleTarget", property == "tile" ? updated.Tile : updated.Part);
+    }
+
+    [Theory]
     [InlineData("Grid", "tile")]
     [InlineData("VehiclePart", "tile")]
     [InlineData("VehicleTile", "targetName")]

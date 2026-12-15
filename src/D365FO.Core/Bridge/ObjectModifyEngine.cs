@@ -3450,16 +3450,21 @@ public static partial class ObjectModifyEngine
         }
 
         var entry = properties.Elements().FirstOrDefault(e => LocalValue(e, "Name") == property);
-        var oldValue = entry is null ? null : LocalValue(entry, "Value");
-        if (entry?.Elements().FirstOrDefault(e => e.Name.LocalName == "Value") is { } valueElement)
-            valueElement.SetValue(value);
-        else
+        var valueElement = entry?.Elements().FirstOrDefault(e => e.Name.LocalName == "Value");
+        var oldValue = valueElement is null ? null : AotXml.Scalar(valueElement);
+        if (entry is null)
         {
-            entry?.Remove();
             properties.Add(new XElement(ns + "AxFormControlExtensionProperty",
                 new XElement(ns + "Name", property),
                 new XElement(ns + "Type", "String"),
                 new XElement(ns + "Value", value)));
+        }
+        else if (valueElement is null)
+            entry.Add(new XElement(entry.Name.Namespace + "Value", value));
+        else
+        {
+            valueElement.Attribute(FormControlFactory.Xsi + "nil")?.Remove();
+            valueElement.SetValue(value);
         }
 
         return (new { control = controlName, extension = extensionName, property, oldValue, newValue = value }, null);

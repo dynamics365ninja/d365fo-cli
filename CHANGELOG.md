@@ -27,7 +27,7 @@ was ported from.
   tile is still validated as a tile.
 - `modify control-property` writes `tile` (TileButtonControl) and `targetName` (FormPartControl)
   as entries of the control's extension properties, and refuses them on a control without that
-  extension.
+  extension. Setting a previously unset binding preserves the existing entry's metadata.
 - CLI `generate form` and `validate form-pattern` resolve `D365FO_FORM_PATTERN_ENFORCE` from the
   environment, profile or settings file, as the MCP form tools and `modify` do. Previously these CLI commands read only the environment.
 
