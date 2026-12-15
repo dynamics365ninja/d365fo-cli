@@ -91,22 +91,28 @@ public static class FormDesignWalker
         return value.Length > 0 ? value : null;
     }
 
-    /// <summary>Resolve the display type of a control node: i:type → &lt;Type&gt; element → extension name → 'Control'.</summary>
+    /// <summary>
+    /// Resolve the display type of a control node: extension name → i:type → &lt;Type&gt; element → 'Control'.
+    /// A populated extension wins because an extension control may also be typed as the kernel
+    /// control it extends (a tile is an <c>AxFormMenuFunctionButtonControl</c>), and patterns
+    /// name the extension.
+    /// </summary>
     private static (string Type, string? AxType) ResolveControlType(XElement node)
     {
         var axType = (string?)node.Attribute(Xsi + "type");
-        var fromAxType = NormalizeControlType(axType);
-        if (fromAxType.Length > 0) return (fromAxType, axType);
-
-        var typeElement = ElementText(node, "Type");
-        if (typeElement is not null) return (typeElement, axType);
-
         var extension = Child(node, "FormControlExtension");
         if (extension is not null && (string?)extension.Attribute(Xsi + "nil") != "true")
         {
             var extName = ElementText(extension, "Name");
             if (extName is not null) return (extName, axType);
         }
+
+        var fromAxType = NormalizeControlType(axType);
+        if (fromAxType.Length > 0) return (fromAxType, axType);
+
+        var typeElement = ElementText(node, "Type");
+        if (typeElement is not null) return (typeElement, axType);
+
         return ("Control", axType);
     }
 

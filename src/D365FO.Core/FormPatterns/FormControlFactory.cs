@@ -62,6 +62,9 @@ public static class FormControlFactory
     private static readonly IReadOnlyDictionary<string, string> AxTypeOverrides =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
+            // A tile is a kernel menu-function button carrying the TileButtonControl
+            // extension; left untyped, the provider resets its Type to None.
+            ["TileButtonControl"] = "AxFormMenuFunctionButtonControl",
             // A plain <AxFormControl> with no i:type is how extension controls
             // (QuickFilterControl, dimension controls, …) are represented.
             ["Control"] = "",
@@ -163,16 +166,16 @@ public static class FormControlFactory
             el.Add(new XElement(none + "PatternVersion", subPatternVersion ?? DefaultSubPatternVersion(subPattern!)));
         }
 
-        // Extension controls carry no <Type>; their identity is the
-        // <FormControlExtension><Name> below.
-        if (axType.Length > 0) el.Add(new XElement(none + "Type", normalizedType));
+        // Extension controls carry no <Type> unless they extend a kernel control; their
+        // identity is the <FormControlExtension><Name> below.
+        if (axType.Length > 0) el.Add(new XElement(none + "Type", KernelTypeName(axType, normalizedType)));
 
         foreach (var (key, value) in props.Where(p => !TrailingProperties.Contains(p.Key)).OrderBy(p => p.Key, StringComparer.Ordinal))
             el.Add(new XElement(none + key, value));
 
         // An extension control identifies itself through a populated
         // <FormControlExtension>; every other control nils it out.
-        el.Add(axType.Length == 0 && IsExtensionControl(normalizedType)
+        el.Add(IsExtensionControl(normalizedType)
             ? new XElement(none + "FormControlExtension",
                 new XElement(none + "Name", normalizedType),
                 new XElement(none + "ExtensionComponents"),
@@ -188,6 +191,14 @@ public static class FormControlFactory
 
         return el;
     }
+
+    /// <summary>
+    /// The <c>&lt;Type&gt;</c> value for a typed control: the normalized type itself, except for an
+    /// extension control typed as its kernel control, which takes the kernel's name
+    /// (<c>AxFormMenuFunctionButtonControl</c> → <c>MenuFunctionButton</c>).
+    /// </summary>
+    private static string KernelTypeName(string axType, string normalizedType) =>
+        IsExtensionControl(normalizedType) ? axType["AxForm".Length..^"Control".Length] : normalizedType;
 
     /// <summary>
     /// Build a data-bound field control — the shape <c>generate form</c> emits for grid
