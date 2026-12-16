@@ -18,6 +18,14 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — four X++ skill statements that repeated errors in the Microsoft reference
+
+- The `u` literal suffix does not make an int64. It is a 32-bit unsigned literal, so
+  `3000000000u` silently becomes `-1294967296`.
+- An invalid `as` between table types returns null, not an unusable non-null buffer.
+- `new` on a `static class` compiles and returns an object.
+- `DictClass::getAttributedClasses` lists the classes that carry an attribute.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
