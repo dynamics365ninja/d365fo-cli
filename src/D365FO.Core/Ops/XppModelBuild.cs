@@ -160,6 +160,30 @@ public static class XppModelBuild
     }
 
     /// <summary>
+    /// Modules <paramref name="target"/> references that a custom root holds only as source.
+    /// xppc reads a reference from its compiled assembly, never from its source, and its errors
+    /// name the missing types rather than the package that was not built.
+    /// </summary>
+    public static IReadOnlyList<(string Module, string Folder)> UncompiledReferences(Target target, string packagesRoot, IEnumerable<string> roots)
+    {
+        var found = new List<(string, string)>();
+        try
+        {
+            var all = roots.Append(target.MetadataRoot).Append(packagesRoot).Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
+            var descriptor = XDocument.Load(Path.Combine(target.MetadataRoot, target.Module, "Descriptor", target.Model + ".xml"));
+            foreach (var module in descriptor.Descendants().Where(e => e.Name.LocalName == "ModuleReferences")
+                         .Elements().Select(e => e.Value.Trim()).Where(m => m.Length > 0))
+            {
+                var folders = all.Select(r => Path.Combine(r, module)).Where(Directory.Exists).ToList();
+                if (folders.Count > 0 && !folders.Any(f => File.Exists(Path.Combine(f, "bin", $"Dynamics.AX.{module}.dll"))))
+                    found.Add((module, folders[0]));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException) { }
+        return found;
+    }
+
+    /// <summary>
     /// <c>xppc.exe</c>'s arguments for <paramref name="target"/>. <paramref name="packagesRoot"/>
     /// is the platform (FrameworkDirectory on UDE); when the model lives elsewhere, both roots are
     /// reference folders.
@@ -428,6 +452,9 @@ public static class XppModelBuild
             if (xExit != 0)
             {
                 exit = xExit;
+                promoted.AddRange(UncompiledReferences(target, packagesRoot, extraReferenceFolders ?? [])
+                    .Select(r => $"{target.Model} references {r.Module}, which is not compiled: {r.Folder} has no " +
+                                 $"bin\\Dynamics.AX.{r.Module}.dll. xppc reads a reference from its compiled assembly, so build {r.Module} in its own workspace first."));
                 break;
             }
         }
