@@ -511,6 +511,7 @@ public sealed partial class ToolHandlers
         {
             packagesPath = cfg.PackagesPath,
             workspacePath = cfg.WorkspacePath,
+            readOnlyPackagesPaths = cfg.ReadOnlyPackagesPaths.Count > 0 ? cfg.ReadOnlyPackagesPaths : null,
             databasePath = cfg.DatabasePath,
             databaseExists = File.Exists(cfg.DatabasePath),
             customModelPatterns = cfg.CustomModels,

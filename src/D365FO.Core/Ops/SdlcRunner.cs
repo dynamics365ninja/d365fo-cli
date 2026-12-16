@@ -242,6 +242,14 @@ public static class SdlcRunner
                     $"No descriptor for model '{name}' (<package>\\Descriptor\\{name}.xml) under {string.Join(", ", roots)}.",
                     "Check the model name, or add its metadata root to D365FO_CUSTOM_PACKAGES_PATH."), "");
             }
+            // A build writes bin, XppMetadata and its logs into the package.
+            var package = Path.Combine(target.MetadataRoot, target.Module);
+            if (Guardrails.PathGuard.ReadOnlyRootOf(package, settings) is { } readOnlyRoot)
+            {
+                return ([], ToolResult<object>.Fail(D365FoErrorCodes.ModelReadOnly,
+                    $"Model '{name}' is in '{readOnlyRoot}', which {D365FoSettings.ReadOnlyPackagesKey} lists as read-only, and a build writes into the package.",
+                    "Build it in that repo's own workspace."), "");
+            }
             if (!targets.Any(t => t.Module.Equals(target.Module, StringComparison.OrdinalIgnoreCase) &&
                                   t.MetadataRoot.Equals(target.MetadataRoot, StringComparison.OrdinalIgnoreCase)))
                 targets.Add(target);

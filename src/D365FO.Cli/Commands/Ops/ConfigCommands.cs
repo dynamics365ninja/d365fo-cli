@@ -24,6 +24,7 @@ internal static class ConfigCommandSupport
         "D365FO_PACKAGES_PATH",
         "D365FO_CUSTOM_PACKAGES_PATH",
         "D365FO_EXTRA_PACKAGES_PATH",
+        D365FoSettings.ReadOnlyPackagesKey,
         "D365FO_LABEL_LANGUAGES",
         "D365FO_INDEX_DB",
         "D365FO_WORKSPACE_PATH",

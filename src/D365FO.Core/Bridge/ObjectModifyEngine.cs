@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using D365FO.Core.Extract;
 using D365FO.Core.FormPatterns;
+using D365FO.Core.Guardrails;
 using D365FO.Core.Index;
 using D365FO.Core.Journal;
 using D365FO.Core.Metadata;
@@ -1144,6 +1145,13 @@ public static partial class ObjectModifyEngine
                     $"{kind} objects have no extension form — there is nothing to extend.",
                     "Drop --extension, or make the change on the object itself."));
             }
+            if (PathGuard.ReadOnlyRootOfModel(baseModel) is { } readOnlyRoot)
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.ModelReadOnly,
+                    $"{kind} '{request.ObjectName}' is in model '{baseModel}' under the read-only root '{readOnlyRoot}', " +
+                    "and `modify` cannot put this kind in an extension.",
+                    ReadOnlyRootException.Hint));
+            }
             warnings.Add($"{kind} '{request.ObjectName}' lives in model '{baseModel}', which is not a configured custom model, " +
                          "and this kind has no extension form — modifying it in place.");
             return (new WriteTarget(kind, request.ObjectName, baseModel, IsExtension: false, Exists: true), null);
@@ -1174,7 +1182,7 @@ public static partial class ObjectModifyEngine
 
         if (!forced)
         {
-            warnings.Add($"{kind} '{request.ObjectName}' belongs to model '{baseModel}', which is not a configured custom model — " +
+            warnings.Add($"{kind} '{request.ObjectName}' belongs to model '{baseModel}', {NotOwned(baseModel)} — " +
                          $"the change was written to extension '{extName}' in '{extModel}' instead.");
         }
 
@@ -1213,8 +1221,20 @@ public static partial class ObjectModifyEngine
         catch { return false; }
     }
 
+    /// <summary>Why <see cref="IsCustomModel"/> said no, as the end of a sentence about the model.</summary>
+    internal static string NotOwned(string? model)
+        => PathGuard.ReadOnlyRootOfModel(model) is { } root
+            ? $"which is in the read-only root '{root}'"
+            : "which is not a configured custom model";
+
+    /// <summary>
+    /// Whether objects of <paramref name="model"/> may be changed in place: it is one of
+    /// D365FO_CUSTOM_MODELS and not in a read-only root.
+    /// </summary>
     internal static bool IsCustomModel(string model, MetadataRepository? repo)
     {
+        if (PathGuard.ReadOnlyRootOfModel(model) is not null) return false;
+
         // The index's IsCustom flag is authoritative when available (it is computed from
         // D365FO_CUSTOM_MODELS at extract time); otherwise fall back to matching the
         // configured patterns directly.
@@ -1235,11 +1255,12 @@ public static partial class ObjectModifyEngine
     {
         var configured = D365FoSettings.FromEnvironment().CustomModels;
         // A literal (glob-free) entry names a model directly and is the safest default.
-        var literal = configured.FirstOrDefault(p => !p.Contains('*') && !p.Contains('?') && !p.StartsWith('!'));
+        var literal = configured.FirstOrDefault(p => !p.Contains('*') && !p.Contains('?') && !p.StartsWith('!')
+                                                     && PathGuard.ReadOnlyRootOfModel(p) is null);
         if (literal is not null) return literal;
 
         if (repo is null) return null;
-        try { return repo.ListModels().FirstOrDefault(m => m.IsCustom)?.Name; }
+        try { return repo.ListModels().FirstOrDefault(m => m.IsCustom && PathGuard.ReadOnlyRootOfModel(m.Name) is null)?.Name; }
         catch { return null; }
     }
 

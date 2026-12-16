@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — read-only metadata roots
+
+- `D365FO_ADDITIONAL_METADATA_PATHS` lists metadata roots to read and never write, for a repo that
+  builds on other teams' repos. They are indexed, read by the bridge and passed to xppc like
+  `D365FO_CUSTOM_PACKAGES_PATH`, which until now made every root writable. Writes and builds aimed
+  at them are refused, also through a junction, and `modify` uses an extension in your own model.
+- With read-only roots configured, the bridge reads through a provider in read-only mode and writes
+  through one without those roots. The provider creates empty `Ax*` and `XppMetadata` folders in
+  every package it opens for writing, so a plain `get table` left them in repos nobody changed.
+- A failed `build` names referenced packages that have source and no compiled assembly. xppc only
+  reports the types it misses.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

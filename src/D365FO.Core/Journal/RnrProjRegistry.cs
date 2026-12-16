@@ -182,6 +182,7 @@ public static class RnrProjRegistry
         if (!IsProjectFile(rnrprojPath))
             throw new ArgumentException($"'{rnrprojPath}' is not an existing .rnrproj file.", nameof(rnrprojPath));
 
+        Guardrails.PathGuard.EnsureNotReadOnly(rnrprojPath);
         var doc = XDocument.Load(rnrprojPath, LoadOptions.PreserveWhitespace);
         var root = doc.Root ?? throw new InvalidDataException($"{rnrprojPath} has no root element.");
         var ns = root.Name.Namespace;
