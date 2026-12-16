@@ -3207,6 +3207,7 @@ public static partial class ObjectModifyEngine
         {
             number = values.Elements()
                 .Max(e => int.TryParse(LocalValue(e, "Value"), out var v) ? v : 0) + 1;
+            if (number == D365FO.Core.Scaffolding.XppScaffolder.ReservedEnumValue) number++;
             value.Add(new XElement(ns + "Value", number));
         }
         values.Add(value);

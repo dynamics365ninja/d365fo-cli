@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — statements a runtime check disproved, and enum value 255
+
+- **SEL017** and the database-queries skill no longer say that every update in a later transaction is
+  rejected. Checked in a UDE on platform 10.0.2919.42: after `forUpdate` or `optimisticLock` the
+  update is accepted, and throws `UpdateConflict` when the record changed in between. After
+  `pessimisticLock` it is rejected. The rule still warns, with the corrected reason.
+- **SEL002** no longer calls placeholders "the default for non-join selects". Joins use them too.
+- `modify add-enum-value`, `generate enum` and MCP `generate_object` no longer write enum value 255,
+  which xppc reserves. Automatic numbering steps over it, an explicit 255 is refused.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
