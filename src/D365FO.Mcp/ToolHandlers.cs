@@ -1267,7 +1267,9 @@ public sealed partial class ToolHandlers
     {
         if (string.IsNullOrWhiteSpace(name))
             return ToolResult<object>.Fail("BAD_INPUT", "name is required.");
-        var vals = values?.Select((v, i) => new D365FO.Core.Scaffolding.EnumValueSpec(v, i, null)).ToList()
+        // Values count up from 0 and step over the one xppc reserves.
+        var vals = values?.Select((v, i) => new D365FO.Core.Scaffolding.EnumValueSpec(
+                       v, i < D365FO.Core.Scaffolding.XppScaffolder.ReservedEnumValue ? i : i + 1, null)).ToList()
                    ?? new List<D365FO.Core.Scaffolding.EnumValueSpec>();
         var doc = D365FO.Core.Scaffolding.XppScaffolder.Enum(name, vals, label: label);
         return ToolResult<object>.Success(new { name, xml = Aot(doc) });
