@@ -37,6 +37,8 @@ was ported from.
 - `generate datasource-method` and `generate control-method` wrote the method in column 5 with
   the body in column 9, which xppbp reports as BPIndentationError. They now use columns 9 and 13,
   as shipped forms do for these nested-class methods. `--overwrite` corrects an older method.
+- `generate form-clone` no longer warns "property-honesty" for `--from` and `--rebind`: they name what
+  the clone is copied from, which is not in the clone by design.
 
 ### Added — a recorded source for each validator rule
 

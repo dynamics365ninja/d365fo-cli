@@ -26,10 +26,12 @@ public sealed class GenerateFormCloneCommand : Command<GenerateFormCloneCommand.
         public string Name { get; init; } = "";
 
         [CommandOption("--from <FORM>")]
+        [GenerateInstaller.InputOnly]
         [System.ComponentModel.Description("Reference form: a form name resolved through the index, or a path to its AxForm XML.")]
         public string? From { get; init; }
 
         [CommandOption("--rebind <SPEC>")]
+        [GenerateInstaller.InputOnly]
         [System.ComponentModel.Description("Repeatable: <OldTable>=<NewTable>. Moves the datasource, its name when it matched the table, and every control that references it.")]
         public string[] Rebind { get; init; } = Array.Empty<string>();
 
