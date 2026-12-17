@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `modify add-relation` writes multi-field relations
+
+- `--constraint <FIELD>=<RELATED-FIELD>` (repeatable; `<FIELD>` alone when the names match) adds more
+  field pairs after `<FIELD>`, so a relation can use a key of two or more fields. A field given twice,
+  or a pair with an empty side, is refused.
+- `--name` names the relation (the default is still `<FIELD>`), `--on-delete` writes `OnDelete`
+  (checked against its enum), and `--foreign-key` writes an `AxTableRelationForeignKey`.
+- MCP `modify_object` and `modify batch` take the same options as `constraints`, `relationName`,
+  `onDelete` and `foreignKey`.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
