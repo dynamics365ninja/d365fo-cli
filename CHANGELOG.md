@@ -18,6 +18,28 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — form edits for cloned forms
+
+- `modify datasource-property <FORM> <DS> <PROPERTY> --value` sets `AllowCreate`, `AllowDelete`,
+  `AllowEdit`, `InsertIfEmpty`, `LinkType` and the other `AxFormDataSource` properties, checked
+  against the contract. Also a batch step and an MCP `modify_object` action.
+- `modify rename-control <FORM> <CONTROL> --new-name <NAME>` renames a control. Its override methods,
+  `DefaultAction` / `DefaultButton` / `NewRecordAction`, the quick filter `targetControlName` /
+  `defaultColumnName` and `formControlStr(<Form>, <Control>)` follow. Other X++ mentions are listed
+  in `xppMentions`.
+- `generate form-clone --remove-stale-controls` removes the controls bound to a field the rebound
+  table does not have, and their override methods (MCP: `removeStaleControls`).
+- `generate form-clone` checks the quick filters: a default column the clone does not have moves to
+  the first field column of the target grid, and a missing target is reported (`quickFilters`).
+
+### Fixed — form data source and control methods are indented as Visual Studio writes them
+
+- `generate datasource-method` and `generate control-method` wrote the method in column 5 with
+  the body in column 9, which xppbp reports as BPIndentationError. They now use columns 9 and 13,
+  as shipped forms do for these nested-class methods. `--overwrite` corrects an older method.
+- `generate form-clone` no longer warns "property-honesty" for `--from` and `--rebind`: they name what
+  the clone is copied from, which is not in the clone by design.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

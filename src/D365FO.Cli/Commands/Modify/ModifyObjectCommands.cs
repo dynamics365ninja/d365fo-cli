@@ -523,6 +523,80 @@ public sealed class ModifyControlPropertyCommand : Command<ModifyControlProperty
         });
 }
 
+/// <summary><c>d365fo modify datasource-property</c> — set a property on one data source of a live form.</summary>
+public sealed class ModifyDataSourcePropertyCommand : Command<ModifyDataSourcePropertyCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<FORM>")]
+        [System.ComponentModel.Description("Form that holds the data source.")]
+        public string Form { get; init; } = "";
+
+        [CommandArgument(1, "<DATASOURCE>")]
+        [System.ComponentModel.Description("Data source name.")]
+        public string DataSource { get; init; } = "";
+
+        [CommandArgument(2, "<PROPERTY>")]
+        [System.ComponentModel.Description("Data source property: AllowCreate, AllowDelete, AllowEdit, InsertIfEmpty, InsertAtEnd, LinkType, JoinSource, DelayActive, AutoQuery, OnlyFetchActive, ... Checked against the AxFormDataSource contract.")]
+        public string Property { get; init; } = "";
+
+        [CommandOption("--value <VALUE>")]
+        [System.ComponentModel.Description("New value. Required. Enum values are checked (Yes/No, Delayed/Active/InnerJoin, ...).")]
+        public string? Value { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetDataSourceProperty,
+            Kind = "form",
+            ObjectName = settings.Form,
+            Member = settings.DataSource,
+            Property = settings.Property,
+            Value = settings.Value,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
+}
+
+/// <summary>
+/// <c>d365fo modify rename-control</c> — rename a control of a live form, with the references
+/// the form holds to it.
+/// </summary>
+public sealed class ModifyRenameControlCommand : Command<ModifyRenameControlCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<FORM>")]
+        [System.ComponentModel.Description("Form that holds the control.")]
+        public string Form { get; init; } = "";
+
+        [CommandArgument(1, "<CONTROL>")]
+        [System.ComponentModel.Description("Current control name.")]
+        public string Control { get; init; } = "";
+
+        [CommandOption("--new-name <NAME>")]
+        [System.ComponentModel.Description("New control name. Required; unique in the form.")]
+        public string? NewName { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.RenameControl,
+            Kind = "form",
+            ObjectName = settings.Form,
+            Member = settings.Control,
+            NewName = settings.NewName,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
+}
+
 /// <summary>
 /// <c>d365fo modify add-data-source</c> — add a datasource to a live form (or its extension), or a
 /// joined table to a data entity.

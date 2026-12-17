@@ -684,7 +684,7 @@ public static class ToolCatalog
                    ("controller", "string", false), ("keys", "array", false),
                    ("noExists", "boolean", false), ("noFindRecId", "boolean", false),
                    ("existName", "string", false), ("var", "string", false),
-                   ("from", "string", false), ("rebind", "array", false), ("form", "string", false),
+                   ("from", "string", false), ("rebind", "array", false), ("removeStaleControls", "boolean", false), ("form", "string", false),
                    ("dataSource", "string", false), ("control", "string", false), ("returnType", "string", false),
                    ("body", "string", false),
                    ("parentKey", "string", false), ("licenseCode", "string", false), ("description", "string", false),
@@ -768,7 +768,7 @@ public static class ToolCatalog
                                         !Bool(p, "noExists"), !Bool(p, "noFindRecId"),
                                         StrOrNull(p, "existName"), StrOrNull(p, "var")),
                 "table-relation"  => h.GenerateTableRelation(StrOr(p, "table", Str(p, "name")), StrArray(p, "fields")),
-                "form-clone"      => h.GenerateFormClone(Str(p, "name"), StrOrNull(p, "from"), StrArray(p, "rebind"), StrOrNull(p, "caption")),
+                "form-clone"      => h.GenerateFormClone(Str(p, "name"), StrOrNull(p, "from"), StrArray(p, "rebind"), StrOrNull(p, "caption"), Bool(p, "removeStaleControls")),
                 "datasource-method" => h.GenerateFormMethod(StrOr(p, "form", Str(p, "name")), StrOrNull(p, "dataSource"),
                                         null, StrOrNull(p, "method"), StrOrNull(p, "returnType"), StrOrNull(p, "body")),
                 "control-method"  => h.GenerateFormMethod(StrOr(p, "form", Str(p, "name")), null, StrOrNull(p, "control"),
@@ -847,7 +847,7 @@ public static class ToolCatalog
             + "remove-field / rename-field · field-property · add-index / remove-index · add-relation / "
             + "remove-relation · relation-property · add-field-group / remove-field-group · add-delete-action / "
             + "remove-delete-action · add-enum-value / remove-enum-value · add-control / remove-control · "
-            + "control-property · add-data-source · add-query-range / remove-query-range · add-entry-point / "
+            + "control-property · datasource-property · rename-control · add-data-source · add-query-range / remove-query-range · add-entry-point / "
             + "remove-entry-point · add-entity-method-grant / remove-entity-method-grant · add-menu-element · "
             + "move-control. `operations: [{operation, member, …}]` batches edits, all-or-nothing per object, "
             + "`dryRun: true` reports without writing. An object outside D365FO_CUSTOM_MODELS is edited through its "

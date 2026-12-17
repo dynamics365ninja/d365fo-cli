@@ -3166,4 +3166,89 @@ public sealed class ObjectModifyEngineTests : IDisposable
 
         public override string? ReadLine() => _queued.Count == 0 ? null : _queued.Dequeue();
     }
+
+    // ---- datasource-property and rename-control (gaps 14, 18) ----
+
+    private const string RenameFormXml =
+        "<AxForm xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicleList</Name>" +
+        "<SourceCode><Methods><Method><Name>init</Name><Source><![CDATA[\n    public void init()\n    {\n        super();\n" +
+        "        str c = formControlStr(FmVehicleList, OldGrid);\n        OldGrid.visible(true);\n    }\n]]></Source></Method></Methods>" +
+        "<DataControls><Control><Name>OldGrid</Name><Methods /></Control></DataControls></SourceCode>" +
+        "<DataSources><AxFormDataSource><Name>FmVehicle</Name><Table>FmVehicle</Table><Fields /></AxFormDataSource></DataSources>" +
+        "<Design><DefaultAction>OldGrid</DefaultAction><Controls>" +
+        "<AxFormControl><Name>QuickFilter</Name><FormControlExtension><Name>QuickFilterControl</Name><ExtensionProperties>" +
+        "<AxFormControlExtensionProperty><Name>targetControlName</Name><Type>String</Type><Value>OldGrid</Value></AxFormControlExtensionProperty>" +
+        "</ExtensionProperties></FormControlExtension></AxFormControl>" +
+        "<AxFormControl i:type=\"AxFormGridControl\"><Name>OldGrid</Name><Type>Grid</Type><Controls>" +
+        "<AxFormControl i:type=\"AxFormStringControl\"><Name>Grid_A</Name><Type>String</Type></AxFormControl>" +
+        "</Controls></AxFormControl></Controls></Design></AxForm>";
+
+    [Fact]
+    public void Datasource_property_sets_a_property_of_a_form_data_source()
+    {
+        var (result, capture) = Positioned(RenameFormXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetDataSourceProperty, Kind = "form", ObjectName = "FmVehicleList",
+            Member = "fmvehicle", Property = "allowCreate", Value = "false", Model = "FleetCustom",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var ds = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants().Single(e => e.Name.LocalName == "AxFormDataSource");
+        Assert.Equal("No", ds.Elements().Single(e => e.Name.LocalName == "AllowCreate").Value);
+    }
+
+    [Theory]
+    [InlineData("FmVehicle", "Fields", "x")]
+    [InlineData("FmVehicle", "Nonsense", "x")]
+    [InlineData("FmVehicle", "AllowCreate", "Sometimes")]
+    [InlineData("FmDriver", "AllowCreate", "No")]
+    public void Datasource_property_refuses_a_collection_an_unknown_property_a_bad_value_and_a_missing_source(
+        string dataSource, string property, string value)
+    {
+        var (result, capture) = Positioned(RenameFormXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetDataSourceProperty, Kind = "form", ObjectName = "FmVehicleList",
+            Member = dataSource, Property = property, Value = value, Model = "FleetCustom",
+        });
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Rename_control_follows_the_control_into_the_forms_references()
+    {
+        var (result, capture) = Positioned(RenameFormXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.RenameControl, Kind = "form", ObjectName = "FmVehicleList",
+            Member = "oldgrid", NewName = "VehicleGrid", Model = "FleetCustom",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var xml = (string)capture.WriteArgs!["xml"]!;
+        var doc = XDocument.Parse(xml);
+        Assert.Single(doc.Descendants(), e => e.Name.LocalName == "AxFormControl" && e.Elements().Any(c => c.Name.LocalName == "Name" && c.Value == "VehicleGrid"));
+        Assert.Contains("<DefaultAction>VehicleGrid</DefaultAction>", xml);
+        Assert.Contains("<Value>VehicleGrid</Value>", xml);
+        Assert.Contains("<Control><Name>VehicleGrid</Name>", xml);
+        Assert.Contains("formControlStr(FmVehicleList, VehicleGrid)", xml);
+        Assert.Contains("OldGrid.visible(true);", xml);
+        Assert.Contains(result.Warnings!, w => w.Contains("init", StringComparison.Ordinal) && w.Contains("OldGrid", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("OldGrid", "Grid_A")]
+    [InlineData("OldGrid", "1Grid")]
+    [InlineData("NoSuchControl", "Other")]
+    public void Rename_control_refuses_a_name_in_use_a_bad_name_and_a_missing_control(string member, string newName)
+    {
+        var (result, capture) = Positioned(RenameFormXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.RenameControl, Kind = "form", ObjectName = "FmVehicleList",
+            Member = member, NewName = newName, Model = "FleetCustom",
+        });
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteVerb);
+    }
 }

@@ -129,6 +129,7 @@ internal static class GenerateInstaller
 
             var option = OptionNameOf(prop);
             if (option is null) continue;
+            if (prop.IsDefined(typeof(InputOnlyAttribute), inherit: true)) continue;
 
             var value = prop.GetValue(settings);
             if (defaults is not null && value is string single
@@ -149,6 +150,14 @@ internal static class GenerateInstaller
 
         return requested;
     }
+
+    /// <summary>
+    /// Marks an option that says where the generator reads from, not what it writes (the form
+    /// <c>form-clone</c> copies, the tables it rebinds away from), so the property-honesty check
+    /// does not look for its value in the result.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Property)]
+    internal sealed class InputOnlyAttribute : Attribute;
 
     /// <summary>The command-line spelling of a settings property, or null when it is not an option.</summary>
     private static string? OptionNameOf(System.Reflection.PropertyInfo prop)
