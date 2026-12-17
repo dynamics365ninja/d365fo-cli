@@ -22,8 +22,9 @@ was ported from.
 
 - `validate xpp` warns **SEL019** when, inside a `while select` loop, the loop buffer is assigned to
   another buffer of the same type (`best = custTable;`). Both names are then one buffer, so the next
-  fetch overwrites the row. The fix names `best.data(custTable);` and `buf2Buf(custTable, best);`. The
-  queries skill has the rule in its "never" list. Over ApplicationSuite Foundation the rule gives 23
+  fetch overwrites the row. The fix names `best.data(custTable);` and `buf2Buf(custTable, best);`;
+  `best = custTable.data();` is a copy as well and is not reported. The queries skill has the rule
+  in its "never" list. Over ApplicationSuite Foundation the rule gives 23
   warnings in 95,374 methods.
 
 ### Fixed — X++ checks
