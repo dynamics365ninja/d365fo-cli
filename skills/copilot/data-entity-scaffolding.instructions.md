@@ -121,8 +121,10 @@ d365fo modify add-method entity FmVehicleEntity postLoad --source-file postLoad.
 - An entity in a model outside `D365FO_CUSTOM_MODELS` gets fields through an
   `AxDataEntityViewExtension`, which `modify add-field` creates. Methods cannot
   be added there; they go on an extension class of the entity.
-- OData actions added through an extension are not supported by the platform.
-  An action for a Microsoft entity needs an entity in your own model.
+- OData actions added through an extension are not supported by the platform
+  (Microsoft Learn, OData page). That includes a `SysODataActionAttribute` method
+  on an extension class of the entity. An action for a Microsoft entity needs an
+  entity in your own model: plan that before the design, not after.
 
 ## OData naming conventions (D365FO)
 
@@ -134,6 +136,43 @@ d365fo modify add-method entity FmVehicleEntity postLoad --source-file postLoad.
 
 If the singular ends in `s`, set the plural explicitly (`FleetStatus` →
 `FleetStatuses`).
+
+## OData actions
+
+An OData action is an entity method with `[SysODataActionAttribute("<ActionName>", <true|false>)]`.
+Add it with `d365fo modify add-method entity <Entity> <method> --source-file <file>.xpp`.
+Microsoft Learn says only that the second argument "indicates whether this action is always
+available". Follow the shipped code: of 371 actions on shipped entities, 188 put `false` on a
+`static` method (for example `HoldAllJobs` on `BatchGroupEntity`) and 153 put `true` on an
+instance method that works on `this` (for example `StartCopyJob` on `BpstConfigurationEntity`).
+
+```xpp
+[SysODataActionAttribute("ResetCounter", true)]
+public str resetCounter(int _start)
+{
+    FmVehicle vehicle;
+
+    ttsbegin;
+    vehicle = FmVehicle::find(this.VehicleId, true);
+    vehicle.Counter = _start;
+    vehicle.update();
+    ttscommit;
+
+    return strFmt("%1", vehicle.Counter);
+}
+```
+
+- Learn: an action "can return any primitive type or another public updatable
+  view". Shipped actions return `str` (217), `void` (84), `boolean` (21) and
+  `List` (18) most often.
+- A `List` parameter or return value needs its element type:
+  `[SysODataCollectionAttribute("<parameter>", Types::String)]`, with `"return"` as
+  the name for the return value. For a list of records, the third argument is the
+  public OData name of the entity: `("return", Types::Record, "CarColor")`.
+- The action name in the attribute is the OData name, and the method name is the
+  X++ name. The Invoke grant below names the method.
+- Callers find the action and how it is bound in `/data/$metadata`. Check it
+  there after the build, before you write the client call.
 
 ## OData actions need an Invoke grant
 

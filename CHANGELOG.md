@@ -18,6 +18,13 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — knowledge: OData actions on data entities
+
+- The data-entity skill has a section on OData actions: the `SysODataActionAttribute` shape, how
+  shipped entities pair its second argument with static and instance methods, return types, and
+  `SysODataCollectionAttribute` for list parameters and return values. The extension rule now says
+  that an action on an extension class of the entity is not supported either.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
