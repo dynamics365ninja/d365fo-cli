@@ -137,15 +137,15 @@ public sealed class ModifyAddFieldGroupCommand : Command<ModifyAddFieldGroupComm
         public string Table { get; init; } = "";
 
         [CommandArgument(1, "<GROUP>")]
-        [System.ComponentModel.Description("Field group name. A new name declares a group; an existing one takes the missing fields.")]
+        [System.ComponentModel.Description("Field group name. A new name declares a group; an existing one takes the missing fields, and --label sets its label.")]
         public string Group { get; init; } = "";
 
         [CommandOption("--field <FIELD>")]
-        [System.ComponentModel.Description("Field in the group (repeatable). Order is the order the form renders them in.")]
+        [System.ComponentModel.Description("Field in the group (repeatable). Order is the order the form renders them in. Optional for a group the table has, when --label is given.")]
         public string[]? Field { get; init; }
 
         [CommandOption("--label <LABEL>")]
-        [System.ComponentModel.Description("Label token (@File:Id) for the group.")]
+        [System.ComponentModel.Description("Label token (@File:Id) for the group. On a group the table has, it sets or replaces the label (BPErrorLabelNotDefined on Overview or General).")]
         public string? Label { get; init; }
 
         [CommandOption("--after <NAME>")]

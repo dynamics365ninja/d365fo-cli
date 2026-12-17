@@ -18,6 +18,20 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — clear and set the properties of fields, relations, delete actions and field groups
+
+- `modify field-property … --clear` and `modify relation-property … --clear` remove a property, so
+  it takes its default again (for example a field `Label` that only repeats the EDT's). `--clear`
+  and `--value` together are refused. MCP `modify_object` takes `clear: true` for both.
+- `modify relation-property` also changes a data entity relation (`--kind entity`, or found from the
+  index): `Role`, `RelatedDataEntityRole`, …. It checks the property against the relation's own
+  `i:type`, so `EDTRelation` and `SourceEDT` on a foreign key relation are accepted.
+- New `modify delete-action-property <TABLE> <DELETE-ACTION> <PROPERTY>` sets or clears
+  `Relation`, `DeleteAction` or `Table` of a delete action. `Relation` is what
+  `BPUpgradeMetadataDeleteAction` asks for.
+- `modify add-field-group <TABLE> <GROUP> --label <LABEL>` with no `--field` sets or replaces the
+  label of a group the table has (`BPErrorLabelNotDefined` on `Overview` or `General`).
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

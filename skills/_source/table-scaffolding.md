@@ -182,7 +182,15 @@ Treat the defaults as a *starting point* — always replace placeholder fields
   AllowEditOnCreate, Mandatory, Visible, HelpText, IgnoreEDTRelation,
   StringSize, …), checked against the field type's AOT contract. A key field is
   typically `Mandatory=Yes`, `AllowEdit=No`; `modify add-field … --mandatory
-  --no-edit` writes both when the field is added.
+  --no-edit` writes both when the field is added. `--clear` instead of
+  `--value` removes a property (a field `Label` that repeats the EDT's).
+- **Other member properties** — `d365fo modify relation-property <Table>
+  <Relation> <Property> --value <V>` (or `--clear`) on a relation;
+  `--kind entity` reaches a data entity relation (`Role`,
+  `RelatedDataEntityRole`). `d365fo modify delete-action-property <Table>
+  <DeleteAction> Relation --value <RELATION>` names the relation a delete action
+  follows. `d365fo modify add-field-group <Table> Overview --label @File:Id`
+  (no `--field`) labels a group the table has.
 - **Renaming** — `d365fo modify rename table <Old> <New>` (also `edt`, `enum`,
   `class`) renames an object of your own model, with its `find()`/`exist()`,
   its other self-references and its relations to itself. Callers are listed in

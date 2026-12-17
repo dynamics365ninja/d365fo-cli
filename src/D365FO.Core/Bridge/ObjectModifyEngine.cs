@@ -107,8 +107,11 @@ public static partial class ObjectModifyEngine
         /// <summary>Set a property (AllowEdit, Mandatory, HelpText, …) on one field of a table.</summary>
         SetFieldProperty,
 
-        /// <summary>Set a property (Validate, RelatedTableCardinality, Cardinality, …) on one relation of a table.</summary>
+        /// <summary>Set a property (Validate, RelatedTableCardinality, Cardinality, …) on one relation of a table or data entity.</summary>
         SetRelationProperty,
+
+        /// <summary>Set a property (Relation, DeleteAction, …) on one delete action of a table.</summary>
+        SetDeleteActionProperty,
 
         /// <summary>Add a datasource to a form.</summary>
         AddDataSource,
@@ -918,6 +921,14 @@ public static partial class ObjectModifyEngine
             Operation.SetFieldProperty when kind is not ("table" or "dataentityview") =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     $"`modify field-property` applies to tables and data entities, not {kind}."),
+            Operation.SetRelationProperty when kind is not ("table" or "dataentityview") =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"`modify relation-property` applies to tables and data entities, not {kind}."),
+            Operation.SetFieldProperty or Operation.SetRelationProperty or Operation.SetDeleteActionProperty
+                when request.Clear && request.Value is not null =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"`modify {CommandNameFor(request.Operation)}` takes --value or --clear, not both.",
+                    "--clear removes the property, which puts it back to its default. --value sets it."),
 
             // ---- table-shaped operations ----
             _ when TableOnly.Contains(request.Operation) && kind != "table" =>
@@ -926,9 +937,10 @@ public static partial class ObjectModifyEngine
             Operation.AddIndex when (request.Fields?.Count ?? 0) == 0 =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "--field is required for `modify add-index` (repeat it; the order is the index's key order)."),
-            Operation.AddFieldGroup when (request.Fields?.Count ?? 0) == 0 =>
+            Operation.AddFieldGroup when (request.Fields?.Count ?? 0) == 0 && string.IsNullOrWhiteSpace(request.Label) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                    "--field is required for `modify add-field-group` (repeat it for each member)."),
+                    "--field is required for `modify add-field-group` (repeat it for each member).",
+                    "To set the label of a group the table has, pass only --label."),
             Operation.AddRelation when string.IsNullOrWhiteSpace(request.RelatedTable) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "--related-table is required for `modify add-relation`."),
@@ -944,13 +956,21 @@ public static partial class ObjectModifyEngine
             Operation.SetFieldProperty when string.IsNullOrWhiteSpace(request.Property) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "The property name is required for `modify field-property` (AllowEdit, AllowEditOnCreate, Mandatory, HelpText, …)."),
-            Operation.SetFieldProperty when request.Value is null =>
-                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify field-property`."),
+            Operation.SetFieldProperty when request.Value is null && !request.Clear =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify field-property`.",
+                    "To remove the property, which puts it back to its default, pass --clear instead."),
             Operation.SetRelationProperty when string.IsNullOrWhiteSpace(request.Property) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "The property name is required for `modify relation-property` (Validate, RelatedTableCardinality, Cardinality, RelationshipType, …)."),
-            Operation.SetRelationProperty when request.Value is null =>
-                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify relation-property`."),
+            Operation.SetRelationProperty when request.Value is null && !request.Clear =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify relation-property`.",
+                    "To remove the property, which puts it back to its default, pass --clear instead."),
+            Operation.SetDeleteActionProperty when string.IsNullOrWhiteSpace(request.Property) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "The property name is required for `modify delete-action-property` (Relation, DeleteAction, …)."),
+            Operation.SetDeleteActionProperty when request.Value is null && !request.Clear =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify delete-action-property`.",
+                    "To remove the property, pass --clear instead."),
             Operation.SetControlProperty when kind != "form" =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify control-property` applies to forms, not {kind}."),
             Operation.SetControlProperty when string.IsNullOrWhiteSpace(request.Property) =>
@@ -1030,7 +1050,7 @@ public static partial class ObjectModifyEngine
         Operation.AddIndex, Operation.AddRelation, Operation.AddFieldGroup, Operation.AddDeleteAction,
         Operation.RemoveField, Operation.RemoveIndex, Operation.RemoveRelation,
         Operation.RemoveFieldGroup, Operation.RemoveDeleteAction, Operation.RenameField,
-        Operation.SetRelationProperty,
+        Operation.SetDeleteActionProperty,
     };
 
     /// <summary>The four delete actions the platform defines. Anything else is a typo.</summary>
@@ -1106,6 +1126,7 @@ public static partial class ObjectModifyEngine
         Operation.RemoveEntryPoint => "remove-entry-point",
         Operation.SetFieldProperty => "field-property",
         Operation.SetRelationProperty => "relation-property",
+        Operation.SetDeleteActionProperty => "delete-action-property",
         Operation.AddDataSource => "add-data-source",
         Operation.SetControlProperty => "control-property",
         Operation.AddEntityMethodGrant => "add-entity-method-grant",
@@ -1385,6 +1406,7 @@ public static partial class ObjectModifyEngine
             Operation.RenameField => RenameField(doc, request),
             Operation.SetFieldProperty => SetFieldProperty(doc, request, target),
             Operation.SetRelationProperty => SetRelationProperty(doc, request, target),
+            Operation.SetDeleteActionProperty => SetDeleteActionProperty(doc, request, target),
             Operation.RemoveControl => RemoveControl(doc, request),
             Operation.AddQueryRange => AddQueryRange(doc, request),
             Operation.RemoveQueryRange => RemoveQueryRange(doc, request),
@@ -1673,29 +1695,68 @@ public static partial class ObjectModifyEngine
     }
 
     /// <summary>
-    /// Set one property of one table relation (Validate, RelatedTableCardinality, Cardinality,
-    /// RelationshipType, …), checked against the <c>AxTableRelation</c> contract like
-    /// <see cref="SetFieldProperty"/>.
+    /// Set or clear one property of one relation (Validate, RelatedTableCardinality, OnDelete, …)
+    /// of a table, or of a data entity (Role, RelatedDataEntityRole, …), checked against the
+    /// relation's own contract: its <c>i:type</c> when it has one (a foreign key has members the
+    /// base relation does not), else <c>AxTableRelation</c> / <c>AxDataEntityViewRelation</c>.
     /// </summary>
     private static (object?, ToolResult<object>?) SetRelationProperty(XDocument doc, ModifyRequest request, WriteTarget target)
     {
+        var isEntity = request.Kind == "dataentityview";
+        return SetMemberProperty(doc, request, target,
+            container: "Relations",
+            baseType: isEntity ? "AxDataEntityViewRelation" : "AxTableRelation",
+            what: "relation",
+            fixedMembers: ["Name", "Constraints"],
+            fixedHint: $"Remove the relation and add it again: `d365fo modify remove-relation {request.ObjectName} {request.Member}`, " +
+                       "then `d365fo modify add-relation`.",
+            listHint: isEntity ? $"See its relations with `d365fo get entity {request.ObjectName}`."
+                               : $"See its relations with `d365fo get table {request.ObjectName}`.");
+    }
+
+    /// <summary>
+    /// Set or clear one property of one delete action of a table: <c>Relation</c> (the relation
+    /// of the related table it follows, which <c>BPUpgradeMetadataDeleteAction</c> asks for),
+    /// <c>DeleteAction</c>, <c>Table</c>.
+    /// </summary>
+    private static (object?, ToolResult<object>?) SetDeleteActionProperty(XDocument doc, ModifyRequest request, WriteTarget target)
+        => SetMemberProperty(doc, request, target,
+            container: "DeleteActions",
+            baseType: "AxTableDeleteAction",
+            what: "delete action",
+            fixedMembers: ["Name"],
+            fixedHint: $"Remove the delete action and add it again: `d365fo modify remove-delete-action {request.ObjectName} {request.Member}`, " +
+                       "then `d365fo modify add-delete-action`.",
+            listHint: $"See its delete actions with `d365fo get table {request.ObjectName}`.");
+
+    /// <summary>
+    /// Set or clear one property of the member named <see cref="ModifyRequest.Member"/> in the
+    /// root collection <paramref name="container"/>, checked against the member's contract.
+    /// </summary>
+    private static (object?, ToolResult<object>?) SetMemberProperty(
+        XDocument doc, ModifyRequest request, WriteTarget target,
+        string container, string baseType, string what, string[] fixedMembers, string fixedHint, string listHint)
+    {
         var root = doc.Root!;
         var ns = root.Name.Namespace;
-        var relation = root.Elements().FirstOrDefault(e => e.Name.LocalName == "Relations")?.Elements().FirstOrDefault(e =>
+        XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
+        var member = root.Elements().FirstOrDefault(e => e.Name.LocalName == container)?.Elements().FirstOrDefault(e =>
             string.Equals(LocalValue(e, "Name"), request.Member, StringComparison.OrdinalIgnoreCase));
-        if (relation is null)
+        if (member is null)
         {
             return (null, target.IsExtension
                 ? ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                    $"Relation '{request.Member}' is not one the extension '{target.Name}' adds, and a relation of " +
+                    $"The {what} '{request.Member}' is not one the extension '{target.Name}' adds, and a {what} of " +
                     $"{request.ObjectName}'s own model cannot be changed from here.",
-                    "Only relations an extension adds can be changed through it.")
+                    $"Only a {what} an extension adds can be changed through it.")
                 : ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                    $"{request.ObjectName} has no relation named '{request.Member}'.",
-                    $"See its relations with `d365fo get table {request.ObjectName}`."));
+                    $"{request.ObjectName} has no {what} named '{request.Member}'.", listHint));
         }
 
-        var contract = MetadataContracts.Find("AxTableRelation");
+        var axType = (string?)member.Attribute(xsi + "type") ?? baseType;
+        var colon = axType.IndexOf(':');
+        if (colon >= 0) axType = axType[(colon + 1)..];
+        var contract = MetadataContracts.Find(axType) ?? MetadataContracts.Find(baseType);
         var property = request.Property!.Trim();
         if (contract is not null)
         {
@@ -1703,27 +1764,43 @@ public static partial class ObjectModifyEngine
             if (canonical is null)
             {
                 return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                    $"AxTableRelation has no property '{property}'.",
-                    $"Settable on a relation: {string.Join(", ", contract.Members.Where(m => m is not "Name" and not "Constraints"))}."));
+                    $"{axType} has no property '{property}'.",
+                    $"Settable on a {what}: {string.Join(", ", contract.Members.Where(m => !fixedMembers.Contains(m)))}."));
             }
             property = canonical;
         }
-        if (property is "Name" or "Constraints")
+        if (fixedMembers.Contains(property, StringComparer.OrdinalIgnoreCase))
         {
             return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"A relation's {property} is not a property to overwrite.",
-                $"Remove the relation and add it again: `d365fo modify remove-relation {request.ObjectName} {request.Member}`, " +
-                $"then `d365fo modify add-relation`."));
+                $"A {what}'s {property} is not a property to overwrite.", fixedHint));
         }
 
-        var (value, fail) = ContractValue(contract, "AxTableRelation", property, request.Value!, "--value");
+        if (request.Clear) return (ClearMemberProperty(member, property, what), null);
+
+        var (value, fail) = ContractValue(contract, axType, property, request.Value!, "--value");
         if (fail is not null) return (null, fail);
 
-        var existing = relation.Elements().FirstOrDefault(e => e.Name.LocalName == property);
+        var existing = member.Elements().FirstOrDefault(e => e.Name.LocalName == property);
         var oldValue = existing?.Value;
         if (existing is not null) existing.SetValue(value!);
-        else relation.Add(new XElement(ns + property, value));
-        return (new { relation = LocalValue(relation, "Name"), property, oldValue, newValue = value }, null);
+        else member.Add(new XElement(ns + property, value));
+        return (new { member = LocalValue(member, "Name"), kind = what, axType, property, oldValue, newValue = value }, null);
+    }
+
+    /// <summary>
+    /// <c>--clear</c> on a member property: remove the element, so the member reads as if the
+    /// property was never set. One that is not there is reported as unchanged.
+    /// </summary>
+    private static object ClearMemberProperty(XElement member, string property, string what)
+    {
+        var existing = member.Elements().FirstOrDefault(e => e.Name.LocalName == property);
+        var name = LocalValue(member, "Name");
+        if (existing is null)
+            return new { member = name, kind = what, property, oldValue = (string?)null, newValue = (string?)null, cleared = false,
+                         note = "The property is not set, so it is at its default already." };
+        var oldValue = existing.Value;
+        existing.Remove();
+        return new { member = name, kind = what, property, oldValue, newValue = (string?)null, cleared = true };
     }
 
     /// <summary>The groups every table has, whether or not its file spells them out.</summary>
@@ -1740,16 +1817,34 @@ public static partial class ObjectModifyEngine
             .SelectMany(c => root.Elements().Where(e => e.Name.LocalName == c).Elements())
             .FirstOrDefault(g => string.Equals(LocalValue(g, "Name"), request.Member, StringComparison.OrdinalIgnoreCase));
 
-        // A group that is already there takes the fields it does not hold yet.
+        // A group that is already there takes the fields it does not hold yet, and --label sets
+        // its label: BPErrorLabelNotDefined on Overview or General is fixed this way.
         if (existing is not null)
         {
             var members = EnsureCollection(existing, "Fields");
-            var missing = request.Fields!.Where(f => !HasNamed(members, "DataField", f)).ToList();
-            if (missing.Count == 0)
+            var missing = (request.Fields ?? []).Where(f => !HasNamed(members, "DataField", f)).ToList();
+            string? oldLabel = null;
+            var labelChanged = false;
+            if (!string.IsNullOrWhiteSpace(request.Label))
+            {
+                var labelEl = existing.Elements().FirstOrDefault(e => e.Name.LocalName == "Label");
+                oldLabel = labelEl?.Value;
+                if (!string.Equals(oldLabel, request.Label, StringComparison.Ordinal))
+                {
+                    if (labelEl is not null) labelEl.SetValue(request.Label!);
+                    else existing.Elements().First(e => e.Name.LocalName == "Name").AddAfterSelf(new XElement(ns + "Label", request.Label));
+                    labelChanged = true;
+                }
+            }
+            if (missing.Count == 0 && !labelChanged)
             {
                 return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
-                    $"Field group '{request.Member}' already exists on {request.ObjectName} and holds every field given."));
+                    (request.Fields?.Count ?? 0) == 0
+                        ? $"Field group '{request.Member}' on {request.ObjectName} has that label already."
+                        : $"Field group '{request.Member}' already exists on {request.ObjectName} and holds every field given."));
             }
+            if (missing.Count == 0)
+                return (new { fieldGroup = request.Member, added = missing, existed = true, label = request.Label, oldLabel }, null);
             // Placed one after another at the anchor, in the order given.
             XElement? previous = null;
             foreach (var f in missing)
@@ -1759,7 +1854,19 @@ public static partial class ObjectModifyEngine
                 else if (Place(members, item, request, $"field group '{request.Member}'", "DataField") is { } misplaced) return (null, misplaced);
                 previous = item;
             }
-            return (new { fieldGroup = request.Member, added = missing, existed = true }, null);
+            return (new { fieldGroup = request.Member, added = missing, existed = true,
+                          label = labelChanged ? request.Label : null, oldLabel = labelChanged ? oldLabel : null }, null);
+        }
+
+        if ((request.Fields?.Count ?? 0) == 0)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                target.IsExtension
+                    ? $"{target.Name} has no field group '{request.Member}' of its own, and an extension cannot change the label of a group of {request.ObjectName}."
+                    : $"{request.ObjectName} has no field group '{request.Member}' to set the label of.",
+                target.IsExtension
+                    ? "Change the label in the table's own model."
+                    : "To add the group, pass its fields with --field as well."));
         }
 
         // A table extension adds to a group of its base table through FieldGroupExtensions: a
@@ -3153,6 +3260,8 @@ public static partial class ObjectModifyEngine
                 $"Use `d365fo modify rename-field {request.ObjectName} {request.Member} --new-name <NAME>`."));
         }
 
+        if (request.Clear) return (ClearMemberProperty(field, property, "field"), null);
+
         var value = request.Value!.Trim();
         if (contract?.EnumFor(property) is { } enumName && MetadataContracts.EnumValues(enumName) is { Count: > 0 } allowed)
         {
@@ -3531,8 +3640,9 @@ public static partial class ObjectModifyEngine
         Operation.AddField => $"modify add-field {request.ObjectName} {request.Member}",
         Operation.AddEnumValue => $"modify add-enum-value {request.ObjectName} {request.Member}",
         Operation.AddControl => $"modify add-control {request.ObjectName} {request.Member}",
-        Operation.SetFieldProperty => $"modify field-property {request.ObjectName} {request.Member} {request.Property}",
-        Operation.SetRelationProperty => $"modify relation-property {request.ObjectName} {request.Member} {request.Property}",
+        Operation.SetFieldProperty => $"modify field-property {request.ObjectName} {request.Member} {request.Property}{(request.Clear ? " --clear" : "")}",
+        Operation.SetRelationProperty => $"modify relation-property {request.ObjectName} {request.Member} {request.Property}{(request.Clear ? " --clear" : "")}",
+        Operation.SetDeleteActionProperty => $"modify delete-action-property {request.ObjectName} {request.Member} {request.Property}{(request.Clear ? " --clear" : "")}",
         Operation.AddDataSource => $"modify add-data-source {request.ObjectName} {request.Member}",
         Operation.SetControlProperty => $"modify control-property {request.ObjectName} {request.Member} {request.Property}",
         Operation.AddMenuElement => $"modify add-menu-element {request.ObjectName} {request.Member}",

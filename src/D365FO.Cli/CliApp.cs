@@ -312,7 +312,8 @@ public static class CliApp
                 b.AddCommand<ModifyAddRelationCommand>("add-relation").WithDescription("Add a foreign-key relation to a live table, with optional fixed-value constraints, cardinalities and Validate=No.");
                 b.AddCommand<ModifyAddFieldGroupCommand>("add-field-group").WithDescription("Add a field group to a live table, or fields to one it has (a table extension extends a base group).");
                 b.AddCommand<ModifyAddDeleteActionCommand>("add-delete-action").WithDescription("Add a delete action to a live table (Cascade | Restricted | CascadeRestricted | None).");
-                b.AddCommand<ModifyRelationPropertyCommand>("relation-property").WithDescription("Set a property (Validate, RelatedTableCardinality, Cardinality, RelationshipType, …) on an existing table relation, checked against the AOT contract.");
+                b.AddCommand<ModifyRelationPropertyCommand>("relation-property").WithDescription("Set or clear a property of an existing relation of a table (Validate, RelatedTableCardinality, OnDelete, …) or data entity (Role, RelatedDataEntityRole, …), checked against the AOT contract.");
+                b.AddCommand<ModifyDeleteActionPropertyCommand>("delete-action-property").WithDescription("Set or clear a property (Relation, DeleteAction, …) of an existing delete action of a table, checked against the AOT contract.");
                 b.AddCommand<ModifyFieldPropertyCommand>("field-property").WithDescription("Set a property (AllowEdit, AllowEditOnCreate, Mandatory, HelpText, …) on an existing table field, checked against the field's AOT contract.");
                 b.AddCommand<ModifyRenameFieldCommand>("rename-field").WithDescription("Rename a table field, rewriting the indexes, field groups and relations that name it.");
                 b.AddCommand<ModifyRemoveFieldCommand>("remove-field").WithDescription("Remove a field from a live table.");
