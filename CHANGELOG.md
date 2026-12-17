@@ -18,6 +18,24 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — SEL019: a row kept from a while select by reference
+
+- `validate xpp` warns **SEL019** when, inside a `while select` loop, the loop buffer is assigned to
+  another buffer of the same type (`best = custTable;`). Both names are then one buffer, so the next
+  fetch overwrites the row. The fix names `best.data(custTable);` and `buf2Buf(custTable, best);`. The
+  queries skill has the rule in its "never" list. Over ApplicationSuite Foundation the rule gives 23
+  warnings in 95,374 methods.
+
+### Fixed — X++ checks
+
+- `validate xpp` on table XML no longer reports **OP002** on an XML comment (`<!--`). XML comments
+  are blanked before the X++ rules run, and line numbers do not change.
+- `modify add-method` / `modify method` accept a .NET type named by its namespace, such as
+  `System.Text.RegularExpressions.Regex::Escape(…)`, in place of failing `[unknown-type] Regex`.
+- The `methodStr()` finding for a method a class does not have now says to add that method first.
+  It said "refresh the index", but a write through d365fo refreshes the index itself, so the real
+  cause is usually the order of the calls.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

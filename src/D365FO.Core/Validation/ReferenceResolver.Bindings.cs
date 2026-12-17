@@ -95,7 +95,10 @@ public static partial class ReferenceResolver
                 $"{target} declares no {noun} \"{member}\"" +
                 (IsKernelMember(declaring, member) ? " (a kernel method it does not override does not count)" : "") +
                 $", so the compiler rejects {spec.Spelling}(). Check with `d365fo get " +
-                $"{(declaring == DeclaringKind.Table ? "table" : "class")} {target}`; if it was just added, refresh the index.");
+                $"{(declaring == DeclaringKind.Table ? "table" : "class")} {target}`. " +
+                $"If you are adding it in this change, add it to {target} first, then this method: a write " +
+                "through d365fo refreshes the index itself, so only an edit made outside d365fo needs " +
+                "`d365fo index sync <MODEL>`.");
         }
 
         if (found.State != MemberState.Found || found.Source is null) return null;
@@ -242,7 +245,8 @@ public static partial class ReferenceResolver
                 yield return new ReferenceViolation("coc-target", "error", line, identifier,
                     $"Chain of Command wrapper of a method {target} does not have: \"{name}\" is declared on none of " +
                     $"{string.Join(" → ", found.Chain)} and is not a kernel method, so \"next {name}()\" cannot compile. " +
-                    "If an update renamed or removed it, find the replacement; if it was just added, refresh the index.");
+                    "If an update renamed or removed it, find the replacement. If it was just added outside d365fo, " +
+                    "run `d365fo index sync <MODEL>`.");
                 continue;
             }
 

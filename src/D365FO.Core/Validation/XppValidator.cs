@@ -28,7 +28,7 @@ public interface IPropertyStatsProvider
 /// and TYP001 and TYP003,
 /// and VAR001,
 /// and OP002,
-/// and SEL018,
+/// SEL018 and SEL019,
 /// and COL002):
 /// checks generated code against the D365FO rule canon without requiring xppbp.exe or a
 /// Windows VM. Keyword scans run against a comment/string-masked copy of the source
@@ -64,6 +64,7 @@ public interface IPropertyStatsProvider
 ///   SEL014  a literal in the field list of the select that feeds insert_recordset
 ///   SEL015  a join inside a select expression, (select … T).Field
 ///   SEL018  executeQuery / executeUpdate SQL text built with + or strFmt from non-literals (<see cref="SqlStatementRules"/>)
+///   SEL019  the buffer of a while select assigned to another buffer inside the loop (<see cref="LoopBufferRules"/>)
 ///   COC001  Default param value copied into CoC wrapper signature
 ///   COC002  [ExtensionOf] class neither final nor static
 ///   COC003  [ExtensionOf] class name not ending _Extension
@@ -189,7 +190,8 @@ public static class XppValidator
         }
         else if (normalized == CodeTypeXmlTable)
         {
-            RunXppRules(code, violations, "table", sourcePath);
+            // An XML comment is not X++: "<!--" read OP002 as a decrement inside an expression.
+            RunXppRules(BlankXmlComments(code), violations, "table", sourcePath);
             CheckMissingAlternateKey(code, violations);
             CheckTableProperties(code, stats, violations);
             CheckFieldEdt(code, stats, violations);
@@ -219,6 +221,21 @@ public static class XppValidator
         AotMethodSourceRules.Check(code, violations);
         EntityShapeRules.Check(code, violations);
         TableShapeRules.Check(code, violations);
+    }
+
+    private static readonly Regex XmlCommentOrCdata = new(
+        @"<!\[CDATA\[.*?\]\]>|<!--.*?-->", RegexOptions.Singleline | RegexOptions.Compiled);
+
+    /// <summary>
+    /// The document with each XML comment outside a CDATA section replaced by spaces, keeping its
+    /// line breaks, so offsets and line numbers of the X++ rules stay the same.
+    /// </summary>
+    internal static string BlankXmlComments(string code)
+    {
+        if (!code.Contains("<!--", StringComparison.Ordinal)) return code;
+        return XmlCommentOrCdata.Replace(code, m => m.Value.StartsWith("<!--", StringComparison.Ordinal)
+            ? Regex.Replace(m.Value, @"[^\r\n]", " ")
+            : m.Value);
     }
 
     public static string NormalizeCodeType(string? codeType) => codeType?.ToLowerInvariant() switch
@@ -286,6 +303,7 @@ public static class XppValidator
         OperatorCompileRules.Check(code, masked, violations);
         SqlStatementRules.Check(code, masked, violations);
         CollectionMutationRules.Check(code, masked, violations);
+        LoopBufferRules.Check(code, masked, violations);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
@@ -2113,7 +2131,7 @@ public static class XppValidator
     /// <c>select [hints] f1, f2 from buf</c>, and the same after each <c>join</c>. Field names in
     /// the field list and <c>x.Field == buf.RecId</c> in the where clause are not bindings.
     /// </summary>
-    private static List<string> SelectBoundBuffers(string statement)
+    internal static List<string> SelectBoundBuffers(string statement)
     {
         var buffers = new List<string>();
         foreach (Match kw in Regex.Matches(statement, @"\b(?:select|join)\b", RegexOptions.IgnoreCase))

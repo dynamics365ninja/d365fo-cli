@@ -374,6 +374,14 @@ public static partial class ReferenceResolver
         return (new string(chars), strings);
     }
 
+    /// <summary>True when the name at <paramref name="index"/> follows a dot, as the last part of a namespace path.</summary>
+    private static bool IsNamespaceQualified(string code, int index)
+    {
+        var i = index - 1;
+        while (i >= 0 && char.IsWhiteSpace(code[i])) i--;
+        return i >= 0 && code[i] == '.';
+    }
+
     private static int LineOf(string code, int index)
     {
         int line = 1;
@@ -721,6 +729,12 @@ public static partial class ReferenceResolver
             int line = LineOf(cleaned, m.Index);
 
             if (locals.DeclaredNames.Contains(typeName)) continue;
+            if (IsNamespaceQualified(cleaned, m.Index))
+            {
+                // System.Text.RegularExpressions.Regex::Escape: a .NET type named by its namespace.
+                // .NET assemblies are not in the index, so there is nothing to check it against.
+                continue;
+            }
             if (KernelTypes.Contains(typeName) || Knowledge.KernelEdts.Contains(typeName)
                 || (extraKernelTypes.Contains(typeName) && !KernelEnums.Contains(typeName)))
             {
