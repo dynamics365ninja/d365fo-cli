@@ -161,6 +161,10 @@ Treat the defaults as a *starting point* — always replace placeholder fields
   `<Relations>` block (atomic; existing relations never duplicated; no `.bak`
   is left in the model folder — the previous file is journaled, `d365fo undo`
   restores it). Omit `--apply-to` to print the fragments.
+- **A relation on several fields** — `d365fo modify add-relation <Table>
+  ImportId --related-table <Header> --constraint InvoiceId --name <Header>
+  --foreign-key [--on-delete Cascade]` writes one relation over both fields
+  (`--constraint F=RF` when the names differ). Name it after the related table.
 - **Standard find methods** — `generate table` writes `find()` and `exist()`
   keyed on the new table's alternate key by default (`--no-find-methods` to
   skip). For a table that exists already, or for `findRecId()`,

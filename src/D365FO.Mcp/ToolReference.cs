@@ -190,7 +190,9 @@ public static class ToolReference
         new(["add-relation", "remove-relation"],
             "A foreign key `member` to `relatedTable`.`relatedField`. Add takes `fixed` / `relatedFixed` arrays "
             + "of Field=Value constraints (value an integer or Enum::Value), `cardinality`, `relatedCardinality` "
-            + "(default ZeroOne for an optional field), `relationshipType`, `noValidate`."),
+            + "(default ZeroOne for an optional field), `relationshipType`, `noValidate`. More field pairs: "
+            + "`constraints` [\"Field=RelatedField\" or \"Field\"]; `relationName` (default `member`), `onDelete`, "
+            + "`foreignKey: true` for an AxTableRelationForeignKey."),
         new(["relation-property"],
             "Set `property` (Validate, RelatedTableCardinality, Cardinality, RelationshipType, …) of relation "
             + "`member` on table `name` to `value`; checked against the AxTableRelation contract."),
