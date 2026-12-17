@@ -116,6 +116,12 @@ public static partial class ObjectModifyEngine
         /// <summary>Set a property (Caption, Style, MenuItemName, …) on one control of a form.</summary>
         SetControlProperty,
 
+        /// <summary>Set a property (AllowCreate, AllowDelete, InsertIfEmpty, LinkType, …) on one data source of a form.</summary>
+        SetDataSourceProperty,
+
+        /// <summary>Rename one control of a form, with the references the form holds to it.</summary>
+        RenameControl,
+
         /// <summary>Grant Invoke on a data entity method (OData action) in a security privilege.</summary>
         AddEntityMethodGrant,
 
@@ -958,6 +964,20 @@ public static partial class ObjectModifyEngine
                     "The property name is required for `modify control-property` (Caption, Style, MenuItemName, …)."),
             Operation.SetControlProperty when request.Value is null =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify control-property`."),
+            Operation.SetDataSourceProperty when kind != "form" =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify datasource-property` applies to forms, not {kind}."),
+            Operation.SetDataSourceProperty when string.IsNullOrWhiteSpace(request.Property) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "The property name is required for `modify datasource-property` (AllowCreate, AllowDelete, AllowEdit, InsertIfEmpty, LinkType, …)."),
+            Operation.SetDataSourceProperty when request.Value is null =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify datasource-property`."),
+            Operation.RenameControl when kind != "form" =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify rename-control` applies to forms, not {kind}."),
+            Operation.RenameControl when string.IsNullOrWhiteSpace(request.NewName) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--new-name is required for `modify rename-control`."),
+            Operation.RenameControl when !System.Text.RegularExpressions.Regex.IsMatch(request.NewName!.Trim(), "^[A-Za-z_][A-Za-z0-9_]*$") =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"'{request.NewName}' is not a control name: use letters, digits and underscores, not starting with a digit."),
 
             Operation.RemoveEnumValue when kind != "enum" =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
@@ -1108,6 +1128,8 @@ public static partial class ObjectModifyEngine
         Operation.SetRelationProperty => "relation-property",
         Operation.AddDataSource => "add-data-source",
         Operation.SetControlProperty => "control-property",
+        Operation.SetDataSourceProperty => "datasource-property",
+        Operation.RenameControl => "rename-control",
         Operation.AddEntityMethodGrant => "add-entity-method-grant",
         Operation.AddMenuElement => "add-menu-element",
         Operation.MoveControl => "move-control",
@@ -1375,6 +1397,8 @@ public static partial class ObjectModifyEngine
             Operation.AddEnumValue => AddEnumValue(doc, request),
             Operation.AddControl => AddControl(doc, request, target, repo, warnings, client),
             Operation.SetControlProperty => SetControlProperty(doc, request, target),
+            Operation.SetDataSourceProperty => SetDataSourceProperty(doc, request, target),
+            Operation.RenameControl => RenameControl(doc, request, target, warnings),
             Operation.AddDataSource when request.Kind == "dataentityview" => AddEntityDataSource(doc, request, repo, warnings),
             Operation.AddDataSource => AddDataSource(doc, request, target, repo, warnings, client),
             Operation.AddIndex => AddIndex(doc, request, target, repo),
@@ -3410,26 +3434,170 @@ public static partial class ObjectModifyEngine
     }
 
     /// <summary>
+    /// Set one property (AllowCreate, AllowDelete, AllowEdit, InsertIfEmpty, LinkType, …) on a data
+    /// source of the form, or of the form extension's own data sources, checked against the
+    /// <c>AxFormDataSource</c> contract like a control property.
+    /// </summary>
+    private static (object?, ToolResult<object>?) SetDataSourceProperty(XDocument doc, ModifyRequest request, WriteTarget target)
+    {
+        var dataSource = doc.Root!.Elements().FirstOrDefault(e => e.Name.LocalName == "DataSources")?.Elements()
+            .FirstOrDefault(e => string.Equals(LocalValue(e, "Name"), request.Member, StringComparison.OrdinalIgnoreCase));
+        if (dataSource is null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.DataSourceNotFound,
+                $"Data source '{request.Member}' was not found on {target.Name}.",
+                target.IsExtension
+                    ? "Only data sources the extension adds can be changed here."
+                    : $"`d365fo get form {request.ObjectName}` lists the form's data sources."));
+        }
+        var property = request.Property!.Trim();
+        if (property.Equals("Fields", StringComparison.OrdinalIgnoreCase) || property.Equals("Table", StringComparison.OrdinalIgnoreCase))
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"A data source's {property} is not a property to overwrite here.",
+                "Point the form at another table with `d365fo generate form-clone --rebind`, or remove and add the data source."));
+        }
+        var (member, oldValue, newValue, failure) = SetContractMember(dataSource, request.Member, property, request.Value!);
+        return failure is not null
+            ? (null, failure)
+            : (new { dataSource = LocalValue(dataSource, "Name"), property = member, oldValue, newValue }, null);
+    }
+
+    /// <summary>
+    /// Elements of a form whose value names one of its controls (found over the Foundation forms
+    /// of ApplicationSuite): the design's and a control's default action and button, a grid's new
+    /// record action.
+    /// </summary>
+    private static readonly string[] ControlReferenceElements = ["DefaultAction", "DefaultButton", "NewRecordAction"];
+
+    /// <summary>Extension properties of a control (a quick filter, a wizard) whose value names a control.</summary>
+    private static readonly string[] ControlReferenceExtensionProperties = ["targetControlName", "defaultColumnName", "targetName"];
+
+    /// <summary>
+    /// Rename a control, and follow it into what the form holds about it: its override methods
+    /// under <c>SourceCode/DataControls</c>, the elements and quick filter properties that name it,
+    /// and <c>formControlStr(Form, Control)</c> in the form's X++. Other mentions in X++ are reported,
+    /// not rewritten: an AutoDeclaration name is also a common word.
+    /// </summary>
+    private static (object?, ToolResult<object>?) RenameControl(
+        XDocument doc, ModifyRequest request, WriteTarget target, List<string> warnings)
+    {
+        var root = doc.Root!;
+        var oldName = request.Member;
+        var newName = request.NewName!.Trim();
+        var control = FindFormControl(root, oldName);
+        if (control is null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.ControlNotFound,
+                $"Control '{oldName}' was not found on {target.Name}.",
+                target.IsExtension
+                    ? "Only controls the extension adds can be renamed here."
+                    : $"`d365fo get form {request.ObjectName}` lists the form's controls."));
+        }
+        oldName = LocalValue(control, "Name") ?? oldName;
+        if (!string.Equals(oldName, newName, StringComparison.OrdinalIgnoreCase) && FindFormControl(root, newName) is not null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                $"{target.Name} already has a control named '{newName}'.", "Control names are unique in a form."));
+        }
+        control.Elements().First(e => e.Name.LocalName == "Name").SetValue(newName);
+
+        var updated = new List<string>();
+        bool Is(string? value) => string.Equals(value?.Trim(), oldName, StringComparison.OrdinalIgnoreCase);
+
+        foreach (var element in root.Descendants().Where(e => ControlReferenceElements.Contains(e.Name.LocalName) && !e.HasElements && Is(e.Value)).ToList())
+        {
+            element.SetValue(newName);
+            updated.Add($"{LocalValue(element.Parent!, "Name") ?? element.Parent!.Name.LocalName}.{element.Name.LocalName}");
+        }
+        foreach (var property in root.Descendants().Where(e => e.Name.LocalName == "AxFormControlExtensionProperty").ToList())
+        {
+            var name = LocalValue(property, "Name");
+            var value = property.Elements().FirstOrDefault(e => e.Name.LocalName == "Value");
+            if (name is null || !ControlReferenceExtensionProperties.Contains(name) || value is null || !Is(value.Value)) continue;
+            value.SetValue(newName);
+            var owner = property.Ancestors().FirstOrDefault(IsFormControl);
+            updated.Add($"{(owner is null ? "?" : LocalValue(owner, "Name"))}.{name}");
+        }
+
+        var sourceCode = root.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode");
+        var methodsOwner = sourceCode?.Elements().FirstOrDefault(e => e.Name.LocalName == "DataControls")?.Elements()
+            .FirstOrDefault(e => Is(LocalValue(e, "Name")));
+        if (methodsOwner is not null)
+        {
+            methodsOwner.Elements().First(e => e.Name.LocalName == "Name").SetValue(newName);
+            updated.Add("SourceCode/DataControls");
+        }
+
+        var formName = LocalValue(root, "Name") ?? request.ObjectName;
+        var controlStr = new System.Text.RegularExpressions.Regex(
+            $@"(\bformControlStr\s*\(\s*{System.Text.RegularExpressions.Regex.Escape(formName)}\s*,\s*){System.Text.RegularExpressions.Regex.Escape(oldName)}(\s*\))",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var word = new System.Text.RegularExpressions.Regex($@"\b{System.Text.RegularExpressions.Regex.Escape(oldName)}\b");
+        var mentions = new List<string>();
+        foreach (var source in (sourceCode?.Descendants() ?? []).Where(e => e.Name.LocalName is "Source" or "Declaration"))
+        {
+            var text = source.Value;
+            var rewritten = controlStr.Replace(text, m => m.Groups[1].Value + newName + m.Groups[2].Value);
+            if (!ReferenceEquals(rewritten, text) && rewritten != text)
+            {
+                source.ReplaceNodes(new XCData(rewritten));
+                updated.Add($"formControlStr in {MethodLabel(source)}");
+            }
+            if (word.IsMatch(rewritten)) mentions.Add(MethodLabel(source));
+        }
+        if (mentions.Count > 0)
+            warnings.Add($"X++ in {string.Join(", ", mentions.Distinct())} still mentions '{oldName}'. " +
+                         $"Rename the uses of the control there (an AutoDeclaration name, element.control()), then build.");
+        if (target.IsExtension)
+            warnings.Add("Code in extension classes of the form was not searched: check them for the old name.");
+
+        return (new { control = newName, oldName, updated, xppMentions = mentions.Distinct().ToList() }, null);
+    }
+
+    /// <summary>The method a <c>Source</c> element belongs to, with its owner (data source or control) when nested.</summary>
+    private static string MethodLabel(XElement source)
+    {
+        if (source.Name.LocalName == "Declaration") return "classDeclaration";
+        var method = source.Parent is { } m ? LocalValue(m, "Name") : null;
+        var owner = source.Ancestors().Skip(2).FirstOrDefault(a => a.Name.LocalName is "DataSource" or "Control");
+        return owner is null ? method ?? "?" : $"{LocalValue(owner, "Name")}.{method}";
+    }
+
+    /// <summary>
     /// Set <paramref name="property"/> on <paramref name="control"/>, checked against the AOT contract
     /// of the control's type (an AxFormButtonControl has Text and no DataField), with enum values
     /// checked and normalised.
     /// </summary>
     private static (object?, ToolResult<object>?) SetControlMember(XElement control, string controlName, string property, string value)
     {
+        var (member, oldValue, newValue, failure) = SetContractMember(control, controlName, property, value);
+        return failure is not null
+            ? (null, failure)
+            : (new { control = controlName, property = member, oldValue, newValue }, null);
+    }
+
+    /// <summary>
+    /// Set <paramref name="property"/> on a form element (a control, a data source), checked
+    /// against the AOT contract of its element and <c>i:type</c>, enum values normalised.
+    /// </summary>
+    private static (string? Member, string? OldValue, string? NewValue, ToolResult<object>? Failure) SetContractMember(
+        XElement control, string controlName, string property, string value)
+    {
         var axType = control.Attribute(FormControlFactory.Xsi + "type")?.Value;
         var contract = MetadataContracts.ForElement(control.Name.LocalName, axType);
         if (contract is null)
         {
-            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"Control '{controlName}' ({axType ?? control.Name.LocalName}) has no known AOT contract, so '{property}' cannot be checked."));
+            return (null, null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"'{controlName}' ({axType ?? control.Name.LocalName}) has no known AOT contract, so '{property}' cannot be checked."));
         }
 
         var member = contract.Members.FirstOrDefault(m => string.Equals(m, property, StringComparison.OrdinalIgnoreCase));
         if (member is null || member is "Name" or "Controls" or "Methods")
-            return (null, UnknownProperty(new[] { contract }, new[] { $"{controlName} ({contract.Name})" }, property));
+            return (null, null, null, UnknownProperty(new[] { contract }, new[] { $"{controlName} ({contract.Name})" }, property));
         if (MetadataContracts.MemberContract(contract, member) is not null)
         {
-            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+            return (null, null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 $"{contract.Name}.{member} holds child elements, not a value."));
         }
 
@@ -3441,7 +3609,7 @@ public static partial class ObjectModifyEngine
             var match = allowed.FirstOrDefault(v => string.Equals(v, trimmed, StringComparison.OrdinalIgnoreCase));
             if (match is null)
             {
-                return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                return (null, null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     $"'{value}' is not a value of {enumName}, which {contract.Name}.{member} takes.",
                     $"Use one of: {string.Join(", ", allowed)}."));
             }
@@ -3452,7 +3620,7 @@ public static partial class ObjectModifyEngine
         var oldValue = existing?.Value;
         if (existing is not null) existing.SetValue(value);
         else control.Add(new XElement(control.Name.Namespace + member, value));
-        return (new { control = controlName, property = member, oldValue, newValue = value }, null);
+        return (member, oldValue, value, null);
     }
 
     /// <summary>
@@ -3535,6 +3703,8 @@ public static partial class ObjectModifyEngine
         Operation.SetRelationProperty => $"modify relation-property {request.ObjectName} {request.Member} {request.Property}",
         Operation.AddDataSource => $"modify add-data-source {request.ObjectName} {request.Member}",
         Operation.SetControlProperty => $"modify control-property {request.ObjectName} {request.Member} {request.Property}",
+        Operation.SetDataSourceProperty => $"modify datasource-property {request.ObjectName} {request.Member} {request.Property}",
+        Operation.RenameControl => $"modify rename-control {request.ObjectName} {request.Member} --new-name {request.NewName}",
         Operation.AddMenuElement => $"modify add-menu-element {request.ObjectName} {request.Member}",
         Operation.MoveControl => $"modify move-control {request.ObjectName} {request.Member}",
         _ => $"modify {kind} {request.ObjectName}",
