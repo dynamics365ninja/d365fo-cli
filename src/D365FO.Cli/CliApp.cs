@@ -251,7 +251,7 @@ public static class CliApp
             {
                 b.SetDescription("Scaffold AOT XML skeletons.");
                 b.AddCommand<GenerateTableCommand>("table").WithDescription("Create a new AxTable.");
-                b.AddCommand<GenerateTableRelationCommand>("table-relation").WithDescription("Derive explicit AxTableRelation fragments from a table's EDT references (BPErrorEDTNotMigrated); --apply-to merges them into the table XML.");
+                b.AddCommand<GenerateTableRelationCommand>("table-relation").WithDescription("Derive the table relations a table's EDT references need (BPErrorEDTNotMigrated), marked as migrated EDT relations; --apply-to adds them to the table XML, --migrate also marks existing ones.");
                 b.AddCommand<GenerateFindMethodsCommand>("find-methods").WithDescription("Generate the standard static find()/exist()/findRecId() for a table from its unique index; --apply-to merges them into the table XML.");
                 b.AddCommand<GenerateClassCommand>("class").WithDescription("Create a new AxClass.");
                 b.AddCommand<GenerateCocCommand>("coc").WithDescription("Create a Chain-of-Command extension class.");

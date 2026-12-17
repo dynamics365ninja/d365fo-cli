@@ -158,14 +158,22 @@ Treat the defaults as a *starting point* — always replace placeholder fields
 
 ## Augmenting an existing table
 
-- **Explicit relations from EDT references** — a field whose EDT declares a
-  reference table needs an explicit `<AxTableRelation>` (`BPErrorEDTNotMigrated`;
-  the implicit EDT relation is not enough any more):
+- **Explicit relations from EDT references** — a field whose EDT (or an EDT it
+  extends) references a table needs a table relation marked as a migrated EDT
+  relation (`BPErrorEDTNotMigrated`):
   `d365fo generate table-relation <Table> [--field F] --apply-to <table-xml>`
-  derives them from the indexed EDT metadata and merges them into the table's
-  `<Relations>` block (atomic; existing relations never duplicated; no `.bak`
-  is left in the model folder — the previous file is journaled, `d365fo undo`
-  restores it). Omit `--apply-to` to print the fragments.
+  writes it the way Visual Studio does: a foreign key named after the related
+  table, `EDTRelation=Yes`, the field's EDT as `SourceEDT`, the related field
+  from the EDT's table reference (`RecId` for a RecId-based EDT) and the related
+  table's index. Only the new lines are written; the rest of the file keeps its
+  layout. The previous file is journaled (`d365fo undo`).
+  - A field that already has a relation to that table is not related again. If
+    that relation lacks the marks, the output lists it under `notMigrated`; add
+    `--migrate` to mark it.
+  - A field with `IgnoreEDTRelation=Yes` is skipped. Set it
+    (`modify field-property <T> <F> IgnoreEDTRelation --value Yes`) on a field
+    whose relation the table does not need.
+  - Omit `--apply-to` to see what would be written.
 - **Standard find methods** — `generate table` writes `find()` and `exist()`
   keyed on the new table's alternate key by default (`--no-find-methods` to
   skip). For a table that exists already, or for `findRecId()`,
