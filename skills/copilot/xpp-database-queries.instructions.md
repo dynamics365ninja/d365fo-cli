@@ -153,6 +153,20 @@ while (qr.next())
 - **Never** call functions in `where` (e.g. `where strFmt(...) == 'X'`) — assign to a local first; the optimizer can't index function expressions.
 - **Never** use `today()` (BP `BPUpgradeCodeToday`) — use `DateTimeUtil::getToday(DateTimeUtil::getUserPreferredTimeZone())`.
 - **Never** nest `while select` loops (BP `BPCheckNestedLoopinCode`) — joins, `exists join`, or pre-load to `Map` / temp table.
+- **Never** keep a row from a `while select` by assigning the loop buffer (`best = custTable;`). A table buffer is a reference: `best` and `custTable` are then one buffer, the next fetch overwrites it, and after the loop `best` holds the last row. Copy the record: `best.data(custTable);` or `buf2Buf(custTable, best);` (Learn recommends `buf2Buf` where table inheritance is involved). `best = custTable.data();` is a copy too: `data()` with no argument returns a new buffer, as shipped code uses it to keep an old version (`oldImplementation = implementation.data();`). `d365fo validate xpp` warns **SEL019**.
+
+  ```xpp
+  // Wrong: best is the loop buffer
+  while select custTable where custTable.CustGroup == _group
+  {
+      if (custTable.CreditMax > best.CreditMax) { best = custTable; }
+  }
+  // Right: best is a copy
+  while select custTable where custTable.CustGroup == _group
+  {
+      if (custTable.CreditMax > best.CreditMax) { best.data(custTable); }
+  }
+  ```
 - **Never** call `doInsert` / `doUpdate` / `doDelete` for normal business logic — they skip the table's `insert` / `update` / `delete` override, every Chain of Command wrapper on it, and the `onInserting` / `onInserted`-style data events. Reserved for data-fix / migration scripts only.
 
 ## Pre-flight commands

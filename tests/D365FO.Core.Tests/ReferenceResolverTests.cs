@@ -511,7 +511,28 @@ public class ReferenceResolverTests : IDisposable
         Assert.Equal("warning", hit.Severity);
     }
 
+    [Fact]
+    public void MethodStr_on_a_missing_method_says_to_add_the_callee_first()
+    {
+        var r = Resolve("str m = methodStr(CustBalance, frobnicate);");
+        var hit = r.Violations.Single(v => v.Kind == "unknown-method");
+        Assert.Equal("error", hit.Severity);
+        Assert.Contains("add it to CustBalance first", hit.Detail);
+        Assert.DoesNotContain("refresh the index", hit.Detail);
+    }
+
     // ── Declared types ───────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("str e = System.Text.RegularExpressions.Regex::Escape(_text);")]
+    [InlineData("boolean ok = System.Text.RegularExpressions.Regex::IsMatch(_text, _pattern);")]
+    [InlineData("System.Text.StringBuilder sb = new System.Text.StringBuilder();")]
+    [InlineData("str n = System.Environment::get_MachineName();")]
+    public void A_namespace_qualified_dotnet_type_is_not_an_unknown_type(string body)
+    {
+        var r = Resolve($"void run(str _text, str _pattern) {{ {body} }}");
+        Assert.DoesNotContain(r.Violations, v => v.Kind == "unknown-type");
+    }
 
     [Fact]
     public void Unknown_declared_type_is_warning()
