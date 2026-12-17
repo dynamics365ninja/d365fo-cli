@@ -71,7 +71,7 @@ whether it is taught and proven.
 | Subcommand | Emits | K | E | Topics | Cases |
 |---|---|:-:|:-:|---|---|
 | `generate table` | AxTable | ✅ | ✅ | `form-pattern-scaffolding`, `label-translation`, `performance-and-caching`, `table-scaffolding`, `xpp-best-practice-rules` | `L1-table-basic`, `L1-table-tempdb` |
-| `generate table-relation` | AxTable | ✅ | ✅ | `table-scaffolding` | `L2-table-relation-migrated` |
+| `generate table-relation` | AxTable | ✅ | ✅ | `table-scaffolding`, `xpp-best-practice-rules` | `L2-table-relation-migrated` |
 | `generate find-methods` | AxTable | ✅ | ✅ | `table-scaffolding` | `L2-find-methods-basic` |
 | `generate class` | AxClass | ✅ | ✅ | `xpp-class-authoring` | `L1-class-basic` |
 | `generate coc` | AxClass | ✅ | ✅ | `coc-extension-authoring`, `object-extension-authoring`, `table-scaffolding`, `xpp-class-authoring` | `L2-coc-extension` |
@@ -81,7 +81,7 @@ whether it is taught and proven.
 | `generate form-clone` | AxForm | ✅ | ✅ | `forms-and-navigation` | `L2-form-clone-basic` |
 | `generate simple-list` | deprecated alias | ✅ | ✅ | `form-pattern-scaffolding` | `L1-simple-list-alias` |
 | `generate entity` | AxDataEntityView | ✅ | ✅ | `data-entity-scaffolding`, `integration-dmf-dualwrite`, `integration-patterns` | `L2-virtual-entity-basic` |
-| `generate extension` | AxTableExtension, AxFormExtension, AxEdtExtension, AxEnumExtension, AxViewExtension, AxQuerySimpleExtension, AxDataEntityViewExtension, AxMapExtension, AxMenuExtension, AxSecurityDutyExtension, AxSecurityRoleExtension | ✅ | ✅ | `forms-and-navigation`, `object-extension-authoring`, `security-modeling`, `xpp-best-practice-rules` | `L2-data-entity-extension`, `L2-edt-extension`, `L2-enum-extension`, `L2-form-extension-basic`, `L2-map-extension`, `L2-menu-extension`, `L2-query-extension`, `L2-security-duty-extension`, `L2-security-role-extension`, `L2-table-extension`, `L2-view-extension` |
+| `generate extension` | AxTableExtension, AxFormExtension, AxEdtExtension, AxEnumExtension, AxViewExtension, AxQuerySimpleExtension, AxDataEntityViewExtension, AxMapExtension, AxMenuExtension, AxSecurityDutyExtension, AxSecurityRoleExtension | ✅ | ✅ | `forms-and-navigation`, `object-extension-authoring`, `security-modeling` | `L2-data-entity-extension`, `L2-edt-extension`, `L2-enum-extension`, `L2-form-extension-basic`, `L2-map-extension`, `L2-menu-extension`, `L2-query-extension`, `L2-security-duty-extension`, `L2-security-role-extension`, `L2-table-extension`, `L2-view-extension` |
 | `generate event-handler` | AxClass | ✅ | ✅ | `event-handler-authoring`, `forms-and-navigation`, `xpp-class-authoring` | `L2-event-handler-basic` |
 | `generate privilege` | AxSecurityPrivilege | ✅ | ✅ | `data-entity-scaffolding`, `security-hierarchy-trace`, `security-modeling` | `L1-privilege-basic`, `L1-privilege-data-entity`, `L1-privilege-data-entity-method` |
 | `generate duty` | AxSecurityDuty | ✅ | ✅ | `security-hierarchy-trace`, `security-modeling` | `L1-duty-basic` |
@@ -92,7 +92,7 @@ whether it is taught and proven.
 | `generate number-sequence` | AxClass, AxEdt | ✅ | ✅ | `number-sequence-patterns`, `table-scaffolding` | `L2-numberseq-basic` |
 | `generate workflow` | AxWorkflowTemplate, AxWorkflowApproval, AxWorkflowTask, AxClass | ✅ | ✅ | `workflow-authoring` | `L1-workflow-approval-task`, `L1-workflow-basic` |
 | `generate menu-item` | AxMenuItemDisplay, AxMenuItemAction, AxMenuItemOutput | ✅ | ✅ | `form-pattern-scaffolding`, `forms-and-navigation` | `L1-menu-item-action`, `L1-menu-item-basic`, `L1-menu-item-output` |
-| `generate edt` | AxEdt | ✅ | ✅ | `object-extension-authoring`, `xpp-best-practice-rules` | `L0-edt-basic`, `L0-edt-extends` |
+| `generate edt` | AxEdt | ✅ | ✅ | `object-extension-authoring` | `L0-edt-basic`, `L0-edt-extends` |
 | `generate enum` | AxEnum | ✅ | ✅ | `object-extension-authoring` | `L0-enum-basic`, `L0-enum-non-extensible` |
 | `generate query` | AxQuery | ✅ | ✅ | `object-extension-authoring`, `table-scaffolding`, `xpp-database-queries` | `L1-query-basic`, `L1-query-join` |
 | `generate view` | AxView | ✅ | ✅ | `table-scaffolding` | `L1-view-basic`, `L1-view-computed` |

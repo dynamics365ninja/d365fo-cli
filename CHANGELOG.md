@@ -18,6 +18,32 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `generate table-relation` writes migrated EDT relations, right, without reformatting the table
+
+- **The relation did not clear `BPErrorEDTNotMigrated`.** It had no `EDTRelation=Yes` and no
+  `SourceEDT`, so BP still reported the field. It is now written the way Visual Studio migrates an
+  EDT relation (measured over the 7,709 shipped migrated relations): an
+  `AxTableRelationForeignKey` named after the related table (numbered for a second one),
+  `EDTRelation=Yes`, the field's EDT as `SourceEDT`, `RelatedTableCardinality=ZeroOne` and the
+  related table's index.
+- **Wrong or missing relations.** The reference is now found on the EDT or an EDT it extends (827
+  shipped relations take it from a parent, such as `QMSExternalCalibratingVendor → VendAccount`).
+  The related field is the table reference's, else `RecId` for a RecId-based EDT (it used to be a
+  field named after the EDT, such as `HcmWorker.HcmApprover`, which does not exist), else the
+  related table's one-field key. A related field the related table does not have is reported, not
+  written.
+- **Fields that need no relation** are skipped: `IgnoreEDTRelation=Yes` (13,180 shipped fields, read
+  from the table file), and a field that is the key the EDT itself names (`CustTable.AccountNum`).
+- **Existing relations.** A field that already has a relation to the table is not related again.
+  If that relation lacks the marks, the output lists it under `notMigrated`, and the new
+  `--migrate` (with `--apply-to`) adds `EDTRelation` and `SourceEDT` to it.
+- **`--apply-to` rewrote the whole file** with two-space indentation (one relation showed as
+  +524 / -547 lines in TFVC). It now inserts only the new lines, in the file's own indentation and
+  line endings. The output shows each relation's field, EDT, related field and index.
+- The `BPErrorEDTNotMigrated` rule in the skills said to use the EDT's own `Relations` element. It
+  now says what clears the error: a marked table relation, or `IgnoreEDTRelation=Yes` on a field
+  whose relation the table does not need.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

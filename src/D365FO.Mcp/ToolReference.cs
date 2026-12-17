@@ -122,7 +122,9 @@ public static class ToolReference
             + "exist (default) or exists, `var` the local buffer variable name."),
         new(["table-relation"],
             "XML-only. `table` (or `name`), `fields` — AxTableRelation fragments derived from the EDTs the "
-            + "fields use."),
+            + "fields use (or the EDTs those extend), marked EDTRelation=Yes with the field's EDT as SourceEDT. "
+            + "`notMigrated` lists fields whose existing relation lacks those marks; fields with "
+            + "IgnoreEDTRelation=Yes are skipped."),
         new(["form-clone"],
             "XML-only. `name`, `from` an indexed form name or an XML path, `rebind` \"<OldTable>=<NewTable>\" "
             + "also drops datasource fields the new table lacks and reports controls bound to them, `caption` "
