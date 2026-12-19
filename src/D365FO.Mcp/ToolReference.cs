@@ -145,6 +145,14 @@ public static class ToolReference
             + "`configurationKey`."),
         new(["resource"],
             "XML-only. `name`, `fileName`, `model`, `resourceType`, `label`. The content file is yours to place."),
+        new(["skill"],
+            "WRITES (`installTo` or `out`). `name` is the element name. `instructions` the whole SKILL.md (front "
+            + "matter: `name` lowercase letters, digits and hyphens, `description`, optional `fno-is-listed` and "
+            + "`metadata.version` MAJOR.MINOR.PATCH) or `instructionsFile` an absolute path to it. `resources` "
+            + "[{relativePath, content}] written into the skill folder and listed on the element. `featureClass` an "
+            + "IFeature class gating the skill. `model`/`package` for the Instructions path when `out` is not inside "
+            + "<package>/<model>/AxSkill/. A SKILL.md the skill sync would refuse is refused before anything is written. "
+            + "Journaled: undo_last_modification removes the element and its SKILL.md folder."),
         new(["tile"],
             "XML-only. `name`, `tileType` Standard|Count|KPI|Link and the target it implies — `menuItem` for "
             + "Standard/Count (`menuItemType` Display|Action|Output), `kpi` for KPI, `url` for Link. Plus "

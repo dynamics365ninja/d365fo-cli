@@ -1,7 +1,7 @@
 ---
 name: integration-patterns
 description: Guidance for building or debugging integrations between D365 Finance & Operations and external systems. Invoke when the user asks about OData, custom services, DMF/Data Management Framework, business events, Power Automate connectors, Service Bus, or external system connectivity.
-applies_when: User intent mentions OData, REST API, custom service, SOAP, DMF, Data Management Framework, business event, Power Automate, Service Bus, Event Grid, Logic Apps, or any integration with an external system.
+applies_when: User intent mentions OData, REST API, custom service, SOAP, DMF, Data Management Framework, business event, Power Automate, Service Bus, Event Grid, Logic Apps, built-in business skills (AxSkill, SKILL.md) for agents, or any integration with an external system.
 ---
 > ⛔ **NEVER write X++ AOT XML files directly** via PowerShell, terminal file commands (`Set-Content`, `Out-File`, `New-Item`), editor write tools, or any raw text approach. The XML schema is proprietary. **ALWAYS use `d365fo generate …` commands** to produce correct AOT XML. If `d365fo` is unavailable in PATH, stop and ask the user to install it.
 
@@ -182,6 +182,31 @@ d365fo generate business-event <Name> \
 - Business events are detected from `AxClass` sources (no separate AOT folder). The `[BusinessEvents(...)]` attribute on the class declaration registers it.
 - Contract class implements `BusinessEventsContract`; each payload field has a `parmXxx()` accessor.
 - `buildContract()` on the event class populates the contract from the current record context.
+
+---
+
+## 5. Built-in business skills (AxSkill)
+
+**Purpose:** teach agents that reach the environment through the Dynamics 365 ERP MCP server how to do a
+business task. A skill is an `AxSkill` element plus `AxSkill/<Name>/SKILL.md` (YAML front matter, then
+Markdown) and optional resource files beside it.
+
+```bash
+d365fo generate skill FmRentalSkill --install-to FleetManagement \
+  --instructions-file ./fm-rental-check.md \
+  --resource references/rate-card.md=./rate-card.md \
+  --feature-class FmRentalSkillsFlight
+```
+
+- The front matter needs `name` (lowercase letters, digits and hyphens, 64 at most) and `description`
+  (1,000 characters at most). `fno-is-listed` is `true` or `false`, `metadata.version` is
+  MAJOR.MINOR.PATCH. A SKILL.md the platform's skill sync would refuse is refused before anything is written.
+- `Instructions` on the element is the SKILL.md path from the packages root. The command sets it. With
+  `--out` outside `<package>/<model>/AxSkill/`, pass `--model` (and `--package`).
+- `--feature-class` names an `IFeature` class (a Flight). Without it the skill is served wherever the
+  package is deployed, with no switch to turn it off.
+- The element, SKILL.md and resources are one journaled write: `d365fo undo` removes all of them, and
+  `d365fo delete --kind skill` takes the folder with the element.
 
 ---
 

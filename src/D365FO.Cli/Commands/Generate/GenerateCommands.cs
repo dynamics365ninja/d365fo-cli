@@ -172,10 +172,11 @@ internal static class GenerateInstaller
     /// gated is not something a caller can express.
     /// </summary>
     internal static ScaffoldFileWriter.WriteResult Write(
-        GroundingGate.GateResult gate, System.Xml.Linq.XDocument doc, string path, bool overwrite = false)
+        GroundingGate.GateResult gate, System.Xml.Linq.XDocument doc, string path, bool overwrite = false,
+        IReadOnlyList<ScaffoldFileWriter.CompanionFile>? companions = null)
     {
         ArgumentNullException.ThrowIfNull(gate);
-        var result = ScaffoldFileWriter.Write(doc, path, overwrite, gate.Project);
+        var result = ScaffoldFileWriter.Write(doc, path, overwrite, gate.Project, companions);
         // Write finalises the document in place, so this is the form that reached disk — not the
         // scaffolder's pre-canonicalisation draft.
         gate.Observe(doc.ToString());

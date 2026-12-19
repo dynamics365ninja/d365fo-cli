@@ -639,7 +639,7 @@ public static class ToolCatalog
 
         new Descriptor("generate_object", ToolEffect.Destructive,
             "Scaffold an AOT object from `objectType`. WRITE to disk (needs `installTo` model or `out` path): "
-            + "table · class · coc · form. XML-only, no file written: edt · enum · query · sysoperation · "
+            + "table · class · coc · form · skill (AxSkill with its SKILL.md). XML-only, no file written: edt · enum · query · sysoperation · "
             + "business-event · runbase · security-policy · menu-item · privilege · duty · role · entity · extension · "
             + "event-handler · view · map · systest · migration-script · custom-service · number-sequence · workflow · "
             + "report · report-extension · find-methods · table-relation · form-clone · datasource-method · "
@@ -699,6 +699,8 @@ public static class ToolCatalog
                    ("position", "string", false), ("after", "string", false),
                    ("embedded", "array", false), ("tags", "string", false), ("modules", "string", false),
                    ("measurement", "string", false), ("measures", "array", false), ("dimensions", "array", false),
+                   ("instructions", "string", false), ("instructionsFile", "string", false),
+                   ("resources", "object-array", false), ("featureClass", "string", false), ("package", "string", false),
                    ("installTo", "string", false), ("out", "string", false), ("overwrite", "boolean", false),
                    ("groundingToken", "string", false)),
             (h, p) => StrOr(p, "objectType", "").ToLowerInvariant() switch
@@ -756,6 +758,9 @@ public static class ToolCatalog
                 "workflow"        => h.GenerateWorkflow(Str(p, "name"), StrOrNull(p, "table"), StrOrNull(p, "approvalName"),
                                         StrOrNull(p, "taskName"), StrOrNull(p, "category"), StrOrNull(p, "documentMenuItem"),
                                         StrOrNull(p, "submitMenuItem"), StrOrNull(p, "documentClass"), StrOrNull(p, "query")),
+                "skill" => h.GenerateSkill(Str(p, "name"), StrOrNull(p, "instructions"), StrOrNull(p, "instructionsFile"),
+                            SkillResources(p), StrOrNull(p, "featureClass"), StrOrNull(p, "model"), StrOrNull(p, "package"),
+                            StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"), StrOrNull(p, "groundingToken")),
                 "report"          => h.GenerateReport(Str(p, "name"), StrOrNull(p, "dpClass"), StrOrNull(p, "tmpTable"),
                                         StrOrNull(p, "datasetName"), StrOrNull(p, "caption"), StrArray(p, "fields"),
                                         StrArray(p, "parameters"), Bool(p, "preProcess"), StrOrNull(p, "controllerType"),
@@ -796,7 +801,7 @@ public static class ToolCatalog
                                         StrArray(p, "dimensions"), StrOrNull(p, "label")),
                 _ => D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
                         $"Unknown objectType '{Str(p, "objectType")}' for generate_object.",
-                        "Write: table, class, coc, form. XML-only: edt, enum, query, sysoperation, business-event, runbase, "
+                        "Write: table, class, coc, form, skill. XML-only: edt, enum, query, sysoperation, business-event, runbase, "
                         + "security-policy, menu-item, privilege, duty, role, entity, extension, event-handler, view, map, "
                         + "systest, migration-script, custom-service, number-sequence, workflow, report, report-extension, "
                         + "find-methods, table-relation, form-clone, datasource-method, control-method, configuration-key, "
@@ -1406,6 +1411,26 @@ public static class ToolCatalog
             JsonValueKind.False => false,
             _ => dflt,
         };
+    }
+
+    /// <summary>
+    /// Read generate_object's <c>resources:[{relativePath, content}, …]</c> for a skill. An entry
+    /// without a string relativePath is kept with an empty one so the skill check names it rather
+    /// than the resource vanishing.
+    /// </summary>
+    private static List<(string, string)>? SkillResources(JsonElement p)
+    {
+        if (p.ValueKind != JsonValueKind.Object || !p.TryGetProperty("resources", out var v) || v.ValueKind != JsonValueKind.Array)
+            return null;
+        var list = new List<(string, string)>();
+        foreach (var r in v.EnumerateArray())
+        {
+            if (r.ValueKind != JsonValueKind.Object) { list.Add(("", "")); continue; }
+            var rel = r.TryGetProperty("relativePath", out var rp) && rp.ValueKind == JsonValueKind.String ? rp.GetString()! : "";
+            var content = r.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString()! : "";
+            list.Add((rel, content));
+        }
+        return list;
     }
 
     private static string[]? StrArray(JsonElement p, string name)

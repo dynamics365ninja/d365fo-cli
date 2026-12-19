@@ -507,6 +507,7 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `generate label-file` | `AxLabelFile` manifest for one language plus the `.label.txt` it points at (`--entry Key=Text`) |
 | `generate menu` | `AxMenu` — sub-menus, menu items (`[<submenu>/]<item>[:Action|Output]`), tiles, menu references |
 | `generate resource` | `AxResource` manifest; `--source` copies the file into `ResourceContent/<Type>/` |
+| `generate skill` | `AxSkill` built-in business skill: the element, its `SKILL.md` (checked as the platform's skill sync reads it) and resources, journaled as one write |
 | `generate tile` | `AxTile` bound to a menu item — Standard / Count (`--query`) / KPI (`--kpi`) / Link |
 | `generate workflow-category` | `AxWorkflowCategory` under a `ModuleAxapta` module (validated against the enum) |
 | `generate composite-entity` | `AxCompositeDataEntityView` — root entities with embedded entities bound by relation |

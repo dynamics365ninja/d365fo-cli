@@ -288,6 +288,7 @@ public static class CliApp
                 b.AddCommand<GenerateLabelFileCommand>("label-file").WithDescription("Create an AxLabelFile manifest for one language and its .label.txt content file.");
                 b.AddCommand<GenerateMenuCommand>("menu").WithDescription("Create an AxMenu with sub-menus, menu items, tiles and menu references.");
                 b.AddCommand<GenerateResourceCommand>("resource").WithDescription("Create an AxResource manifest for a file shipped in the model (image, XmlDoc, data ...).");
+                b.AddCommand<GenerateSkillCommand>("skill").WithDescription("Create an AxSkill built-in business skill: the element, its SKILL.md and resources.");
                 b.AddCommand<GenerateTileCommand>("tile").WithDescription("Create an AxTile bound to a menu item (Standard, Count, KPI or Link).");
                 b.AddCommand<GenerateWorkflowCategoryCommand>("workflow-category").WithDescription("Create an AxWorkflowCategory under a ModuleAxapta module.");
                 b.AddCommand<GenerateCompositeEntityCommand>("composite-entity").WithDescription("Create an AxCompositeDataEntityView bundling root and embedded data entities.");

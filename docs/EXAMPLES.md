@@ -690,6 +690,17 @@ A resource whose content file is missing is a **Metadata Error** at compile time
 ("Resource content file 'ConFmLogo.png' not found"), not a deployment surprise, so
 the command warns when it writes a manifest without `--source`.
 
+### Built-in business skill (`AxSkill`)
+
+```sh
+# The element, AxSkill/ConFmRentalSkill/SKILL.md and a resource beside it, as one journaled write
+d365fo generate skill ConFmRentalSkill --instructions-file ./con-fm-rental-check.md   --resource references/rate-card.md=./rate-card.md   --feature-class ConFmRentalSkillsFlight --install-to FleetManagement
+```
+
+The SKILL.md is checked the way the platform's skill sync reads it (front matter `name` and
+`description`, `fno-is-listed`, `metadata.version`) and refused before anything is written.
+`d365fo undo` removes the element and its folder together.
+
 ### Composite and aggregate data entities
 
 ```sh

@@ -18,6 +18,28 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `generate skill` writes built-in business skills (AxSkill)
+
+- `d365fo generate skill <Name> --instructions-file <SKILL.md> [--resource <relativePath>=<file>]…
+  [--feature-class <IFeature class>]` writes the `AxSkill` element, `AxSkill\<Name>\SKILL.md` (UTF-8
+  without a BOM, CRLF) and the resources beside it. `Instructions` is set to the SKILL.md path from the
+  packages root. With `--out` outside `<package>/<model>/AxSkill/`, `--model` and `--package` supply it.
+  Ported from the sibling MCP server's `d365fo_file(objectType="skill")`.
+- A SKILL.md the platform's skill sync would refuse is refused before anything is written (`SKILL_REFUSED`):
+  no front matter, a `name` that is not lowercase letters, digits and hyphens (64 at most), no
+  `description` or one over 1,000 characters, a `metadata.version` that is not MAJOR.MINOR.PATCH, an
+  `fno-is-listed` that is not true or false, a resource path that leaves the skill folder.
+- The element and its files are one journaled write. A journal entry can now carry the files written
+  beside an object (`JournalEntry.Companions`, with their exact earlier bytes), so one `d365fo undo` step
+  removes the skill folder with the element, or puts the previous SKILL.md back after an `--overwrite`.
+  `d365fo delete --kind skill --path …` takes the folder too, and undo restores it byte for byte.
+- MCP: `generate_object(objectType="skill")` writes the same files (`instructions` or `instructionsFile`,
+  `resources[{relativePath, content}]`, `featureClass`, `installTo` or `out`).
+- Visual Studio projects file skills under "Skills". The contract catalog gained `AxSkill`,
+  `AxSkillExtension` and `AxSkillResource`, taken from a fresh `emit-metadata-contracts.ps1` run (only
+  those three types were merged in, since the newer assembly no longer has the `AxPage*` types older
+  platforms still read). Eval case `L1-skill-basic` covers the element, SKILL.md and resource.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
