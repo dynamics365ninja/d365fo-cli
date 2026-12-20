@@ -1675,18 +1675,23 @@ public sealed partial class MetadataRepository
     /// Returns public/protected methods that lack a <c>/// &lt;summary&gt;</c> doc comment
     /// (BP: BPXmlDocNoDocumentationComments).
     /// </summary>
+    /// <remarks>
+    /// The query used to return every method without a comment, private ones included. The
+    /// access modifier is read from the stored declaration: <c>private</c> and <c>internal</c>
+    /// methods are left out, and a method without a modifier is public, as X++ makes it.
+    /// </remarks>
     public IReadOnlyList<LintHit> FindMissingDocCommentMethods(bool onlyCustomModels = true)
     {
         using var conn = OpenReadOnly();
         var sql = @"
-            SELECT (c.Name || '::' || mt.Name) AS TargetName, m.Name AS Model, 'missing doc-comment' AS Detail
+            SELECT (c.Name || '::' || mt.Name) AS TargetName, m.Name AS Model, 'missing doc-comment' AS Detail, mt.Signature AS Signature
             FROM Methods mt
             JOIN Classes c ON c.ClassId = mt.ClassId
             JOIN Models m ON m.ModelId = c.ModelId
             WHERE mt.HasDocComment = 0
               AND (@custom = 0 OR m.IsCustom = 1)
             UNION ALL
-            SELECT (t.Name || '::' || mt.Name) AS TargetName, m.Name AS Model, 'missing doc-comment' AS Detail
+            SELECT (t.Name || '::' || mt.Name) AS TargetName, m.Name AS Model, 'missing doc-comment' AS Detail, mt.Signature AS Signature
             FROM TableMethods mt
             JOIN Tables t ON t.TableId = mt.TableId
             JOIN Models m ON m.ModelId = t.ModelId
@@ -1694,7 +1699,24 @@ public sealed partial class MetadataRepository
               AND (@custom = 0 OR m.IsCustom = 1)
             ORDER BY TargetName";
         return conn.Query(sql, new { custom = onlyCustomModels ? 1 : 0 })
+            .Where(r => IsPublicOrProtected((string?)r.Signature))
             .Select(r => new LintHit((string)r.TargetName, (string)r.Model, (string?)r.Detail)).ToList();
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex PrivateOrInternalRx = new(
+        @"\b(?:private|internal)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Whether the method declared by <paramref name="signature"/> is public or protected: no
+    /// <c>private</c> or <c>internal</c> modifier before its parameter list. X++ makes a method
+    /// without a modifier public. An unknown declaration counts as public.
+    /// </summary>
+    internal static bool IsPublicOrProtected(string? signature)
+    {
+        if (string.IsNullOrWhiteSpace(signature)) return true;
+        var paren = signature.IndexOf('(');
+        return !PrivateOrInternalRx.IsMatch(paren < 0 ? signature : signature[..paren]);
     }
 
     // ---- v12 lint methods ----

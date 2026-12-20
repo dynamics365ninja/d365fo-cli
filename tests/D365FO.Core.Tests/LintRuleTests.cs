@@ -105,6 +105,32 @@ public class LintRuleTests : IDisposable
         }
     }
 
+    // ---- doc-comment-missing ----
+
+    [Fact]
+    public void DocCommentMissing_reports_only_public_and_protected_methods()
+    {
+        D365FO.Core.Index.ExtractedMethod M(string name, string signature) => new(name, signature, "void", false);
+        ApplyBatch(MinimalBatch("ModelDoc",
+            new[] { new D365FO.Core.Index.ExtractedClass("ContosoDocClass", null, false, false, null, new[]
+            {
+                M("run", "public void run()"),
+                M("implicitPublic", "void implicitPublic()"),
+                M("guarded", "protected void guarded()"),
+                M("create", "public static ContosoDocClass create()"),
+                M("helper", "private void helper()"),
+                M("staticHelper", "private static void staticHelper(str _internalName)"),
+                M("assemblyOnly", "internal void assemblyOnly()"),
+                M("documented", "public void documented()") with { HasDocComment = true },
+            }) }));
+
+        var hits = _repo.FindMissingDocCommentMethods().Select(h => h.TargetName).ToList();
+
+        Assert.Equal(
+            new[] { "ContosoDocClass::create", "ContosoDocClass::guarded", "ContosoDocClass::implicitPublic", "ContosoDocClass::run" },
+            hits.OrderBy(h => h, StringComparer.Ordinal).ToArray());
+    }
+
     // ---- 4.1 insert-in-loop ----
 
     [Fact]

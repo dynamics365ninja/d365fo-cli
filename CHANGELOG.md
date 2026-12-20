@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `doc-comment-missing` checks only public and protected methods
+
+- The rule is documented as "public/protected methods without `/// <summary>`", but the query
+  returned every method without one, private helpers included. It now reads the access modifier
+  from the stored declaration and leaves out `private` and `internal` methods. A method without
+  a modifier is public, as X++ makes it. No re-extract is needed for this part.
+- A `///<summary>` comment written without the space was not recognised as a doc comment. That
+  flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model) to
+  replace the flags an older build stored. No schema change.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

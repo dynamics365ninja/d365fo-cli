@@ -612,7 +612,7 @@ public sealed class MetadataExtractor
             var paren = signature.IndexOf('(');
             var isStatic = D365FO.Core.Validation.AotMethodSourceRules.StaticModifier.IsMatch(
                 paren < 0 ? signature : signature[..paren]);
-            var hasDocComment     = source.Contains("/// <summary>", StringComparison.OrdinalIgnoreCase);
+            var hasDocComment     = DocSummaryRx.IsMatch(source);
             // Strip single-line comments and string literals before checking for
             // forbidden call patterns so that commented-out code (// today()) or
             // error messages (str s = "today() is deprecated") don't create false
@@ -647,6 +647,11 @@ public sealed class MetadataExtractor
     }
 
     // ---- v12 lint heuristic helpers ----
+
+    /// <summary>A <c>/// &lt;summary&gt;</c> doc comment, with or without the space (<c>///&lt;summary&gt;</c>).</summary>
+    private static readonly System.Text.RegularExpressions.Regex DocSummaryRx = new(
+        @"///\s*<summary>",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>
     /// Heuristic: flags a method that calls .insert() AND contains a loop
