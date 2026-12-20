@@ -172,6 +172,11 @@ is already on disk. An empty cross-reference database for a custom model is fill
 
 Fuzzy substring search across every indexed type.
 
+A name equal to the query (case-insensitive) comes first, so `search class SalesLineType --limit 3`
+starts with `SalesLineType`. Then custom models before Microsoft's, as before, and within each a
+name that starts with the query before one that merely contains it. In the per-kind searches (`search class`, `search table` and the others above
+`search any`) `*` matches any run of characters and `?` one character (`search class Sales*Type`).
+
 ```
 search table|class|edt|enum|query|view|entity|report|service|workflow|label
 search business-event|security-policy|configuration-key|tile|workspace

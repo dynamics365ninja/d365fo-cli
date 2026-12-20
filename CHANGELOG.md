@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — name search ranks exact and prefix matches first, and `*` and `?` are wildcards
+
+- `search class|table|edt|enum|query|view|entity|report|service|…` sorted by custom model first
+  and then by name, so a short exact name lost the page to every longer name containing it:
+  `search class SalesLineType --limit 3` did not return `SalesLineType`. A name equal to the query
+  (case-insensitive) now comes first. After it custom models still come first, and within each
+  a name that starts with the query comes before one that merely contains it. `search any` and
+  `find usages` (no model order) rank exact, then prefix, then the rest.
+- `*` and `?` in a per-kind name search are wildcards (any run of characters, one character).
+  They were literal before, so `search class Sales*Type` matched nothing. `%` and `_` stay
+  literal.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
