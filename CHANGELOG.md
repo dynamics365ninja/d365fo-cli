@@ -18,6 +18,14 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — label edits keep the file's line endings
+
+- `LabelFileWriter` ended every line with `Environment.NewLine`, so adding, updating, renaming or
+  deleting one label on Linux rewrote a CRLF label file (as Visual Studio writes it) as LF, and a
+  one-line change became a whole-file diff (the reverse on Windows for a file kept with LF). An
+  edit now keeps the line ending the file already uses, and a missing final newline stays
+  missing. A new label file is written with CRLF on every OS.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
