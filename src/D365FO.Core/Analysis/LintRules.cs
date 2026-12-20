@@ -103,7 +103,7 @@ public static class LintRules
         ["tts-try-catch"] = ("error", "TryCatchInsideTts",
             "try/catch inside a ttsbegin/ttscommit block can silently swallow transaction errors. Handle exceptions outside the transaction scope."),
         ["empty-table-method"] = ("note", "EmptyTableMethodOverride",
-            "Table method override has an empty body. Either implement the override or remove it to avoid confusion."),
+            "Table method override has an empty body. Either implement the override or remove it to avoid confusion. Delegates, whose body is always empty, are not reported."),
         ["batch-no-cango"] = ("warning", "RunBaseBatchMissingCanGoBatch",
             "Classes extending RunBaseBatch should override canGoBatch() to return true to enable batch scheduling."),
         ["force-literals"] = ("warning", "ForceLiteralsUsage",

@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `empty-table-method` skips delegates and reads past doc comments
+
+- The rule took the first non-empty line of a table method as its declaration. With a
+  `/// <summary>` comment that line was the comment, the declaration became part of the "body"
+  and an empty override was never reported. Without one, every delegate was reported: 131 of
+  the 151 shipped hits were delegates such as `CategoryTable.deleteChildCategory`, whose body is
+  always empty. The body is now the block after the declaration, found with comments and
+  strings blanked. Delegates are skipped, and a body that holds only a comment (it says why it
+  is empty) is not reported.
+- The flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model)
+  to replace the flags an older build stored. No schema change.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

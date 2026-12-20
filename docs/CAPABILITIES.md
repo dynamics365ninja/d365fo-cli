@@ -399,7 +399,7 @@ files changed against HEAD plus the untracked ones.
 | `nested-select` | `while select` nested inside another loop | warning |
 | `insert-in-loop` | `.insert()` inside a loop body — suggest `RecordInsertList` | warning |
 | `tts-try-catch` | `try` inside `ttsbegin`/`ttscommit` without catching `UpdateConflict` | warning |
-| `empty-table-method` | Table method override with empty body | warning |
+| `empty-table-method` | Table method override with empty body. Delegates are skipped | note |
 | `batch-no-cango` | `RunBaseBatch` subclass without `canGoBatch() { return true; }` | warning |
 | `force-literals` | `forceLiterals` in a select — SQL injection risk | error |
 | `public-instance-field` | Public instance fields on a class — violates encapsulation | warning |

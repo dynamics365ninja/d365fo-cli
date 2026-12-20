@@ -709,31 +709,31 @@ public sealed class MetadataExtractor
     /// </summary>
     private static bool HasEmptyLoopBody(string stripped) => EmptyLoopRx.IsMatch(stripped);
 
+    private static readonly System.Text.RegularExpressions.Regex DelegateRx = new(
+        @"\bdelegate\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
     /// <summary>
-    /// Checks whether a method body is effectively empty (only whitespace or
-    /// a bare `{}`). Used to flag table-method overrides that do nothing.
+    /// Checks whether a method body is effectively empty (only whitespace and
+    /// semicolons between its braces). Used to flag table-method overrides that do nothing.
     /// </summary>
-    private static bool IsMethodBodyEmpty(string source)
+    /// <remarks>
+    /// The body is the block that follows the declaration, found on the masked source, so a
+    /// <c>/// &lt;summary&gt;</c> comment, an attribute or a multi-line parameter list before it
+    /// is never mistaken for the body. A delegate always has an empty body and is not an
+    /// override: 131 of the 151 shipped hits were delegates such as
+    /// <c>CategoryTable.deleteChildCategory</c>. A body that holds only a comment says why it is
+    /// empty, so it is not reported, and a source without a body is not empty.
+    /// </remarks>
+    internal static bool IsMethodBodyEmpty(string source)
     {
-        // Remove the first non-empty line (signature), then check what's left.
-        using var reader = new StringReader(source);
-        bool pastSignature = false;
-        var bodyLines = new System.Text.StringBuilder();
-        string? line;
-        while ((line = reader.ReadLine()) is not null)
-        {
-            if (!pastSignature)
-            {
-                var t = line.Trim();
-                if (t.Length > 0) { pastSignature = true; continue; }
-                continue;
-            }
-            bodyLines.Append(line);
-        }
-        var body = bodyLines.ToString()
-            .Replace("{", "").Replace("}", "")
-            .Replace(";", "").Trim();
-        return body.Length == 0;
+        var masked = XppSourceScan.Mask(source);
+        var open = masked.IndexOf('{');
+        if (open < 0) return false;
+        if (DelegateRx.IsMatch(masked[..open])) return false;
+        var close = XppSourceScan.MatchClose(masked, open);
+        if (close < 0) return false;
+        return source[(open + 1)..close].Replace(";", "").Trim().Length == 0;
     }
 
     private static ExtractedEdt? ParseEdt(XDocument doc, string file)
