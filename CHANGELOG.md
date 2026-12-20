@@ -18,6 +18,21 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — CoC rows keep the target kind and element (schema v29)
+
+- A CoC row kept only the first identifier of `[ExtensionOf(…Str(…))]`. A wrapper of the form
+  data source `formDataSourceStr(VendTrans, VendTrans)` and a wrapper of the table
+  `tableStr(VendTrans)` were the same row: `find coc VendTrans` mixed them with nothing to tell
+  them apart, and `validate references` accepted a method the form wrapper adds when it was
+  called on a `VendTrans` table buffer. `CocExtensions` now stores `TargetKind` (`class`,
+  `table`, `form`, `formdatasource`, `formdatafield`, `formcontrol`, …) and `TargetElement` (the
+  data source or control, or `DataSource.Field`). `find coc` and the MCP `find` tool (`coc`) return both.
+- Method lookup for a class or a table buffer counts only CoC rows of the matching kind. A row
+  inferred from the class name (no `[ExtensionOf]`), or not yet re-extracted, has no kind and
+  still counts.
+- Schema v29. The upgrade adds the columns and clears the fingerprint of every model with CoC
+  rows, so the next `index refresh` re-extracts those models. Until then their rows have no kind.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

@@ -99,6 +99,8 @@ CREATE TABLE IF NOT EXISTS CocExtensions (
     TargetMethod    TEXT NOT NULL,
     ExtensionClass  TEXT NOT NULL,
     ModelId         INTEGER NOT NULL,
+    TargetKind      TEXT,           -- v29: class, table, form, formdatasource, formcontrol, ...
+    TargetElement   TEXT,           -- v29: the data source / control the extension targets
     FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
 );
 CREATE INDEX IF NOT EXISTS IX_Coc_Target ON CocExtensions(TargetClass, TargetMethod);

@@ -133,7 +133,17 @@ public sealed record ExtractedEdt(string Name, string? Extends, string? BaseType
 public sealed record ExtractedEnum(string Name, string? Label, IReadOnlyList<ExtractedEnumValue> Values);
 public sealed record ExtractedEnumValue(string Name, int? Value, string? Label);
 public sealed record ExtractedMenuItem(string Name, string Kind, string? Object, string? ObjectType, string? Label);
-public sealed record ExtractedCoc(string TargetClass, string TargetMethod, string ExtensionClass);
+/// <param name="TargetClass">The object the extension class extends: the first argument of its
+/// <c>[ExtensionOf(…Str(…))]</c> (the form, for a data source or control wrapper).</param>
+/// <param name="TargetMethod">The method the extension class declares.</param>
+/// <param name="ExtensionClass">The extension class.</param>
+/// <param name="TargetKind">The intrinsic's kind, lower-case (<c>class</c>, <c>table</c>,
+/// <c>form</c>, <c>formdatasource</c>, <c>formdatafield</c>, <c>formcontrol</c>,
+/// <c>dataentityview</c>, …). Null when the target was inferred from the class name.</param>
+/// <param name="TargetElement">The element inside the target the further arguments name: the
+/// data source or control, or <c>DataSource.Field</c>. Null for a whole-object extension.</param>
+public sealed record ExtractedCoc(string TargetClass, string TargetMethod, string ExtensionClass,
+    string? TargetKind = null, string? TargetElement = null);
 public sealed record ExtractedLabel(string File, string Language, string Key, string? Value);
 
 /// <summary>One physical <c>.label.txt</c> the extractor read: its logical file id, language, and disk path.</summary>

@@ -1105,18 +1105,32 @@ public sealed class MetadataExtractor
     // those class extensions from CoC indexing. The `[ExtensionOf(` prefix keeps
     // the looser match anchored — unlike the bare *Str( scan in StrArgRx, where
     // IgnoreCase would also swallow the X++ subStr() intrinsic.
+    // The further arguments of the data-source / control variants name the element inside
+    // the form (formDataSourceStr(Form, DS), formDataFieldStr(Form, DS, Field)).
     private static readonly System.Text.RegularExpressions.Regex ExtensionOfRx = new(
-        @"\[\s*ExtensionOf\s*\(\s*(?<kind>\w+)Str\s*\(\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)",
+        @"\[\s*ExtensionOf\s*\(\s*(?<kind>\w+)Str\s*\(\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)" +
+        @"(?:\s*,\s*(?<el1>[A-Za-z_][A-Za-z0-9_]*))?(?:\s*,\s*(?<el2>[A-Za-z_][A-Za-z0-9_]*))?",
         System.Text.RegularExpressions.RegexOptions.Compiled |
         System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     private static IEnumerable<ExtractedCoc> DetectCoc(ExtractedClass c)
     {
-        string? target = null;
+        string? target = null, kind = null, element = null;
         if (!string.IsNullOrEmpty(c.Declaration))
         {
             var m = ExtensionOfRx.Match(c.Declaration!);
-            if (m.Success) target = m.Groups["name"].Value;
+            if (m.Success)
+            {
+                target = m.Groups["name"].Value;
+                // The kind keeps a form-data-source wrapper on VendTrans apart from a table
+                // wrapper on VendTrans: both name the same target, and as one row a method
+                // added to the form resolved on the table buffer.
+                kind = m.Groups["kind"].Value.ToLowerInvariant();
+                if (m.Groups["el1"].Success)
+                    element = m.Groups["el2"].Success
+                        ? m.Groups["el1"].Value + "." + m.Groups["el2"].Value
+                        : m.Groups["el1"].Value;
+            }
         }
         // Fallback: naming convention + no base class.
         if (string.IsNullOrEmpty(target)
@@ -1127,7 +1141,7 @@ public sealed class MetadataExtractor
         }
         if (string.IsNullOrEmpty(target)) yield break;
         foreach (var m in c.Methods)
-            yield return new ExtractedCoc(target!, m.Name, c.Name);
+            yield return new ExtractedCoc(target!, m.Name, c.Name, kind, element);
     }
 
     // -------- attributes & event subscribers --------

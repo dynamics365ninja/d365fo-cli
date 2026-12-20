@@ -301,7 +301,7 @@ outside it — Design properties included — as it was.
 Cross-reference queries.
 
 ```
-find coc <Class>[::<method>] [--limit N] — Chain-of-Command wrappers (first 100 by default, `total` when cut)
+find coc <Class>[::<method>] [--limit N] — Chain-of-Command wrappers (first 100 by default, `total` when cut). Each row has `targetKind` (`class`, `table`, `form`, `formdatasource`, `formdatafield`, `formcontrol`, …) and `targetElement` (the data source or control), so a form wrapper and a table wrapper of the same name are told apart
 find usages <needle> [--kind k,k,…]  — All references by kind
 find extensions <target>              — All object extensions
 find handlers <object> [--limit N]    — Event subscribers (first 100 by default, `total` when cut)
