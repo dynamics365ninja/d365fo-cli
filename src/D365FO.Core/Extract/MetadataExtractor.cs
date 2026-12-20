@@ -550,17 +550,15 @@ public sealed class MetadataExtractor
 
         // v12: class-level lint flags
         var isRunBaseBatch = string.Equals(extends, "RunBaseBatch", StringComparison.OrdinalIgnoreCase);
-        // HasCanGoBatch: class has a canGoBatch method that returns true
-        var hasCanGoBatch = false;
+        // HasCanGoBatch: the class can be sent to batch. RunBaseBatch.canGoBatch() already
+        // returns true, so only an override that returns false takes that away.
+        var hasCanGoBatch = true;
         foreach (var (cbName, cbSrc) in methodSources)
         {
             if (string.Equals(cbName, "canGoBatch", StringComparison.OrdinalIgnoreCase))
             {
-                if (cbSrc.Contains("return true", StringComparison.OrdinalIgnoreCase))
-                {
-                    hasCanGoBatch = true;
-                    break;
-                }
+                hasCanGoBatch = !CanGoBatchReturnsFalse(cbSrc);
+                break;
             }
         }
         var hasPublicInstanceFields = !string.IsNullOrEmpty(decl) && PublicInstanceFieldRx.IsMatch(decl);
@@ -572,6 +570,32 @@ public sealed class MetadataExtractor
             HasCanGoBatch = hasCanGoBatch,
             HasPublicInstanceFields = hasPublicInstanceFields,
         };
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ReturnTrueRx = new(
+        @"\breturn\s+true\s*;",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex ReturnFalseRx = new(
+        @"\breturn\s+false\s*;",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Whether a <c>canGoBatch()</c> override switches batch off: it returns <c>false</c> and
+    /// never <c>true</c>. An override that returns an expression may allow batch, so it is not
+    /// judged. Comments and strings are ignored.
+    /// </summary>
+    /// <remarks>
+    /// <c>RunBaseBatch.canGoBatch()</c> returns true, so a subclass without the override can be
+    /// scheduled. The flag used to be set only by an override containing <c>return true</c>,
+    /// which reported 896 of the 993 shipped RunBaseBatch subclasses: every one that inherits
+    /// the method.
+    /// </remarks>
+    internal static bool CanGoBatchReturnsFalse(string source)
+    {
+        var code = StripCommentsAndStrings(System.Text.RegularExpressions.Regex.Replace(
+            source, @"/\*.*?\*/", " ", System.Text.RegularExpressions.RegexOptions.Singleline));
+        return ReturnFalseRx.IsMatch(code) && !ReturnTrueRx.IsMatch(code);
     }
 
     private IReadOnlyList<ExtractedMethod> ExtractMethods(XElement root)

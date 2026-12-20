@@ -105,7 +105,7 @@ public static class LintRules
         ["empty-table-method"] = ("note", "EmptyTableMethodOverride",
             "Table method override has an empty body. Either implement the override or remove it to avoid confusion."),
         ["batch-no-cango"] = ("warning", "RunBaseBatchMissingCanGoBatch",
-            "Classes extending RunBaseBatch should override canGoBatch() to return true to enable batch scheduling."),
+            "The class extends RunBaseBatch but its canGoBatch() override returns false, so it cannot be scheduled in batch. RunBaseBatch.canGoBatch() already returns true: remove the override, or extend RunBase if the job is never meant for batch."),
         ["force-literals"] = ("warning", "ForceLiteralsUsage",
             "forceLiterals bypasses query parameter safety and can cause SQL injection risks. Use forcePlaceholders instead."),
         ["public-instance-field"] = ("note", "PublicInstanceField",

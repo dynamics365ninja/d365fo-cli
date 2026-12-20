@@ -1801,13 +1801,15 @@ public sealed partial class MetadataRepository
     }
 
     /// <summary>
-    /// Classes extending RunBaseBatch that do not have a canGoBatch() method returning true.
+    /// Classes extending RunBaseBatch whose canGoBatch() override returns false, so the job
+    /// cannot be scheduled in batch. RunBaseBatch.canGoBatch() already returns true, so a
+    /// subclass that inherits it is not reported.
     /// </summary>
     public IReadOnlyList<LintHit> FindRunBaseBatchWithoutCanGoBatch(bool onlyCustom = true)
     {
         using var conn = OpenReadOnly();
         return conn.Query(@"
-            SELECT c.Name AS TargetName, m.Name AS Model, 'Extends RunBaseBatch but canGoBatch() not detected' AS Detail
+            SELECT c.Name AS TargetName, m.Name AS Model, 'Extends RunBaseBatch but canGoBatch() returns false' AS Detail
             FROM Classes c
             JOIN Models m ON m.ModelId = c.ModelId
             WHERE c.IsRunBaseBatch = 1

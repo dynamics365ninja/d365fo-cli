@@ -175,7 +175,7 @@ public class LintRuleTests : IDisposable
     // ---- 4.6 batch-no-cango ----
 
     [Fact]
-    public void BatchNoCango_fires_for_RunBaseBatch_without_canGoBatch()
+    public void BatchNoCango_fires_for_RunBaseBatch_whose_canGoBatch_returns_false()
     {
         ApplyBatch(MinimalBatch("ModelF",
             new[] { new D365FO.Core.Index.ExtractedClass("MyBatchJob", null, false, false, null,

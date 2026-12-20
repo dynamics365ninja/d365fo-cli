@@ -92,7 +92,11 @@ public sealed record ExtractedClass(string Name, string? Extends, bool IsAbstrac
     public IReadOnlyList<ExtractedClassAttribute> Attributes { get; init; } = Array.Empty<ExtractedClassAttribute>();
     // v12 class-level lint flags
     public bool IsRunBaseBatch { get; init; }
-    public bool HasCanGoBatch { get; init; }
+    /// <summary>
+    /// The class can be sent to batch: it has no <c>canGoBatch()</c> override, or one that does
+    /// not just return false (<c>RunBaseBatch.canGoBatch()</c> returns true).
+    /// </summary>
+    public bool HasCanGoBatch { get; init; } = true;
     public bool HasPublicInstanceFields { get; init; }
 }
 public sealed record ExtractedMethod(string Name, string? Signature, string? ReturnType, bool IsStatic,

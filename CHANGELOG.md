@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `batch-no-cango` reports an override that returns false
+
+- `RunBaseBatch.canGoBatch()` returns `true`, so a subclass that does not override it can be
+  scheduled in batch. The rule reported every subclass without an override containing
+  `return true`: 896 of the 993 shipped `RunBaseBatch` subclasses. It now reports a subclass
+  whose `canGoBatch()` returns `false` and never `true`, the one case where the job cannot go to
+  batch. An override that returns an expression is not judged.
+- The docs and the `xpp-class-authoring` skill said `canGoBatch()` must return `true` for a
+  batch-capable job. They now say the inherited method already does.
+- The flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model)
+  to replace the flags an older build stored. No schema change.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

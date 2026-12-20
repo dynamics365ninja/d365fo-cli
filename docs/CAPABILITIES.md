@@ -400,7 +400,7 @@ files changed against HEAD plus the untracked ones.
 | `insert-in-loop` | `.insert()` inside a loop body — suggest `RecordInsertList` | warning |
 | `tts-try-catch` | `try` inside `ttsbegin`/`ttscommit` without catching `UpdateConflict` | warning |
 | `empty-table-method` | Table method override with empty body | warning |
-| `batch-no-cango` | `RunBaseBatch` subclass without `canGoBatch() { return true; }` | warning |
+| `batch-no-cango` | `RunBaseBatch` subclass whose `canGoBatch()` override returns `false` (the inherited one returns `true`) | warning |
 | `force-literals` | `forceLiterals` in a select — SQL injection risk | error |
 | `public-instance-field` | Public instance fields on a class — violates encapsulation | warning |
 | `cache-lookup-mismatch` | `CacheLookup` inconsistent with `TableGroup`: `EntireTable` on a table that is not a parameter, group, reference or framework table. `TableGroup` is read from the table's file | note |
