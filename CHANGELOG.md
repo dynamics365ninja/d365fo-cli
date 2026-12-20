@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — automatic `.rnrproj` registration writes the Visual Studio item shape
+
+- When a `generate` or delete found a `.rnrproj` next to the model folder, it appended a bare
+  `<Compile Include="AxClass\Name.xml"/>` to the project's first item group (in a Visual Studio
+  project, the folder list) and re-saved the whole document, so every self-closing tag in the
+  file changed in the same diff. It now goes through the same writer as `--project`: the item
+  lands beside the other objects in the shape the project uses (Visual Studio's
+  `<Content Include="AxClass\Name">` with `SubType`, `Name` and `Link`, or the `Compile` shape
+  when the project already lists objects that way), and only the item's lines change. A delete
+  and its undo work the same way, and undo of a delete puts the item back in its own shape.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
