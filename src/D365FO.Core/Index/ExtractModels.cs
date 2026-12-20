@@ -99,7 +99,7 @@ public sealed record ExtractedMethod(string Name, string? Signature, string? Ret
     bool HasDocComment = false, bool HasTodayCall = false, bool HasDoInsertOrUpdate = false,
     // v12 method-level lint flags
     bool HasInsertInLoop = false, bool HasNestedSelect = false, bool HasForceLiterals = false,
-    bool HasForUpdateWithoutUpdate = false, bool HasTryCatchInTts = false, bool HasEmptyLoop = false,
+    bool HasTryCatchInTts = false,
     // v12 table-method-only flag
     bool IsEmptyOverride = false)
 {

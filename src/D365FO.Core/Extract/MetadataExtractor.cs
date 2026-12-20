@@ -627,15 +627,13 @@ public sealed class MetadataExtractor
             var hasInsertInLoop         = ContainsInsertInLoop(codeOnly);
             var hasNestedSelect         = ContainsNestedSelect(codeOnly);
             var hasForceLiterals        = codeOnly.Contains("forceLiterals", StringComparison.OrdinalIgnoreCase);
-            var hasForUpdateWithoutUpdate = HasForUpdateWithoutUpdateCall(codeOnly);
             var hasTryCatchInTts        = HasTryCatchInsideTts(codeOnly);
-            var hasEmptyLoop            = HasEmptyLoopBody(codeOnly);
             // IsEmptyOverride is only meaningful for table methods; always false here.
 
             methods.Add(new ExtractedMethod(mname!, signature, returnType, isStatic,
                 hasDocComment, hasTodayCall, hasDoInsertUpdate,
                 hasInsertInLoop, hasNestedSelect, hasForceLiterals,
-                hasForUpdateWithoutUpdate, hasTryCatchInTts, hasEmptyLoop,
+                hasTryCatchInTts,
                 IsEmptyOverride: false)
             {
                 // v15: keep the body only when source indexing is requested.
@@ -678,20 +676,6 @@ public sealed class MetadataExtractor
     }
 
     /// <summary>
-    /// Heuristic: forUpdate in a select statement but no subsequent .update()/.delete()/.write().
-    /// Only fires when the method also contains a "select" keyword.
-    /// </summary>
-    private static bool HasForUpdateWithoutUpdateCall(string stripped)
-    {
-        if (!stripped.Contains("forUpdate", StringComparison.OrdinalIgnoreCase)) return false;
-        if (!stripped.Contains("select", StringComparison.OrdinalIgnoreCase)) return false;
-        var hasWrite = stripped.Contains(".update(", StringComparison.OrdinalIgnoreCase)
-                    || stripped.Contains(".delete(", StringComparison.OrdinalIgnoreCase)
-                    || stripped.Contains(".write(", StringComparison.OrdinalIgnoreCase);
-        return !hasWrite;
-    }
-
-    /// <summary>
     /// Heuristic: a try block inside a ttsbegin…ttscommit scope.
     /// </summary>
     private static bool HasTryCatchInsideTts(string stripped)
@@ -699,15 +683,6 @@ public sealed class MetadataExtractor
         return stripped.Contains("ttsbegin", StringComparison.OrdinalIgnoreCase)
             && stripped.Contains("try", StringComparison.OrdinalIgnoreCase);
     }
-
-    private static readonly System.Text.RegularExpressions.Regex EmptyLoopRx = new(
-        @"(while|for)\s*\([^)]*\)\s*\{\s*\}",
-        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
-
-    /// <summary>
-    /// Heuristic: while/for loop with an immediately empty body `{ }`.
-    /// </summary>
-    private static bool HasEmptyLoopBody(string stripped) => EmptyLoopRx.IsMatch(stripped);
 
     /// <summary>
     /// Checks whether a method body is effectively empty (only whitespace or

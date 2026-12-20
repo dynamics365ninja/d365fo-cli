@@ -297,9 +297,7 @@ public sealed partial class MetadataRepository
                 if (!methodCols12.Contains("HasInsertInLoop"))           conn.Execute("ALTER TABLE Methods ADD COLUMN HasInsertInLoop           INTEGER NOT NULL DEFAULT 0", transaction: tx);
                 if (!methodCols12.Contains("HasNestedSelect"))           conn.Execute("ALTER TABLE Methods ADD COLUMN HasNestedSelect           INTEGER NOT NULL DEFAULT 0", transaction: tx);
                 if (!methodCols12.Contains("HasForceLiterals"))          conn.Execute("ALTER TABLE Methods ADD COLUMN HasForceLiterals          INTEGER NOT NULL DEFAULT 0", transaction: tx);
-                if (!methodCols12.Contains("HasForUpdateWithoutUpdate")) conn.Execute("ALTER TABLE Methods ADD COLUMN HasForUpdateWithoutUpdate INTEGER NOT NULL DEFAULT 0", transaction: tx);
                 if (!methodCols12.Contains("HasTryCatchInTts"))          conn.Execute("ALTER TABLE Methods ADD COLUMN HasTryCatchInTts          INTEGER NOT NULL DEFAULT 0", transaction: tx);
-                if (!methodCols12.Contains("HasEmptyLoop"))              conn.Execute("ALTER TABLE Methods ADD COLUMN HasEmptyLoop              INTEGER NOT NULL DEFAULT 0", transaction: tx);
             }
 
             var tmCols12 = conn.Query<string>("SELECT name FROM pragma_table_info('TableMethods')", transaction: tx)
@@ -3368,7 +3366,7 @@ public sealed partial class MetadataRepository
 
         using var methodCmd = conn.CreateCommand();
         methodCmd.Transaction = (Microsoft.Data.Sqlite.SqliteTransaction)tx;
-        methodCmd.CommandText = "INSERT INTO Methods(ClassId, Name, Signature, IsStatic, ReturnType, HasDocComment, HasTodayCall, HasDoInsertOrUpdate, HasInsertInLoop, HasNestedSelect, HasForceLiterals, HasForUpdateWithoutUpdate, HasTryCatchInTts, HasEmptyLoop) VALUES($cid, $n, $s, $st, $rt, $hd, $ht, $hi, $hil, $hns, $hfl, $hfu, $htt, $hel)";
+        methodCmd.CommandText = "INSERT INTO Methods(ClassId, Name, Signature, IsStatic, ReturnType, HasDocComment, HasTodayCall, HasDoInsertOrUpdate, HasInsertInLoop, HasNestedSelect, HasForceLiterals, HasTryCatchInTts) VALUES($cid, $n, $s, $st, $rt, $hd, $ht, $hi, $hil, $hns, $hfl, $htt)";
         var mtdCid         = methodCmd.Parameters.Add("$cid", Microsoft.Data.Sqlite.SqliteType.Integer);
         var mtdName        = methodCmd.Parameters.Add("$n",   Microsoft.Data.Sqlite.SqliteType.Text);
         var mtdSig         = methodCmd.Parameters.Add("$s",   Microsoft.Data.Sqlite.SqliteType.Text);
@@ -3380,9 +3378,7 @@ public sealed partial class MetadataRepository
         var mtdInsertLoop  = methodCmd.Parameters.Add("$hil", Microsoft.Data.Sqlite.SqliteType.Integer);
         var mtdNestedSel   = methodCmd.Parameters.Add("$hns", Microsoft.Data.Sqlite.SqliteType.Integer);
         var mtdForceLit    = methodCmd.Parameters.Add("$hfl", Microsoft.Data.Sqlite.SqliteType.Integer);
-        var mtdForUpdNoUpd = methodCmd.Parameters.Add("$hfu", Microsoft.Data.Sqlite.SqliteType.Integer);
         var mtdTtsTry      = methodCmd.Parameters.Add("$htt", Microsoft.Data.Sqlite.SqliteType.Integer);
-        var mtdEmptyLoop   = methodCmd.Parameters.Add("$hel", Microsoft.Data.Sqlite.SqliteType.Integer);
         methodCmd.Prepare();
 
         foreach (var c in batch.Classes)
@@ -3411,9 +3407,7 @@ public sealed partial class MetadataRepository
                 mtdInsertLoop.Value  = mtd.HasInsertInLoop ? 1 : 0;
                 mtdNestedSel.Value   = mtd.HasNestedSelect ? 1 : 0;
                 mtdForceLit.Value    = mtd.HasForceLiterals ? 1 : 0;
-                mtdForUpdNoUpd.Value = mtd.HasForUpdateWithoutUpdate ? 1 : 0;
                 mtdTtsTry.Value      = mtd.HasTryCatchInTts ? 1 : 0;
-                mtdEmptyLoop.Value   = mtd.HasEmptyLoop ? 1 : 0;
                 methodCmd.ExecuteNonQuery();
                 IndexBody("Class", c.Name, c.SourcePath, mtd.Name, mtd.Body);
             }

@@ -86,9 +86,7 @@ CREATE TABLE IF NOT EXISTS Methods (
     HasInsertInLoop             INTEGER NOT NULL DEFAULT 0,
     HasNestedSelect             INTEGER NOT NULL DEFAULT 0,
     HasForceLiterals            INTEGER NOT NULL DEFAULT 0,
-    HasForUpdateWithoutUpdate   INTEGER NOT NULL DEFAULT 0,
     HasTryCatchInTts            INTEGER NOT NULL DEFAULT 0,
-    HasEmptyLoop                INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (ClassId) REFERENCES Classes(ClassId) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS IX_Methods_ClassId_Name ON Methods(ClassId, Name);

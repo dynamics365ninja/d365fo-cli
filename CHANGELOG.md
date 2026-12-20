@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+### Changed — the unused method flags HasEmptyLoop and HasForUpdateWithoutUpdate are dropped
+
+- The extractor computed both flags for every class method, with two more scans of each body,
+  and stored them in `Methods`, but no lint rule, command or MCP tool read them. Both were weak
+  substring heuristics (`forUpdate` with no `.update(` anywhere in the method, a regex for
+  `while (…) { }`), so exposing them as rules would have added noise. Empty loops are already
+  reported at build time by the platform's `BPCheckEmptyLoop`.
+- A new index has no such columns. An existing index keeps them, unused, with their default of
+  0, and accepts extracts as before. The schema version is unchanged and no re-extract is needed.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
