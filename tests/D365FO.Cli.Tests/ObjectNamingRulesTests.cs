@@ -40,6 +40,60 @@ public class ObjectNamingRulesTests
         Assert.Contains(v, x => x.Code == "MISSING_PUBLISHER_PREFIX" && x.Severity == "warn");
     }
 
+    // The kind arrives as the user typed it on the shell. Compared case-sensitively, every
+    // spelling but the exact PascalCase one skipped the kind rules and reported no violations.
+    [Theory]
+    [InlineData("coc")]
+    [InlineData("COC")]
+    [InlineData("CocClass")]
+    [InlineData(" coc ")]
+    public void Coc_kind_is_recognised_in_any_spelling(string kind)
+    {
+        var v = ObjectNamingRules.Validate(kind, "ContosoCustTableHelper");
+        Assert.Contains(v, x => x.Code == "COC_SUFFIX");
+    }
+
+    [Theory]
+    [InlineData("TableExtension")]
+    [InlineData("tableextension")]
+    [InlineData("table-extension")]
+    [InlineData("AxTableExtension")]
+    [InlineData("ViewExtension")]
+    [InlineData("data-entity-extension")]
+    [InlineData("SecurityRoleExtension")]
+    public void Extension_kind_without_suffix_is_flagged_in_any_spelling(string kind)
+    {
+        var v = ObjectNamingRules.Validate(kind, "ContosoCustTable");
+        Assert.Contains(v, x => x.Code == "EXTENSION_SUFFIX");
+    }
+
+    [Theory]
+    [InlineData("tableextension")]
+    [InlineData("AxFormExtension")]
+    [InlineData("viewextension")]
+    public void Dotted_extension_name_passes_in_any_kind_spelling(string kind)
+    {
+        var v = ObjectNamingRules.Validate(kind, "CustTable.ContosoExtension");
+        Assert.DoesNotContain(v, x => x.Code is "INVALID_CHARS" or "EXTENSION_SUFFIX");
+    }
+
+    [Theory]
+    [InlineData("enum", "Enum")]
+    [InlineData("AxEnum", "Enum")]
+    [InlineData("extended-data-type", "Edt")]
+    [InlineData("data-entity", "Entity")]
+    [InlineData("menu-item-display", "MenuItemDisplay")]
+    [InlineData("Widget", "Widget")]
+    public void NormalizeKind_maps_spellings_to_the_canonical_kind(string given, string expected)
+        => Assert.Equal(expected, ObjectNamingRules.NormalizeKind(given));
+
+    [Fact]
+    public void Lowercase_enum_kind_still_gets_the_enum_rule()
+    {
+        var v = ObjectNamingRules.Validate("enum", "EnumContosoStatus");
+        Assert.Contains(v, x => x.Code == "ENUM_PREFIX_REDUNDANT");
+    }
+
     [Fact]
     public void Coc_class_without_extension_suffix_is_flagged()
     {

@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `validate name` reads the kind in any spelling
+
+- `validate name` (and the MCP `validate_object_naming`) compared the kind case-sensitively, so
+  `validate name coc ContosoHelper` or `validate name tableextension CustTable` skipped the kind
+  rules and reported no violations. The kind is now normalised first: case, dashes, an `Ax`
+  prefix and the common aliases (`extended-data-type`, `data-entity`, `base-enum`) all map to the
+  canonical kind. `ObjectNamingRules.NormalizeKind` exposes the mapping.
+- `EXTENSION_SUFFIX` now applies to every element extension kind (view, map, query, menu, menu
+  item, data entity and security extensions), not only table, form, EDT and enum extensions, the
+  same set that already accepts the dot in the name.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

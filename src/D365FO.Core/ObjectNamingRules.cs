@@ -48,18 +48,71 @@ public static class ObjectNamingRules
 
     /// <summary>
     /// Kinds whose objects are named <c>&lt;Base&gt;.&lt;Suffix&gt;</c> — the element extensions.
+    /// Takes a kind already passed through <see cref="NormalizeKind"/>.
     /// </summary>
-    private static bool IsElementExtensionKind(string? kind) =>
-        // Case-insensitively: callers pass the kind as the user typed it, and
-        // `validate name tableextension` is how it arrives from the shell.
-        (kind ?? "").Trim().ToLowerInvariant() switch
-        {
-            "tableextension" or "formextension" or "edtextension" or "enumextension"
-                or "viewextension" or "mapextension" or "queryextension"
-                or "dataentityviewextension" or "menuextension" or "securityroleextension"
-                or "securitydutyextension" or "securityprivilegeextension" => true,
-            _ => false,
-        };
+    private static bool IsElementExtensionKind(string kind) => kind switch
+    {
+        "TableExtension" or "FormExtension" or "EdtExtension" or "EnumExtension"
+            or "ViewExtension" or "MapExtension" or "QueryExtension"
+            or "DataEntityViewExtension" or "MenuExtension" or "MenuItemExtension"
+            or "SecurityRoleExtension" or "SecurityDutyExtension" or "SecurityPrivilegeExtension" => true,
+        _ => false,
+    };
+
+    /// <summary>
+    /// Map the kind as a caller spelled it to the canonical name the rules switch on.
+    /// The shell hands over what the user typed (<c>tableextension</c>, <c>table-extension</c>,
+    /// <c>AxTableExtension</c>, <c>coc</c>), and the rules used to compare it case-sensitively,
+    /// so every spelling but the exact PascalCase one skipped the kind rules and answered
+    /// "no violations" for a name that breaks them. Unknown kinds come back trimmed, as given.
+    /// </summary>
+    public static string NormalizeKind(string? kind)
+    {
+        var raw = (kind ?? "").Trim();
+        var key = new string(raw.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+        if (key.StartsWith("ax", StringComparison.Ordinal) && key.Length > 2 && CanonicalKinds.ContainsKey(key[2..]))
+            key = key[2..];
+        return CanonicalKinds.TryGetValue(key, out var canonical) ? canonical : raw;
+    }
+
+    private static readonly Dictionary<string, string> CanonicalKinds = new(StringComparer.Ordinal)
+    {
+        ["table"] = "Table",
+        ["class"] = "Class",
+        ["edt"] = "Edt",
+        ["extendeddatatype"] = "Edt",
+        ["enum"] = "Enum",
+        ["baseenum"] = "Enum",
+        ["form"] = "Form",
+        ["view"] = "View",
+        ["query"] = "Query",
+        ["report"] = "Report",
+        ["entity"] = "Entity",
+        ["dataentity"] = "Entity",
+        ["dataentityview"] = "Entity",
+        ["service"] = "Service",
+        ["menuitem"] = "MenuItem",
+        ["menuitemdisplay"] = "MenuItemDisplay",
+        ["menuitemaction"] = "MenuItemAction",
+        ["menuitemoutput"] = "MenuItemOutput",
+        ["coc"] = "Coc",
+        ["cocclass"] = "CocClass",
+        ["tableextension"] = "TableExtension",
+        ["formextension"] = "FormExtension",
+        ["edtextension"] = "EdtExtension",
+        ["enumextension"] = "EnumExtension",
+        ["baseenumextension"] = "EnumExtension",
+        ["viewextension"] = "ViewExtension",
+        ["mapextension"] = "MapExtension",
+        ["queryextension"] = "QueryExtension",
+        ["dataentityextension"] = "DataEntityViewExtension",
+        ["dataentityviewextension"] = "DataEntityViewExtension",
+        ["menuextension"] = "MenuExtension",
+        ["menuitemextension"] = "MenuItemExtension",
+        ["securityroleextension"] = "SecurityRoleExtension",
+        ["securitydutyextension"] = "SecurityDutyExtension",
+        ["securityprivilegeextension"] = "SecurityPrivilegeExtension",
+    };
 
     public static IReadOnlyList<Violation> Validate(string kind, string name, string? prefix = null)
     {
@@ -79,7 +132,8 @@ public static class ObjectNamingRules
         // underscore form. The character rule used to reject that dot outright, so the validator
         // called the only shape Microsoft ships illegal — while the kind rule below recommended
         // it in the same breath.
-        var extensionKind = IsElementExtensionKind(kind);
+        var kindNorm = NormalizeKind(kind);
+        var extensionKind = IsElementExtensionKind(kindNorm);
         var dotAt = extensionKind ? name.IndexOf('.') : -1;
         var dotIsSuffixSeparator = dotAt > 0 && dotAt < name.Length - 1
                                    && name.IndexOf('.', dotAt + 1) < 0;
@@ -103,19 +157,17 @@ public static class ObjectNamingRules
         if (!char.IsUpper(name[0]) && name[0] != '_')
             v.Add(new("NOT_PASCAL_CASE", "warn", "Name should start with an uppercase letter (PascalCase)."));
 
-        var kindNorm = (kind ?? "").Trim();
+        if (extensionKind)
+        {
+            if (!name.Contains(".", StringComparison.Ordinal) &&
+                !name.EndsWith("_Extension", StringComparison.Ordinal))
+                v.Add(new("EXTENSION_SUFFIX", "warn",
+                    "Extension objects are named <Base>.<Suffix> — the form every shipped extension uses. "
+                    + "Base_Extension is also accepted, but nothing in a stock installation is named that way."));
+        }
+
         switch (kindNorm)
         {
-            case "TableExtension":
-            case "FormExtension":
-            case "EdtExtension":
-            case "EnumExtension":
-                if (!name.Contains(".", StringComparison.Ordinal) &&
-                    !name.EndsWith("_Extension", StringComparison.Ordinal))
-                    v.Add(new("EXTENSION_SUFFIX", "warn",
-                        "Extension objects are named <Base>.<Suffix> — the form every shipped extension uses. "
-                        + "Base_Extension is also accepted, but nothing in a stock installation is named that way."));
-                break;
             case "Coc":
             case "CocClass":
                 if (!name.EndsWith("_Extension", StringComparison.Ordinal))
