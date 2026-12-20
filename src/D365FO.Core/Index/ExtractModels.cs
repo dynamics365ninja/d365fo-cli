@@ -83,7 +83,11 @@ public sealed record ExtractedTable(string Name, string? Label, string? SourcePa
 }
 // EnumType: the enum of an AxTableFieldEnum. The AOT writes it whether or not the field also has an EDT.
 public sealed record ExtractedTableField(string Name, string? Type, string? EdtName, string? Label, bool Mandatory, string? EnumType = null);
-public sealed record ExtractedTableRelation(string? Name, string RelatedTable, string? Cardinality, string? RelationshipType);
+public sealed record ExtractedTableRelation(string? Name, string RelatedTable, string? Cardinality, string? RelationshipType)
+{
+    /// <summary>v29: the relation's <c>OnDelete</c> (None, Cascade, Restricted, CascadeRestricted), or null when unset.</summary>
+    public string? OnDelete { get; init; }
+}
 public sealed record ExtractedTableIndex(string Name, bool AllowDuplicates, bool AlternateKey, IReadOnlyList<string> Fields);
 public sealed record ExtractedTableDeleteAction(string? Name, string RelatedTable, string? DeleteAction);
 
@@ -175,6 +179,8 @@ public sealed record ExtractedObjectExtension(string Kind, string TargetName, st
     public IReadOnlyList<ExtractedTableField> AddedFields { get; init; } = Array.Empty<ExtractedTableField>();
     /// <summary>Relations added by an AxTableExtension (empty for other kinds).</summary>
     public IReadOnlyList<ExtractedTableRelation> AddedRelations { get; init; } = Array.Empty<ExtractedTableRelation>();
+    /// <summary>v29: delete actions a table extension adds to its target table.</summary>
+    public IReadOnlyList<ExtractedTableDeleteAction> AddedDeleteActions { get; init; } = Array.Empty<ExtractedTableDeleteAction>();
 }
 
 public sealed record ExtractedSecurityRole(

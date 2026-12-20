@@ -404,7 +404,7 @@ files changed against HEAD plus the untracked ones.
 | `force-literals` | `forceLiterals` in a select — SQL injection risk | error |
 | `public-instance-field` | Public instance fields on a class — violates encapsulation | warning |
 | `cache-lookup-mismatch` | `CacheLookup` inconsistent with `TableGroup`: `EntireTable` on a table that is not a parameter, group, reference or framework table. `TableGroup` is read from the table's file | note |
-| `missing-delete-action` | Table relation without `DeleteAction` or `OnDelete` | warning |
+| `missing-delete-action` | A relation from a child table that sets no `OnDelete`, while the parent table (or a table extension of it) declares no delete action for the child. Relations to a data entity or view are skipped | warning |
 | `no-alternate-key` | Tables with unique indexes but no `AlternateKey` | warning |
 | `interface-method-no-body` | Interface method declared with `;` instead of `{ }` | error |
 | `table-no-declaration` | Table (not a staging table) without `<Declaration>`: it builds and syncs, but its methods misbehave at run time | warning |

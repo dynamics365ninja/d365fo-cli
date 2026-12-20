@@ -442,27 +442,7 @@ public sealed class MetadataExtractor
             }
         }
 
-        var deleteActions = new List<ExtractedTableDeleteAction>();
-        var daContainer = root.Elements().FirstOrDefault(x => x.Name.LocalName == "DeleteActions");
-        if (daContainer is not null)
-        {
-            foreach (var de in daContainer.Elements().Where(x => x.Name.LocalName.StartsWith("AxTableDeleteAction", StringComparison.Ordinal)))
-            {
-                // The member is <Table>. AxTableDeleteAction declares
-                // `Name, DeleteAction, Relation, Table, Tags` — there is no RelatedTable, so
-                // looking for one skipped EVERY delete action: measured against this repo's own
-                // installation, the index held 0 rows across 214 packages while shipped tables
-                // plainly declare them, and `get table` answered `deleteActions: []` for all of
-                // them. `RelatedTable` is still accepted, for documents written by the tool
-                // before this was understood.
-                var related = Local(de, "Table") ?? Local(de, "RelatedTable");
-                if (string.IsNullOrEmpty(related)) continue;
-                deleteActions.Add(new ExtractedTableDeleteAction(
-                    Local(de, "Name"),
-                    related!,
-                    Local(de, "DeleteAction")));
-            }
-        }
+        var deleteActions = ParseDeleteActions(root);
 
         var methods = ExtractMethods(root);
 
@@ -486,6 +466,33 @@ public sealed class MetadataExtractor
         };
     }
 
+    /// <summary>The <c>&lt;DeleteActions&gt;</c> of an AxTable or an AxTableExtension, which share the shape.</summary>
+    private static List<ExtractedTableDeleteAction> ParseDeleteActions(XElement root)
+    {
+        var deleteActions = new List<ExtractedTableDeleteAction>();
+        var daContainer = root.Elements().FirstOrDefault(x => x.Name.LocalName == "DeleteActions");
+        if (daContainer is not null)
+        {
+            foreach (var de in daContainer.Elements().Where(x => x.Name.LocalName.StartsWith("AxTableDeleteAction", StringComparison.Ordinal)))
+            {
+                // The member is <Table>. AxTableDeleteAction declares
+                // `Name, DeleteAction, Relation, Table, Tags` — there is no RelatedTable, so
+                // looking for one skipped EVERY delete action: measured against this repo's own
+                // installation, the index held 0 rows across 214 packages while shipped tables
+                // plainly declare them, and `get table` answered `deleteActions: []` for all of
+                // them. `RelatedTable` is still accepted, for documents written by the tool
+                // before this was understood.
+                var related = Local(de, "Table") ?? Local(de, "RelatedTable");
+                if (string.IsNullOrEmpty(related)) continue;
+                deleteActions.Add(new ExtractedTableDeleteAction(
+                    Local(de, "Name"),
+                    related!,
+                    Local(de, "DeleteAction")));
+            }
+        }
+        return deleteActions;
+    }
+
     /// <summary>The <c>&lt;Relations&gt;</c> of an AxTable or an AxTableExtension, which share the shape.</summary>
     private static List<ExtractedTableRelation> ParseRelations(XElement root)
     {
@@ -501,7 +508,10 @@ public sealed class MetadataExtractor
                     Local(re, "Name"),
                     related!,
                     Local(re, "Cardinality"),
-                    Local(re, "RelationshipType")));
+                    Local(re, "RelationshipType"))
+                {
+                    OnDelete = Local(re, "OnDelete"),
+                });
             }
         }
         return relations;
@@ -1303,6 +1313,7 @@ public sealed class MetadataExtractor
         {
             AddedFields = addedFields,
             AddedRelations = kind == "Table" ? ParseRelations(root) : Array.Empty<ExtractedTableRelation>(),
+            AddedDeleteActions = kind == "Table" ? ParseDeleteActions(root) : Array.Empty<ExtractedTableDeleteAction>(),
         };
     }
 

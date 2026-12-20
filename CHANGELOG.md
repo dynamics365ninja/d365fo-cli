@@ -18,6 +18,20 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `missing-delete-action` reads the parent's delete action and the relation's OnDelete
+
+- A delete action belongs to the parent table: `CustTable` lists the child tables to cascade to
+  or restrict on. The rule looked for it on the child, the table that declares the relation, so
+  almost every relation was reported. It now reports a relation when the relation sets no
+  `OnDelete` and the parent declares no delete action for the child, on the table or in a table
+  extension. `OnDelete` was never extracted before, though 3,652 shipped relations set it. A
+  relation whose target is not a table (a staging table's relation to its data entity, for
+  example) is not reported, and two relations to the same parent give one finding.
+- **Index schema v29** (`Relations.OnDelete`, table `ExtensionDeleteActions`). The migration
+  clears the fingerprint of every model with tables or table extensions, so the next
+  `d365fo index refresh` re-extracts them. Until then the rule sees no `OnDelete` and no
+  extension delete actions.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
