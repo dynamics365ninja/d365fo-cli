@@ -169,9 +169,14 @@ public static class XppValidator
     /// What the methods in <paramref name="code"/> belong to (<c>class</c>, <c>table</c>, <c>form</c>),
     /// when the caller knows. Only ATTR003 uses it.
     /// </param>
+    /// <param name="includeEmbeddedXpp">
+    /// For <see cref="CodeTypeXmlAny"/>: also run the X++ rules over the <c>Declaration</c> and
+    /// <c>Source</c> blocks the document carries. Callers that check those blocks on their own
+    /// (the oracle sweep tallies them apart) pass false.
+    /// </param>
     public static IReadOnlyList<XppViolation> Validate(
         string code, string codeType = CodeTypeXpp, IPropertyStatsProvider? stats = null, string? sourcePath = null,
-        string? ownerKind = null)
+        string? ownerKind = null, bool includeEmbeddedXpp = true)
     {
         var violations = new List<XppViolation>();
         var normalized = NormalizeCodeType(codeType);
@@ -201,8 +206,68 @@ public static class XppValidator
             CheckTableProperties(code, stats, violations);
             CheckFieldEdt(code, stats, violations);
             RunXmlShapeRules(code, sourcePath, violations);
+
+            // An AxClass, AxForm or any other AOT document holds its X++ in Declaration and
+            // Source blocks. This branch used to check only the XML around them, so
+            // `validate xpp AxClass/Foo.xml` answered "No violations found" for a class whose
+            // methods break the X++ rules. The blocks are checked together, and each line
+            // number is mapped back to the line in the document.
+            if (includeEmbeddedXpp && EmbeddedXpp(code) is { } embedded)
+            {
+                var found = new List<XppViolation>();
+                RunXppRules(embedded.Xpp, found, ownerKind ?? OwnerKindOfRoot(code), sourcePath);
+                foreach (var f in found)
+                    violations.Add(f.Line is int l && l >= 1 && l <= embedded.LineMap.Count
+                        ? f with { Line = embedded.LineMap[l - 1] }
+                        : f);
+            }
         }
         return violations;
+    }
+
+    private static readonly Regex EmbeddedXppBlock = new(
+        @"<(Declaration|Source)>\s*<!\[CDATA\[(?<xpp>.*?)\]\]>\s*</\1>",
+        RegexOptions.Singleline | RegexOptions.Compiled);
+
+    /// <summary>
+    /// The X++ an AOT XML document carries in its <c>Declaration</c> and <c>Source</c> CDATA
+    /// blocks, joined one after the other, with the document line of every line of the
+    /// result. Null when the document has no X++.
+    /// </summary>
+    internal static (string Xpp, IReadOnlyList<int> LineMap)? EmbeddedXpp(string xml)
+    {
+        var sb = new StringBuilder();
+        var map = new List<int>();
+        var line = 1;
+        var scanned = 0;
+        foreach (Match m in EmbeddedXppBlock.Matches(xml))
+        {
+            var g = m.Groups["xpp"];
+            if (string.IsNullOrWhiteSpace(g.Value)) continue;
+            line += xml.AsSpan(scanned, g.Index - scanned).Count('\n');
+            scanned = g.Index;
+            var blockLines = g.Value.Split('\n');
+            for (var i = 0; i < blockLines.Length; i++)
+            {
+                if (map.Count > 0) sb.Append('\n');
+                sb.Append(blockLines[i]);
+                map.Add(line + i);
+            }
+        }
+        return map.Count == 0 ? null : (sb.ToString(), map);
+    }
+
+    /// <summary>What the methods of an AOT document belong to, read from its root element.</summary>
+    private static string? OwnerKindOfRoot(string xml)
+    {
+        var root = Regex.Match(xml, @"<(Ax\w+)[\s>]");
+        return root.Success ? root.Groups[1].Value switch
+        {
+            "AxClass" => "class",
+            "AxForm" => "form",
+            "AxTable" or "AxMap" or "AxView" or "AxDataEntityView" => "table",
+            _ => null,
+        } : null;
     }
 
     /// <summary>

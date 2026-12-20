@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `validate xpp` checks the X++ inside AOT XML
+
+- `validate xpp` on an AxClass, AxForm, AxMap, AxView, AxDataEntityView or any other AOT
+  document (`--code-type xml-any`, the auto-detected type for them) checked only the XML around
+  the code, so a class whose methods break the X++ rules came back "No violations found". The
+  X++ in the document's `Declaration` and `Source` blocks is now checked as well, with each line
+  number mapped back to the line in the file. The MCP `validate` tool gets the same. The oracle
+  sweep, which checks those blocks on its own, opts out with `includeEmbeddedXpp: false`.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
