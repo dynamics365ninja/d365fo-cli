@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using System.Reflection;
 using Dapper;
 using Microsoft.Data.Sqlite;
@@ -799,15 +799,28 @@ public sealed partial class MetadataRepository
 
     /// <summary>
     /// FTS5-backed label search. Falls back to <see cref="SearchLabels"/>
-    /// when the host SQLite build lacks FTS5. Supports standard FTS5 query
-    /// syntax — phrases in quotes, NEAR, column filters like
-    /// <c>Value:customer Key:invoice</c>.
+    /// when the host SQLite build lacks FTS5 or the query is not valid FTS5.
+    /// Plain text is matched as text (see <see cref="ToFtsQuery"/>); a query that
+    /// uses FTS5 syntax on purpose — phrases in quotes, NEAR, AND/OR/NOT, column
+    /// filters like <c>Value:customer Key:invoice</c> — is passed through as written.
     /// </summary>
     public IReadOnlyList<LabelMatch> SearchLabelsFts(string query, IReadOnlyCollection<string>? languages = null, int limit = 100)
+        => SearchLabelsFts(query, languages, limit, out _);
+
+    /// <inheritdoc cref="SearchLabelsFts(string, IReadOnlyCollection{string}?, int)"/>
+    /// <param name="query">Free text, or an FTS5 query.</param>
+    /// <param name="languages">Languages to keep, or null for all.</param>
+    /// <param name="limit">Most rows to return.</param>
+    /// <param name="warning">Set when the search fell back to LIKE. Callers surface it as a
+    /// warning: it used to be inserted as a first result row (<c>__warning__</c>), which every
+    /// consumer then counted, rendered and disk-checked as if it were a label.</param>
+    public IReadOnlyList<LabelMatch> SearchLabelsFts(string query, IReadOnlyCollection<string>? languages, int limit, out string? warning)
     {
+        warning = null;
         limit = ClampLimit(limit, 100);
         using var conn = OpenReadOnly();
         var langsLower = languages?.Select(l => l.ToLowerInvariant()).ToList();
+        var q = ToFtsQuery(query);
         try
         {
             string sql;
@@ -819,7 +832,7 @@ public sealed partial class MetadataRepository
                 WHERE LabelFts MATCH @q
                 ORDER BY rank
                 LIMIT @limit";
-                return ReadLabelMatches(conn.Query(sql, new { q = query, limit }));
+                return ReadLabelMatches(conn.Query(sql, new { q, limit }));
             }
             else
             {
@@ -830,23 +843,43 @@ public sealed partial class MetadataRepository
                   AND LOWER(Language) IN @langs
                 ORDER BY rank
                 LIMIT @limit";
-                return ReadLabelMatches(conn.Query(sql, new { q = query, langs = langsLower, limit }));
+                return ReadLabelMatches(conn.Query(sql, new { q, langs = langsLower, limit }));
             }
         }
         catch (Microsoft.Data.Sqlite.SqliteException)
         {
             // Either FTS5 is absent or the query string isn't valid FTS syntax
             // — degrade to LIKE so callers always get *some* results.
-            var results = SearchLabels(query, languages, limit);
-            // Attach a sentinel so callers can detect the fallback occurred.
-            if (results is List<LabelMatch> list)
-            {
-                list.Insert(0, new LabelMatch(
-                    "__warning__", "", "FTS_FALLBACK",
-                    "FTS5 unavailable or invalid query syntax; results may be incomplete (fell back to LIKE)."));
-            }
-            return results;
+            warning = "FTS5 unavailable or invalid FTS5 query syntax; fell back to a LIKE substring search, so results are unranked and may be incomplete.";
+            return SearchLabels(query, languages, limit);
         }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex FtsSyntax = new(
+        @"[""()]|(^|\s)(AND|OR|NOT|NEAR)(\s|\(|$)|(^|\s)(?i:LabelFile|Language|Key|Value)\s*:",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Turn free text into an FTS5 query that matches it as text. Handed to MATCH raw,
+    /// ordinary label text is FTS5 syntax: <c>price-list</c> reads as column <c>price</c>
+    /// minus <c>list</c>, <c>%</c>, <c>.</c> and <c>,</c> are syntax errors, and each
+    /// error dropped the search to the LIKE fallback with a warning in place of results.
+    /// Every whitespace-separated word becomes a quoted string (FTS5 tokenises
+    /// <c>"price-list"</c> into the phrase <c>price list</c>), and the words are ANDed as
+    /// before. A trailing <c>*</c> stays a prefix search. A query that already uses FTS5
+    /// syntax — double quotes, parentheses, AND/OR/NOT/NEAR or a <c>column:</c> filter —
+    /// is returned unchanged.
+    /// </summary>
+    public static string ToFtsQuery(string query)
+    {
+        if (string.IsNullOrWhiteSpace(query) || FtsSyntax.IsMatch(query)) return query;
+        var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return string.Join(' ', words.Select(w =>
+        {
+            var prefix = w.Length > 1 && w.EndsWith('*');
+            var core = prefix ? w.TrimEnd('*') : w;
+            return core.Length == 0 ? "" : "\"" + core.Replace("\"", "\"\"") + "\"" + (prefix ? "*" : "");
+        }).Where(w => w.Length > 0));
     }
 
     /// <summary>

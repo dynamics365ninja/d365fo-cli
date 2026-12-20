@@ -184,10 +184,10 @@ public sealed partial class ToolHandlers
 
     public ToolResult<object> SearchLabelsFts(string query, string[]? langs = null, int limit = 100, bool raw = false)
     {
-        var items = _repo.SearchLabelsFts(query, langs, limit);
+        var items = _repo.SearchLabelsFts(query, langs, limit, out var ftsWarning);
         if (!raw)
             items = items.Select(l => l with { Value = StringSanitizer.Sanitize(l.Value) }).ToList();
-        return LabelResultWithDiskCheck(items);
+        return LabelResultWithDiskCheck(items, ftsWarning);
     }
 
     /// <summary>
@@ -199,9 +199,10 @@ public sealed partial class ToolHandlers
     /// Only a positive "the file reads fine and the id is not in it" is reported; a
     /// pre-v17 index (no LabelFiles rows) or an unreadable file says nothing.
     /// </summary>
-    private ToolResult<object> LabelResultWithDiskCheck(IReadOnlyList<LabelMatch> items)
+    private ToolResult<object> LabelResultWithDiskCheck(IReadOnlyList<LabelMatch> items, string? searchWarning = null)
     {
         var (phantoms, warnings) = LabelDiskCheck.Annotate(_repo, items);
+        if (searchWarning is not null) (warnings ??= new List<string>()).Insert(0, searchWarning);
         return ToolResult<object>.Success(new
         {
             count = items.Count,

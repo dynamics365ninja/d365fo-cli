@@ -73,7 +73,7 @@ public sealed class SearchLabelCommand : Command<SearchLabelCommand.Settings>
         // the SQLite build lacks FTS5.  The --fts flag is kept for back-compat but
         // no longer changes behaviour.  Remove the ternary to avoid the footgun where
         // a default `d365fo search label` call bypasses the faster FTS5 path.
-        var matches = repo.SearchLabelsFts(settings.Query, langs, settings.Limit);
+        var matches = repo.SearchLabelsFts(settings.Query, langs, settings.Limit, out var ftsWarning);
         if (!settings.RawText)
         {
             matches = matches.Select(m => m with { Value = StringSanitizer.Sanitize(m.Value) }).ToList();
@@ -84,6 +84,7 @@ public sealed class SearchLabelCommand : Command<SearchLabelCommand.Settings>
         // rollback, and a phantom label passes the build (xppc does not check
         // labels) only to fail BP later with BPErrorUnknownLabel.
         var (phantoms, warnings) = D365FO.Core.Index.LabelDiskCheck.Annotate(repo, matches);
+        if (ftsWarning is not null) (warnings ??= new List<string>()).Insert(0, ftsWarning);
 
         var result = ToolResult<object>.Success(new
         {

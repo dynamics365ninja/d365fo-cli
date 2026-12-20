@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — label search matches free text, and a fallback is a warning
+
+- `search label` (and the MCP `labels` search) handed the query to FTS5 `MATCH` as written, so
+  ordinary label text was read as FTS5 syntax: `price-list`, `50%` or `No.` were syntax errors,
+  and the search fell back to `LIKE`. Free text is now quoted word by word before it reaches
+  FTS5 (`price-list` matches the phrase "price list"), and a trailing `*` stays a prefix search.
+  A query that uses FTS5 syntax on purpose (double quotes, parentheses, `AND`/`OR`/`NOT`/`NEAR`,
+  a `Key:` or `Value:` column filter) is passed through unchanged.
+- When the search does fall back to `LIKE`, that is reported in `warnings`. It used to be
+  inserted as a first result row (`__warning__` / `FTS_FALLBACK`), which was counted, rendered
+  and disk-checked as if it were a label.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
