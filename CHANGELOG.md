@@ -18,6 +18,21 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `insert-in-loop` and `nested-select` read the loop structure
+
+- `insert-in-loop` fired on any method with an `.insert(` and a loop keyword anywhere, so a
+  `Map.insert(key, value)` (for example `ReflectionHelper::getPropertyValuesOnObject`) or a
+  record insert after the loop was reported: 6,643 shipped methods. It now reports a record
+  `insert()` (no arguments, which tells it from `Map.insert`) inside the body of a `while`,
+  `while select`, `for` or `do` loop, single-statement bodies included.
+- `nested-select` fired on any method with two `while select` loops, so two loops one after the
+  other were reported: 3,316 shipped methods. It now reports a `while select` inside the body of
+  another loop, as the docs describe.
+- Both read the source with comments and string literals blanked, so a commented-out insert
+  no longer counts.
+- The flags are set at extract time: run `d365fo index refresh --force` (or re-extract the
+  model) to replace the flags an older build stored. No schema change.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

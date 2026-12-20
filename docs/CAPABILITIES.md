@@ -396,8 +396,8 @@ files changed against HEAD plus the untracked ones.
 | `today-usage` | `today()` calls (`BPUpgradeCodeToday`) | warning |
 | `do-insert-update` | `doInsert()` / `doUpdate()` / `doDelete()` in non-migration code | warning |
 | `doc-comment-missing` | Public/protected methods without `/// <summary>` | warning |
-| `nested-select` | `while select` nested inside another loop | warning |
-| `insert-in-loop` | `.insert()` inside a loop body — suggest `RecordInsertList` | warning |
+| `nested-select` | `while select` inside the body of another loop | warning |
+| `insert-in-loop` | A record `insert()` (no arguments, so not `Map.insert`) inside a loop body — suggest `RecordInsertList` | warning |
 | `tts-try-catch` | `try` inside `ttsbegin`/`ttscommit` without catching `UpdateConflict` | warning |
 | `empty-table-method` | Table method override with empty body | warning |
 | `batch-no-cango` | `RunBaseBatch` subclass without `canGoBatch() { return true; }` | warning |

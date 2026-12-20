@@ -246,8 +246,8 @@ d365fo lint --model FAB --object ForecastShipDateParameters
 |---|---|
 | `table-no-index` | Tables without cluster/alternate index |
 | `string-without-edt` | String fields without an EDT |
-| `insert-in-loop` | `.insert()` inside a loop — suggest `RecordInsertList` |
-| `nested-select` | Nested `while select` loops |
+| `insert-in-loop` | A record `insert()` inside a loop — suggest `RecordInsertList` |
+| `nested-select` | A `while select` inside another loop |
 | `force-literals` | `forceLiterals` in a select — SQL injection risk |
 | `tts-try-catch` | `try` inside `ttsbegin`/`ttscommit` |
 | `batch-no-cango` | `RunBaseBatch` subclass without `canGoBatch()` |

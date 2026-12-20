@@ -624,8 +624,10 @@ public sealed class MetadataExtractor
                                  || codeOnly.Contains("doDelete(", StringComparison.OrdinalIgnoreCase);
 
             // v12 lint flags
-            var hasInsertInLoop         = ContainsInsertInLoop(codeOnly);
-            var hasNestedSelect         = ContainsNestedSelect(codeOnly);
+            var masked                  = XppSourceScan.Mask(source);
+            var loops                   = XppSourceScan.LoopBodies(masked);
+            var hasInsertInLoop         = ContainsInsertInLoop(masked, loops);
+            var hasNestedSelect         = ContainsNestedSelect(masked, loops);
             var hasForceLiterals        = codeOnly.Contains("forceLiterals", StringComparison.OrdinalIgnoreCase);
             var hasForUpdateWithoutUpdate = HasForUpdateWithoutUpdateCall(codeOnly);
             var hasTryCatchInTts        = HasTryCatchInsideTts(codeOnly);
@@ -648,31 +650,45 @@ public sealed class MetadataExtractor
 
     // ---- v12 lint heuristic helpers ----
 
+    private static readonly System.Text.RegularExpressions.Regex RecordInsertRx = new(
+        @"\.\s*insert\s*\(\s*\)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex WhileSelectRx = new(
+        @"\bwhile\s+select\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
     /// <summary>
-    /// Heuristic: flags a method that calls .insert() AND contains a loop
-    /// keyword. A full parser would be needed for perfect accuracy; for lint
-    /// purposes the false-positive rate is acceptable.
+    /// A record insert, <c>buffer.insert()</c>, inside the body of a <c>while</c>,
+    /// <c>while select</c>, <c>for</c> or <c>do</c> loop.
     /// </summary>
-    private static bool ContainsInsertInLoop(string stripped)
+    /// <remarks>
+    /// <paramref name="masked"/> is the source from <see cref="XppSourceScan.Mask"/> and
+    /// <paramref name="loops"/> its <see cref="XppSourceScan.LoopBodies"/>. The rule used to
+    /// fire on a method with any <c>.insert(</c> and any loop keyword anywhere, so a
+    /// <c>Map.insert(key, value)</c> (for example <c>ReflectionHelper::getPropertyValuesOnObject</c>)
+    /// or an insert after the loop was reported. A record's <c>insert()</c> takes no argument,
+    /// which is what tells it from <c>Map.insert</c> and <c>Set</c>-style collections.
+    /// </remarks>
+    internal static bool ContainsInsertInLoop(string masked, IReadOnlyList<(int Keyword, int Start, int End)> loops)
     {
-        if (!stripped.Contains(".insert(", StringComparison.OrdinalIgnoreCase)) return false;
-        return stripped.Contains("while ", StringComparison.OrdinalIgnoreCase)
-            || stripped.Contains("for(", StringComparison.OrdinalIgnoreCase)
-            || stripped.Contains("for (", StringComparison.OrdinalIgnoreCase);
+        if (loops.Count == 0) return false;
+        foreach (System.Text.RegularExpressions.Match m in RecordInsertRx.Matches(masked))
+        {
+            if (XppSourceScan.InsideLoop(loops, m.Index)) return true;
+        }
+        return false;
     }
 
     /// <summary>
-    /// Heuristic: if a method body contains two or more "while select" phrases,
-    /// it likely nests queries.
+    /// A <c>while select</c> inside the body of another loop (<c>BPCheckNestedLoopInCode</c>).
+    /// Two <c>while select</c> loops one after the other are not nested.
     /// </summary>
-    private static bool ContainsNestedSelect(string stripped)
+    internal static bool ContainsNestedSelect(string masked, IReadOnlyList<(int Keyword, int Start, int End)> loops)
     {
-        int idx = 0, count = 0;
-        while ((idx = stripped.IndexOf("while select", idx, StringComparison.OrdinalIgnoreCase)) >= 0)
+        foreach (System.Text.RegularExpressions.Match m in WhileSelectRx.Matches(masked))
         {
-            count++;
-            if (count >= 2) return true;
-            idx++;
+            if (XppSourceScan.InsideLoop(loops, m.Index)) return true;
         }
         return false;
     }
