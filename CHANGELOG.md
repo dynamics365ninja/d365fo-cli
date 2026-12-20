@@ -25,8 +25,9 @@ was ported from.
   and an empty override was never reported. Without one, every delegate was reported: 131 of
   the 151 shipped hits were delegates such as `CategoryTable.deleteChildCategory`, whose body is
   always empty. The body is now the block after the declaration, found with comments and
-  strings blanked. Delegates are skipped, and a body that holds only a comment (it says why it
-  is empty) is not reported.
+  strings blanked. Delegates and static methods (which cannot override anything) are skipped,
+  and a body that holds only a comment (it says why it is empty) is not reported. On the shipped
+  metadata the rule goes from 151 table methods to 70.
 - The flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model)
   to replace the flags an older build stored. No schema change.
 

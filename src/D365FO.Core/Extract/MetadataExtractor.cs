@@ -709,8 +709,8 @@ public sealed class MetadataExtractor
     /// </summary>
     private static bool HasEmptyLoopBody(string stripped) => EmptyLoopRx.IsMatch(stripped);
 
-    private static readonly System.Text.RegularExpressions.Regex DelegateRx = new(
-        @"\bdelegate\b",
+    private static readonly System.Text.RegularExpressions.Regex DelegateOrStaticRx = new(
+        @"\b(?:delegate|static)\b",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>
@@ -722,15 +722,16 @@ public sealed class MetadataExtractor
     /// <c>/// &lt;summary&gt;</c> comment, an attribute or a multi-line parameter list before it
     /// is never mistaken for the body. A delegate always has an empty body and is not an
     /// override: 131 of the 151 shipped hits were delegates such as
-    /// <c>CategoryTable.deleteChildCategory</c>. A body that holds only a comment says why it is
-    /// empty, so it is not reported, and a source without a body is not empty.
+    /// <c>CategoryTable.deleteChildCategory</c>. A static method cannot override anything either,
+    /// so it is skipped too. A body that holds only a comment says why it is empty, so it is not
+    /// reported, and a source without a body is not empty.
     /// </remarks>
     internal static bool IsMethodBodyEmpty(string source)
     {
         var masked = XppSourceScan.Mask(source);
         var open = masked.IndexOf('{');
         if (open < 0) return false;
-        if (DelegateRx.IsMatch(masked[..open])) return false;
+        if (DelegateOrStaticRx.IsMatch(masked[..open])) return false;
         var close = XppSourceScan.MatchClose(masked, open);
         if (close < 0) return false;
         return source[(open + 1)..close].Replace(";", "").Trim().Length == 0;

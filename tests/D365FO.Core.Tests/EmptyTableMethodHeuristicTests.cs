@@ -23,6 +23,17 @@ public class EmptyTableMethodHeuristicTests
     }
 
     [Fact]
+    public void A_static_method_is_not_an_override()
+    {
+        Assert.False(MetadataExtractor.IsMethodBodyEmpty("""
+            [SysObsolete('Not called.', true)]
+            static void onStartup(str _buildNumber)
+            {
+            }
+            """));
+    }
+
+    [Fact]
     public void An_empty_override_after_a_doc_comment_is_reported()
     {
         Assert.True(MetadataExtractor.IsMethodBodyEmpty("""
