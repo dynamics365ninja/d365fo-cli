@@ -132,7 +132,7 @@ Commands:
 | `table-no-index` | Tables without cluster or alternate-key index | warning |
 | `ext-named-not-attributed` | `*_Extension` classes missing `[ExtensionOf]` | warning |
 | `string-without-edt` | String fields without an EDT | warning |
-| `today-usage` | `today()` calls (`BPUpgradeCodeToday`) | warning |
+| `today-usage` | Calls of the global `today()` function, not names ending in `Today()` (`BPUpgradeCodeToday`) | warning |
 | `do-insert-update` | `doInsert()` / `doUpdate()` / `doDelete()` calls in non-migration code | warning |
 | `doc-comment-missing` | Public/protected methods without `/// <summary>` | warning |
 | `nested-select` | `while select` nested inside another loop (`BPCheckNestedLoopInCode`) | warning |

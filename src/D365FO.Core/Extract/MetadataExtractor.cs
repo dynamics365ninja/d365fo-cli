@@ -618,7 +618,7 @@ public sealed class MetadataExtractor
             // error messages (str s = "today() is deprecated") don't create false
             // lint positives.
             var codeOnly = StripCommentsAndStrings(source);
-            var hasTodayCall      = codeOnly.Contains("today()", StringComparison.OrdinalIgnoreCase);
+            var hasTodayCall      = CallsToday(XppSourceScan.Mask(source));
             var hasDoInsertUpdate = codeOnly.Contains("doInsert(", StringComparison.OrdinalIgnoreCase)
                                  || codeOnly.Contains("doUpdate(", StringComparison.OrdinalIgnoreCase)
                                  || codeOnly.Contains("doDelete(", StringComparison.OrdinalIgnoreCase);
@@ -647,6 +647,19 @@ public sealed class MetadataExtractor
     }
 
     // ---- v12 lint heuristic helpers ----
+
+    private static readonly System.Text.RegularExpressions.Regex TodayCallRx = new(
+        @"(?<![\w.:])today\s*\(\s*\)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Whether <paramref name="masked"/> (from <see cref="XppSourceScan.Mask"/>) calls the
+    /// global <c>today()</c> function: the name on its own, not the end of a longer name
+    /// (<c>userToday()</c>, <c>TrvExpRecurringDates.userToday</c>) and not a method of an object
+    /// or class (<c>this.today()</c>, <c>MyDates::today()</c>). A space before the parenthesis
+    /// is allowed, and comments and string literals are not code.
+    /// </summary>
+    internal static bool CallsToday(string masked) => TodayCallRx.IsMatch(masked);
 
     /// <summary>
     /// Heuristic: flags a method that calls .insert() AND contains a loop

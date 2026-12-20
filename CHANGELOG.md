@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `today-usage` matches calls to `today()`, not names that end in `Today()`
+
+- The rule searched for the text `today()`, so `userToday()` (for example
+  `TrvExpRecurringDates.userToday`), `this.today()` and `MyDates::today()` were reported, and a
+  call written `today ()` or inside a `/* */` block or a single-quoted string was judged wrongly.
+  It now matches the name `today` on its own, not after a letter, digit, `.` or `::`, with
+  comments and string literals blanked first.
+- The flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model)
+  to replace the flags an older build stored. No schema change.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
