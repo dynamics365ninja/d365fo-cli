@@ -85,7 +85,7 @@ public static class LintRules
         new Dictionary<string, (string Level, string Name, string Help)>
     {
         ["table-no-index"] = ("warning", "TableWithoutIndex",
-            "Tables should have at least one cluster/alternate index for predictable query plans."),
+            "Tables the database holds should have at least one cluster/alternate index for predictable query plans. InMemory tables are not reported."),
         ["ext-named-not-attributed"] = ("error", "ExtensionClassMissingAttribute",
             "Classes named '*_Extension' must carry [ExtensionOf(...)] or CoC / event-handler attributes."),
         ["string-without-edt"] = ("warning", "StringFieldWithoutEdt",

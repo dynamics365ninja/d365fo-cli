@@ -1545,15 +1545,21 @@ public sealed partial class MetadataRepository
     // ---- Lint heuristics (ROADMAP §7.1) ----
 
     /// <summary>
-    /// Tables that don't have any index. Always a BP violation — the DB
-    /// sync falls back to synthetic clustering and joins get expensive.
+    /// Tables that don't have any index. A BP violation for a table the database
+    /// holds — the DB sync falls back to synthetic clustering and joins get expensive.
     /// Restricted to custom models by default so platform noise is filtered.
     /// </summary>
+    /// <remarks>
+    /// An <c>InMemory</c> table is never synchronised to the database, so the rule does
+    /// not apply to it: 558 of the 1,529 shipped tables without an index are InMemory
+    /// buffers. The index keeps no TableType, so it is read from the file of each table
+    /// without an index; a table whose file cannot be read is still reported.
+    /// </remarks>
     public IReadOnlyList<LintHit> FindTablesWithoutIndex(bool onlyCustomModels = true)
     {
         using var conn = OpenReadOnly();
         var sql = @"
-            SELECT t.Name AS TargetName, m.Name AS Model
+            SELECT t.Name AS TargetName, m.Name AS Model, t.SourcePath AS SourcePath
             FROM Tables t
             JOIN Models m ON m.ModelId = t.ModelId
             LEFT JOIN TableIndexes ti ON ti.TableId = t.TableId
@@ -1561,6 +1567,7 @@ public sealed partial class MetadataRepository
               AND (@custom = 0 OR m.IsCustom = 1)
             ORDER BY m.Name, t.Name";
         return conn.Query(sql, new { custom = onlyCustomModels ? 1 : 0 })
+            .Where(r => !string.Equals(ReadTableProperty((string?)r.SourcePath, "TableType"), "InMemory", StringComparison.OrdinalIgnoreCase))
             .Select(r => new LintHit((string)r.TargetName, (string)r.Model, null)).ToList();
     }
 
@@ -1888,7 +1895,7 @@ public sealed partial class MetadataRepository
         var hits = new List<LintHit>();
         foreach (var (name, model, cache, path) in rows)
         {
-            var group = ReadTableGroup(path) ?? "Miscellaneous";
+            var group = ReadTableProperty(path, "TableGroup") ?? "Miscellaneous";
             if (CacheLookupFits(group, cache)) continue;
             hits.Add(new LintHit(name, model, $"CacheLookup={cache} on TableGroup {group}"));
         }
@@ -1901,7 +1908,12 @@ public sealed partial class MetadataRepository
         => tableGroup.ToLowerInvariant() is "parameter" or "group" or "reference" or "framework"
            || !string.Equals(cacheLookup, "EntireTable", StringComparison.OrdinalIgnoreCase);
 
-    private static string? ReadTableGroup(string? path)
+    /// <summary>
+    /// A top-level property of the AxTable in <paramref name="path"/> (<c>TableGroup</c>,
+    /// <c>TableType</c>), or null when the file cannot be read or does not set it. The
+    /// properties come before the collections, so reading stops at the first of those.
+    /// </summary>
+    private static string? ReadTableProperty(string? path, string property)
     {
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
         try
@@ -1910,8 +1922,9 @@ public sealed partial class MetadataRepository
             while (reader.Read())
             {
                 if (reader.NodeType != System.Xml.XmlNodeType.Element) continue;
-                if (reader.LocalName == "TableGroup" && reader.Depth == 1) return reader.ReadElementContentAsString().Trim();
-                if (reader.LocalName is "Fields" or "FieldGroups" && reader.Depth == 1) return null;
+                if (reader.Depth != 1) continue;
+                if (reader.LocalName == property) return reader.ReadElementContentAsString().Trim();
+                if (reader.LocalName is "DeleteActions" or "FieldGroups" or "Fields") return null;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)

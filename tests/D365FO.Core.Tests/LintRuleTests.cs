@@ -105,6 +105,44 @@ public class LintRuleTests : IDisposable
         }
     }
 
+    // ---- table-no-index ----
+
+    [Fact]
+    public void TableNoIndex_does_not_report_an_InMemory_table()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"d365fo-lint-tables-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string Table(string name, string? tableType)
+            {
+                var path = Path.Combine(dir, name + ".xml");
+                var type = tableType is null ? "" : $"<TableType>{tableType}</TableType>";
+                File.WriteAllText(path, $"<AxTable><Name>{name}</Name><Label>@SYS1</Label>{type}<DeleteActions /><Fields /><Indexes /></AxTable>");
+                return path;
+            }
+
+            ApplyBatch(MinimalBatch("ModelA", Array.Empty<D365FO.Core.Index.ExtractedClass>(), new[]
+            {
+                new D365FO.Core.Index.ExtractedTable("ContosoTmpBuffer", null, Table("ContosoTmpBuffer", "InMemory"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()),
+                new D365FO.Core.Index.ExtractedTable("ContosoTmpDbBuffer", null, Table("ContosoTmpDbBuffer", "TempDB"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()),
+                new D365FO.Core.Index.ExtractedTable("ContosoRegular", null, Table("ContosoRegular", null), Array.Empty<D365FO.Core.Index.ExtractedTableField>()),
+                new D365FO.Core.Index.ExtractedTable("ContosoNoFile", null, Path.Combine(dir, "missing.xml"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()),
+            }));
+
+            var hits = _repo.FindTablesWithoutIndex().Select(h => h.TargetName).ToList();
+
+            Assert.DoesNotContain("ContosoTmpBuffer", hits);
+            Assert.Contains("ContosoTmpDbBuffer", hits);
+            Assert.Contains("ContosoRegular", hits);
+            Assert.Contains("ContosoNoFile", hits);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
     // ---- 4.1 insert-in-loop ----
 
     [Fact]

@@ -390,7 +390,7 @@ files changed against HEAD plus the untracked ones.
 
 | Rule | Finds | Severity |
 |------|-------|---------|
-| `table-no-index` | Tables without cluster or alternate-key index | warning |
+| `table-no-index` | Tables without any index. InMemory tables are skipped, `TableType` is read from the table's file | warning |
 | `ext-named-not-attributed` | `*_Extension` classes missing `[ExtensionOf]` | warning |
 | `string-without-edt` | String fields without an EDT | warning |
 | `today-usage` | `today()` calls (`BPUpgradeCodeToday`) | warning |

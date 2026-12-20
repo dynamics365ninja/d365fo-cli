@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `table-no-index` skips InMemory tables
+
+- An InMemory table lives in the AOS memory and is never synchronised to the database, so the
+  reason for the rule (the sync clusters a table without an index on a synthetic key) does not
+  apply to it. 558 of the 1,529 shipped tables the rule reported were InMemory buffers. The index
+  keeps no `TableType`, so the rule reads it from the file of each table without an index, as
+  `cache-lookup-mismatch` reads `TableGroup`. A TempDB table is still reported, and so is a table
+  whose file cannot be read. No re-extract is needed.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
