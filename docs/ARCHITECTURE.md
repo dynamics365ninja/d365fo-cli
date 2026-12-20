@@ -137,7 +137,7 @@ Commands:
 | `doc-comment-missing` | Public/protected methods without `/// <summary>` | warning |
 | `nested-select` | `while select` nested inside another loop (`BPCheckNestedLoopInCode`) | warning |
 | `insert-in-loop` | `.insert()` call inside a loop body — suggest `RecordInsertList` (`BPCheckInsertMethodInLoop`) | warning |
-| `tts-try-catch` | `try` block inside `ttsbegin`/`ttscommit` without catching `UpdateConflict` (`BPCheckNoTTSTryBlock`) | warning |
+| `tts-try-catch` | `try` opened inside `ttsbegin`/`ttscommit` with a `catch` other than `Exception::UpdateConflict` or `Exception::DuplicateKeyException`, which never runs there (`BPCheckNoTTSTryBlock`) | error |
 | `empty-table-method` | Table method override with empty body — forces row-by-row DB ops (`BPCheckEmptyTableMethod`) | warning |
 | `batch-no-cango` | `RunBaseBatch` subclass without `canGoBatch() { return true; }` (`BPCheckBatchJobsEnabled`) | warning |
 | `force-literals` | `forceLiterals` in a select — SQL injection risk | error |

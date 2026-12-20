@@ -628,7 +628,7 @@ public sealed class MetadataExtractor
             var hasNestedSelect         = ContainsNestedSelect(codeOnly);
             var hasForceLiterals        = codeOnly.Contains("forceLiterals", StringComparison.OrdinalIgnoreCase);
             var hasForUpdateWithoutUpdate = HasForUpdateWithoutUpdateCall(codeOnly);
-            var hasTryCatchInTts        = HasTryCatchInsideTts(codeOnly);
+            var hasTryCatchInTts        = HasTryCatchInsideTts(XppSourceScan.Mask(source));
             var hasEmptyLoop            = HasEmptyLoopBody(codeOnly);
             // IsEmptyOverride is only meaningful for table methods; always false here.
 
@@ -691,13 +691,54 @@ public sealed class MetadataExtractor
         return !hasWrite;
     }
 
+    private static readonly System.Text.RegularExpressions.Regex TtsOrTryRx = new(
+        @"\b(?:ttsbegin|ttscommit|ttsabort|try)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex CatchClauseRx = new(
+        @"\G\s*catch\b\s*(?:\((?<what>[^)]*)\))?",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex CatchableInTtsRx = new(
+        @"^\s*Exception\s*::\s*(?:UpdateConflict|DuplicateKeyException)\s*$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
     /// <summary>
-    /// Heuristic: a try block inside a ttsbegin…ttscommit scope.
+    /// A <c>try</c> opened while a <c>ttsbegin</c> is still open, with a <c>catch</c> that can
+    /// never run there. Inside a transaction only an explicit
+    /// <c>catch (Exception::UpdateConflict)</c> or <c>catch (Exception::DuplicateKeyException)</c>
+    /// gets control; any other exception goes to the innermost catch outside the transaction.
     /// </summary>
-    private static bool HasTryCatchInsideTts(string stripped)
+    /// <remarks>
+    /// <paramref name="masked"/> is the source from <see cref="XppSourceScan.Mask"/>. The rule
+    /// used to fire on any method that contained both <c>ttsbegin</c> and the letters
+    /// <c>try</c> anywhere, so <c>Country</c>, <c>retry</c>, <c>entry</c> and the recommended
+    /// <c>try { ttsbegin; … ttscommit; } catch (Exception::UpdateConflict)</c> were all reported.
+    /// The transaction level is counted in text order, which is the method's own scope only.
+    /// </remarks>
+    internal static bool HasTryCatchInsideTts(string masked)
     {
-        return stripped.Contains("ttsbegin", StringComparison.OrdinalIgnoreCase)
-            && stripped.Contains("try", StringComparison.OrdinalIgnoreCase);
+        var ttsLevel = 0;
+        foreach (System.Text.RegularExpressions.Match m in TtsOrTryRx.Matches(masked))
+        {
+            var word = m.Value.ToLowerInvariant();
+            if (word == "ttsbegin") { ttsLevel++; continue; }
+            if (word is "ttscommit" or "ttsabort") { if (ttsLevel > 0) ttsLevel--; continue; }
+            if (ttsLevel == 0) continue;
+
+            // A try inside the transaction: read its catch list after the try block.
+            var (_, end) = XppSourceScan.BodyAfter(masked, m.Index + m.Length);
+            var at = end + 1;
+            while (at < masked.Length)
+            {
+                var clause = CatchClauseRx.Match(masked, at);
+                if (!clause.Success) break;
+                if (!clause.Groups["what"].Success || !CatchableInTtsRx.IsMatch(clause.Groups["what"].Value)) return true;
+                (_, end) = XppSourceScan.BodyAfter(masked, clause.Index + clause.Length);
+                at = end + 1;
+            }
+        }
+        return false;
     }
 
     private static readonly System.Text.RegularExpressions.Regex EmptyLoopRx = new(

@@ -18,6 +18,19 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `tts-try-catch` reads keywords and nesting, not the substring "try"
+
+- The rule reported any method that contained `ttsbegin` and the letters `try` anywhere, so
+  `Country`, `retry`, `entry` and the recommended `try { ttsbegin; … ttscommit; } catch
+  (Exception::UpdateConflict) { retry; }` were all errors (3,975 shipped methods, for example
+  `RetailCloudStorageSecurityHelper::getSasKeyFromClx`). It now counts the transaction level in
+  text order and reports a `try` opened while a `ttsbegin` is open, when one of its `catch`
+  clauses is not `Exception::UpdateConflict` or `Exception::DuplicateKeyException`. Those two are
+  the only exceptions a catch inside a transaction gets, so any other catch there never runs.
+  Comments and string literals (`//`, `/* */`, `"…"`, `'…'`) are blanked first.
+- The flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model)
+  to replace the flags an older build stored. No schema change.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

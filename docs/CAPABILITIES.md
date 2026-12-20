@@ -398,7 +398,7 @@ files changed against HEAD plus the untracked ones.
 | `doc-comment-missing` | Public/protected methods without `/// <summary>` | warning |
 | `nested-select` | `while select` nested inside another loop | warning |
 | `insert-in-loop` | `.insert()` inside a loop body — suggest `RecordInsertList` | warning |
-| `tts-try-catch` | `try` inside `ttsbegin`/`ttscommit` without catching `UpdateConflict` | warning |
+| `tts-try-catch` | `try` opened inside `ttsbegin`/`ttscommit` with a `catch` other than `Exception::UpdateConflict` or `Exception::DuplicateKeyException`, which never runs there | error |
 | `empty-table-method` | Table method override with empty body | warning |
 | `batch-no-cango` | `RunBaseBatch` subclass without `canGoBatch() { return true; }` | warning |
 | `force-literals` | `forceLiterals` in a select — SQL injection risk | error |

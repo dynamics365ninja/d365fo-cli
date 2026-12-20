@@ -101,7 +101,7 @@ public static class LintRules
         ["insert-in-loop"] = ("warning", "InsertInLoop",
             ".insert() called inside a loop can cause excessive database round-trips. Use RecordInsertList/set-based operations instead."),
         ["tts-try-catch"] = ("error", "TryCatchInsideTts",
-            "try/catch inside a ttsbegin/ttscommit block can silently swallow transaction errors. Handle exceptions outside the transaction scope."),
+            "Inside ttsbegin/ttscommit a catch runs only for an explicit Exception::UpdateConflict or Exception::DuplicateKeyException. Any other catch there never gets control: put the try around the transaction."),
         ["empty-table-method"] = ("note", "EmptyTableMethodOverride",
             "Table method override has an empty body. Either implement the override or remove it to avoid confusion."),
         ["batch-no-cango"] = ("warning", "RunBaseBatchMissingCanGoBatch",
