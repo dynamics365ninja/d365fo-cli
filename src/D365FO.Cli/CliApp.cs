@@ -341,6 +341,7 @@ public static class CliApp
                 b.AddCommand<AnalyzeImpactCommand>("impact").WithDescription("Change-impact analysis: list all downstream consumers of an AOT object, or with --git <base> or <base>..<head> classify a change set (objects, DB sync level, dependents, tests).");
                 b.AddCommand<AnalyzePatternsCommand>("patterns").WithDescription("How a scenario is usually done HERE: the APIs the code around it reaches for, ranked by how many objects use each.");
                 b.AddCommand<AnalyzeImplementationsCommand>("implementations").WithDescription("Who else implements this method, with the signature each declared — read before writing an override or a CoC wrapper.");
+                b.AddCommand<AnalyzeUnusedCommand>("unused").WithDescription("Classes and methods of a model that nothing names: not called, constructed, extended, referenced by metadata or wired as an entry point. Report only, never deletes.");
                 b.AddCommand<AnalyzeApiUsageCommand>("api-usage").WithDescription("How an API is actually reached: constructed, called statically, or declared — with the lines that do it.");
             });
 

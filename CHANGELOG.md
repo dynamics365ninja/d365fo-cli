@@ -18,6 +18,21 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `analyze unused`: the classes and methods of a model that nothing names
+
+- `d365fo analyze unused --model <MODEL>` (MCP `analyze mode=unused`) reads the X++ of the model and
+  of the indexed models that depend on it, comments and strings blanked, and lists the classes and
+  methods whose name appears nowhere but in their own declaration. Report only, it never deletes.
+- Kept, and counted in `summary.excluded`: classes that metadata references, chain-of-command,
+  event-handler and test classes, attribute classes named without the suffix, framework entry
+  points, methods with an attribute, and overrides or implementations of an ancestor's or
+  interface's method. A dead class's methods are not listed again.
+- `confidence: low` marks candidates reflection may reach (a class extending another model's class
+  or carrying an attribute, a method of a class with an unknown ancestor), shown only with
+  `--include-low`. Warnings say when the searched code is short.
+- `ModelCodeCorpus` reads a model's method bodies from the files the index names and reports the
+  files it could not read, so an empty answer from an unread corpus says so.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

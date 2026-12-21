@@ -763,6 +763,28 @@ matches — and also when the corpus could not be read at all, which is a differ
 `coverage.searched: false` means the second, and the result says so rather than letting an empty
 list read as "unused".
 
+### `analyze unused`
+
+Classes and methods of a model that nothing names, a report for clean-up work. It never deletes:
+
+```sh
+d365fo analyze unused --model ContosoExt [--include-low] [--limit N] --output json
+```
+
+The searched code is the model and the indexed models that depend on it (the first 25), the only
+code that can call it. Method bodies are read with comments and strings blanked, and a name counts
+as used when it appears as a word anywhere but in its own declaration. A class is also kept when
+metadata references it (a menu item, a form, a data entity), when it is a chain-of-command,
+event-handler or test class, or when an attribute class is named without its `Attribute` suffix.
+A method is kept when it is a framework entry point (`main`, `run`, `classDeclaration`, `new`,
+`construct` and the like), carries an attribute, or overrides or implements a method of an ancestor
+or interface. A dead class's methods are not listed again. Candidates are `high` confidence unless
+reflection may reach them: a class that extends another model's class or carries an attribute, or
+a method of a class with an ancestor the index does not know. Those are `low` and appear only with
+`--include-low`. `summary.excluded` counts each reason a name was kept. A warning says when the
+searched code is short: a standard model, a model nothing depends on, or more than 25 dependents.
+Dynamic calls (a method name built in a string, `DictClass.callObject`) are not seen.
+
 ### `analyze impact`
 
 Change-impact graph for a named object: CoC wrappers, event handlers, object extensions, form datasources, data entities, and queries that reference it.

@@ -907,6 +907,17 @@ d365fo analyze api-usage DocumentManagement --limit 10 --output json
 Separates construction from static calls from declarations. When an API is never constructed, it
 says so — a `new` is then the wrong shape.
 
+### `analyze unused` — classes and methods nothing names
+
+```sh
+d365fo analyze unused --model ContosoExt --output json
+d365fo analyze unused --model ContosoExt --include-low --limit 0 --output json   # everything
+```
+
+Start with the `high` ones. Read the warnings first: a model nothing depends on was searched alone,
+and a candidate may be called from code the index does not hold. Check each candidate before you
+delete it.
+
 ### `analyze completeness` — cross-check project against index
 
 ```sh
