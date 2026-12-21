@@ -907,7 +907,11 @@ public static class ToolCatalog
             + "• implementations (`method`) — who else declares it, with the signature each declared; read this "
             + "before writing an override or a CoC wrapper\n"
             + "• api-usage (`api`) — how it is really reached: constructed, called statically, declared as a "
-            + "type; says so when an API is never constructed, which means a `new` is the wrong shape",
+            + "type; says so when an API is never constructed, which means a `new` is the wrong shape\n"
+            + "• extension-health (`model`) — after a platform or application update, the model's chain-of-command "
+            + "wrappers, event handlers and object extensions checked against what they extend: target or method gone, "
+            + "now Hookable(false), Wrappable(false), final or obsolete, signature changed, table extension field now in "
+            + "the base table. Errors first",
             Schema(("mode", "string", true), ("object", "string", false), ("model", "string", false),
                    ("path", "string", false), ("skipLabels", "boolean", false),
                    ("skipEdts", "boolean", false), ("skipSecurity", "boolean", false),
@@ -928,6 +932,7 @@ public static class ToolCatalog
                                         StrOrNull(p, "model"), Int(p, "limit", 20)),
                 "api-usage" or "api" => h.AnalyzeApiUsage(StrOr(p, "api", Str(p, "object")),
                                         StrOrNull(p, "model"), Int(p, "limit", 25)),
+                "extension-health" => h.AnalyzeExtensionHealth(StrOrNull(p, "model"), Int(p, "limit", 200)),
                 _        => h.AnalyzeIntegration(StrOrNull(p, "model")),
             }),
 

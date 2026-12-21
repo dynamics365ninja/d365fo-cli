@@ -763,6 +763,34 @@ matches — and also when the corpus could not be read at all, which is a differ
 `coverage.searched: false` means the second, and the result says so rather than letting an empty
 list read as "unused".
 
+### `analyze extension-health`
+
+After a platform or application update, which of a model's extensions point at something gone or
+changed:
+
+```sh
+d365fo analyze extension-health --model ContosoExt [--limit 200] --output json
+```
+
+- Chain of command: a wrapper is a method of an `[ExtensionOf]` class that calls `next` on its own
+  name, so new methods are not checked. Findings are `target-missing`, `datasource-missing`
+  (`formDataSourceStr`), `method-missing` (neither the class nor a base class declares it, checked
+  only when the whole extends chain is indexed), `not-wrappable` (now `[Hookable(false)]`,
+  `[Wrappable(false)]`, private, or final without `[Wrappable(true)]`), `target-obsolete`
+  (`[SysObsolete]`, an error when its second argument is true) and `signature-mismatch`
+  (parameter types or `static` differ, default values ignored).
+- Event handlers: `[SubscribesTo]`, `[PreHandlerFor]`, `[PostHandlerFor]`, form and data event
+  handlers whose class, table, form, data source, delegate or method is gone, and pre- or
+  post-handlers on a method now `[Hookable(false)]`.
+- Object extensions whose target is gone, and table extension fields the base table now declares
+  itself (`field-now-in-base`).
+
+Names match without case. Kernel types (`Common`, `UserInfo`, `Form` and the others the validator
+knows, plus `D365FO_KERNEL_TYPES`) are never reported missing. When the model depends on a model
+the index does not hold, missing-target findings are warnings and a warning names the model.
+`notChecked` lists what the index cannot answer: menu and workflow extensions, form control names,
+kernel methods of tables and forms, and attributes on table and form methods.
+
 ### `analyze impact`
 
 Change-impact graph for a named object: CoC wrappers, event handlers, object extensions, form datasources, data entities, and queries that reference it.

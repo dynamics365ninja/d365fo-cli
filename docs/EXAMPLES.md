@@ -907,6 +907,16 @@ d365fo analyze api-usage DocumentManagement --limit 10 --output json
 Separates construction from static calls from declarations. When an API is never constructed, it
 says so — a `new` is then the wrong shape.
 
+### `analyze extension-health` — after a platform update
+
+```sh
+d365fo index refresh                                              # index the new platform first
+d365fo analyze extension-health --model ContosoExt --output json
+```
+
+Errors sort first. Each finding names the extension member (`subject`), what it points at
+(`target`) and the rule it broke.
+
 ### `analyze completeness` — cross-check project against index
 
 ```sh

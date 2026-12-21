@@ -18,6 +18,23 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `analyze extension-health`: a model's extensions checked after an update
+
+- `d365fo analyze extension-health --model <MODEL>` (MCP `analyze mode=extension-health`) checks
+  the model's chain-of-command wrappers, event handlers and object extensions against the objects
+  they extend: target, data source, method or delegate gone, now `[Hookable(false)]`,
+  `[Wrappable(false)]`, private, final or `[SysObsolete]`, signature changed, and table extension
+  fields the base table now declares. Errors sort first.
+- A wrapper is a method that calls `next` on its own name, so new methods in an extension class are
+  not checked. Rules follow Microsoft's "Method wrapping and Chain of Command" page.
+- Names match without case, kernel types are never reported missing, and missing targets are
+  warnings when the model depends on a model the index does not hold. On a current platform,
+  ApplicationPlatform, ApplicationFoundation and ApplicationCommon report no findings.
+- Delegate subscriptions are read from the `[SubscribesTo]` attribute, because the index's
+  `EventSubscribers.SourceMember` holds the class name for `delegateStr(Class, name)`.
+- `ModelCodeCorpus` reads a model's method bodies from the files the index names and reports the
+  files it could not read, so an empty answer from an unread corpus says so.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
