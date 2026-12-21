@@ -57,9 +57,9 @@ entity store (AxDW).
   denormalised data entity or view — and lists `Measures` and `Attributes`
   (`AxDimensionAttribute` → `KeyFields` → `DimensionField`).
 - **A measure's aggregation element is `<DefaultAggregate>`.** `AggregateFunction`
-  does not exist and is dropped silently, leaving the measure on `Sum`. Legal
-  values: `Sum`, `DistinctCount`, `AverageOfChildren`, `Max`, `Min`. A field with
-  no aggregation is a dimension attribute, not a measure.
+  does not exist and is dropped silently, leaving the measure on `Count`, the
+  default (shipped files never write it). The values used: `Sum`, `DistinctCount`,
+  `AverageOfChildren`, `Max`, `Min`.
 - Model the fact source as an entity or a view. The refresh reads it as-is, so a
   join done at query time is paid on every refresh.
 - Shared dimensions live in `AxAggregateDimension` elements so several measure
@@ -73,6 +73,29 @@ entity store (AxDW).
   output (`d365fo knowledge get ssrs-report-authoring`).
 - There is **no aggregate-measurement extension element**: adding a measure group
   to a Microsoft measurement means creating your own.
+
+```sh
+# A dimension: the first attribute is the key unless another is marked :key
+d365fo generate aggregate-dimension FmChargeTypeDim --table FMChargeType \
+  --attribute ChargeType --attribute ChargeDescription:Description --label "@Fleet:ChargeType"
+
+# A measurement: one group over a view, two measures, a date and a charge-type dimension
+d365fo generate aggregate-measurement FmRentalMeasurement \
+  --measure-group FmCharges:FMRentalChargeExtendedView \
+  --measure FmCharges:NoRentals:RentalId \
+  --measure FmCharges:TotalRevenue:ExtendedAmount:Sum \
+  --dimension FmCharges:TransationDate:Date_:DateKey:Date=TranDate \
+  --dimension FmCharges:ChargeType:FmChargeTypeDim:ChargeType:ChargeType=ChargeType
+```
+
+Both write the shape `FMAggregateMeasurements` and `FMChargeType` ship. A
+dimension attribute names one field for its name, value and key. A measure
+without an aggregate is a `Count`. A measure-group dimension joins an aggregate
+dimension's attribute on `<DimensionField>=<GroupField>` and writes
+`UseTableRelations=No`, as 1 138 of the shipped dimensions with an explicit
+relation do. The tables are checked against the index. The aggregate dimensions
+are not indexed, so a measurement's dimensions are not checked: the build proves
+them.
 
 ### Aggregate data entities
 

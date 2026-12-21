@@ -14,13 +14,15 @@ Every column is derived — families from `ObjectTypeRegistry`, capabilities fro
 file cannot claim coverage that no longer exists. Regenerate with
 `d365fo eval coverage --write`; CI runs `--check`.
 
-**84 of 84 leaves complete.**
+**88 of 88 leaves complete.**
 
 ## AOT families
 
 | Root element | Kind | K | E | T | Topics | Cases | Built by |
 |---|---|:-:|:-:|:-:|---|---|---|
 | `AxAggregateDataEntity` | aggregatedataentity | ✅ | ✅ | ✅ | `analytics-and-er`, `data-entity-scaffolding` | `L2-aggregate-entity-basic` | generate aggregate-entity |
+| `AxAggregateDimension` | aggregatedimension | ✅ | ✅ | ✅ | `analytics-and-er` | `L2-aggregate-dimension-basic` | generate aggregate-dimension |
+| `AxAggregateMeasurement` | aggregatemeasurement | ✅ | ✅ | ✅ | `analytics-and-er` | `L2-aggregate-measurement-basic` | generate aggregate-measurement |
 | `AxClass` | class | ✅ | ✅ | ✅ | `analytics-and-er`, `business-events-authoring`, `coc-extension-authoring`, `custom-service-authoring`, `data-entity-scaffolding`, `event-handler-authoring`, `form-pattern-scaffolding`, `global-class-statics`, `integration-patterns`, `label-translation`, `model-dependency-and-coupling`, `object-extension-authoring`, `report-print-destinations`, `review-and-checkpoint-workflow`, `security-hierarchy-trace`, `ssrs-report-authoring`, `system-objects`, `table-scaffolding`, `testing-and-quality`, `workflow-authoring`, `xpp-best-practice-rules`, `xpp-class-and-method-rules`, `xpp-class-authoring`, `xpp-database-queries`, `xpp-statement-and-type-rules` | `L1-business-event-basic`, `L1-class-basic`, `L1-custom-service-basic`, `L1-migration-script-basic`, `L1-runbase-basic`, `L1-sysoperation-basic`, `L1-systest-basic`, `L2-coc-extension`, `L2-event-handler-basic`, `L2-numberseq-basic`, `L2-report-extension-dataset` | generate class |
 | `AxCompositeDataEntityView` | compositedataentityview | ✅ | ✅ | ✅ | `data-entity-scaffolding` | `L2-composite-entity-basic` | generate composite-entity |
 | `AxConfigurationKey` | configurationkey | ✅ | ✅ | ✅ | `security-modeling` | `L1-configuration-key-basic` | generate configuration-key |
@@ -112,6 +114,8 @@ whether it is taught and proven.
 | `generate workflow-category` | AxWorkflowCategory | ✅ | ✅ | `workflow-authoring` | `L1-workflow-category-basic` |
 | `generate composite-entity` | AxCompositeDataEntityView | ✅ | ✅ | `data-entity-scaffolding` | `L2-composite-entity-basic` |
 | `generate aggregate-entity` | AxAggregateDataEntity | ✅ | ✅ | `analytics-and-er` | `L2-aggregate-entity-basic` |
+| `generate aggregate-measurement` | AxAggregateMeasurement | ✅ | ✅ | `analytics-and-er` | `L2-aggregate-measurement-basic` |
+| `generate aggregate-dimension` | AxAggregateDimension | ✅ | ✅ | `analytics-and-er` | `L2-aggregate-dimension-basic` |
 
 ## Open gaps
 

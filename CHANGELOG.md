@@ -18,6 +18,20 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — generate aggregate measurement and aggregate dimension
+
+- `d365fo generate aggregate-measurement <NAME> --measure-group <Group>:<Table> --measure
+  <Group>:<Measure>:<Field>[:<Aggregate>] --dimension
+  <Group>:<Dimension>:<AggregateDimension>:<Attribute>:<DimensionField>=<GroupField>` writes an
+  `AxAggregateMeasurement` in the shape the shipped measurements have.
+- `d365fo generate aggregate-dimension <NAME> --table <T> --attribute <Name>:<Field>[:key]` writes
+  an `AxAggregateDimension` with one key attribute.
+- Both kinds are registered (V2 contract namespace). MCP: `generate_object` with
+  `objectType=aggregate-measurement` or `aggregate-dimension`. Eval cases
+  `L2-aggregate-measurement-basic` and `L2-aggregate-dimension-basic`.
+- The analytics knowledge said a measure without `DefaultAggregate` is a `Sum`. It is a `Count`,
+  the default the metadata assembly declares.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

@@ -266,6 +266,8 @@ public class McpGenerateObjectTypeTests : IDisposable
     [InlineData("workflow-category", """{"objectType":"workflow-category","name":"ConFmWf","module":"Basic","label":"@FLM3"}""", "AxWorkflowCategory")]
     [InlineData("composite-entity", """{"objectType":"composite-entity","name":"ConFmComposite","roots":["DMFTestHeaderEntity"],"embedded":["DMFTestLineEntity:DMFTestHeader"]}""", "AxCompositeDataEntityView")]
     [InlineData("aggregate-entity", """{"objectType":"aggregate-entity","name":"ConFmRentals","measurement":"FMAggregateMeasurements","measures":["NoRentals:FMRentalCharges:NoRentals:BIRCount"]}""", "AxAggregateDataEntity")]
+    [InlineData("aggregate-measurement", """{"objectType":"aggregate-measurement","name":"ConFmCharges","measureGroups":["FmCharges:FMRentalChargeExtendedView"],"measures":["FmCharges:TotalRevenue:ExtendedAmount:Sum"],"dimensions":["FmCharges:ChargeType:FMChargeType:ChargeType:ChargeType=ChargeType"]}""", "AxAggregateMeasurement")]
+    [InlineData("aggregate-dimension", """{"objectType":"aggregate-dimension","name":"ConFmChargeType","table":"FMChargeType","attributes":["ChargeType:key","ChargeDescription:Description"]}""", "AxAggregateDimension")]
     public void Small_object_types_return_the_document_their_cli_subcommand_writes(string objectType, string arguments, string expectedRoot)
     {
         var envelope = Generate(arguments);

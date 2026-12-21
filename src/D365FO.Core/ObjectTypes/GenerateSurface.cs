@@ -88,6 +88,8 @@ public static class GenerateSurface
         new("workflow-category", "AxWorkflowCategory under a ModuleAxapta module", [Root.WorkflowCategory]),
         new("composite-entity", "AxCompositeDataEntityView bundling root and embedded entities", [Root.CompositeDataEntityView]),
         new("aggregate-entity", "AxAggregateDataEntity projecting an aggregate measurement", [Root.AggregateDataEntity]),
+        new("aggregate-measurement", "AxAggregateMeasurement with measure groups, measures and dimensions", [Root.AggregateMeasurement]),
+        new("aggregate-dimension", "AxAggregateDimension with its key and regular attributes", [Root.AggregateDimension]),
     ];
 
     /// <summary>Every generate subcommand, in the order <c>CliApp</c> registers them.</summary>
@@ -148,6 +150,8 @@ public static class GenerateSurface
         public const string FormPart = ObjectTypeRegistry.Folders.FormPart;
         public const string CompositeDataEntityView = ObjectTypeRegistry.Folders.CompositeDataEntityView;
         public const string AggregateDataEntity = ObjectTypeRegistry.Folders.AggregateDataEntity;
+        public const string AggregateMeasurement = ObjectTypeRegistry.Folders.AggregateMeasurement;
+        public const string AggregateDimension = ObjectTypeRegistry.Folders.AggregateDimension;
         public const string MapExtension = ObjectTypeRegistry.Folders.MapExtension;
         public const string MenuExtension = ObjectTypeRegistry.Folders.MenuExtension;
     }

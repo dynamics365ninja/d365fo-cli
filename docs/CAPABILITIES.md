@@ -510,6 +510,8 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `generate tile` | `AxTile` bound to a menu item — Standard / Count (`--query`) / KPI (`--kpi`) / Link |
 | `generate workflow-category` | `AxWorkflowCategory` under a `ModuleAxapta` module (validated against the enum) |
 | `generate composite-entity` | `AxCompositeDataEntityView` — root entities with embedded entities bound by relation |
+| `generate aggregate-measurement` | `AxAggregateMeasurement` (V2) with `--measure-group <Group>:<Table>`, `--measure <Group>:<Measure>:<Field>[:<Aggregate>]` (Count, the default, left out) and `--dimension <Group>:<Dimension>:<AggregateDimension>:<Attribute>:<DimensionField>=<GroupField>` (`UseTableRelations=No` plus one explicit relation), the shape `FMAggregateMeasurements` ships. Each group needs a measure, and every measure and dimension a group that was given. Group tables are checked by the grounding gate, aggregate dimensions are not indexed. MCP: `generate_object` `objectType=aggregate-measurement`. |
+| `generate aggregate-dimension` | `AxAggregateDimension` (V2) over `--table` with `--attribute <Field>` or `<Name>:<Field>[:key]` (`NameField`, `ValueField` and `KeyFields` on that field, one `Usage=Key`, the first when none is marked), the shape `FMChargeType` ships. MCP: `generate_object` `objectType=aggregate-dimension`. |
 | `generate aggregate-entity` | `AxAggregateDataEntity` — read-only projection of an aggregate measurement's measures and dimension attributes |
 | `generate sysoperation` | Contract + Service + Controller class triple |
 | `generate number-sequence` | Module extension + EDT + form handler class |

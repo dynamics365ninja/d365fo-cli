@@ -186,6 +186,8 @@ namespace D365FO.Core.ObjectTypes
             public const string FormPart = "AxFormPart";
             public const string CompositeDataEntityView = "AxCompositeDataEntityView";
             public const string AggregateDataEntity = "AxAggregateDataEntity";
+            public const string AggregateMeasurement = "AxAggregateMeasurement";
+            public const string AggregateDimension = "AxAggregateDimension";
             public const string MapExtension = "AxMapExtension";
             public const string MenuExtension = "AxMenuExtension";
         }
@@ -258,6 +260,8 @@ namespace D365FO.Core.ObjectTypes
                 New("menu", "AxMenu", "Menus", "menu", null, "Menu", indexed: false, ns: NsV1),
                 New("compositedataentityview", "AxCompositeDataEntityView", "CompositeDataEntityViews", "composite-entity", null, "CompositeDataEntityView", indexed: false),
                 New("aggregatedataentity", "AxAggregateDataEntity", "AggregateDataEntities", "aggregate-entity", null, "AggregateDataEntity", indexed: false),
+                New("aggregatemeasurement", "AxAggregateMeasurement", "AggregateMeasurements", "aggregate-measurement", null, "AggregateMeasurement", indexed: false, ns: NsV2),
+                New("aggregatedimension", "AxAggregateDimension", "AggregateDimensions", "aggregate-dimension", null, "AggregateDimension", indexed: false, ns: NsV2),
                 New("formpart", "AxFormPart", "FormParts", "form-part", null, "FormPart", indexed: false),
                 New("resource", "AxResource", "Resources", "resource", null, "Resource", indexed: false),
 

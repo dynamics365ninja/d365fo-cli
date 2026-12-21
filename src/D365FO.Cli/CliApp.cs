@@ -291,6 +291,8 @@ public static class CliApp
                 b.AddCommand<GenerateTileCommand>("tile").WithDescription("Create an AxTile bound to a menu item (Standard, Count, KPI or Link).");
                 b.AddCommand<GenerateWorkflowCategoryCommand>("workflow-category").WithDescription("Create an AxWorkflowCategory under a ModuleAxapta module.");
                 b.AddCommand<GenerateCompositeEntityCommand>("composite-entity").WithDescription("Create an AxCompositeDataEntityView bundling root and embedded data entities.");
+                b.AddCommand<GenerateAggregateMeasurementCommand>("aggregate-measurement").WithDescription("Create an AxAggregateMeasurement with measure groups, measures and the dimensions each group joins.");
+                b.AddCommand<GenerateAggregateDimensionCommand>("aggregate-dimension").WithDescription("Create an AxAggregateDimension with a key attribute and regular attributes over a table or view.");
                 b.AddCommand<GenerateAggregateEntityCommand>("aggregate-entity").WithDescription("Create an AxAggregateDataEntity projecting an aggregate measurement's measures and dimensions.");
             });
 

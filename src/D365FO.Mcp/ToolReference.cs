@@ -157,6 +157,14 @@ public static class ToolReference
             "XML-only. `name`, `roots` \"<entity>[:<ref>]\" (required), `embedded` "
             + "\"<entity>:<relation>[:<parentRef>]\", `label`, `tags`, `modules` (the module(s) the entity is "
             + "filed under), `entityCategory`."),
+        new(["aggregate-measurement"],
+            "XML-only. `name`, `measureGroups` \"<Group>:<Table>\", `measures` \"<Group>:<Measure>:<Field>[:<Aggregate>]\" "
+            + "(Count when left out, or Sum, Min, Max, DistinctCount, AverageOfChildren, …), `dimensions` "
+            + "\"<Group>:<Dimension>:<AggregateDimension>:<Attribute>:<DimensionField>=<GroupField>\", `label`. Each group "
+            + "needs a measure. The aggregate dimensions are not indexed, so they are not checked."),
+        new(["aggregate-dimension"],
+            "XML-only. `name`, `table` (table or view), `attributes` \"<Field>\" or \"<Name>:<Field>[:key]\" (the first "
+            + "is the key when none is marked, one key only), `label`."),
         new(["aggregate-entity"],
             "XML-only. `name`, `measurement`, `measures` \"<field>:<group>:<measure>:<edt>\", `dimensions` "
             + "\"<field>:<group>:<dimension>:<attribute>:<edt>\", `label`."),
