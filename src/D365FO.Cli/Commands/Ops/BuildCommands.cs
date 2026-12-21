@@ -221,6 +221,26 @@ public sealed class BpCheckCommand : Command<BpCheckCommand.Settings>
         [CommandOption("--limit <N>")]
         [System.ComponentModel.Description("Most findings to list (default 100). The counts cover all of them; the full log is at xmlLog.")]
         public int Limit { get; init; } = 100;
+
+        [CommandOption("--object <NAME>")]
+        [System.ComponentModel.Description("Repeatable: count and list only the findings on this object (any kind). xppbp still checks the whole model.")]
+        public string[] Objects { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--changed <REF>")]
+        [System.ComponentModel.Description("Count and list only the findings on the model's objects changed against this git ref (HEAD, main, a commit), untracked ones included. Nothing changed: xppbp is not run.")]
+        public string? Changed { get; init; }
+
+        [CommandOption("--baseline <PATH>")]
+        [System.ComponentModel.Description("Report only the findings this baseline file (from --write-baseline) does not hold: the new ones. Matched on moniker, path and message, not on line.")]
+        public string? Baseline { get; init; }
+
+        [CommandOption("--write-baseline <PATH>")]
+        [System.ComponentModel.Description("Write every finding in scope to this file, to pass as --baseline on later runs.")]
+        public string? WriteBaseline { get; init; }
+
+        [CommandOption("--format <FMT>")]
+        [System.ComponentModel.Description("'sarif' for SARIF 2.1.0 on stdout (CI code scanning), else the default envelope.")]
+        public string? Format { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -229,8 +249,27 @@ public sealed class BpCheckCommand : Command<BpCheckCommand.Settings>
         var guard = SdlcRunner.WindowsGuard("d365fo bp check");
         if (guard is not null) return RenderHelpers.Render(kind, guard);
 
-        return RenderHelpers.Render(kind, SdlcRunner.BpCheck(
+        var sarif = string.Equals(settings.Format, "sarif", StringComparison.OrdinalIgnoreCase);
+        if (settings.Format is not null && !sarif)
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"--format '{settings.Format}' is not known.", "Use --format sarif, or --output for the envelope."));
+
+        var result = SdlcRunner.BpCheck(
             settings.Model, settings.BpToolPath, settings.PackagesPath, settings.MetadataPath,
-            settings.Project, settings.Moniker, settings.Severity, settings.Limit));
+            settings.Project, settings.Moniker, settings.Severity, settings.Limit,
+            new BpCheckScope(settings.Objects, settings.Changed, settings.Baseline, settings.WriteBaseline, sarif));
+
+        // SARIF replaces the envelope, as `lint --format sarif` does: stdout is the document.
+        if (sarif && result.Ok)
+        {
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(result.Data, new System.Text.Json.JsonSerializerOptions
+            {
+                WriteIndented = true,
+                DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            }));
+            foreach (var warning in result.Warnings ?? []) Console.Error.WriteLine($"warning: {warning}");
+            return 0;
+        }
+        return RenderHelpers.Render(kind, result);
     }
 }

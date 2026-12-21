@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using D365FO.Core.Analysis;
 using D365FO.Core.Eval;
 using D365FO.Core.Validation;
 
@@ -506,8 +507,10 @@ public static class SdlcRunner
 
     public static ToolResult<object> BpCheck(
         string? model, string? bpToolPath, string? packagesPath, string? metadataPath,
-        string? project = null, IReadOnlyList<string>? monikers = null, string? severity = null, int limit = 100)
+        string? project = null, IReadOnlyList<string>? monikers = null, string? severity = null, int limit = 100,
+        BpCheckScope? scope = null)
     {
+        scope ??= BpCheckScope.None;
         if (string.IsNullOrEmpty(model))
             return ToolResult<object>.Fail("MISSING_ARGUMENT", "A model name is required for bp check.",
                 "Example: d365fo bp check --model MyCustomModel");
@@ -533,6 +536,42 @@ public static class SdlcRunner
             {
                 return ToolResult<object>.Fail("BAD_INPUT", $"Could not read project {project}: {ex.Message}");
             }
+        }
+
+        // --changed and --baseline are read before xppbp runs: it takes minutes, and a bad ref or
+        // baseline file would only be found after it.
+        var modelDir = BpCheckScope.ModelDir(metadata, model);
+        IReadOnlyList<(string Type, string Name)>? changedObjects = null;
+        if (!string.IsNullOrWhiteSpace(scope.ChangedRef))
+        {
+            if (modelDir is null)
+                return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"--changed reads the model's folder, and {model} has no folder under {metadata}.",
+                    "Pass --metadata with the folder that holds the model's source (ModelStoreFolder on a UDE).");
+            var (changed, gitError) = BpCheckScope.ChangedObjects(modelDir, scope.ChangedRef);
+            if (changed is null)
+                return ToolResult<object>.Fail(D365FoErrorCodes.GitFailed, $"--changed could not list the changed objects: {gitError}.");
+            if (changed.Count == 0)
+            {
+                var none = $"No object of {model} changed against {scope.ChangedRef}, so xppbp was not run.";
+                return scope.Sarif
+                    ? ToolResult<object>.Success(BpCheckScope.ToSarif(model, []), [none])
+                    : ToolResult<object>.Success(new
+                    {
+                        model, changed = scope.ChangedRef, changedObjects = 0,
+                        counts = new { total = 0, errors = 0, warnings = 0, informational = 0 },
+                        diagnostics = Array.Empty<object>(),
+                    }, [none]);
+            }
+            changedObjects = changed;
+        }
+        FindingBaseline? baseline = null;
+        if (!string.IsNullOrWhiteSpace(scope.Baseline))
+        {
+            var (loaded, baselineError) = FindingBaseline.Load(scope.Baseline, BpCheckScope.BaselineTool);
+            if (loaded is null) return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, baselineError!,
+                $"Write one with `d365fo bp check --model {model} --write-baseline <PATH>`.");
+            baseline = loaded;
         }
 
         // The XML log holds every finding; the console prints only progress and a count per moniker.
@@ -574,13 +613,27 @@ public static class SdlcRunner
         var all = BpDiagnostics.Read(xmlLog);
         IEnumerable<BpDiagnostics.Diagnostic> scoped = all;
         if (projectObjects is not null) scoped = scoped.Where(d => BpDiagnostics.InProject(d, projectObjects));
-        var scopedList = scoped.ToList();
+        if (scope.Objects is { Count: > 0 } named) scoped = scoped.Where(d => BpCheckScope.OnObject(d, named));
+        if (changedObjects is not null) scoped = scoped.Where(d => BpDiagnostics.InProject(d, changedObjects));
+        var inScope = scoped.ToList();
+
+        // The baseline written holds every finding in scope; the one read leaves the new ones.
+        if (!string.IsNullOrWhiteSpace(scope.WriteBaseline))
+            FindingBaseline.Of(BpCheckScope.BaselineTool, inScope.Select(BpCheckScope.Describe)).Save(scope.WriteBaseline);
+        var (fresh, known) = baseline is null ? (inScope, 0) : baseline.Split(inScope, BpCheckScope.Describe);
+        var scopedList = fresh.ToList();
         var shown = scopedList.AsEnumerable();
         if (monikers is { Count: > 0 })
             shown = shown.Where(d => monikers.Contains(d.Moniker, StringComparer.OrdinalIgnoreCase));
         if (!string.IsNullOrWhiteSpace(severity))
             shown = shown.Where(d => string.Equals(d.Severity, severity, StringComparison.OrdinalIgnoreCase));
         var matching = shown.ToList();
+
+        var baselineWarnings = baseline is { Findings.Count: > 0 } && known == 0 && inScope.Count > 0
+            ? new List<string> { $"No finding matched the {baseline.Findings.Count} of the baseline: is it from another model or scope?" }
+            : null;
+        if (scope.Sarif)
+            return ToolResult<object>.Success(BpCheckScope.ToSarif(model, matching, BpCheckScope.FileLocator(modelDir)), baselineWarnings);
 
         return ToolResult<object>.Success(new
         {
@@ -612,7 +665,17 @@ public static class SdlcRunner
                 }).ToList(),
             truncated = matching.Count > limit ? $"{matching.Count - limit} more; raise --limit or filter with --moniker / --severity / --project." : null,
             tail = all.Count == 0 ? tail : null,
-        });
+            objects = scope.Objects is { Count: > 0 } ? scope.Objects : null,
+            changed = scope.ChangedRef,
+            changedObjects = changedObjects?.Count,
+            baseline = baseline is null && scope.WriteBaseline is null ? null : new
+            {
+                path = scope.Baseline,
+                known,
+                notFound = baseline?.Unmatched(inScope, BpCheckScope.Describe),
+                written = scope.WriteBaseline,
+            },
+        }, baselineWarnings);
     }
 
     private static int SeverityRank(string severity) => severity.ToLowerInvariant() switch

@@ -18,6 +18,19 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `bp check --object`, `--changed`, `--baseline` and SARIF
+
+- `bp check --object <NAME>` (repeatable) and `--changed <REF>` report only the findings on those
+  objects, or on the model's objects changed against a git ref (untracked included). With nothing
+  changed xppbp is not run, which saves the minutes it takes.
+- `--write-baseline <PATH>` saves the findings in scope, and `--baseline <PATH>` reports only the
+  new ones, matched on moniker, path and message so a line shift does not make a finding new. A bad
+  ref or baseline is refused before xppbp runs. The file names the tool that wrote it
+  (`tool: "bp check"`), so a baseline of another command is refused.
+- `--format sarif` writes SARIF 2.1.0 for CI code scanning: a rule per moniker, the levels, the
+  dynamics:// path and the object's file with the line.
+- MCP `sdlc` (`action: bp-check`) takes `objects`, `changed`, `baseline` and `writeBaseline`.
+
 ### Added — bp check returns the findings
 
 - `bp check` reads xppbp's XML log and returns `counts` (per severity), `byMoniker` and

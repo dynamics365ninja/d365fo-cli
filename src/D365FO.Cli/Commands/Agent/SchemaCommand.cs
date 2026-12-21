@@ -254,7 +254,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("build", "Compile a D365FO project or model: X++ projects with LabelC/xppc, anything else with MSBuild.", [], ["--project", "--model", "--engine", "--incremental", "--xref", "--no-pattern-check", "--packages", "--msbuild", "--config", "--xppc-log", "--output"], ["sdlc (action=build)"]),
         C("sync", "Run DB sync.", [], ["--tool", "--full", "--output"], ["sdlc (action=sync)"]),
         C("test run", "Invoke the platform SysTest console runner (SysTestConsole.exe).", [], ["--runner", "--test", "--suite", "--granularity", "--results", "--parallel", "--output"], ["sdlc (action=test)"]),
-        C("bp check", "Invoke xppbp best-practice checks.", [], ["--tool", "--model", "--packages", "--metadata", "--project", "--moniker", "--severity", "--limit", "--output"], ["sdlc (action=bp-check)"]),
+        C("bp check", "Invoke xppbp best-practice checks.", [], ["--tool", "--model", "--packages", "--metadata", "--project", "--moniker", "--severity", "--limit", "--object", "--changed", "--baseline", "--write-baseline", "--format", "--output"], ["sdlc (action=bp-check)"]),
         C("daemon start", "Start warm JSON-RPC daemon.", [], ["--db", "--packages", "--foreground", "--no-watch", "--watch-debounce"], []),
         C("daemon stop", "Stop daemon.", [], [], []),
         C("daemon status", "Report daemon status.", [], [], []),

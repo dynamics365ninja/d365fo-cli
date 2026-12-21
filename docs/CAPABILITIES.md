@@ -1147,6 +1147,9 @@ d365fo sync --table MyTable,MyView               # partial sync; --full for ever
 d365fo test run --test MyModelTest --results C:\Temp\tests.xml
 d365fo bp check --model MyModel
 d365fo bp check --model MyModel --project path/to/MyProject.rnrproj --severity Error
+d365fo bp check --model MyModel --changed main --baseline bp-baseline.json   # new findings on what the branch changed
+d365fo bp check --model MyModel --write-baseline bp-baseline.json            # accept today's findings
+d365fo bp check --model MyModel --object FmVehicle --format sarif > bp.sarif
 ```
 
 `bp check` passes `-packagesRoot` with `-metadata`, so a model that references a module shipped as
@@ -1154,6 +1157,19 @@ binaries only (no source in the packages folder) is checked. It reads xppbp's XM
 counts per severity and per moniker, and the findings with their object, path, line and message.
 `--project` keeps only the findings on that project's objects; `--moniker`, `--severity` and
 `--limit` (default 100) narrow the list, not the counts. `xmlLog` is the full log.
+
+xppbp checks the whole model whatever is asked. `--object <NAME>` (repeatable) and `--changed <REF>`
+(the model's objects that differ from a git ref, untracked ones included) cut the report to those
+objects, as `--project` does. When nothing changed, xppbp is not run. `--write-baseline <PATH>`
+saves every finding in scope, and `--baseline <PATH>` then reports only the findings the file does
+not hold, matched on moniker, path and message (not on line, so an edit above a finding does not
+make it new). `baseline` in the answer says how many were `known` and how many of the file's
+`notFound` (fixed since). A bad ref or an unreadable baseline is refused before xppbp runs.
+`--format sarif` writes SARIF 2.1.0 to stdout: a rule per moniker, Error, Warning and Informational
+as `error`, `warning` and `note`, the dynamics:// path as the logical location and the object's file
+with the line when it is in the model folder. MCP `sdlc` (`action: bp-check`) takes `objects`,
+`changed`, `baseline` and `writeBaseline`. The file names the tool that wrote it, so a baseline of
+another command is refused.
 
 Returns `UNSUPPORTED_PLATFORM` on non-Windows.
 

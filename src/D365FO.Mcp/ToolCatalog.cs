@@ -1093,7 +1093,8 @@ public static class ToolCatalog
             + "`metadataPath` for a UDE layout where the framework and the model store are "
             + "different directories. Returns counts per severity and moniker and the findings as JSON; "
             + "`project` (an .rnrproj) scopes them to its objects, `monikers` / `severity` / `limit` "
-            + "(default 100) narrow the list.\n"
+            + "(default 100) narrow the list. `objects` (names) and `changed` (a git ref: the model's objects "
+            + "changed against it) scope them too, `baseline` (a file `writeBaseline` wrote) leaves the new findings only.\n"
             + "Every action needs a Windows D365FO VM and refuses elsewhere with "
             + "UNSUPPORTED_PLATFORM. This is the answer to \"does what I just wrote compile?\", "
             + "which is the question that follows every write.",
@@ -1107,7 +1108,9 @@ public static class ToolCatalog
                    ("model", "string", false), ("packagesPath", "string", false),
                    ("metadataPath", "string", false), ("tables", "array", false),
                    ("server", "string", false), ("database", "string", false),
-                   ("monikers", "array", false), ("severity", "string", false), ("limit", "integer", false)),
+                   ("monikers", "array", false), ("severity", "string", false), ("limit", "integer", false),
+                   ("objects", "array", false), ("changed", "string", false),
+                   ("baseline", "string", false), ("writeBaseline", "string", false)),
             (h, p) =>
             {
                 var action = StrOr(p, "action", "").ToLowerInvariant();
@@ -1131,7 +1134,9 @@ public static class ToolCatalog
                         StrOrNull(p, "model"), StrOrNull(p, "tool"),
                         StrOrNull(p, "packagesPath"), StrOrNull(p, "metadataPath"),
                         StrOrNull(p, "project"), StrArray(p, "monikers"), StrOrNull(p, "severity"),
-                        Int(p, "limit", 100)),
+                        Int(p, "limit", 100),
+                        new D365FO.Core.Ops.BpCheckScope(StrArray(p, "objects"), StrOrNull(p, "changed"),
+                            StrOrNull(p, "baseline"), StrOrNull(p, "writeBaseline"))),
                     _ => D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
                             $"Unknown action '{Str(p, "action")}' for sdlc.",
                             "Use one of: build, sync, test, bp-check."),
