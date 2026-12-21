@@ -170,6 +170,8 @@ public static class CliApp
                 b.AddCommand<D365FO.Cli.Commands.Label.LabelRenameCommand>("rename").WithDescription("Rename a label key.");
                 b.AddCommand<D365FO.Cli.Commands.Label.LabelDeleteCommand>("delete").WithDescription("Delete a label entry.");
                 b.AddCommand<D365FO.Cli.Commands.Label.LabelAuditCommand>("audit").WithDescription("Audit a model's labels: used but defined nowhere, missing in some languages, used by nothing.");
+                b.AddCommand<D365FO.Cli.Commands.Label.LabelExportCommand>("export").WithDescription("Write a model's label texts to a CSV (a column per language) or an XLIFF 1.2 file for translation.");
+                b.AddCommand<D365FO.Cli.Commands.Label.LabelImportCommand>("import").WithDescription("Read translated texts from a CSV or XLIFF file into the model's existing label files. Conflicts are reported unless --overwrite.");
             });
 
             cfg.AddBranch("resolve", b =>

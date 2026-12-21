@@ -107,6 +107,21 @@ d365fo find references "@FleetManagement:VehicleVin" --model FleetManagement --o
 - Do not reach for `--all-models` to find a label in metadata: it widens only
   the X++ code scan, which takes minutes on a full installation.
 
+## 6b. Hand the texts to a translator and take them back
+
+```sh
+d365fo labels export --model FleetManagement --out FleetManagement.de.xlf --target-lang de --untranslated-only
+d365fo labels import --model FleetManagement --in FleetManagement.de.xlf --dry-run
+```
+
+- XLIFF 1.2 for a translation tool (one source and one target language),
+  CSV (`--out x.csv`, a column per language) for a spreadsheet.
+- Import writes only into language files the model has. A new language
+  needs `generate label-file` first.
+- A key whose current text differs is a conflict and left alone. Read the
+  dry run, then pass `--overwrite` only when the file is the newer text.
+- Every written entry is journaled: `d365fo undo --steps N` reverts it.
+
 ## 7. Audit a model's labels before a release
 
 ```sh

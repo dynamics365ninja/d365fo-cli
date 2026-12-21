@@ -18,6 +18,19 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `labels export` and `labels import` for translation
+
+- `labels export --model <M> --out <file>` writes the model's label texts as CSV (`File,Key,Comment`
+  and a column per language, UTF-8 with a byte order mark) or as XLIFF 1.2 (one source and one
+  target language, the comment under a key as a `note`, `needs-translation` on a missing target).
+  `--untranslated-only` exports only what a translator still has to do.
+- `labels import --model <M> --in <file>` reads the translations back into the model's existing
+  label files, journaled for undo. A language without a label file is skipped rather than created
+  (it also needs its descriptor, from `generate label-file`), and a key whose current text differs
+  is a conflict unless `--overwrite`, so a stale export never undoes a newer edit. `--dry-run`
+  writes nothing. Both commands are CLI-only: they move a local file between a model and a
+  translator.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

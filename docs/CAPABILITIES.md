@@ -918,6 +918,39 @@ language's string into every file silently replaces the other translations. The 
 
 MCP parity: `labels (action=update)`.
 
+### `labels export` / `labels import` — translation files
+
+```sh
+d365fo labels export --model ContosoExt --out labels.csv                                   # every language, a column each
+d365fo labels export --model ContosoExt --out ContosoExt.de.xlf --target-lang de --untranslated-only
+d365fo labels import --model ContosoExt --in ContosoExt.de.xlf --dry-run
+d365fo labels import --model ContosoExt --in labels.csv --overwrite
+```
+
+Two formats, picked by `--format` or the file extension:
+
+- **CSV** (`.csv`): `File,Key,Comment` and then a column per language, one row per key. UTF-8 with a
+  byte order mark, so a spreadsheet opens it as Unicode. Fields with a comma, a quote or a line break
+  are quoted (RFC 4180). `--lang` picks the columns.
+- **XLIFF 1.2** (`.xlf`, `.xliff`): what translation tools read. One `<file>` per label file, one
+  `trans-unit` per key with the id `File:Key`, the source text, the target text (`state="needs-translation"`
+  when the target language has none) and the comment under the key as a `note`. `--source-lang`
+  defaults to en-US when the model has it, `--target-lang` is required.
+
+`--untranslated-only` exports the keys a translator still has to do: with no target text (XLIFF), or
+missing in one of the file's languages (CSV). An existing `--out` file is replaced only with `--force`.
+
+Import writes into the label files the model already has, through the same writer as `labels create`,
+and journals every entry (`d365fo undo --steps N`). It never invents a language: a text for a language
+without its `<File>.<lang>.label.txt` is skipped with a warning naming `generate label-file`, which
+also writes the language's descriptor. A key whose current text differs is a **conflict** and left
+alone unless `--overwrite`, so a stale export never undoes a newer edit. An empty cell or target is
+skipped, an unchanged text is counted, comments are not imported. `--dry-run` reports `created`,
+`updated` and `conflicts` and writes nothing. XLIFF 2.0 is refused with its version named.
+
+Both are CLI-only: they move a file on the local disk between the model and a translator. A remote
+MCP caller reads and writes single texts with `labels` (`info`, `create`, `update`).
+
 ### `labels audit` — undefined, untranslated and unused labels of a model
 
 ```sh

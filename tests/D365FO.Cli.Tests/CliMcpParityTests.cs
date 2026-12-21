@@ -109,6 +109,8 @@ public class CliMcpParityTests
         ["models descriptor"] = "Changes which modules a model references and which models see its internals. That takes effect only after Visual Studio reloads the model and a full build, which a remote caller cannot do.",
         ["platform status"] = "Reads the XPP configs of the local machine against the local profile. An MCP server runs with one profile fixed at start-up, like `config list`.",
         ["platform bind"] = "Rewrites the local profile file, which the MCP server itself was started from. Switching its paths mid-session would swap the index under the client.",
+        ["labels export"] = "Writes a file on the local disk for a translator or a translation tool. A remote caller has neither the file nor the translator; `labels` (action=info) reads any text it needs.",
+        ["labels import"] = "Reads a translation file from the local disk. A remote caller writes single texts with `labels` (action=create/update).",
         ["version"] = "Reports the assembly version of the shell binary. The MCP server reports its own in `initialize`.",
         ["index build"] = "Creates the index database. First-run setup, and the server needs a database to have been started at all.",
         ["index extract"] = "Walks the whole PackagesLocalDirectory — minutes of filesystem work, which is the wrong shape for a call someone waits on. The narrow form an agent actually needs is `index sync`, which re-reads one model and IS exposed (`index_sync`).",
