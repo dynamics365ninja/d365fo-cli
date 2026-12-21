@@ -918,7 +918,7 @@ language's string into every file silently replaces the other translations. The 
 
 MCP parity: `labels (action=update)`.
 
-### `labels audit` — undefined, untranslated and unused labels of a model
+### `labels audit` — undefined, untranslated, unused and duplicate labels of a model
 
 ```sh
 d365fo labels audit --model ContosoExt --output json
@@ -926,7 +926,7 @@ d365fo labels audit --model ContosoExt --check unused --all-models
 d365fo labels audit --model ContosoExt --check untranslated --base origin/main   # what this branch left behind
 ```
 
-Three checks, counts first, then up to `--limit` findings per check (default 50):
+Four checks, counts first, then up to `--limit` findings per check (default 50):
 
 - **Undefined** — a label token the model uses that no label file defines: in any metadata property
   (`Label`, `HelpText`, a control's `Text`, `Caption`, …) or in an X++ string literal (a token in a
@@ -937,6 +937,10 @@ Three checks, counts first, then up to `--limit` findings per check (default 50)
 - **Unused** — a key of the model's label files that nothing in the model refers to. `--all-models`
   also counts the `Label` columns of every indexed model and the X++ of every model in the source
   index; `unusedScope` says how many models' code was not seen.
+- **Duplicates** — keys of one label file that carry the same text in the same language
+  (`duplicates`: file, language, text, labels), so a translator translates the text twice and the
+  copies drift apart. Texts that differ only in case are two labels. `duplicateKeys` lists a key
+  defined twice in one file, with both line numbers and texts: only one of the two is ever shown.
 
 Every property and every language counts. The model's `*.label.txt` files are read from disk. Its uses
 come from the index when the model is source-indexed (`index sync <Model> --index-source`, the default
@@ -989,6 +993,36 @@ d365fo delete --kind data-entity --name OldEntity --install-to MyModel   # + its
 
 MCP parity: `undo_last_modification` (`steps`, `dryRun`) and `journal_list` (`limit`).
 
+
+### `labels prune --unused` — remove the label keys nothing uses
+
+```sh
+d365fo labels prune --model ContosoExt --unused                 # dry run: what would go
+d365fo labels prune --model ContosoExt --unused --apply         # delete, journaled
+d365fo labels prune --model ContosoExt --unused --label-file ContosoExt --limit 200
+```
+
+A dry run unless `--apply` is passed. "Unused" is the `labels audit --check unused --all-models`
+answer: no use in the model's metadata or X++ string literals, and none in any other indexed
+model. The index is required, because a label file is shared by every model that references its
+package: without it, "unused" would mean "unused by this model", and deleting on that breaks
+another model's build.
+
+Safeguards:
+
+- A key whose token appears anywhere else in the model's XML (an X++ comment, inside a longer
+  property value) is kept and listed under `kept`. A mention is often a use the audit's rules do
+  not see.
+- A label file extension (`…_Extension…`) is left alone, with a warning. It extends a label file
+  another model owns.
+- A model Microsoft publishes, or one outside `D365FO_CUSTOM_MODELS` when that is set, is refused.
+- When some models' X++ is not in the source index, a warning says so: a use in their code is
+  not seen.
+
+`--apply` removes each key, with its comment lines, from every language of its file. Every
+removed entry is one journal entry, and the answer carries `d365fo undo --steps N` to put them
+all back. Build the model afterwards so the compiled labels follow. MCP parity:
+`labels (action=prune)`, a dry run unless `dryRun=false`.
 ### Move an object to another model
 
 ```sh

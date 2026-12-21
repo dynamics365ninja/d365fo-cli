@@ -18,6 +18,20 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `labels audit --check duplicates` and `labels prune --unused`
+
+- `labels audit` has a fourth check, `duplicates`: keys of one label file with the same text in the
+  same language (a translator translates the text twice and the copies drift apart), and
+  `duplicateKeys`, a key defined twice in one file where only one text is ever shown. Texts that
+  differ in case count as two labels. It runs by default with the other three. MCP:
+  `labels (action=audit, checks=duplicates)`.
+- `labels prune --model <M> --unused` removes the keys no indexed model uses, from every language.
+  It is a dry run unless `--apply` is passed. It needs the index, because a label file is shared by
+  every model that references it. A key the model mentions anywhere else in its XML (an X++
+  comment) is kept and listed, label file extensions and Microsoft models are left alone, and every
+  removed entry is journaled, so `d365fo undo --steps N` restores them. MCP:
+  `labels (action=prune)`, a dry run unless `dryRun=false`.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

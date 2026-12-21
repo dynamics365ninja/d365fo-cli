@@ -169,7 +169,8 @@ public static class CliApp
                 b.AddCommand<D365FO.Cli.Commands.Label.LabelUpdateCommand>("update").WithDescription("Correct the text of a label that already exists — never creates, so a mistyped key is refused rather than added.");
                 b.AddCommand<D365FO.Cli.Commands.Label.LabelRenameCommand>("rename").WithDescription("Rename a label key.");
                 b.AddCommand<D365FO.Cli.Commands.Label.LabelDeleteCommand>("delete").WithDescription("Delete a label entry.");
-                b.AddCommand<D365FO.Cli.Commands.Label.LabelAuditCommand>("audit").WithDescription("Audit a model's labels: used but defined nowhere, missing in some languages, used by nothing.");
+                b.AddCommand<D365FO.Cli.Commands.Label.LabelAuditCommand>("audit").WithDescription("Audit a model's labels: used but defined nowhere, missing in some languages, used by nothing, the same text twice.");
+                b.AddCommand<D365FO.Cli.Commands.Label.LabelPruneCommand>("prune").WithDescription("Remove the label keys no indexed model uses. Dry run unless --apply.");
             });
 
             cfg.AddBranch("resolve", b =>
