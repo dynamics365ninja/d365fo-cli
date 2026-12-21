@@ -1419,13 +1419,39 @@ public sealed partial class ToolHandlers
 
     public ToolResult<object> GenerateExtension(string extensionKind, string target, string? suffix,
         string[]? submenus = null, string[]? items = null, string[]? tiles = null, string[]? menuRefs = null,
-        bool inContentArea = false, string? position = null, string? after = null)
+        bool inContentArea = false, string? position = null, string? after = null,
+        string[]? propertyModifications = null)
     {
         if (string.IsNullOrWhiteSpace(target))
             return ToolResult<object>.Fail("BAD_INPUT", "target is required: the object being extended.");
         try
         {
             var effectiveSuffix = string.IsNullOrWhiteSpace(suffix) ? "Extension" : suffix!;
+            var normalizedKind = (extensionKind ?? "").Replace("-", "").Replace("_", "").Trim();
+            var menuItemType = normalizedKind.StartsWith("menuitem", StringComparison.OrdinalIgnoreCase)
+                ? normalizedKind["menuitem".Length..]
+                : null;
+            if (menuItemType is not null)
+            {
+                var mods = new List<D365FO.Core.Scaffolding.XppScaffolder.PropertyModificationSpec>();
+                foreach (var spec in (propertyModifications ?? []).Where(p => !string.IsNullOrWhiteSpace(p)))
+                {
+                    var kv = spec.Split('=', 2, StringSplitOptions.TrimEntries);
+                    if (kv.Length != 2 || kv[0].Length == 0)
+                        return ToolResult<object>.Fail("BAD_INPUT", $"Invalid propertyModifications entry '{spec}'. Expected <Member>=<Value>.");
+                    mods.Add(new D365FO.Core.Scaffolding.XppScaffolder.PropertyModificationSpec(kv[0], kv[1]));
+                }
+                var itemDoc = D365FO.Core.Scaffolding.XppScaffolder.MenuItemExtension(menuItemType, target, effectiveSuffix, mods);
+                return ToolResult<object>.Success(new
+                {
+                    name = $"{target}.{effectiveSuffix}", kind = itemDoc.Root!.Name.LocalName,
+                    unknownMenuItems = SafeMenuItemExists(target) ? null : new[] { target },
+                    xml = Aot(itemDoc),
+                });
+            }
+            if (propertyModifications is { Length: > 0 })
+                return ToolResult<object>.Fail("BAD_INPUT",
+                    "propertyModifications applies to menu item extensions (extensionKind menuItemDisplay, menuItemAction or menuItemOutput).");
             if (string.Equals((extensionKind ?? "").Replace("-", ""), "menu", StringComparison.OrdinalIgnoreCase))
             {
                 // A menu extension is its additions: the same spellings `generate menu` takes,

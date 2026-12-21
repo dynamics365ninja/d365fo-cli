@@ -18,6 +18,21 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — menu item extensions
+
+- `generate extension MenuItemDisplay|MenuItemAction|MenuItemOutput <MENU_ITEM> --set-property
+  <Member>=<Value>` writes `AxMenuItemDisplayExtension`, `AxMenuItemActionExtension` and
+  `AxMenuItemOutputExtension`, the shape of the shipped `ReqCalcExplode.MasterPlanningService`. A
+  menu item of another model could only be changed by overlaying it. Each override is checked
+  against the base menu item type, because the reader drops a member the type does not have and
+  the change silently does nothing. `Name`, a member that holds child elements, an enum value the
+  member does not take and an extension with no override are refused. MCP `generate_object`
+  (`objectType=extension`) takes the same overrides as `propertyModifications`.
+- `modify property` on an object that is changed through its extension writes the value as an
+  `AxPropertyModification` of that extension, checked against the base type. It used to write the
+  property as an element on the extension's root, which the provider drops, and a menu item of
+  another model was edited in place because its type had no extension.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

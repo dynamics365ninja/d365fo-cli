@@ -14,7 +14,7 @@ Every column is derived — families from `ObjectTypeRegistry`, capabilities fro
 file cannot claim coverage that no longer exists. Regenerate with
 `d365fo eval coverage --write`; CI runs `--check`.
 
-**84 of 84 leaves complete.**
+**87 of 87 leaves complete.**
 
 ## AOT families
 
@@ -39,8 +39,11 @@ file cannot claim coverage that no longer exists. Regenerate with
 | `AxMenu` | menu | ✅ | ✅ | ✅ | `forms-and-navigation` | `L1-menu-basic` | generate menu |
 | `AxMenuExtension` | menuextension | ✅ | ✅ | ✅ | `forms-and-navigation`, `object-extension-authoring` | `L2-menu-extension` | generate extension |
 | `AxMenuItemAction` | menuitemaction | ✅ | ✅ | ✅ | `form-pattern-scaffolding` | `L1-menu-item-action` | generate menu-item |
+| `AxMenuItemActionExtension` | menuitemactionextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-menu-item-action-extension` | generate extension |
 | `AxMenuItemDisplay` | menuitemdisplay | ✅ | ✅ | ✅ | `form-pattern-scaffolding` | `L1-menu-item-basic` | generate menu-item |
+| `AxMenuItemDisplayExtension` | menuitemdisplayextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-menu-item-display-extension` | generate extension |
 | `AxMenuItemOutput` | menuitemoutput | ✅ | ✅ | ✅ | `form-pattern-scaffolding` | `L1-menu-item-output` | generate menu-item |
+| `AxMenuItemOutputExtension` | menuitemoutputextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-menu-item-output-extension` | generate extension |
 | `AxQuery` | query | ✅ | ✅ | ✅ | `forms-and-navigation`, `object-extension-authoring`, `table-scaffolding`, `workflow-authoring` | `L1-query-basic`, `L1-query-join` | generate query |
 | `AxQuerySimpleExtension` | queryextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-query-extension` | generate extension |
 | `AxReport` | report | ✅ | ✅ | ✅ | `rdl-design-expressions`, `ssrs-report-authoring` | `L1-report-basic`, `L1-report-parameters` | generate report |
@@ -81,7 +84,7 @@ whether it is taught and proven.
 | `generate form-clone` | AxForm | ✅ | ✅ | `forms-and-navigation` | `L2-form-clone-basic` |
 | `generate simple-list` | deprecated alias | ✅ | ✅ | `form-pattern-scaffolding` | `L1-simple-list-alias` |
 | `generate entity` | AxDataEntityView | ✅ | ✅ | `data-entity-scaffolding`, `integration-dmf-dualwrite`, `integration-patterns` | `L2-virtual-entity-basic` |
-| `generate extension` | AxTableExtension, AxFormExtension, AxEdtExtension, AxEnumExtension, AxViewExtension, AxQuerySimpleExtension, AxDataEntityViewExtension, AxMapExtension, AxMenuExtension, AxSecurityDutyExtension, AxSecurityRoleExtension | ✅ | ✅ | `forms-and-navigation`, `object-extension-authoring`, `security-modeling`, `xpp-best-practice-rules` | `L2-data-entity-extension`, `L2-edt-extension`, `L2-enum-extension`, `L2-form-extension-basic`, `L2-map-extension`, `L2-menu-extension`, `L2-query-extension`, `L2-security-duty-extension`, `L2-security-role-extension`, `L2-table-extension`, `L2-view-extension` |
+| `generate extension` | AxTableExtension, AxFormExtension, AxEdtExtension, AxEnumExtension, AxViewExtension, AxQuerySimpleExtension, AxDataEntityViewExtension, AxMapExtension, AxMenuExtension, AxSecurityDutyExtension, AxSecurityRoleExtension, AxMenuItemDisplayExtension, AxMenuItemActionExtension, AxMenuItemOutputExtension | ✅ | ✅ | `forms-and-navigation`, `object-extension-authoring`, `security-modeling`, `xpp-best-practice-rules` | `L2-data-entity-extension`, `L2-edt-extension`, `L2-enum-extension`, `L2-form-extension-basic`, `L2-map-extension`, `L2-menu-extension`, `L2-menu-item-action-extension`, `L2-menu-item-display-extension`, `L2-menu-item-output-extension`, `L2-query-extension`, `L2-security-duty-extension`, `L2-security-role-extension`, `L2-table-extension`, `L2-view-extension` |
 | `generate event-handler` | AxClass | ✅ | ✅ | `event-handler-authoring`, `forms-and-navigation`, `xpp-class-authoring` | `L2-event-handler-basic` |
 | `generate privilege` | AxSecurityPrivilege | ✅ | ✅ | `data-entity-scaffolding`, `security-hierarchy-trace`, `security-modeling` | `L1-privilege-basic`, `L1-privilege-data-entity`, `L1-privilege-data-entity-method` |
 | `generate duty` | AxSecurityDuty | ✅ | ✅ | `security-hierarchy-trace`, `security-modeling` | `L1-duty-basic` |

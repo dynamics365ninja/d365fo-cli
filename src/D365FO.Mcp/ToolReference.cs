@@ -74,7 +74,9 @@ public static class ToolReference
         new(["entity"],
             "XML-only. `name`, `table` (required), `fields` \"<entityField>[:<tableField>]\", `entityCategory`."),
         new(["extension"],
-            "XML-only. `extensionKind` table|form|edt|enum|view|query|dataEntityView|map|menu, `target`, `suffix`. "
+            "XML-only. `extensionKind` table|form|edt|enum|view|query|dataEntityView|map|menu|menuItemDisplay|"
+            + "menuItemAction|menuItemOutput, `target`, `suffix`. A menu item extension carries `propertyModifications` "
+            + "\"<Member>=<Value>\" (Object, Label, HelpText, …), each checked against the base menu item type. "
             + "A menu extension takes the menu spellings — `submenus`, `items` \"[<parent>/]<menuItem>\" where "
             + "<parent> is a new submenu or an existing element of the base menu, `tiles`, `menuRefs`, "
             + "`inContentArea`, `position` Begin|End|AfterItem, `after`."),

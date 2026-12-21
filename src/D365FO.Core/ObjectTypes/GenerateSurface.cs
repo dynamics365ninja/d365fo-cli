@@ -49,11 +49,12 @@ public static class GenerateSurface
         new("form-clone", "Copy of an existing AxForm under a new name, datasources optionally re-bound", [Root.Form]),
         new("simple-list", "Alias for `form --pattern SimpleList`", [Root.Form], Deprecated: true),
         new("entity", "AxDataEntityView over a table", [Root.DataEntityView]),
-        new("extension", "Table/Form/Edt/Enum/View/Query/Entity/Map/Menu/Duty/Role extension",
+        new("extension", "Table/Form/Edt/Enum/View/Query/Entity/Map/Menu/Duty/Role/menu item extension",
         [
             Root.TableExtension, Root.FormExtension, Root.EdtExtension, Root.EnumExtension,
             Root.ViewExtension, Root.QuerySimpleExtension, Root.DataEntityViewExtension,
             Root.MapExtension, Root.MenuExtension, Root.SecurityDutyExtension, Root.SecurityRoleExtension,
+            Root.MenuItemDisplayExtension, Root.MenuItemActionExtension, Root.MenuItemOutputExtension,
         ]),
         new("event-handler", "Event subscriber class", [Root.Class]),
         new("privilege", "Security privilege over an entry point", [Root.SecurityPrivilege]),
@@ -125,6 +126,9 @@ public static class GenerateSurface
         public const string MenuItemDisplay = ObjectTypeRegistry.Folders.MenuItemDisplay;
         public const string MenuItemAction = ObjectTypeRegistry.Folders.MenuItemAction;
         public const string MenuItemOutput = ObjectTypeRegistry.Folders.MenuItemOutput;
+        public const string MenuItemDisplayExtension = ObjectTypeRegistry.Folders.MenuItemDisplayExtension;
+        public const string MenuItemActionExtension = ObjectTypeRegistry.Folders.MenuItemActionExtension;
+        public const string MenuItemOutputExtension = ObjectTypeRegistry.Folders.MenuItemOutputExtension;
 
         public const string Report = ObjectTypeRegistry.Folders.Report;
         public const string Service = ObjectTypeRegistry.Folders.Service;

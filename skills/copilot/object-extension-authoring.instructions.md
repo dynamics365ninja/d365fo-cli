@@ -116,6 +116,24 @@ d365fo generate extension Menu AccountsReceivable --suffix Fleet \
 A menu extension that adds nothing is refused rather than written as an inert
 shell; see `d365fo knowledge get forms-and-navigation` for the element shapes.
 
+A menu item of another model is changed through a menu item extension
+(`AxMenuItemDisplayExtension`, `AxMenuItemActionExtension`,
+`AxMenuItemOutputExtension`). Its contract holds only `PropertyModifications`,
+so the overrides are the whole extension:
+
+```sh
+# Point a shipped action menu item at your own class
+d365fo generate extension MenuItemAction ReqCalcExplode --suffix Fleet \
+  --set-property Object=FmPlanningRunner --install-to FleetManagement
+```
+
+Each `--set-property <Member>=<Value>` is checked against the base menu item
+type: a member it does not have, `Name`, or an enum value it does not take is
+refused, because the reader drops such an override and the change silently does
+nothing. One without any override is refused too. `d365fo modify property` on a
+menu item, table, EDT, duty or role of another model writes the same
+`AxPropertyModification` into its extension.
+
 ## What lands on disk
 
 Recognise the root element before editing an extension by hand — the AOT folder
@@ -134,6 +152,7 @@ and the root element always agree, and the file name is `<Target>.<Suffix>.xml`:
 | `SecurityRole` | `AxSecurityRoleExtension` |
 | `Map` | `AxMapExtension` |
 | `Menu` | `AxMenuExtension` |
+| `MenuItemDisplay` / `MenuItemAction` / `MenuItemOutput` | `AxMenuItemDisplayExtension` / `AxMenuItemActionExtension` / `AxMenuItemOutputExtension` |
 
 `AxQuerySimpleExtension` is the one to watch: the folder, the root element and
 the metadata provider collection are all `QuerySimpleExtension(s)`. There is no

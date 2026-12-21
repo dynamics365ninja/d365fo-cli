@@ -2107,6 +2107,74 @@ public sealed class ObjectModifyEngineTests : IDisposable
     }
 
     [Fact]
+    public void A_property_of_a_menu_item_of_another_model_goes_into_a_menu_item_extension()
+    {
+        // ReqCalcExplode is a Microsoft menu item. The property used to be written on the menu
+        // item itself, in Microsoft's model, because its type had no extension.
+        var capture = new BridgeCapture(readXml: null);
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetProperty,
+            Kind = "menuitemaction", ObjectName = "ReqCalcExplode", Member = "object",
+            Value = "ContosoPlanningRunner", Model = "ApplicationSuite", ExtensionModel = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("menuitemactionextension", (string?)capture.WriteArgs!["kind"]);
+        Assert.Equal("ReqCalcExplode.Extension", (string?)capture.WriteArgs["name"]);
+        var root = XDocument.Parse((string)capture.WriteArgs["xml"]!).Root!;
+        var mod = Assert.Single(root.Elements().Single(e => e.Name.LocalName == "PropertyModifications").Elements());
+        Assert.Equal("AxPropertyModification", mod.Name.LocalName);
+        // Spelled as the menu item's contract spells it.
+        Assert.Equal("Object", mod.Elements().Single(e => e.Name.LocalName == "Name").Value);
+        Assert.Equal("ContosoPlanningRunner", mod.Elements().Single(e => e.Name.LocalName == "Value").Value);
+        // Nothing of the base menu item lands on the extension's root.
+        Assert.DoesNotContain(root.Elements(), e => e.Name.LocalName == "Object");
+    }
+
+    [Fact]
+    public void A_property_modification_the_extension_already_has_is_updated_not_repeated()
+    {
+        var capture = new BridgeCapture(
+            "<AxTableExtension><Name>CustTable.Extension</Name><PropertyModifications>"
+            + "<AxPropertyModification><Name>Label</Name><Value>@SYS1</Value></AxPropertyModification>"
+            + "</PropertyModifications></AxTableExtension>");
+        using var harness = FakeBridge.Create(capture.Respond);
+        IndexTableExtensions("FleetCustom", ("CustTable.Extension", null));
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetProperty,
+            Kind = "table", ObjectName = "CustTable", Member = "Label", Value = "@SYS2",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var mods = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!
+            .Elements().Single(e => e.Name.LocalName == "PropertyModifications").Elements().ToList();
+        var mod = Assert.Single(mods);
+        Assert.Equal("@SYS2", mod.Elements().Single(e => e.Name.LocalName == "Value").Value);
+    }
+
+    [Fact]
+    public void A_property_modification_the_base_type_does_not_have_is_refused()
+    {
+        var capture = new BridgeCapture(readXml: null);
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetProperty,
+            Kind = "menuitemaction", ObjectName = "ReqCalcExplode", Member = "Objekt",
+            Value = "X", Model = "ApplicationSuite", ExtensionModel = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
     public void A_batch_step_takes_clear()
     {
         var step = Assert.Single(BatchStepParser.Parse(
@@ -2791,7 +2859,9 @@ public sealed class ObjectModifyEngineTests : IDisposable
     }
 
     private static string[] DropsStringSize(string xml, string drop)
-        => xml.Contains("<StringSize>", StringComparison.Ordinal) ? [drop] : [];
+        // The edit writes StringSize as a property modification of the extension, so the fake
+        // drops it wherever it appears.
+        => xml.Contains("StringSize", StringComparison.Ordinal) ? [drop] : [];
 
     [Theory]
     [InlineData(false)]

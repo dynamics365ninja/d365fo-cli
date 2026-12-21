@@ -2,6 +2,7 @@ using System.Xml.Linq;
 using System.Xml;
 using D365FO.Core.Guardrails;
 using D365FO.Core.Journal;
+using D365FO.Core.Metadata;
 using D365FO.Core.Validation;
 
 namespace D365FO.Core.Scaffolding;
@@ -1087,6 +1088,81 @@ public static class XppScaffolder
                         .Where(p => !string.IsNullOrWhiteSpace(p))
                         .Select(p => new XElement("AxSecurityPrivilegeReference", new XElement("Name", p)))),
                 PropertyModifications(propertyModifications)));
+    }
+
+    /// <summary>The three menu item types an extension can be written for.</summary>
+    public static readonly IReadOnlyList<string> MenuItemExtensionTypes = ["Display", "Action", "Output"];
+
+    /// <summary>
+    /// Scaffolds an <c>AxMenuItemDisplayExtension</c>, <c>AxMenuItemActionExtension</c> or
+    /// <c>AxMenuItemOutputExtension</c>: property overrides on an EXISTING menu item, without
+    /// overlaying it.
+    /// </summary>
+    /// <remarks>
+    /// The contract of a menu item extension is Name, IsObsolete, Tags, Visibility and
+    /// <c>PropertyModifications</c>, so the overrides are all it can carry. Every shipped one
+    /// (MasterPlanningService's <c>ReqCalcExplode.MasterPlanningService</c> and its siblings)
+    /// retargets <c>Object</c> this way. Each modification names a member of the base menu item
+    /// type and is checked against that contract, because a member the type does not have is
+    /// dropped when the extension is read and the override silently does nothing.
+    /// </remarks>
+    /// <param name="menuItemType">Display, Action or Output.</param>
+    /// <param name="targetMenuItem">The menu item being extended.</param>
+    /// <param name="suffix">Extension name suffix, after the dot.</param>
+    /// <param name="propertyModifications">The members of the base menu item to override, with their new values.</param>
+    public static XDocument MenuItemExtension(
+        string menuItemType, string targetMenuItem, string suffix,
+        IEnumerable<PropertyModificationSpec>? propertyModifications = null)
+    {
+        var type = MenuItemExtensionTypes.FirstOrDefault(t => string.Equals(t, menuItemType?.Trim(), StringComparison.OrdinalIgnoreCase))
+                   ?? throw new ArgumentException(
+                       $"Unknown menu item type '{menuItemType}'. Use one of: {string.Join(", ", MenuItemExtensionTypes)}.",
+                       nameof(menuItemType));
+        var baseContract = MetadataContracts.Find("AxMenuItem" + type);
+        var mods = (propertyModifications ?? []).Where(m => !string.IsNullOrWhiteSpace(m.Name)).ToList();
+        // The overrides are all a menu item extension can carry, so one without them changes
+        // nothing and is refused rather than written as an inert shell, as a menu extension is.
+        if (mods.Count == 0)
+            throw new ArgumentException(
+                $"A menu item extension changes the menu item through its property modifications: pass at least one " +
+                $"<Member>=<Value> (generate extension MenuItem{type} {targetMenuItem} --set-property Object=<Class>).",
+                nameof(propertyModifications));
+        var resolved = new List<PropertyModificationSpec>(mods.Count);
+        foreach (var mod in mods)
+        {
+            if (string.Equals(mod.Name, "Name", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("An extension cannot rename the menu item it extends.", nameof(propertyModifications));
+
+            var member = baseContract?.Members.FirstOrDefault(m => string.Equals(m, mod.Name, StringComparison.OrdinalIgnoreCase));
+            if (baseContract is not null && member is null)
+                throw new ArgumentException(
+                    $"AxMenuItem{type} has no property '{mod.Name}', so the override would be dropped on read.",
+                    nameof(propertyModifications));
+            member ??= mod.Name;
+            if (baseContract is not null && MetadataContracts.MemberContract(baseContract, member) is not null)
+                throw new ArgumentException(
+                    $"{member} holds child elements, not a value, so a property modification cannot set it.",
+                    nameof(propertyModifications));
+
+            if (resolved.Any(r => string.Equals(r.Name, member, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"'{member}' is overridden twice.", nameof(propertyModifications));
+
+            var value = mod.Value;
+            if (baseContract is not null && MetadataContracts.EnumForMember(baseContract, member) is { } enumName
+                && MetadataContracts.EnumValues(enumName) is { Count: > 0 } allowed)
+            {
+                value = allowed.FirstOrDefault(v => string.Equals(v, value.Trim(), StringComparison.OrdinalIgnoreCase))
+                        ?? throw new ArgumentException(
+                            $"'{mod.Value}' is not a value of {enumName}, which {member} takes. Use one of: {string.Join(", ", allowed)}.",
+                            nameof(propertyModifications));
+            }
+            resolved.Add(new PropertyModificationSpec(member, value));
+        }
+
+        return new XDocument(
+            new XElement($"AxMenuItem{type}Extension",
+                new XElement("Name", $"{targetMenuItem}.{suffix}"),
+                PropertyModifications(resolved)));
     }
 
     /// <summary>

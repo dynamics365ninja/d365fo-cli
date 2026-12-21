@@ -2492,6 +2492,11 @@ public static partial class ObjectModifyEngine
                 "Clear the property only on an object of a configured custom model."));
         }
 
+        if (target.IsExtension && path.Length == 1 && !request.Clear
+            && RootContracts(root) is { } extensionContracts
+            && extensionContracts.Any(c => c.IndexOf("PropertyModifications") >= 0))
+            return SetPropertyModification(root, request, target);
+
         // An extension's root holds the extension's own members (PropertyModifications, …), not
         // the base object's, so there is no contract to check a base property name against.
         var contracts = target.IsExtension ? null : RootContracts(root);
