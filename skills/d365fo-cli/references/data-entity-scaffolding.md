@@ -145,6 +145,11 @@ d365fo generate privilege FmVehicleEntityMaintain --data-entity FmVehicleEntity 
 # Action added later (also for the View/Maintain privileges `generate entity` writes):
 d365fo modify add-entity-method-grant FmVehicleEntityMaintain FmVehicleEntity resetCounter
 
+# An action that changes data needs Read + Update on the entity. Give exactly that, not maintain:
+d365fo generate privilege FmVehicleEntityUpdate --data-entity FmVehicleEntity --data-entity-access Read,Update --data-entity-method resetCounter --install-to FleetManagement
+# Change the entity grant of an existing privilege (method grants are kept):
+d365fo modify add-entity-permission FmVehicleEntityMaintain FmVehicleEntity --access Read,Update
+
 # Check: actions that no privilege of the entity grants.
 d365fo lint --category entity-action-not-granted
 ```

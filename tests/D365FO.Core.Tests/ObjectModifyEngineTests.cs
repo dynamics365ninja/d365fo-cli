@@ -415,6 +415,91 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("add-entity-method-grant", ObjectModifyEngine.OperationName(ObjectModifyEngine.Operation.AddEntityMethodGrant));
     }
 
+    // ---- entity permissions (gap: only view or maintain) -----------------------
+
+    private static string[] EntityGrant(BridgeCapture capture)
+    {
+        var written = XDocument.Parse((string)capture.WriteArgs!["xml"]!);
+        var permission = written.Descendants().Single(e => e.Name.LocalName == "AxSecurityDataEntityPermission");
+        Assert.Equal(new[] { "Grant", "Name", "Fields", "Methods" }, permission.Elements().Select(e => e.Name.LocalName).ToArray());
+        return permission.Elements().First().Elements()
+            .Select(e => $"{e.Name.LocalName}={e.Value}").ToArray();
+    }
+
+    [Fact]
+    public void Add_entity_permission_adds_the_grant_to_a_privilege_without_the_entity()
+    {
+        var capture = new BridgeCapture("<AxSecurityPrivilege><Name>FmVehicleEntityMaintain</Name></AxSecurityPrivilege>");
+
+        var result = GrantMethod(capture, "FmVehicleEntity", entityAccess: "Read,Update",
+            op: ObjectModifyEngine.Operation.AddEntityPermission);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(new[] { "Read=Allow", "Update=Allow" }, EntityGrant(capture));
+    }
+
+    [Fact]
+    public void Add_entity_permission_takes_the_entity_as_data_entity_alone_as_a_batch_step_gives_it()
+    {
+        // A batch or MCP step names the entity with dataEntity, as for the method grants, and no member.
+        var capture = new BridgeCapture("<AxSecurityPrivilege><Name>FmVehicleEntityMaintain</Name></AxSecurityPrivilege>");
+
+        var result = GrantMethod(capture, "", entityAccess: "maintain", op: ObjectModifyEngine.Operation.AddEntityPermission);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(5, EntityGrant(capture).Length);
+    }
+
+    [Fact]
+    public void Add_entity_permission_replaces_the_grant_and_keeps_the_method_grants()
+    {
+        var maintain = D365FO.Core.Scaffolding.XppScaffolder.Privilege(
+            "FmVehicleEntityMaintain", null, null, dataEntity: "FmVehicleEntity", dataEntityAccess: "maintain",
+            dataEntityMethods: ["resetCounter"]);
+        var capture = new BridgeCapture(maintain.ToString());
+
+        var result = GrantMethod(capture, "FmVehicleEntity", entityAccess: "update",
+            op: ObjectModifyEngine.Operation.AddEntityPermission);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(new[] { "Read=Allow", "Update=Allow" }, EntityGrant(capture));
+        var written = XDocument.Parse((string)capture.WriteArgs!["xml"]!);
+        Assert.Single(written.Descendants(), e => e.Name.LocalName == "AxSecurityDataEntityMethodPermission");
+        Assert.Contains("\"previousAccess\":\"Correct,Create,Delete,Read,Update\"", System.Text.Json.JsonSerializer.Serialize(result.Data));
+    }
+
+    [Fact]
+    public void Add_entity_permission_refuses_the_same_grant_invoke_and_a_missing_access()
+    {
+        var view = D365FO.Core.Scaffolding.XppScaffolder.Privilege(
+            "FmVehicleEntityMaintain", null, null, dataEntity: "FmVehicleEntity", dataEntityAccess: "view").ToString();
+
+        var same = GrantMethod(new BridgeCapture(view), "FmVehicleEntity", entityAccess: "Read",
+            op: ObjectModifyEngine.Operation.AddEntityPermission);
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, same.Error!.Code);
+
+        var invoke = GrantMethod(new BridgeCapture(view), "FmVehicleEntity", entityAccess: "Read,Invoke",
+            op: ObjectModifyEngine.Operation.AddEntityPermission);
+        Assert.Equal(D365FoErrorCodes.BadInput, invoke.Error!.Code);
+        Assert.Contains("add-entity-method-grant", invoke.Error.Message);
+
+        var none = GrantMethod(new BridgeCapture(view), "FmVehicleEntity",
+            op: ObjectModifyEngine.Operation.AddEntityPermission);
+        Assert.Equal(D365FoErrorCodes.BadInput, none.Error!.Code);
+        Assert.Equal("add-entity-permission", ObjectModifyEngine.OperationName(ObjectModifyEngine.Operation.AddEntityPermission));
+    }
+
+    [Fact]
+    public void Add_entity_method_grant_takes_a_permission_list_for_the_entity_grant()
+    {
+        var capture = new BridgeCapture("<AxSecurityPrivilege><Name>FmVehicleEntityMaintain</Name></AxSecurityPrivilege>");
+
+        var result = GrantMethod(capture, "resetCounter", entityAccess: "Read,Update");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(new[] { "Read=Allow", "Update=Allow" }, EntityGrant(capture));
+    }
+
     // ---- contract order (the write path had no canonicalisation) --------------
 
     [Fact]

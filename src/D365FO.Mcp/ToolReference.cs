@@ -66,7 +66,7 @@ public static class ToolReference
             + "`objectTypeTarget` Form|Class|Report|Query (default Form), `label`, `neededPermission`."),
         new(["privilege"],
             "XML-only. `name`, then `entryPoint` + `entryKind`, or `dataEntity`. `access` "
-            + "Read|Update|Create|Correct|Delete. `dataEntityAccess` view|maintain. `dataEntityMethods` = entity "
+            + "Read|Update|Create|Correct|Delete. `dataEntityAccess` view | maintain | a level | a list such as Read,Update. `dataEntityMethods` = entity "
             + "methods (OData actions) to grant Invoke on, by X++ method name, \"*\" = every action the entity has. "
             + "`label`."),
         new(["duty"], "XML-only. `name`, `privileges`, `label`."),
@@ -235,7 +235,11 @@ public static class ToolReference
             "Grant/revoke Invoke on method `member` of data entity `dataEntity` (an OData action) in security "
             + "privilege `name`. `member` is the X++ method name, not the action name in "
             + "[SysODataActionAttribute]. The entity grant alone does not let a caller invoke an action. When the "
-            + "privilege does not grant the entity yet, pass `entityAccess` (view | maintain) to add that grant too."),
+            + "privilege does not grant the entity yet, pass `entityAccess` (view | maintain | Read,Update …) to add that grant too."),
+        new(["add-entity-permission"],
+            "Grant data entity `dataEntity` in security privilege `name`, or replace the permissions of its grant "
+            + "(its method and field grants are kept). `access` view | maintain | one level, cumulative (Update = "
+            + "Read, Update) | a list of permissions (Read,Update: the smallest grant an OData action that changes data needs)."),
         new(["add-menu-element"],
             "Element `member` on menu `name` (`kind` menu) of a custom model: `type` SubMenu | MenuItem (default) "
             + "| Tile | MenuReference, `target` the object it opens (defaults to `member`), `menuItemType` Display "

@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — entity privileges with any set of permissions
+
+- `generate privilege --data-entity-access` takes `view`, `maintain`, one level (cumulative, as for
+  entry points: `Update` is Read and Update) or a list of permissions (`Read,Update`). Before, only
+  `view` and `maintain` were accepted, and an entity whose OData action changes data, which needs
+  Read and Update, had to be granted by hand. `modify add-entity-method-grant --entity-access` and
+  MCP `dataEntityAccess` / `entityAccess` take the same values.
+- `modify add-entity-permission <PRIVILEGE> <ENTITY> --access <ACCESS>` grants a data entity in an
+  existing privilege, or replaces the permissions of its grant and keeps its field and method
+  grants. The result gives `previousAccess`. MCP `modify_object` and `modify batch` take it as
+  `add-entity-permission` with `dataEntity` and `access`.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

@@ -848,7 +848,7 @@ public static class ToolCatalog
             + "remove-relation · relation-property · add-field-group / remove-field-group · add-delete-action / "
             + "remove-delete-action · add-enum-value / remove-enum-value · add-control / remove-control · "
             + "control-property · add-data-source · add-query-range / remove-query-range · add-entry-point / "
-            + "remove-entry-point · add-entity-method-grant / remove-entity-method-grant · add-menu-element · "
+            + "remove-entry-point · add-entity-method-grant / remove-entity-method-grant · add-entity-permission · add-menu-element · "
             + "move-control. `operations: [{operation, member, …}]` batches edits, all-or-nothing per object, "
             + "`dryRun: true` reports without writing. An object outside D365FO_CUSTOM_MODELS is edited through its "
             + "extension in a custom model instead. Every write is journaled — undo_last_modification "

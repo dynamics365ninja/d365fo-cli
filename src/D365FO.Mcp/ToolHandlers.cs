@@ -1361,9 +1361,8 @@ public sealed partial class ToolHandlers
             return ToolResult<object>.Fail("BAD_INPUT",
                 "dataEntityMethods needs dataEntity: a method grant sits under the grant of its entity.");
         if (dataEntityAccess is not null
-            && !string.Equals(dataEntityAccess, "view", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(dataEntityAccess, "maintain", StringComparison.OrdinalIgnoreCase))
-            return ToolResult<object>.Fail("BAD_INPUT", "dataEntityAccess must be view or maintain.");
+            && !D365FO.Core.Scaffolding.EntityAccess.TryParse(dataEntityAccess, out _, out var accessError))
+            return ToolResult<object>.Fail("BAD_INPUT", $"dataEntityAccess: {accessError}");
 
         IReadOnlyList<string> methods = [];
         var warnings = new List<string>();

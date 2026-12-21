@@ -328,6 +328,7 @@ public static class CliApp
                 b.AddCommand<ModifyAddEntryPointCommand>("add-entry-point").WithDescription("Grant an entry point on a security privilege.");
                 b.AddCommand<ModifyAddMenuElementCommand>("add-menu-element").WithDescription("Add a submenu, menu item, tile or menu reference to a menu of a custom model, optionally inside a submenu and after an element.");
                 b.AddCommand<ModifyAddEntityMethodGrantCommand>("add-entity-method-grant").WithDescription("Grant Invoke on a data entity method (OData action) in a security privilege.");
+                b.AddCommand<ModifyAddEntityPermissionCommand>("add-entity-permission").WithDescription("Grant a data entity in a security privilege, or change its permissions (view, maintain, Read,Update, …).");
                 b.AddCommand<ModifyRemoveEntityMethodGrantCommand>("remove-entity-method-grant").WithDescription("Remove a data entity method grant from a security privilege.");
                 b.AddCommand<ModifyRemoveEntryPointCommand>("remove-entry-point").WithDescription("Revoke an entry point from a security privilege.");
                 b.AddCommand<ModifyBatchCommand>("batch").WithDescription("Apply several changes to one object in one read-edit-write, or to many objects when each step names its object; --dry-run reports without writing.");

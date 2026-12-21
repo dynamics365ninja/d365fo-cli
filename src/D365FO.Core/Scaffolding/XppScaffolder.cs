@@ -1165,8 +1165,10 @@ public static class XppScaffolder
         XElement? dataEntityPermissions = null;
         if (!string.IsNullOrEmpty(dataEntity))
         {
-            var grant = SecurityGrant(
-                string.Equals(dataEntityAccess, "maintain", StringComparison.OrdinalIgnoreCase) ? "Delete" : "Read");
+            // view, maintain, a level or a list (Read,Update). The callers check it first; an
+            // access that does not parse falls back to Read, the smallest grant.
+            var grant = EntityAccess.Grant(
+                EntityAccess.TryParse(dataEntityAccess ?? "view", out var permissions, out _) ? permissions : ["Read"]);
             dataEntityPermissions = new XElement("DataEntityPermissions",
                 new XElement("AxSecurityDataEntityPermission",
                     grant,
