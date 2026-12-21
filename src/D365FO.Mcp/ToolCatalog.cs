@@ -419,7 +419,7 @@ public static class ToolCatalog
             "table-merge (all TableExtensions targeting `target` table + the effective merged schema: base fields, " +
             "indexes, relations and field groups with every extension folded in, each member labelled with the " +
             "object that contributes it; reports any extension whose file could not be read rather than dropping it) · " +
-            "points (Table/Form/Enum/EDT _Extension objects targeting `target`; filter with `kind`) · " +
+            "points (the extensions targeting `target`: Table, Form, Edt, Enum, View, Map, Menu, Query, DataEntityView, MenuItemDisplay/Action/Output, WorkflowTemplate/Approval/Task; filter with `kind`) · " +
             "strategy (enumerate existing extensions/handlers/CoC on `target` and recommend the least-invasive change). " +
             "Use before writing any extension to check for conflicts and pick the right mechanism. " +
             "`target` may be the base object (CustTable) or the full extension name (CustTable.Extension) — both resolve to the base. " +

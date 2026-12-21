@@ -18,6 +18,22 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — the index reads data entity, query, menu item and workflow extensions
+
+- The extractor now reads `AxDataEntityViewExtension`, `AxQuerySimpleExtension`,
+  `AxMenuItemDisplayExtension`, `AxMenuItemActionExtension`, `AxMenuItemOutputExtension`,
+  `AxWorkflowTemplateExtension`, `AxWorkflowApprovalExtension` and `AxWorkflowTaskExtension`
+  into `ObjectExtensions`. Before, `find extensions`, `extension_info mode=points`, the
+  structural where-used and `find object` answered "none" for all of them (341 shipped files
+  on a current platform). The stored kind is the base object's registry kind
+  (`DataEntityView`, `Query`, `MenuItemDisplay`, …), so `find object` reports
+  `dataentityviewextension` and the like.
+- `find extensions --kind` ignores case.
+- `modify` decides whether the extension it writes into already exists by name and kind, so a
+  menu item extension `CustTable.Fleet` no longer counts as the table extension of that name.
+- No schema change: an existing index picks the new rows up when a model is re-extracted. Run
+  `d365fo index refresh --force` once to read them for every model.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

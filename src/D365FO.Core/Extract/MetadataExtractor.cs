@@ -173,6 +173,19 @@ public sealed class MetadataExtractor
                     (Folder("viewextension"),  "View"),
                     (Folder("mapextension"),   "Map"),
                     (Folder("menuextension"),  "Menu"),
+                    (Folder("queryextension"),          "Query"),
+                    (Folder("dataentityviewextension"), "DataEntityView"),
+                    // No registry rows (nothing generates or modifies them yet), so the folder
+                    // is named outright. Each one exists in every shipped package (census
+                    // 2026-12-21, 178 packages): the folder is the root element, as for every
+                    // other AOT type. The kind is the base object's registry kind, so
+                    // `lower(Kind) || 'extension'` stays the extension's own kind.
+                    ("AxMenuItemDisplayExtension",  "MenuItemDisplay"),
+                    ("AxMenuItemActionExtension",   "MenuItemAction"),
+                    ("AxMenuItemOutputExtension",   "MenuItemOutput"),
+                    ("AxWorkflowTemplateExtension", "WorkflowTemplate"),
+                    ("AxWorkflowApprovalExtension", "WorkflowApproval"),
+                    ("AxWorkflowTaskExtension",     "WorkflowTask"),
                 })
                 {
                     var extDir = Path.Combine(modelRoot, dir);

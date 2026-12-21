@@ -302,7 +302,7 @@ CREATE INDEX IF NOT EXISTS IX_FormDs_Table ON FormDataSources(TableName);
 -- "which extensions touch CustTable?" regardless of artifact kind.
 CREATE TABLE IF NOT EXISTS ObjectExtensions (
     Id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    Kind            TEXT NOT NULL,    -- Table/Form/Edt/Enum/View/Map
+    Kind            TEXT NOT NULL,    -- Table/Form/Edt/Enum/View/Map/Menu/Query/DataEntityView/MenuItemDisplay|Action|Output/WorkflowTemplate|Approval|Task
     TargetName      TEXT NOT NULL,
     ExtensionName   TEXT NOT NULL,
     ModelId         INTEGER NOT NULL,
