@@ -110,6 +110,7 @@ public class CliMcpParityTests
         ["platform status"] = "Reads the XPP configs of the local machine against the local profile. An MCP server runs with one profile fixed at start-up, like `config list`.",
         ["platform bind"] = "Rewrites the local profile file, which the MCP server itself was started from. Switching its paths mid-session would swap the index under the client.",
         ["ude status"] = "Reports the Power Platform CLI connection and the XPP configs of the developer machine. An MCP server, possibly on another machine, has neither, like `platform status`.",
+        ["ude deploy"] = "Changes a live environment and runs for many minutes, and it runs only when the caller types the target environment's name. That confirmation is a person's, not a tool call's.",
         ["version"] = "Reports the assembly version of the shell binary. The MCP server reports its own in `initialize`.",
         ["index build"] = "Creates the index database. First-run setup, and the server needs a database to have been started at all.",
         ["index extract"] = "Walks the whole PackagesLocalDirectory — minutes of filesystem work, which is the wrong shape for a call someone waits on. The narrow form an agent actually needs is `index sync`, which re-reads one model and IS exposed (`index_sync`).",

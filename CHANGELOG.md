@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `ude deploy`
+
+- `ude deploy --package <zip> | --solution-root <dir>` deploys X++ packages to a unified developer
+  environment through `pac package deploy --package-type erp`. It deploys only when `--confirm`
+  names the target environment (its host, the host's first label, its URL or its id), so a deploy to
+  the wrong environment takes a deliberate wrong name, not a missing flag. `--dry-run` shows the
+  target, the database sync and the exact pac command line. The target is always passed to pac
+  explicitly, database sync is `None` unless asked for (`Full`, or `Module` with `--modules`), and a
+  failure names where the environment keeps its operation logs. CLI-only.
+
 ### Added — `ude status`
 
 - `ude status` shows the environment the Power Platform CLI is connected to (`pac env who`), this

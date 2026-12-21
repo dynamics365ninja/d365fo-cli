@@ -495,6 +495,7 @@ public static class CliApp
             {
                 b.SetDescription("The unified developer environment (UDE) seen from this machine: which environment the Power Platform CLI (pac) is connected to, and whether it matches the XPP config.");
                 b.AddCommand<UdeStatusCommand>("status").WithDescription("pac's connected environment, this machine's XPP config, whether they match, and whether the endpoint answers. Reads only.");
+                b.AddCommand<UdeDeployCommand>("deploy").WithDescription("Deploy X++ packages with pac package deploy --package-type erp. Runs only with --confirm naming the target; --dry-run shows the plan.");
             });
             cfg.AddCommand<StatsCommand>("stats").WithDescription("Aggregate counters over the index (top tables / classes / CoC targets).");
             cfg.AddCommand<LintCommand>("lint").WithDescription("In-process Best-Practice gate over the index.");

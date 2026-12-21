@@ -189,7 +189,38 @@ compiled code, was made for. `ude status` puts the three side by side:
   no answer is the warning `endpoint-unreachable`. Only https URLs are probed.
 
 It reads only. It does not say which models are deployed or when the last deployment ran: that needs
-a signed-in call to the environment. CLI-only, like `platform status`.
+a signed-in call to the environment. CLI-only, like `platform status`. Run it before `ude deploy`.
+
+### `ude deploy` — deploy to a UDE, only when the target is named
+
+```sh
+d365fo ude deploy --package out/FleetManagement.zip --dry-run                    # the plan, nothing deployed
+d365fo ude deploy --package out/FleetManagement.zip --confirm contoso-dev        # deploy, no database sync
+d365fo ude deploy --solution-root . --db-sync Module --modules FleetManagement --confirm contoso-dev
+```
+
+Runs `pac package deploy --package-type erp` (Power Platform CLI, .NET Framework build, so Windows)
+with a deployable package `.zip` (`pac package compile --package-type erp` writes one per model) or a
+solution root with `.erp/xpp.json`.
+
+- **Confirmation.** Nothing is deployed unless `--confirm` names the target: its host
+  (`contoso-dev.crm.dynamics.com`), the first label of the host (`contoso-dev`), its URL or its
+  environment id. Without it the answer is `CONFIRMATION_REQUIRED` with the name to pass. `yes` or
+  another environment's name refuses too.
+- **Dry run.** `--dry-run` runs only `pac env who` and returns the plan: the target, the environment
+  pac is connected to, the package, the database sync and the exact pac command line.
+- **Target.** `--environment`, else the environment pac is connected to. It is always passed to pac as
+  `--environment`, so a `pac auth select` elsewhere between the plan and the deploy cannot redirect
+  it. A target other than pac's connection, or other than this machine's newest XPP config, is a
+  warning in the plan.
+- **Database sync.** `None` unless `--db-sync Full` or `--db-sync Module --modules …`. Incremental
+  sync needs an argument file and is left to pac itself, and Release packages (which force a full
+  sync) are not offered.
+- **Failure.** A non-zero exit is `DEPLOY_FAILED` with pac's last lines and where the operation logs
+  are (Operation History in the Finance and Operations Package Manager app). pac is stopped after two
+  hours (`DEPLOY_TIMED_OUT`): the deployment may still be running in the environment.
+
+CLI-only: it changes a live environment, and the confirmation is a person typing its name.
 
 ## Search & Discovery
 
