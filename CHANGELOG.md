@@ -18,6 +18,25 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — lint the pipeline's OperationalDomain and SubscriberAccessLevel rules
+
+- Two file-based lint categories, **`operational-domain-property`** and
+  **`subscriber-access-level-property`** (warning), reproduce the eight `BPCheckTable…` and
+  `BPCheckMenuItem…` `OperationalDomainProperty` / `SubscriberAccessLevelProperty` rules. The BP
+  extensions of the newer build packages an Azure DevOps build pipeline restores report them. The
+  xppbp of a development environment on an older platform has no such rule, so a clean local
+  `bp check` met them first in the pull request build. Each finding names the moniker, the
+  pipeline's message and the `modify property` call that sets the value.
+- Tables: both properties set, `OperationalDomain` Local for TempDB, InMemory and Staging tables
+  (with No Access). A missing domain names the expected one, Company or Shared from
+  `SaveDataPerCompany`. A regular table that states another domain is not judged: about 220
+  shipped framework and DMF tables state Local on purpose. A table that extends another is skipped. Menu items: both set, an Action item on a class No Access, a Display item on a class
+  some right, and a Display item on a form whose data source tables are all Local (read through
+  the index) Local with No Access.
+- The BP moniker catalog knows the eight monikers when the captured install lacks them, so
+  `bp-moniker` lookups and suppressions of them are not refused. An empty catalog stays empty.
+- Ported from the upstream MCP server's `bpPipelineParity` rules.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

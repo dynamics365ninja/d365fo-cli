@@ -365,7 +365,7 @@ read form <F> [--lines 10-40]
 
 ## Lint
 
-`d365fo lint` runs 24 in-process heuristics against the index without touching the VM.
+`d365fo lint` runs in-process heuristics against the index without touching the VM.
 
 ```sh
 d365fo lint                                         # all rules, custom models only
@@ -415,6 +415,7 @@ files changed against HEAD plus the untracked ones.
 | `entity-action-not-granted` | Data entity OData action (`[SysODataActionAttribute]` method) with no Invoke grant in any privilege that grants the entity. Reads the entity and privilege files of the models in scope; an entity that none of those privileges grants is not judged, and actions that a class extension adds are not seen | warning |
 | `suppress-unknown-label` | Method-level `SuppressBPWarning('BPErrorUnknownLabel')` or `('BPUnusedStrFmtArgument')` on a method that uses a label that does not resolve, or one of its own model's label file. The suppression is right for labels of another package, which xppbp cannot read, so a method whose labels all come from another package and resolve is not reported. Fix: create the label, or suppress only the other package's label in the model's best practice suppressions | warning |
 | `jobject-add-anytype` | Anytype value (`conPeek`, an enumerator's `current()`) passed straight to `JObject.Add(name, value)` or `set_Item` on a `JObject` or `JArray`: it compiles and fails at run time with a cast to `JToken`. Assign it to a typed local first. `JArray.Add(value)` takes `object` and is not reported | warning |
+| `operational-domain-property`, `subscriber-access-level-property` | The eight `BPCheckTable…`/`BPCheckMenuItem…` `OperationalDomainProperty` and `SubscriberAccessLevelProperty` rules that the BP extensions of the newer build packages report in an Azure DevOps build pipeline, and the xppbp of an older development platform does not. Table: both set, OperationalDomain Local for TempDB, InMemory and Staging tables (with No Access, all six rights Deny), and some right set on the others. A missing domain names the expected one (Company or Shared from `SaveDataPerCompany`). A regular table that states another domain is not judged, because shipped tables do that on purpose. A table that extends another is skipped. Menu item: both set, an Action item on a class No Access, a Display item on a class some right, a Display item on a form whose data source tables are all Local (read through the index) Local with No Access. Each finding names the moniker and the pipeline's message | warning |
 
 ### Team rule packs
 
