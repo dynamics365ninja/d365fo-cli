@@ -330,6 +330,10 @@ public static class CliApp
                 b.AddCommand<ModifyAddEntityMethodGrantCommand>("add-entity-method-grant").WithDescription("Grant Invoke on a data entity method (OData action) in a security privilege.");
                 b.AddCommand<ModifyRemoveEntityMethodGrantCommand>("remove-entity-method-grant").WithDescription("Remove a data entity method grant from a security privilege.");
                 b.AddCommand<ModifyRemoveEntryPointCommand>("remove-entry-point").WithDescription("Revoke an entry point from a security privilege.");
+                b.AddCommand<ModifyAddServiceOperationCommand>("add-service-operation").WithDescription("Add an operation to a custom service, calling a method of its service class.");
+                b.AddCommand<ModifyRemoveServiceOperationCommand>("remove-service-operation").WithDescription("Remove an operation from a custom service.");
+                b.AddCommand<ModifyAddGroupServiceCommand>("add-group-service").WithDescription("Add a service to a service group.");
+                b.AddCommand<ModifyRemoveGroupServiceCommand>("remove-group-service").WithDescription("Remove a service from a service group.");
                 b.AddCommand<ModifyBatchCommand>("batch").WithDescription("Apply several changes to one object in one read-edit-write, or to many objects when each step names its object; --dry-run reports without writing.");
             });
 

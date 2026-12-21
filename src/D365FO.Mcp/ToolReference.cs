@@ -231,6 +231,11 @@ public static class ToolReference
         new(["add-entry-point", "remove-entry-point"],
             "Grant/revoke `member` on security privilege `name`, with `entryPointType` (MenuItemDisplay, Form, …) "
             + "and `access` (Read | Update | Create | Correct | Delete | Invoke)."),
+        new(["add-service-operation", "remove-service-operation", "add-group-service", "remove-group-service"],
+            "Operation `member` on service `name` (`kind` service), calling `method` of the service class "
+            + "(defaults to `member`), or service `member` in service group `name` (`kind` servicegroup). A method "
+            + "the indexed class lacks warns SERVICE_METHOD_NOT_FOUND, a service the index lacks SERVICE_NOT_INDEXED. "
+            + "Services have no extension, so a service of another model is changed in place, with a warning."),
         new(["add-entity-method-grant", "remove-entity-method-grant"],
             "Grant/revoke Invoke on method `member` of data entity `dataEntity` (an OData action) in security "
             + "privilege `name`. `member` is the X++ method name, not the action name in "

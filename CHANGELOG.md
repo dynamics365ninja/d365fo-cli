@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — service operations and service group members
+
+- `d365fo modify add-service-operation <SERVICE> <OPERATION> [--method <METHOD>]` adds an
+  operation to a custom service, and `remove-service-operation` removes one. A method the
+  indexed service class lacks is written with a `SERVICE_METHOD_NOT_FOUND` warning.
+- `d365fo modify add-group-service <GROUP> <SERVICE>` adds a service to a service group, and
+  `remove-group-service` removes one. Both are journaled and undoable like every `modify`
+  write. MCP: `modify_object` with the same action names, and `method`.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

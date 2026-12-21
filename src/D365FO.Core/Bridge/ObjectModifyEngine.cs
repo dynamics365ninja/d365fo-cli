@@ -127,6 +127,18 @@ public static partial class ObjectModifyEngine
 
         /// <summary>Remove a data entity method grant from a security privilege.</summary>
         RemoveEntityMethodGrant,
+
+        /// <summary>Add an operation to a custom service.</summary>
+        AddServiceOperation,
+
+        /// <summary>Remove an operation from a custom service.</summary>
+        RemoveServiceOperation,
+
+        /// <summary>Add a service to a service group.</summary>
+        AddGroupService,
+
+        /// <summary>Remove a service from a service group.</summary>
+        RemoveGroupService,
     }
 
     /// <summary>
@@ -344,6 +356,12 @@ public static partial class ObjectModifyEngine
         /// <see cref="Operation.RemoveEntityMethodGrant"/> address; the method is <see cref="Member"/>.
         /// </summary>
         public string? DataEntity { get; init; }
+
+        /// <summary>
+        /// <see cref="Operation.AddServiceOperation"/>: the method of the service class the
+        /// operation calls. Defaults to the operation name, as the shipped services have it.
+        /// </summary>
+        public string? ServiceMethod { get; init; }
 
         /// <summary>
         /// Several operations against the SAME object, applied in order to one in-memory
@@ -1001,6 +1019,7 @@ public static partial class ObjectModifyEngine
                 && !string.Equals(request.Access, "maintain", StringComparison.OrdinalIgnoreCase) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "--entity-access must be view or maintain (the grant written on the entity when the privilege does not grant it yet)."),
+            _ when ValidateServiceRequest(request, kind) is { } serviceFailure => serviceFailure,
             _ => null,
         };
     }
@@ -1112,6 +1131,10 @@ public static partial class ObjectModifyEngine
         Operation.AddMenuElement => "add-menu-element",
         Operation.MoveControl => "move-control",
         Operation.RemoveEntityMethodGrant => "remove-entity-method-grant",
+        Operation.AddServiceOperation => "add-service-operation",
+        Operation.RemoveServiceOperation => "remove-service-operation",
+        Operation.AddGroupService => "add-group-service",
+        Operation.RemoveGroupService => "remove-group-service",
         _ => op.ToString(),
     };
 
@@ -1395,6 +1418,10 @@ public static partial class ObjectModifyEngine
             Operation.MoveControl => MoveControl(doc, request, target),
             Operation.RemoveEntityMethodGrant => RemoveEntityMethodGrant(doc, request),
             Operation.RemoveFieldGroup => RemoveFieldGroup(doc, request),
+            Operation.AddServiceOperation => AddServiceOperation(doc, request, repo, warnings),
+            Operation.RemoveServiceOperation => RemoveServiceOperation(doc, request),
+            Operation.AddGroupService => AddGroupService(doc, request, repo, warnings),
+            Operation.RemoveGroupService => RemoveGroupService(doc, request),
             _ when Removals.TryGetValue(request.Operation, out var shape) => RemoveMember(doc, request, shape),
             _ => (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Unhandled operation {request.Operation}.")),
         };
@@ -3558,6 +3585,8 @@ public static partial class ObjectModifyEngine
                 "securityprivilege" => repo.GetSecurityPrivilege(name)?.Model,
                 "securityduty" => repo.GetSecurityDuty(name)?.Model,
                 "securityrole" => repo.GetSecurityRole(name)?.Model,
+                "service" => repo.GetService(name)?.Service.Model,
+                "servicegroup" => repo.GetServiceGroup(name)?.Group.Model,
                 _ => null,
             } ?? ModelOnDisk(kind, name);
         }

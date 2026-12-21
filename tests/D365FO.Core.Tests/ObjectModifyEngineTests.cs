@@ -297,6 +297,179 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("MenuItemDisplay", reference.Element("ObjectType")!.Value);
     }
 
+    // ---- service operations and service group members ---------------------------
+
+    private const string ServiceXml =
+        "<AxService><Name>FmRentalService</Name><Class>FmRentalServiceClass</Class>"
+        + "<ExternalName>FmRentalService</ExternalName><ServiceOperations>"
+        + "<AxServiceOperation><Name>getRental</Name><Method>getRental</Method></AxServiceOperation>"
+        + "</ServiceOperations></AxService>";
+
+    private void SeedRentalService() =>
+        _repo.ApplyExtract(ExtractBatch.Empty("FleetCustom") with
+        {
+            Publisher = "Contoso",
+            Layer = "usr",
+            IsCustom = true,
+            Tables = new[] { new ExtractedTable("FmVehicle", null, "x", Array.Empty<ExtractedTableField>()) },
+            Classes = new[]
+            {
+                new ExtractedClass("FmRentalServiceClass", null, false, false, null, new[]
+                {
+                    new ExtractedMethod("getRental", "public FmRentalContract getRental(str _id)", "FmRentalContract", false),
+                    new ExtractedMethod("closeRental", "public void closeRental(str _id)", "void", false),
+                }),
+            },
+            Services = new[]
+            {
+                new ExtractedService("FmRentalService", "FmRentalServiceClass", null,
+                    new[] { new ExtractedServiceOperation("getRental", "getRental") }),
+            },
+            ServiceGroups = new[] { new ExtractedServiceGroup("FmRentalServices", null, new[] { "FmRentalService" }) },
+        });
+
+    private ToolResult<object> ModifyService(BridgeCapture capture, ObjectModifyEngine.Operation operation,
+        string kind, string name, string member, string? method = null)
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation, Kind = kind, ObjectName = name, Member = member,
+            ServiceMethod = method, Model = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    [Fact]
+    public void Add_service_operation_names_the_operation_and_the_method_it_calls()
+    {
+        SeedRentalService();
+        var capture = new BridgeCapture(ServiceXml);
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.AddServiceOperation,
+            "service", "FmRentalService", "close", method: "closeRental");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var added = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!
+            .Element("ServiceOperations")!.Elements("AxServiceOperation").Last();
+        Assert.Equal("close", added.Element("Name")!.Value);
+        Assert.Equal("closeRental", added.Element("Method")!.Value);
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.StartsWith("SERVICE_METHOD_NOT_FOUND", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_operation_whose_method_the_class_lacks_is_written_with_a_warning()
+    {
+        SeedRentalService();
+        var capture = new BridgeCapture(ServiceXml);
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.AddServiceOperation,
+            "service", "FmRentalService", "extendRental");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var added = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!
+            .Element("ServiceOperations")!.Elements().Last();
+        Assert.Equal("extendRental", added.Element("Method")!.Value);
+        Assert.Contains(result.Warnings ?? [], w => w.StartsWith("SERVICE_METHOD_NOT_FOUND", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_operation_the_service_already_has_is_refused()
+    {
+        var capture = new BridgeCapture(ServiceXml);
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.AddServiceOperation,
+            "service", "FmRentalService", "GETRENTAL");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, result.Error!.Code);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void Remove_service_operation_takes_it_out_and_drops_the_empty_collection()
+    {
+        var capture = new BridgeCapture(ServiceXml);
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.RemoveServiceOperation,
+            "service", "FmRentalService", "getRental");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Null(XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("ServiceOperations"));
+    }
+
+    [Fact]
+    public void Add_group_service_names_the_service_twice_as_shipped_groups_do()
+    {
+        SeedRentalService();
+        var capture = new BridgeCapture("<AxServiceGroup><Name>FmRentalServices</Name><AutoDeploy>Yes</AutoDeploy></AxServiceGroup>");
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.AddGroupService,
+            "servicegroup", "FmRentalServices", "FmRentalService");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var member = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!
+            .Element("Services")!.Element("AxServiceGroupService")!;
+        Assert.Equal("FmRentalService", member.Element("Name")!.Value);
+        Assert.Equal("FmRentalService", member.Element("Service")!.Value);
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.StartsWith("SERVICE_NOT_INDEXED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Add_group_service_warns_about_a_service_the_index_does_not_have()
+    {
+        var capture = new BridgeCapture("<AxServiceGroup><Name>FmRentalServices</Name></AxServiceGroup>");
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.AddGroupService,
+            "servicegroup", "FmRentalServices", "FmNoSuchService");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Contains(result.Warnings ?? [], w => w.StartsWith("SERVICE_NOT_INDEXED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Remove_group_service_finds_the_member_by_its_service()
+    {
+        var capture = new BridgeCapture("<AxServiceGroup><Name>FmRentalServices</Name><Services>"
+            + "<AxServiceGroupService><Name>Rental</Name><Service>FmRentalService</Service></AxServiceGroupService>"
+            + "<AxServiceGroupService><Name>FmTruckService</Name><Service>FmTruckService</Service></AxServiceGroupService>"
+            + "</Services></AxServiceGroup>");
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.RemoveGroupService,
+            "servicegroup", "FmRentalServices", "FmRentalService");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var left = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("Services")!.Elements().ToList();
+        Assert.Equal("FmTruckService", Assert.Single(left).Element("Service")!.Value);
+    }
+
+    [Theory]
+    [InlineData(ObjectModifyEngine.Operation.AddServiceOperation, "servicegroup")]
+    [InlineData(ObjectModifyEngine.Operation.RemoveServiceOperation, "class")]
+    [InlineData(ObjectModifyEngine.Operation.AddGroupService, "service")]
+    [InlineData(ObjectModifyEngine.Operation.RemoveGroupService, "table")]
+    public void Service_operations_refuse_other_kinds(ObjectModifyEngine.Operation operation, string kind)
+    {
+        var capture = new BridgeCapture(readXml: null);
+
+        var result = ModifyService(capture, operation, kind, "FmRentalService", "x");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void A_batch_step_takes_the_service_method()
+    {
+        var steps = BatchStepParser.Parse(
+            """[{"operation":"add-service-operation","member":"close","method":"closeRental"}]""",
+            "service", "FmRentalService", "FleetCustom");
+
+        var step = Assert.Single(steps);
+        Assert.Equal(ObjectModifyEngine.Operation.AddServiceOperation, step.Operation);
+        Assert.Equal("closeRental", step.ServiceMethod);
+    }
+
     // ---- entity method (OData action) grants -----------------------------------
 
     private ToolResult<object> GrantMethod(BridgeCapture capture, string method, string? entityAccess = null,
