@@ -365,7 +365,7 @@ read form <F> [--lines 10-40]
 
 ## Lint
 
-`d365fo lint` runs 24 in-process heuristics against the index without touching the VM.
+`d365fo lint` runs in-process heuristics against the index without touching the VM.
 
 ```sh
 d365fo lint                                         # all rules, custom models only
@@ -415,6 +415,7 @@ files changed against HEAD plus the untracked ones.
 | `entity-action-not-granted` | Data entity OData action (`[SysODataActionAttribute]` method) with no Invoke grant in any privilege that grants the entity. Reads the entity and privilege files of the models in scope; an entity that none of those privileges grants is not judged, and actions that a class extension adds are not seen | warning |
 | `suppress-unknown-label` | Method-level `SuppressBPWarning('BPErrorUnknownLabel')` or `('BPUnusedStrFmtArgument')` on a method that uses a label that does not resolve, or one of its own model's label file. The suppression is right for labels of another package, which xppbp cannot read, so a method whose labels all come from another package and resolve is not reported. Fix: create the label, or suppress only the other package's label in the model's best practice suppressions | warning |
 | `jobject-add-anytype` | Anytype value (`conPeek`, an enumerator's `current()`) passed straight to `JObject.Add(name, value)` or `set_Item` on a `JObject` or `JArray`: it compiles and fails at run time with a cast to `JToken`. Assign it to a typed local first. `JArray.Add(value)` takes `object` and is not reported | warning |
+| `label-is-text` | `Label`, `HelpText` or `Caption` property, or a form control's `Text`, whose value is plain text and not a label id (`@SYS123`, `@Fleet:Key`): xppbp reports `BPErrorLabelIsText` or `BPErrorHelpIsText` and the text is never translated. Reads every AOT file of the models in scope except reports (RDL expressions), label files and resources. Extension property modifications are not read | error |
 
 ### Team rule packs
 
