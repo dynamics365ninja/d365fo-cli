@@ -907,6 +907,16 @@ d365fo analyze api-usage DocumentManagement --limit 10 --output json
 Separates construction from static calls from declarations. When an API is never constructed, it
 says so — a `new` is then the wrong shape.
 
+### `analyze calls` — what a method calls and who calls it
+
+```sh
+d365fo analyze calls SysOperationServiceController::startOperation --direction callees --output json
+d365fo analyze calls ContosoInvoicePost.post --direction callers --caller-depth 2 --output json
+```
+
+Read `callees` before changing what a method does, and `callers` before changing its signature.
+A node with `resolved: false` or `declared: false` was not followed: read its line.
+
 ### `analyze completeness` — cross-check project against index
 
 ```sh

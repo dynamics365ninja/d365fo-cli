@@ -907,13 +907,18 @@ public static class ToolCatalog
             + "• implementations (`method`) — who else declares it, with the signature each declared; read this "
             + "before writing an override or a CoC wrapper\n"
             + "• api-usage (`api`) — how it is really reached: constructed, called statically, declared as a "
-            + "type; says so when an API is never constructed, which means a `new` is the wrong shape",
+            + "type; says so when an API is never constructed, which means a `new` is the wrong shape\n"
+            + "• calls (`method` as Owner::method or Owner.method) — a tree of its callees, read from the X++ and "
+            + "resolved to the declaring class, and its callers, found by source search: `direction` both | callees | "
+            + "callers, `depth` 1-5 (default 2), `callerDepth` 1-3 (default 1), `allModels` to search standard callers, "
+            + "`limit` caps the nodes (default 200)",
             Schema(("mode", "string", true), ("object", "string", false), ("model", "string", false),
                    ("path", "string", false), ("skipLabels", "boolean", false),
                    ("skipEdts", "boolean", false), ("skipSecurity", "boolean", false),
                    ("scenario", "string", false), ("method", "string", false), ("api", "string", false),
                    ("limit", "integer", false), ("gitBase", "string", false), ("gitHead", "string", false),
-                   ("repo", "string", false)),
+                   ("repo", "string", false), ("direction", "string", false),
+                   ("depth", "integer", false), ("callerDepth", "integer", false), ("allModels", "boolean", false)),
             (h, p) => StrOr(p, "mode", "integration").ToLowerInvariant() switch
             {
                 "impact" => StrOrNull(p, "gitBase") is { } gitBase
@@ -928,6 +933,9 @@ public static class ToolCatalog
                                         StrOrNull(p, "model"), Int(p, "limit", 20)),
                 "api-usage" or "api" => h.AnalyzeApiUsage(StrOr(p, "api", Str(p, "object")),
                                         StrOrNull(p, "model"), Int(p, "limit", 25)),
+                "calls" => h.AnalyzeCalls(StrOrNull(p, "method") ?? StrOrNull(p, "object"), StrOr(p, "direction", "both"),
+                                          Int(p, "depth", 2), Int(p, "callerDepth", 1), StrOrNull(p, "model"),
+                                          Bool(p, "allModels"), Int(p, "limit", 200)),
                 _        => h.AnalyzeIntegration(StrOrNull(p, "model")),
             }),
 

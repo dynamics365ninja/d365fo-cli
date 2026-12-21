@@ -247,6 +247,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("analyze impact", "List downstream consumers of an AOT object, or with --git classify a change set: objects, DB sync level, dependents, new entry points without a privilege, new BP suppressions, tests.", ["[OBJECT]"], ["--git", "--repo", "--limit", "--output"], ["analyze (mode=impact)"]),
         C("analyze patterns", "How a scenario is usually done HERE: the APIs that code reaches for, ranked by how many objects use each.", ["<SCENARIO>"], ["--model", "--limit", "--output"], ["analyze (mode=patterns)"]),
         C("analyze implementations", "Who else implements this method, with the signature each declared.", ["<METHOD>"], ["--model", "--limit", "--output"], ["analyze (mode=implementations)"]),
+        C("analyze calls", "A tree of the callees and callers of one method, a few levels deep, each node resolved to the class that declares it.", ["<METHOD>"], ["--direction", "--depth", "--caller-depth", "--model", "--all-models", "--limit", "--output"], ["analyze (mode=calls)"]),
         C("analyze api-usage", "How an API is really reached: constructed, called statically, or declared.", ["<API>"], ["--model", "--limit", "--output"], ["analyze (mode=api-usage)"]),
         C("report-integrations", "Aggregated integration surface report.", [], ["--model", "--output"], ["analyze (mode=report)"]),
         C("review diff", "Inspect AOT changes vs. a git revision.", [], ["--base", "--head", "--repo", "--metadata", "--output"], ["get_workspace_info (changes=true)"]),

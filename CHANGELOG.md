@@ -18,6 +18,20 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `analyze calls`: a tree of one method's callers and callees
+
+- `d365fo analyze calls <Owner::method>` (MCP `analyze mode=calls`) reads the method's X++ and
+  resolves each call to the class that declares it: static calls, `new`, `super()`, `this.`
+  calls up the extends chain, and calls on locals, parameters, members and X++ globals whose
+  type the code names. It follows callees `--depth` levels (1 to 5, default 2).
+- Callers come from the same source search as `find references`, `--caller-depth` levels
+  (1 to 3, default 1), each with its matching lines. `--model` and `--all-models` set the scope.
+- Calls on a receiver of unknown type (`resolved: false`) and methods the index does not declare
+  (`declared: false`, kernel) are shown and not followed. Recursion is marked. `--limit` caps the
+  nodes (default 200).
+- `ModelCodeCorpus` reads a model's method bodies from the files the index names and reports the
+  files it could not read, so an empty answer from an unread corpus says so.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
