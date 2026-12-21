@@ -67,7 +67,8 @@ public static class KpiScaffolder
     /// </summary>
     public static KpiRangeSpec ParseRange(string raw)
     {
-        var text = (raw ?? "").Trim();
+        raw ??= "";
+        var text = raw.Trim();
         var eq = text.IndexOf('=');
         if (eq > 0)
         {
