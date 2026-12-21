@@ -18,6 +18,21 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `modify add-bp-suppression`, `remove-bp-suppression` and stale suppressions
+
+- `modify add-bp-suppression <MODEL> <MONIKER> --path <URI> --justification <TEXT>` writes the
+  `<Diagnostic>` that `bp-moniker suppress` only rendered, into the custom model's
+  `AxIgnoreDiagnosticList/<Model>_BPSuppressions.xml`. It creates the file in the shipped shape
+  when there is none and leaves the rest of an existing file byte for byte. An unknown moniker,
+  a missing justification, a standard model and a second copy are refused. The write is
+  journaled for `undo`. `modify remove-bp-suppression` takes one out.
+- `bp-moniker suppressions <MODEL> [--stale]` (MCP `get_knowledge` `kind=bp-moniker`
+  `action=suppressions`) lists a model's suppressions and marks the stale ones: the object or
+  method is in no model any more, no rule set declares the best-practice moniker, the path is not
+  a `dynamics://` URI, or the same moniker, path and message come twice. On a recent install it
+  finds 0 of 19 in FleetManagement, 55 of 2,046 in ApplicationPlatform and 418 of 3,725 in
+  ApplicationFoundation, objects and methods that were removed and kept their suppressions.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

@@ -549,19 +549,23 @@ public static class ToolCatalog
             "contain; `canonicalOnly` drops the rule-assembly strings no rule set declares) · `action=suppress` " +
             "(render the `_BPSuppressions.xml` <Diagnostic> block for `moniker` at dynamics:// `path`, with " +
             "`justification`, `message` and `severity`; refused for a moniker the catalog does not know, because " +
-            "a suppression naming a rule that does not exist suppresses nothing while looking deliberate).\n" +
+            "a suppression naming a rule that does not exist suppresses nothing while looking deliberate) · " +
+            "`action=suppressions` (the suppressions in `model`'s _BPSuppressions.xml, each stale one with its reason: " +
+            "unknown moniker, object or method gone, a second copy; `stale=true` lists only those).\n" +
             "`kind=tool` returns the per-objectType / per-action parameter reference of generate_object and " +
             "modify_object: `topic` the tool, `section` the objectType or action (omit both for the section list).",
             Schema(("kind", "string", false), ("action", "string", false), ("topic", "string", false),
                    ("section", "string", false), ("query", "string", false), ("limit", "integer", false),
                    ("outline", "boolean", false), ("moniker", "string", false), ("path", "string", false),
                    ("justification", "string", false), ("message", "string", false),
-                   ("severity", "string", false), ("canonicalOnly", "boolean", false)),
+                   ("severity", "string", false), ("canonicalOnly", "boolean", false),
+                   ("model", "string", false), ("stale", "boolean", false)),
             (h, p) => StrOr(p, "kind", "knowledge").ToLowerInvariant() switch
             {
                 "bp-moniker" or "bp" => StrOr(p, "action", "validate").ToLowerInvariant() switch
                 {
                     "search"   => BpMonikerAnswers.Search(Str(p, "query"), Int(p, "limit", 20), Bool(p, "canonicalOnly")),
+                    "suppressions" => h.BpSuppressions(Str(p, "model"), Bool(p, "stale")),
                     "suppress" => BpMonikerAnswers.Suppress(Str(p, "moniker"), StrOrNull(p, "path"),
                                     StrOrNull(p, "message"), StrOrNull(p, "justification"),
                                     StrOr(p, "severity", "Warning")),

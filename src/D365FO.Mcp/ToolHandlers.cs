@@ -609,6 +609,10 @@ public sealed partial class ToolHandlers
         return ToolResult<object>.Success(new { count = results.Count, kinds = kinds ?? ["all"], results });
     }
 
+    /// <summary>The suppressions of <paramref name="model"/>, each stale one with its reason, as <c>bp-moniker suppressions</c>.</summary>
+    public ToolResult<object> BpSuppressions(string model, bool staleOnly = false)
+        => D365FO.Core.Knowledge.BpSuppressionWriter.List(_repo, model, staleOnly);
+
     /// <summary>Findings the MCP <c>lint</c> tool lists per category unless <c>limit</c> says otherwise.</summary>
     public const int DefaultLintLimit = 20;
 

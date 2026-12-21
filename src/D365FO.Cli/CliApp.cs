@@ -330,6 +330,8 @@ public static class CliApp
                 b.AddCommand<ModifyAddEntityMethodGrantCommand>("add-entity-method-grant").WithDescription("Grant Invoke on a data entity method (OData action) in a security privilege.");
                 b.AddCommand<ModifyRemoveEntityMethodGrantCommand>("remove-entity-method-grant").WithDescription("Remove a data entity method grant from a security privilege.");
                 b.AddCommand<ModifyRemoveEntryPointCommand>("remove-entry-point").WithDescription("Revoke an entry point from a security privilege.");
+                b.AddCommand<ModifyAddBpSuppressionCommand>("add-bp-suppression").WithDescription("Add a suppression to a custom model's _BPSuppressions.xml, creating the file when it has none. The moniker must be real and the justification is required.");
+                b.AddCommand<ModifyRemoveBpSuppressionCommand>("remove-bp-suppression").WithDescription("Remove a suppression, named by moniker and path, from a custom model's _BPSuppressions.xml.");
                 b.AddCommand<ModifyBatchCommand>("batch").WithDescription("Apply several changes to one object in one read-edit-write, or to many objects when each step names its object; --dry-run reports without writing.");
             });
 
@@ -445,6 +447,7 @@ public static class CliApp
                 b.AddCommand<BpMonikerValidateCommand>("validate").WithDescription("Is this an exact, real moniker? Case-sensitive, as xppbp is.");
                 b.AddCommand<BpMonikerSearchCommand>("search").WithDescription("Find the rule covering a scenario, by words in its name, message or description.");
                 b.AddCommand<BpMonikerSuppressCommand>("suppress").WithDescription("Render a _BPSuppressions.xml <Diagnostic> block; refuses a moniker the catalog does not know.");
+                b.AddCommand<BpMonikerSuppressionsCommand>("suppressions").WithDescription("List a model's BP suppressions, each stale one with why: unknown moniker, object or method gone, a second copy.");
                 b.AddCommand<BpMonikerExtractCommand>("extract").WithDescription("Rebuild the catalog from this installation's rule sets and BP rule assemblies.");
             });
 

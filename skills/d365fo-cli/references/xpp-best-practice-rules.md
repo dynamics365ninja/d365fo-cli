@@ -117,6 +117,8 @@ A repository can add its own rules in `.d365fo/rules/*.json` (team rule packs, i
 
 **Never** auto-run `bp check`. It blocks the user (slow, Windows-only). Say *"Changes scaffolded. Run `d365fo bp check` when you're ready."*
 
+Suppress a BP finding only when the rule truly does not apply, and say why: `d365fo modify add-bp-suppression <Model> <Moniker> --path <dynamics://…> --justification "<why>"` writes the model's `_BPSuppressions.xml` and refuses a moniker no rule set declares. `d365fo bp-moniker suppressions <Model> --stale` (MCP `get_knowledge` `kind=bp-moniker` `action=suppressions`) lists the suppressions that no longer apply, because the object or method is gone, the moniker is retired or the entry is a second copy. Remove those with `d365fo modify remove-bp-suppression`.
+
 ## Hard "never" list
 
 - **Never** call `today()`.

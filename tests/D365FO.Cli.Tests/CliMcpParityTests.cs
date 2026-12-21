@@ -94,6 +94,8 @@ public class CliMcpParityTests
     {
         ["project add"] = "Edits a Visual Studio project file on the developer's workstation; no MCP write takes a project either (generate_object has no `project`), so a remote caller has none to edit.",
         ["project remove"] = "See `project add`.",
+        ["modify add-bp-suppression"] = "Edits the model's suppression list, a review decision a developer makes and commits in the workspace, like `project add`. A remote caller renders the block with get_knowledge(kind=bp-moniker, action=suppress) and finds the stale ones with action=suppressions.",
+        ["modify remove-bp-suppression"] = "See `modify add-bp-suppression`.",
         ["daemon start"] = "Runs a long-lived local process. An MCP server IS the long-lived process; starting a second one from inside it is not a tool call.",
         ["daemon stop"] = "See `daemon start`.",
         ["daemon status"] = "See `daemon start`.",
