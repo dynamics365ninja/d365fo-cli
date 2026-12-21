@@ -231,6 +231,11 @@ public static class ToolReference
         new(["add-entry-point", "remove-entry-point"],
             "Grant/revoke `member` on security privilege `name`, with `entryPointType` (MenuItemDisplay, Form, …) "
             + "and `access` (Read | Update | Create | Correct | Delete | Invoke)."),
+        new(["add-privilege", "remove-privilege", "add-duty", "remove-duty"],
+            "Put privilege `member` in security duty `name` (`kind` duty) or role (`kind` role), or duty `member` "
+            + "in role `name`. A duty or role of another model gets the reference in its extension, and an "
+            + "extension cannot remove what the object it extends grants. A name the index does not have is "
+            + "written as given, with a NOT_INDEXED warning."),
         new(["add-entity-method-grant", "remove-entity-method-grant"],
             "Grant/revoke Invoke on method `member` of data entity `dataEntity` (an OData action) in security "
             + "privilege `name`. `member` is the X++ method name, not the action name in "

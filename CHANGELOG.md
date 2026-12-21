@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — privileges in duties and roles, duties in roles
+
+- `d365fo modify add-privilege <DUTY_OR_ROLE> <PRIVILEGE> [--role]` puts a privilege in a
+  security duty or role, and `modify add-duty <ROLE> <DUTY>` puts a duty in a role.
+  `remove-privilege` and `remove-duty` take one out. A duty or role of another model gets the
+  reference in its extension, and an extension cannot remove a grant of the object it extends.
+  A name the index does not have is written as given, with a warning. Every write is journaled,
+  and `d365fo undo` reverts it. MCP: `modify_object` with the same action names.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

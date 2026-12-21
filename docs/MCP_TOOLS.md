@@ -5,7 +5,7 @@
 
 Every tool the bundled `d365fo-cli-mcp` adapter advertises, and the `d365fo` commands that reach the same handler. Both columns are read from the running code — the command manifest (`d365fo schema --full`) and the adapter's own `tools/list` — so a tool that stops matching a command fails the generator rather than quietly outliving the mapping.
 
-**32 tools · 214 command routes · 25 commands with no MCP route.**
+**32 tools · 218 command routes · 25 commands with no MCP route.**
 
 The adapter is consolidated on purpose: one tool dispatches on a `type` / `objectType` / `mode` / `action` discriminator instead of shipping one tool per object kind. That keeps the schema payload a host injects every turn from growing with the object model — see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md) for what that payload actually measures.
 
@@ -286,6 +286,7 @@ Structured edits to an EXISTING object beyond its method bodies, via D365FO.Brid
 | `d365fo modify add-control` | `action=add-control` |
 | `d365fo modify add-data-source` | `action=add-data-source` |
 | `d365fo modify add-delete-action` | `action=add-delete-action` |
+| `d365fo modify add-duty` | `action=add-duty` |
 | `d365fo modify add-entity-method-grant` | `action=add-entity-method-grant` |
 | `d365fo modify add-entry-point` | `action=add-entry-point` |
 | `d365fo modify add-enum-value` | `action=add-enum-value` |
@@ -293,6 +294,7 @@ Structured edits to an EXISTING object beyond its method bodies, via D365FO.Brid
 | `d365fo modify add-field-group` | `action=add-field-group` |
 | `d365fo modify add-index` | `action=add-index` |
 | `d365fo modify add-menu-element` | `action=add-menu-element` |
+| `d365fo modify add-privilege` | `action=add-privilege` |
 | `d365fo modify add-query-range` | `action=add-query-range` |
 | `d365fo modify add-relation` | `action=add-relation` |
 | `d365fo modify batch` | `operations[]` |
@@ -303,12 +305,14 @@ Structured edits to an EXISTING object beyond its method bodies, via D365FO.Brid
 | `d365fo modify relation-property` | `action=relation-property` |
 | `d365fo modify remove-control` | `action=remove-control` |
 | `d365fo modify remove-delete-action` | `action=remove-delete-action` |
+| `d365fo modify remove-duty` | `action=remove-duty` |
 | `d365fo modify remove-entity-method-grant` | `action=remove-entity-method-grant` |
 | `d365fo modify remove-entry-point` | `action=remove-entry-point` |
 | `d365fo modify remove-enum-value` | `action=remove-enum-value` |
 | `d365fo modify remove-field` | `action=remove-field` |
 | `d365fo modify remove-field-group` | `action=remove-field-group` |
 | `d365fo modify remove-index` | `action=remove-index` |
+| `d365fo modify remove-privilege` | `action=remove-privilege` |
 | `d365fo modify remove-query-range` | `action=remove-query-range` |
 | `d365fo modify remove-relation` | `action=remove-relation` |
 | `d365fo modify rename-field` | `action=rename-field` |

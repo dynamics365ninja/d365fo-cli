@@ -127,6 +127,18 @@ public static partial class ObjectModifyEngine
 
         /// <summary>Remove a data entity method grant from a security privilege.</summary>
         RemoveEntityMethodGrant,
+
+        /// <summary>Add a privilege to a security duty or role.</summary>
+        AddPrivilegeReference,
+
+        /// <summary>Remove a privilege from a security duty or role.</summary>
+        RemovePrivilegeReference,
+
+        /// <summary>Add a duty to a security role.</summary>
+        AddDutyReference,
+
+        /// <summary>Remove a duty from a security role.</summary>
+        RemoveDutyReference,
     }
 
     /// <summary>
@@ -1001,6 +1013,7 @@ public static partial class ObjectModifyEngine
                 && !string.Equals(request.Access, "maintain", StringComparison.OrdinalIgnoreCase) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "--entity-access must be view or maintain (the grant written on the entity when the privilege does not grant it yet)."),
+            _ when ValidateSecurityReference(request, kind) is { } securityFailure => securityFailure,
             _ => null,
         };
     }
@@ -1112,6 +1125,10 @@ public static partial class ObjectModifyEngine
         Operation.AddMenuElement => "add-menu-element",
         Operation.MoveControl => "move-control",
         Operation.RemoveEntityMethodGrant => "remove-entity-method-grant",
+        Operation.AddPrivilegeReference => "add-privilege",
+        Operation.RemovePrivilegeReference => "remove-privilege",
+        Operation.AddDutyReference => "add-duty",
+        Operation.RemoveDutyReference => "remove-duty",
         _ => op.ToString(),
     };
 
@@ -1395,6 +1412,8 @@ public static partial class ObjectModifyEngine
             Operation.MoveControl => MoveControl(doc, request, target),
             Operation.RemoveEntityMethodGrant => RemoveEntityMethodGrant(doc, request),
             Operation.RemoveFieldGroup => RemoveFieldGroup(doc, request),
+            _ when SecurityReferenceOperations.ContainsKey(request.Operation) =>
+                ModifySecurityReference(doc, request, target, repo, warnings),
             _ when Removals.TryGetValue(request.Operation, out var shape) => RemoveMember(doc, request, shape),
             _ => (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Unhandled operation {request.Operation}.")),
         };

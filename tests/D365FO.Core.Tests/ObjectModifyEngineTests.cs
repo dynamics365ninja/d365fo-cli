@@ -297,6 +297,166 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("MenuItemDisplay", reference.Element("ObjectType")!.Value);
     }
 
+    // ---- privileges in duties and roles, duties in roles ---------------------------
+
+    /// <summary>A Microsoft duty and role, as the index has them, for the extension cases.</summary>
+    private void SeedStandardSecurity() =>
+        _repo.ApplyExtract(ExtractBatch.Empty("ApplicationSuite") with
+        {
+            Publisher = "Microsoft",
+            Layer = "app",
+            IsCustom = false,
+            Tables = new[] { new ExtractedTable("CustTable", null, "x", Array.Empty<ExtractedTableField>()) },
+            Duties = new[] { new ExtractedSecurityDuty("CustInvoiceInvoiceMaintain", null, new[] { "CustInvoiceJournalView" }) },
+            Roles = new[] { new ExtractedSecurityRole("AccountsReceivableClerk", null, new[] { "CustInvoiceInvoiceMaintain" }, Array.Empty<string>()) },
+            Privileges = new[] { new ExtractedSecurityPrivilege("CustTableMaintain", null, Array.Empty<ExtractedSecurityEntryPoint>()) },
+        });
+
+    private ToolResult<object> ModifySecurity(BridgeCapture capture, ObjectModifyEngine.Operation operation,
+        string kind, string name, string member, string? model = null, string? extensionModel = null)
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation, Kind = kind, ObjectName = name, Member = member,
+            Model = model ?? "FleetCustom", ExtensionModel = extensionModel,
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    [Fact]
+    public void Add_privilege_puts_a_privilege_reference_in_the_duty()
+    {
+        var capture = new BridgeCapture("<AxSecurityDuty><Name>FmVehicleMaintain</Name></AxSecurityDuty>");
+
+        var result = ModifySecurity(capture, ObjectModifyEngine.Operation.AddPrivilegeReference,
+            "duty", "FmVehicleMaintain", "FmVehicleListMaintain");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var reference = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!
+            .Element("Privileges")!.Elements().Single();
+        Assert.Equal("AxSecurityPrivilegeReference", reference.Name.LocalName);
+        Assert.Equal("FmVehicleListMaintain", reference.Element("Name")!.Value);
+        // The privilege is not indexed: written as given, and said so.
+        Assert.Contains(result.Warnings ?? [], w => w.StartsWith("PRIVILEGE_NOT_INDEXED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Add_duty_puts_a_duty_reference_in_the_role()
+    {
+        SeedStandardSecurity();
+        var capture = new BridgeCapture("<AxSecurityRole><Name>FmFleetManager</Name></AxSecurityRole>");
+
+        var result = ModifySecurity(capture, ObjectModifyEngine.Operation.AddDutyReference,
+            "role", "FmFleetManager", "CustInvoiceInvoiceMaintain");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var reference = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!
+            .Element("Duties")!.Elements().Single();
+        Assert.Equal("AxSecurityDutyReference", reference.Name.LocalName);
+        Assert.Equal("CustInvoiceInvoiceMaintain", reference.Element("Name")!.Value);
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.Contains("NOT_INDEXED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Add_privilege_to_a_role_writes_the_role_privileges_collection()
+    {
+        SeedStandardSecurity();
+        var capture = new BridgeCapture("<AxSecurityRole><Name>FmFleetManager</Name></AxSecurityRole>");
+
+        var result = ModifySecurity(capture, ObjectModifyEngine.Operation.AddPrivilegeReference,
+            "role", "FmFleetManager", "CustTableMaintain");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var root = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!;
+        Assert.Null(root.Element("Duties"));
+        Assert.Equal("CustTableMaintain", root.Element("Privileges")!.Element("AxSecurityPrivilegeReference")!.Element("Name")!.Value);
+    }
+
+    [Fact]
+    public void A_privilege_the_duty_already_has_is_refused()
+    {
+        var capture = new BridgeCapture("<AxSecurityDuty><Name>FmVehicleMaintain</Name><Privileges>"
+            + "<AxSecurityPrivilegeReference><Name>FmVehicleListMaintain</Name></AxSecurityPrivilegeReference>"
+            + "</Privileges></AxSecurityDuty>");
+
+        var result = ModifySecurity(capture, ObjectModifyEngine.Operation.AddPrivilegeReference,
+            "duty", "FmVehicleMaintain", "FmVehicleListMaintain");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, result.Error!.Code);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void Remove_privilege_takes_the_reference_out_and_drops_the_empty_collection()
+    {
+        var capture = new BridgeCapture("<AxSecurityDuty><Name>FmVehicleMaintain</Name><Privileges>"
+            + "<AxSecurityPrivilegeReference><Name>FmVehicleListMaintain</Name></AxSecurityPrivilegeReference>"
+            + "</Privileges></AxSecurityDuty>");
+
+        var result = ModifySecurity(capture, ObjectModifyEngine.Operation.RemovePrivilegeReference,
+            "duty", "FmVehicleMaintain", "fmvehiclelistmaintain");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Null(XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("Privileges"));
+    }
+
+    [Fact]
+    public void A_duty_of_another_model_gets_the_privilege_in_its_extension()
+    {
+        SeedStandardSecurity();
+        var capture = new BridgeCapture(readXml: null);
+
+        var result = ModifySecurity(capture, ObjectModifyEngine.Operation.AddPrivilegeReference,
+            "duty", "CustInvoiceInvoiceMaintain", "CustTableMaintain", model: "ApplicationSuite", extensionModel: "FleetCustom");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("securitydutyextension", (string?)capture.WriteArgs!["kind"]);
+        Assert.Equal("CustInvoiceInvoiceMaintain.Extension", (string?)capture.WriteArgs["name"]);
+        var root = XDocument.Parse((string)capture.WriteArgs["xml"]!).Root!;
+        Assert.Equal("CustTableMaintain", root.Descendants().Single(e => e.Name.LocalName == "AxSecurityPrivilegeReference")
+            .Elements().Single(e => e.Name.LocalName == "Name").Value);
+    }
+
+    [Fact]
+    public void An_extension_does_not_repeat_or_remove_a_grant_of_the_object_it_extends()
+    {
+        SeedStandardSecurity();
+
+        var add = ModifySecurity(new BridgeCapture(readXml: null), ObjectModifyEngine.Operation.AddDutyReference,
+            "role", "AccountsReceivableClerk", "CustInvoiceInvoiceMaintain", model: "ApplicationSuite", extensionModel: "FleetCustom");
+        Assert.False(add.Ok);
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, add.Error!.Code);
+
+        var remove = ModifySecurity(new BridgeCapture(readXml: null), ObjectModifyEngine.Operation.RemoveDutyReference,
+            "role", "AccountsReceivableClerk", "CustInvoiceInvoiceMaintain", model: "ApplicationSuite", extensionModel: "FleetCustom");
+        Assert.False(remove.Ok);
+        Assert.Equal(D365FoErrorCodes.MemberNotFound, remove.Error!.Code);
+        Assert.Contains("extension only adds", remove.Error.Hint, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("duty")]
+    [InlineData("privilege")]
+    public void Add_duty_applies_to_roles_only(string kind)
+    {
+        var result = ModifySecurity(new BridgeCapture(readXml: null), ObjectModifyEngine.Operation.AddDutyReference,
+            kind, "FmVehicleMaintain", "FmVehicleDuty");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+    }
+
+    [Fact]
+    public void Add_privilege_does_not_apply_to_a_privilege()
+    {
+        var result = ModifySecurity(new BridgeCapture(readXml: null), ObjectModifyEngine.Operation.AddPrivilegeReference,
+            "privilege", "FmVehicleListMaintain", "FmOther");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+    }
+
     // ---- entity method (OData action) grants -----------------------------------
 
     private ToolResult<object> GrantMethod(BridgeCapture capture, string method, string? entityAccess = null,
