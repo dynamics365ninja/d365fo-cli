@@ -292,6 +292,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
 
         C("find batch-jobs", "Find all RunBaseBatch / SysOperationServiceController subclasses.", [], ["--model", "--relative-paths", "--output"], ["search (type=batch-jobs)"]),
         C("find object", "What an object name is: kind, model and file of every indexed object with that exact name. A bare `find <NAME>` runs this.", ["<NAME>"], ["--relative-paths", "--output"], ["search (type=object)"]),
+        C("find menu-placement", "Where a menu item sits in the navigation: every menu that holds it after its extensions are merged, the sub-menu path, and the routes from MainMenu with labels. An object name places each menu item that opens it.", ["<NAME>"], ["--output"], ["search (type=menu-placement)"]),
         C("find menu-items", "Which menu items open a form, class or report: Display/Action/Output items whose Object is exactly <OBJECT>, with kind, object type, label and model.", ["<OBJECT>"], ["--output"], ["search (type=menu-items)"]),
 
         C("resolve label", "Resolve @SYS12345-style label tokens to their text; several tokens give one result each.", ["<TOKEN>..."], ["--lang", "--output"], ["labels (action=resolve)"]),

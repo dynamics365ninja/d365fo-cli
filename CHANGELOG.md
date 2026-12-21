@@ -18,6 +18,19 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `find menu-placement`: where a menu item sits in the navigation
+
+- `d365fo find menu-placement <NAME>` (MCP `search type=menu-placement`) reads every `AxMenu` and
+  `AxMenuExtension` under the metadata roots, merges the extensions, and reports each menu that
+  holds the menu item: the sub-menu path, whether a chain of menu references reaches it from
+  `MainMenu`, and the labelled navigation routes (`Accounts receivable > Customers > ...`).
+- An object name places every menu item that opens it. An empty answer carries a hint, since the
+  item may be reached from a tile, a button or code.
+- An extension that will not merge is left out and named in a warning. The rest are added back in
+  rounds, so an extension placed after an element a sibling extension adds still merges.
+- `AotMetadataReader.ListMetadataFiles` lists the files of one `Ax*` folder across the metadata
+  roots, the first root winning.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

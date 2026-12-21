@@ -193,10 +193,12 @@ public static class ToolCatalog
         new Descriptor("search", ToolEffect.Read,
             "Unified metadata search across the index. `type` selects the kind: " +
             "class | table | edt | enum | query | view | entity | report | service | workflow | " +
-            "business-event | security-policy | configuration-key | tile | workspace | batch-jobs | menu-items | object | any. " +
+            "business-event | security-policy | configuration-key | tile | workspace | batch-jobs | menu-items | menu-placement | object | any. " +
             "`object` answers \"what is X\": kind, model and file of every object named exactly `query` (an extension by its own name). " +
             "`menu-items` answers \"which menu items open form X\": the Display/Action/Output menu items whose Object is " +
             "exactly `query`, with kind, objectType, label and model. " +
+            "`menu-placement` answers \"where is menu item X in the navigation\": each menu holding it after extensions are merged, " +
+            "the sub-menu path, and the labelled routes from MainMenu (an object name places each menu item that opens it). " +
             "Pass `queries` (array) to run several searches in one call (batch). Omit `type` (or use `any`) " +
             "for a scope-agnostic search across every kind. `model` filters class/table searches; " +
             "`category` filters business-event searches." + RelativePathsHelp,
@@ -229,6 +231,7 @@ public static class ToolCatalog
                     "workspace"         => h.SearchWorkspaces(query, limit),
                     "batch-jobs"        => h.FindBatchJobs(model),
                     "menu-items"        => h.FindMenuItems(query),
+                    "menu-placement"    => h.FindMenuPlacement(query),
                     "object"            => h.FindObject(query),
                     _                   => h.SearchAny(query, limit),
                 };

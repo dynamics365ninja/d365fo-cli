@@ -246,6 +246,12 @@ d365fo get menu-item CustTable --output json
 ```
 
 Over MCP the same lookup is `search` with `type=menu-items` and `query=<Object>`.
+
+To see where a menu item already sits, or to choose the sub-menu for a new one, ask
+`d365fo find menu-placement <MenuItem> --output json` (MCP `search type=menu-placement`).
+It reads every menu with its extensions merged and answers each placement's sub-menu path
+and the labelled routes from MainMenu. `reachableFromMainMenu: false` means no menu
+reference leads to that menu. Pass an object name to place every menu item that opens it.
 A menu item's XML omits `<ObjectType>` when it is `Form`, the default; the answer
 reports `Form` with `objectTypeIsDefault: true` rather than leaving it empty.
 
