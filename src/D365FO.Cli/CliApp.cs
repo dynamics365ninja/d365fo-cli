@@ -490,6 +490,12 @@ public static class CliApp
                 b.AddCommand<PlatformStatusCommand>("status").WithDescription("The newest XPP config of the UDE against what the active profile points at, and the XRef database. Reads only.");
                 b.AddCommand<PlatformBindCommand>("bind").WithDescription("Write the packages, bin, model store and XRef paths of an XPP config (the newest by default) into the active profile, plus a version stamp. --dry-run shows the diff.");
             });
+            // Read-only SQL against the business database of a development machine.
+            cfg.AddBranch("axdb", b =>
+            {
+                b.SetDescription("The business database (AxDB) of a development machine, read-only.");
+                b.AddCommand<AxDbQueryCommand>("query").WithDescription("Run one SELECT with ApplicationIntent=ReadOnly, inside a transaction that is rolled back. Anything but SELECT is refused.");
+            });
             cfg.AddCommand<StatsCommand>("stats").WithDescription("Aggregate counters over the index (top tables / classes / CoC targets).");
             cfg.AddCommand<LintCommand>("lint").WithDescription("In-process Best-Practice gate over the index.");
             cfg.AddCommand<VersionCommand>("version").WithDescription("Print version information.");

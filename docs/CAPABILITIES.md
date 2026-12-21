@@ -1175,6 +1175,35 @@ skips the check. The payload's
 tasks). When xppc cannot write `BuildModelResult.log` because another build holds it, the answer
 is `BUILD_LOG_LOCKED`, not `buildSucceeded:false` with 0 errors.
 
+### `axdb query` — read-only SQL on the development database
+
+```powershell
+d365fo axdb query "SELECT TOP 10 ACCOUNTNUM, DATAAREAID FROM CUSTTABLE WHERE DATAAREAID = 'usmf'"
+d365fo axdb query --file checks\open-orders.sql --limit 500
+d365fo axdb query "SELECT NAME FROM SQLDICTIONARY WHERE TABLEID = 77 AND FIELDID = 0" --server localhost --database AxDB
+```
+
+One `SELECT` (or `WITH … SELECT`) against the business database of a development machine, with the
+caller's Windows identity. Server and database come from `--server` / `--database`, else the AOS
+`web.config` next to `D365FO_PACKAGES_PATH`, else `localhost` / `AxDB` (`targetFrom` says which).
+
+Read-only three ways:
+
+- **The statement**, checked before connecting: one statement (a trailing `;` is fine), starting with
+  `SELECT` or `WITH`, and none of the words that write, change the schema or the session, run code
+  or end a transaction (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `INTO`, `CREATE`, `ALTER`, `DROP`,
+  `EXEC`, `OPENROWSET`, `SET`, `DECLARE`, `BEGIN`, `COMMIT`, `WAITFOR`, `NEXT VALUE FOR`, `xp_…`,
+  and the rest). String literals, comments (nested ones too) and quoted names are not checked, so
+  `'DELETE'` in a literal is fine. A column with a refused name is written in brackets: `[KEY]`.
+  A refusal is `NOT_READ_ONLY`, and no connection is opened.
+- **The connection**: `ApplicationIntent=ReadOnly`, no pooling, application name `d365fo-cli axdb`.
+- **The transaction**: the statement runs in a transaction that is always rolled back.
+
+The answer is `columns` (name, SQL type) and `rows` (arrays, binary as base64 up to 256 bytes, times
+in ISO 8601), at most `--limit` rows (default 100, cap 10 000): the reader stops there and says
+`truncated`. CLI-only: an MCP server, possibly reached over HTTP, would hand business data to whoever
+connects.
+
 ---
 
 ## Oracles (`oracle`) — measuring the tool against the platform

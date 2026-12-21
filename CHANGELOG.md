@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `axdb query`, read-only SQL on the development database
+
+- `axdb query "SELECT …"` (or `--file x.sql`) runs one SELECT against the business database of a
+  development machine with the caller's Windows identity, taking the server and database from the
+  AOS `web.config`, else `localhost` / `AxDB`. It stays read-only three ways: the statement is
+  checked before connecting (one statement, `SELECT` or `WITH`, no word that writes, changes the
+  schema or session, runs code or ends a transaction, outside literals, comments and quoted names),
+  the connection is `ApplicationIntent=ReadOnly`, and the statement runs in a transaction that is
+  always rolled back. Rows are capped by `--limit` (default 100). CLI-only.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
