@@ -24,6 +24,7 @@ public sealed class LabelTransferTests : IDisposable
         _model = Path.Combine(_root, "FleetManagement", "FleetManagement");
         Write("en-US", "Vehicle=Vehicle\n ;The vehicle a rental is for\nRental=Rental, daily\nNote=Say \"hello\"\nFleetOnly=Fleet\n");
         Write("de", "Vehicle=Fahrzeug\nRental=Vermietung\n");
+        Directory.CreateDirectory(Path.Combine(_root, "out"));
     }
 
     public void Dispose()
