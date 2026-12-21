@@ -14,7 +14,7 @@ Every column is derived — families from `ObjectTypeRegistry`, capabilities fro
 file cannot claim coverage that no longer exists. Regenerate with
 `d365fo eval coverage --write`; CI runs `--check`.
 
-**84 of 84 leaves complete.**
+**86 of 86 leaves complete.**
 
 ## AOT families
 
@@ -33,6 +33,7 @@ file cannot claim coverage that no longer exists. Regenerate with
 | `AxForm` | form | ✅ | ✅ | ✅ | `coc-extension-authoring`, `data-entity-scaffolding`, `event-handler-authoring`, `form-pattern-scaffolding`, `forms-and-navigation`, `label-translation`, `model-dependency-and-coupling`, `object-extension-authoring`, `review-and-checkpoint-workflow`, `security-hierarchy-trace`, `table-scaffolding`, `xpp-best-practice-rules`, `xpp-class-and-method-rules`, `xpp-class-authoring`, `xpp-database-queries`, `xpp-statement-and-type-rules` | `L1-form-basic`, `L1-form-details-master`, `L1-form-details-transaction`, `L1-form-dialog`, `L1-form-list-page`, `L1-form-lookup`, `L1-form-simplelist-details`, `L1-form-table-of-contents`, `L1-form-workspace`, `L1-simple-list-alias`, `L2-control-method-basic`, `L2-datasource-method-basic`, `L2-form-clone-basic` | generate form |
 | `AxFormExtension` | formextension | ✅ | ✅ | ✅ | `form-pattern-scaffolding`, `object-extension-authoring`, `review-and-checkpoint-workflow` | `L2-form-extension-basic` | generate extension |
 | `AxFormPart` | formpart | ✅ | ✅ | ✅ | `forms-and-navigation` | `L1-form-part-basic` | generate form-part |
+| `AxKPI` | kpi | ✅ | ✅ | ✅ | `analytics-and-er`, `forms-and-navigation` | `L2-kpi-basic` | generate kpi |
 | `AxLabelFile` | labelfile | ✅ | ✅ | ✅ | `label-translation` | `L1-label-file-basic` | generate label-file |
 | `AxMap` | map | ✅ | ✅ | ✅ | `table-scaffolding` | `L1-map-basic`, `L1-map-multi-table` | generate map |
 | `AxMapExtension` | mapextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-map-extension` | generate extension |
@@ -112,6 +113,7 @@ whether it is taught and proven.
 | `generate workflow-category` | AxWorkflowCategory | ✅ | ✅ | `workflow-authoring` | `L1-workflow-category-basic` |
 | `generate composite-entity` | AxCompositeDataEntityView | ✅ | ✅ | `data-entity-scaffolding` | `L2-composite-entity-basic` |
 | `generate aggregate-entity` | AxAggregateDataEntity | ✅ | ✅ | `analytics-and-er` | `L2-aggregate-entity-basic` |
+| `generate kpi` | AxKPI | ✅ | ✅ | `analytics-and-er` | `L2-kpi-basic` |
 
 ## Open gaps
 

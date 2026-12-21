@@ -157,6 +157,13 @@ public static class ToolReference
             "XML-only. `name`, `roots` \"<entity>[:<ref>]\" (required), `embedded` "
             + "\"<entity>:<relation>[:<parentRef>]\", `label`, `tags`, `modules` (the module(s) the entity is "
             + "filed under), `entityCategory`."),
+        new(["kpi"],
+            "XML-only. `name`, `measurement` (the AxAggregateMeasurement), `measureGroup` and `measure` (the value), "
+            + "then one goal: `goal` (a number) or `goalMeasure` (+ `goalMeasureGroup`, defaults to `measureGroup`). "
+            + "Optional `label`, `helpText`, `scoringPattern` (MoreIsBetter, LessIsBetter, CloserToGoalIsBetter), "
+            + "`thresholdType` (Value, Percentage) with `goodThreshold`/`badThreshold`, `refreshFrequency`, `ranges` and "
+            + "`goalRanges` \"<Dimension>:<Attribute>=<value>\" or \"<Dimension>:<Attribute>:<offset>\", `trends` "
+            + "\"<Dimension>:<Attribute>[:TopTrend|BottomTrend]\". The measurement is not indexed, so its names are not checked."),
         new(["aggregate-entity"],
             "XML-only. `name`, `measurement`, `measures` \"<field>:<group>:<measure>:<edt>\", `dimensions` "
             + "\"<field>:<group>:<dimension>:<attribute>:<edt>\", `label`."),

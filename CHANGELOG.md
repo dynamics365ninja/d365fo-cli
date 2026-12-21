@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — generate KPI
+
+- `d365fo generate kpi <NAME> --measurement <M> --measure-group <G> --measure <X>` with
+  `--goal <number>` or `--goal-measure <Y>` writes an `AxKPI` in the shape the shipped KPIs have:
+  value and goal ranges (`<Dimension>:<Attribute>=<value>` or `:<offset>`), trends, scoring
+  pattern, thresholds and refresh frequency, checked against the `AxKPI` contract. The kind is
+  registered (`AxKPI`, provider collection `KPIs`). MCP: `generate_object` with `objectType=kpi`.
+  Eval case `L2-kpi-basic`.
+- The analytics knowledge named a `CloserIsBetter` scoring pattern. The enum value is
+  `CloserToGoalIsBetter`.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

@@ -510,6 +510,7 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `generate tile` | `AxTile` bound to a menu item — Standard / Count (`--query`) / KPI (`--kpi`) / Link |
 | `generate workflow-category` | `AxWorkflowCategory` under a `ModuleAxapta` module (validated against the enum) |
 | `generate composite-entity` | `AxCompositeDataEntityView` — root entities with embedded entities bound by relation |
+| `generate kpi` | `AxKPI` scoring one measure of an aggregate measurement (`--measurement`, `--measure-group`, `--measure`) against `--goal <number>` or `--goal-measure` (`GoalType=BasedOnMeasure`), as `FMRevenue` and `FMRevenueExecutiveCurrentPrevious` ship. `--scoring-pattern`, `--threshold-type` with `--good-threshold`/`--bad-threshold`, `--refresh-frequency` are checked against the contract enums. `--range` / `--goal-range` `<Dimension>:<Attribute>=<value>` (value filter) or `<Dimension>:<Attribute>:<offset>` (period), `--trend <Dimension>:<Attribute>[:TopTrend\|BottomTrend]`. The measurement is not indexed and is not checked. MCP: `generate_object` `objectType=kpi`. |
 | `generate aggregate-entity` | `AxAggregateDataEntity` — read-only projection of an aggregate measurement's measures and dimension attributes |
 | `generate sysoperation` | Contract + Service + Controller class triple |
 | `generate number-sequence` | Module extension + EDT + form handler class |
