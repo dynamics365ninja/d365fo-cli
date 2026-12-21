@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `lint --baseline`, new findings only
+
+- `lint --write-baseline <PATH>` writes every finding of the run to a baseline file. `lint
+  --baseline <PATH>` then reports only the findings the file does not hold, in the sections and
+  in SARIF output, so a gate can run on a model that already has findings. A finding is matched by
+  category, target and text with line numbers left out, and matching counts, so a second identical
+  finding is new. The answer's `baseline` block gives `known` and `notFound` (fixed or moved).
+- A missing file, a file that is not a baseline and a baseline of another command are refused
+  with `BAD_INPUT`. Read as empty, they would report every finding as new.
+- The file format lives in Core (`FindingBaseline`), so other commands can keep their baselines the same way.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

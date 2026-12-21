@@ -376,6 +376,8 @@ d365fo lint --category insert-in-loop,force-literals  # specific rules
 d365fo lint --format sarif > lint.sarif             # SARIF 2.1.0 for CI
 d365fo lint --model FAB --object ForecastParameters   # findings on one object (repeat --object)
 d365fo lint --model FAB --changed                   # objects changed against HEAD or untracked
+d365fo lint --write-baseline .d365fo/lint-baseline.json  # record today's findings
+d365fo lint --baseline .d365fo/lint-baseline.json    # report only findings not in the baseline
 ```
 
 Each section counts every finding. With `--limit`, it lists the first N and adds `shown` and
@@ -385,6 +387,17 @@ takes a model name in any case and refuses an unknown one with `MODEL_NOT_FOUND`
 never cut. `--object` (MCP `objects[]`) keeps the findings on those objects (a method finding
 `Class::method` belongs to `Class`); `--changed` takes the objects from git — the `--model` folder's
 files changed against HEAD plus the untracked ones.
+
+`--write-baseline <PATH>` writes every finding of the run to a baseline file
+(`"kind": "d365fo-findings-baseline"`, `"tool": "lint"`, sorted, so it diffs well in git).
+`--baseline <PATH>` then lists only the findings the file does not hold, in the sections and in
+SARIF output. A finding is matched by its category, its target and its text with line numbers
+left out, so code that moves down a file stays known. Matching counts: two identical findings
+against one in the baseline report one as new. The answer's `baseline` block gives `known` (hidden
+by the baseline) and `notFound` (baseline findings this run did not meet, fixed or moved). Write
+the baseline with the same scope (`--model`, `--category`) as the runs that use it, or its
+findings never match, which the answer warns about. A missing or foreign file is refused with
+`BAD_INPUT`, never read as empty. Both options are CLI-only, like `--changed`.
 
 ### Rule catalogue
 
