@@ -64,8 +64,7 @@ public sealed class FindingBaselineTests : IDisposable
 
         var (loaded, error) = FindingBaseline.Load(path, "bp check");
         Assert.Null(error);
-        Assert.Equal(1, loaded!.Findings.Count);
-        Assert.Equal("dynamics://Table/FmVehicle", loaded.Findings[0].Target);
+        Assert.Equal("dynamics://Table/FmVehicle", Assert.Single(loaded!.Findings).Target);
 
         var (wrong, why) = FindingBaseline.Load(path, "lint");
         Assert.Null(wrong);
