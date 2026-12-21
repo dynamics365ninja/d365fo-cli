@@ -30,7 +30,8 @@ was ported from.
 - Tables: both properties set, `OperationalDomain` Local for TempDB, InMemory and Staging tables
   (with No Access). A missing domain names the expected one, Company or Shared from
   `SaveDataPerCompany`. A regular table that states another domain is not judged: about 220
-  shipped framework and DMF tables state Local on purpose. A table that extends another is skipped. Menu items: both set, an Action item on a class No Access, a Display item on a class
+  shipped framework and DMF tables state Local on purpose. A table that extends another is skipped.
+- Menu items: both set, an Action item on a class No Access, a Display item on a class
   some right, and a Display item on a form whose data source tables are all Local (read through
   the index) Local with No Access.
 - The BP moniker catalog knows the eight monikers when the captured install lacks them, so
