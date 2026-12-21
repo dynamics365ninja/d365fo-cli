@@ -114,6 +114,7 @@ public static class BpSuppressionFile
     /// is not a <c>dynamics://</c> URI, an object <paramref name="locate"/> finds in no model, and
     /// a method the object no longer has.
     /// </summary>
+    /// <param name="suppressions">The suppressions of one file, in file order.</param>
     /// <param name="locate">
     /// The file of an object, by AOT folder and name, or null. A model's file also suppresses
     /// findings on objects of the models it references, so the object is looked for in all of them.
