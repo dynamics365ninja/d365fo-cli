@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `ude status`
+
+- `ude status` shows the environment the Power Platform CLI is connected to (`pac env who`), this
+  machine's newest XPP config, whether the two are the same environment, and whether the
+  environment's Web API endpoint answers an unauthenticated request (a 401 with its tenant is
+  reachable). A deploy goes to pac's environment, which need not be the one the code was compiled
+  for, and this is the one command that says so before it happens. It reads only, `--no-network`
+  skips the probe, and `pac` is found through `--pac`, `D365FO_PAC_PATH` or PATH.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

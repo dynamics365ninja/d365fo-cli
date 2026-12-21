@@ -490,6 +490,12 @@ public static class CliApp
                 b.AddCommand<PlatformStatusCommand>("status").WithDescription("The newest XPP config of the UDE against what the active profile points at, and the XRef database. Reads only.");
                 b.AddCommand<PlatformBindCommand>("bind").WithDescription("Write the packages, bin, model store and XRef paths of an XPP config (the newest by default) into the active profile, plus a version stamp. --dry-run shows the diff.");
             });
+            // UDE environment: what pac deploys to, from this machine.
+            cfg.AddBranch("ude", b =>
+            {
+                b.SetDescription("The unified developer environment (UDE) seen from this machine: which environment the Power Platform CLI (pac) is connected to, and whether it matches the XPP config.");
+                b.AddCommand<UdeStatusCommand>("status").WithDescription("pac's connected environment, this machine's XPP config, whether they match, and whether the endpoint answers. Reads only.");
+            });
             cfg.AddCommand<StatsCommand>("stats").WithDescription("Aggregate counters over the index (top tables / classes / CoC targets).");
             cfg.AddCommand<LintCommand>("lint").WithDescription("In-process Best-Practice gate over the index.");
             cfg.AddCommand<VersionCommand>("version").WithDescription("Print version information.");

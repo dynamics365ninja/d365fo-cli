@@ -166,6 +166,31 @@ creating or restoring its cross-reference database. `platform bind` only points 
 is already on disk. An empty cross-reference database for a custom model is filled by
 `d365fo build --model <Model> --xref`.
 
+### `ude status` — which environment a deploy would reach
+
+```sh
+d365fo ude status                        # pac env who, the XPP config, and a probe of the endpoint
+d365fo ude status --no-network           # without the probe
+d365fo ude status --environment https://contoso-dev.crm.dynamics.com
+```
+
+Visual Studio deploys to the environment it is connected to, and `pac package deploy` to the one the
+Power Platform CLI is connected to. Neither is necessarily the environment the XPP config, and so the
+compiled code, was made for. `ude status` puts the three side by side:
+
+- `pac`: the result of `pac env who` (user, environment name, unique name, URL, environment id). `pac`
+  is `--pac`, then `D365FO_PAC_PATH`, then `pac` on PATH. Not installed or not signed in is a
+  warning with the command that fixes it.
+- `xppConfig`: this machine's newest XPP config, as `platform status` reads it.
+- `sameEnvironment`: whether the config's environment name is the first label of pac's host, its
+  unique name or its display name. A mismatch is the warning `environment-mismatch`.
+- `endpoint`: one unauthenticated `GET <url>/api/data/v9.2/`. It sends no token and reads no data. A
+  reachable environment answers 401 with the sign-in it expects, whose tenant id is reported. 5xx or
+  no answer is the warning `endpoint-unreachable`. Only https URLs are probed.
+
+It reads only. It does not say which models are deployed or when the last deployment ran: that needs
+a signed-in call to the environment. CLI-only, like `platform status`.
+
 ## Search & Discovery
 
 ### `search`
