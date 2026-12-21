@@ -142,9 +142,13 @@ public static class UdeEnvironment
             sw.Stop();
             var status = (int)response.StatusCode;
             string? tenant = null;
-            foreach (var challenge in response.Headers.WwwAuthenticate)
+            // The raw header: the typed WwwAuthenticate list drops a challenge it cannot parse.
+            if (response.Headers.TryGetValues("WWW-Authenticate", out var challenges))
             {
-                if (Authority.Match(challenge.ToString()) is { Success: true } m) { tenant = m.Groups["tenant"].Value; break; }
+                foreach (var challenge in challenges)
+                {
+                    if (Authority.Match(challenge) is { Success: true } m) { tenant = m.Groups["tenant"].Value; break; }
+                }
             }
             return new Probe(url, status < 500, status, tenant, sw.ElapsedMilliseconds,
                 status < 500 ? null : $"The endpoint answered {status} {response.ReasonPhrase}.");
