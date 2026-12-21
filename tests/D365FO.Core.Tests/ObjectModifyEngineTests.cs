@@ -297,6 +297,133 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("MenuItemDisplay", reference.Element("ObjectType")!.Value);
     }
 
+    // ---- index and enum value properties ----------------------------------------------
+
+    private ToolResult<object> ModifyMemberProperty(BridgeCapture capture, ObjectModifyEngine.Operation operation,
+        string kind, string name, string member, string property, string? value = null, bool clear = false,
+        string model = "FleetCustom", string? extensionModel = null)
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation, Kind = kind, ObjectName = name, Member = member, Property = property,
+            Value = value, Clear = clear, Model = model, ExtensionModel = extensionModel,
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    private const string IndexedTableXml =
+        "<AxTable><Name>FmVehicle</Name><Indexes><AxTableIndex><Name>VehicleIdx</Name><AllowDuplicates>No</AllowDuplicates>"
+        + "<Fields><AxTableIndexField><DataField>VehicleId</DataField></AxTableIndexField></Fields></AxTableIndex></Indexes></AxTable>";
+
+    private const string StatusEnumXml =
+        "<AxEnum><Name>FmVehicleStatus</Name><EnumValues>"
+        + "<AxEnumValue><Name>Available</Name><Label>@Fleet:Available</Label><Value>0</Value></AxEnumValue>"
+        + "<AxEnumValue><Name>Rented</Name><Value>1</Value></AxEnumValue></EnumValues></AxEnum>";
+
+    [Fact]
+    public void Index_property_sets_a_contract_property_in_its_canonical_spelling()
+    {
+        var capture = new BridgeCapture(IndexedTableXml);
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetIndexProperty,
+            "table", "FmVehicle", "vehicleidx", "alternatekey", "true");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var index = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("Indexes")!.Element("AxTableIndex")!;
+        Assert.Equal("Yes", index.Element("AlternateKey")!.Value);
+    }
+
+    [Fact]
+    public void Index_property_clear_removes_the_property()
+    {
+        var capture = new BridgeCapture(IndexedTableXml);
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetIndexProperty,
+            "table", "FmVehicle", "VehicleIdx", "AllowDuplicates", clear: true);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Null(XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants("AllowDuplicates").SingleOrDefault());
+    }
+
+    [Theory]
+    [InlineData("Fields", "x")]          // not a property to overwrite
+    [InlineData("Uniqueness", "Yes")]    // not in the contract
+    [InlineData("IndexType", "Sideways")] // not a value of the enum
+    public void Index_property_refuses_what_the_contract_does_not_allow(string property, string value)
+    {
+        var capture = new BridgeCapture(IndexedTableXml);
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetIndexProperty,
+            "table", "FmVehicle", "VehicleIdx", property, value);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void An_index_of_the_base_table_is_not_changed_through_the_extension()
+    {
+        var capture = new BridgeCapture(readXml: null);
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetIndexProperty,
+            "table", "VendInvoiceInfoTable", "NumIdx", "Enabled", "No", model: "ApplicationSuite", extensionModel: "FleetCustom");
+
+        Assert.False(result.Ok);
+        Assert.Contains("extension", result.Error!.Hint, StringComparison.Ordinal);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void Enum_value_property_sets_the_label_of_one_value()
+    {
+        var capture = new BridgeCapture(StatusEnumXml);
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetEnumValueProperty,
+            "enum", "FmVehicleStatus", "Rented", "Label", "@Fleet:Rented");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var value = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("EnumValues")!.Elements()
+            .Single(e => e.Element("Name")!.Value == "Rented");
+        Assert.Equal("@Fleet:Rented", value.Element("Label")!.Value);
+    }
+
+    [Theory]
+    [InlineData("Value")]
+    [InlineData("Name")]
+    public void Enum_value_property_does_not_renumber_or_rename_a_value(string property)
+    {
+        var capture = new BridgeCapture(StatusEnumXml);
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetEnumValueProperty,
+            "enum", "FmVehicleStatus", "Rented", property, "5");
+
+        Assert.False(result.Ok);
+        Assert.Contains("add-enum-value", result.Error!.Hint, StringComparison.Ordinal);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void Enum_value_property_needs_a_value_or_clear_but_not_both()
+    {
+        var neither = ModifyMemberProperty(new BridgeCapture(StatusEnumXml), ObjectModifyEngine.Operation.SetEnumValueProperty,
+            "enum", "FmVehicleStatus", "Rented", "Label");
+        var both = ModifyMemberProperty(new BridgeCapture(StatusEnumXml), ObjectModifyEngine.Operation.SetEnumValueProperty,
+            "enum", "FmVehicleStatus", "Rented", "Label", "@Fleet:Rented", clear: true);
+
+        Assert.Equal(D365FoErrorCodes.BadInput, neither.Error!.Code);
+        Assert.Equal(D365FoErrorCodes.BadInput, both.Error!.Code);
+    }
+
+    [Fact]
+    public void Enum_value_property_on_a_missing_value_is_member_not_found()
+    {
+        var result = ModifyMemberProperty(new BridgeCapture(StatusEnumXml), ObjectModifyEngine.Operation.SetEnumValueProperty,
+            "enum", "FmVehicleStatus", "Scrapped", "Label", "@Fleet:Scrapped");
+
+        Assert.Equal(D365FoErrorCodes.MemberNotFound, result.Error!.Code);
+    }
+
     // ---- entity method (OData action) grants -----------------------------------
 
     private ToolResult<object> GrantMethod(BridgeCapture capture, string method, string? entityAccess = null,

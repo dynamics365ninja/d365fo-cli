@@ -18,6 +18,14 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — index and enum value properties
+
+- `d365fo modify index-property <TABLE> <INDEX> <PROPERTY> --value <V>` and
+  `d365fo modify enum-value-property <ENUM> <VALUE> <PROPERTY> --value <V>` set one property of a
+  table index or of an enum value, checked against the `AxTableIndex` and `AxEnumValue`
+  contracts. `--clear` removes the property. An enum value's `Name` and `Value` are refused.
+  Writes are journaled and undoable. MCP: `modify_object` with the same action names.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

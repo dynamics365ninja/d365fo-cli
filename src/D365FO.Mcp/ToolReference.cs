@@ -228,6 +228,12 @@ public static class ToolReference
             "A range on field `member` of query `name`, in `dataSourceName` (optional when the query has one "
             + "datasource). `rangeValue` is the range EXPRESSION, and empty is legal — that is a range whose value "
             + "is set at run time."),
+        new(["index-property", "enum-value-property"],
+            "Set `property` of index `member` of table `name` (AllowDuplicates, AlternateKey, Enabled, "
+            + "ConfigurationKey, IndexType, …), or of value `member` of enum `name` (Label, ConfigurationKey, "
+            + "CountryRegionCodes, FeatureClass), to `value`, checked against the AxTableIndex / AxEnumValue "
+            + "contract. `clear: true` removes the property instead. An index's Name and Fields, and an enum value's "
+            + "Name and Value, are refused. In an extension only what the extension adds can be changed."),
         new(["add-entry-point", "remove-entry-point"],
             "Grant/revoke `member` on security privilege `name`, with `entryPointType` (MenuItemDisplay, Form, …) "
             + "and `access` (Read | Update | Create | Correct | Delete | Invoke)."),

@@ -127,6 +127,12 @@ public static partial class ObjectModifyEngine
 
         /// <summary>Remove a data entity method grant from a security privilege.</summary>
         RemoveEntityMethodGrant,
+
+        /// <summary>Set or clear a property (AllowDuplicates, Enabled, ConfigurationKey, …) on one index of a table.</summary>
+        SetIndexProperty,
+
+        /// <summary>Set or clear a property (Label, ConfigurationKey, CountryRegionCodes, …) on one value of an enum.</summary>
+        SetEnumValueProperty,
     }
 
     /// <summary>
@@ -1001,6 +1007,7 @@ public static partial class ObjectModifyEngine
                 && !string.Equals(request.Access, "maintain", StringComparison.OrdinalIgnoreCase) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "--entity-access must be view or maintain (the grant written on the entity when the privilege does not grant it yet)."),
+            _ when ValidateMemberPropertyRequest(request, kind) is { } memberFailure => memberFailure,
             _ => null,
         };
     }
@@ -1112,6 +1119,8 @@ public static partial class ObjectModifyEngine
         Operation.AddMenuElement => "add-menu-element",
         Operation.MoveControl => "move-control",
         Operation.RemoveEntityMethodGrant => "remove-entity-method-grant",
+        Operation.SetIndexProperty => "index-property",
+        Operation.SetEnumValueProperty => "enum-value-property",
         _ => op.ToString(),
     };
 
@@ -1395,6 +1404,7 @@ public static partial class ObjectModifyEngine
             Operation.MoveControl => MoveControl(doc, request, target),
             Operation.RemoveEntityMethodGrant => RemoveEntityMethodGrant(doc, request),
             Operation.RemoveFieldGroup => RemoveFieldGroup(doc, request),
+            Operation.SetIndexProperty or Operation.SetEnumValueProperty => SetMemberProperty(doc, request, target),
             _ when Removals.TryGetValue(request.Operation, out var shape) => RemoveMember(doc, request, shape),
             _ => (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Unhandled operation {request.Operation}.")),
         };
@@ -3533,6 +3543,8 @@ public static partial class ObjectModifyEngine
         Operation.AddControl => $"modify add-control {request.ObjectName} {request.Member}",
         Operation.SetFieldProperty => $"modify field-property {request.ObjectName} {request.Member} {request.Property}",
         Operation.SetRelationProperty => $"modify relation-property {request.ObjectName} {request.Member} {request.Property}",
+        Operation.SetIndexProperty => $"modify index-property {request.ObjectName} {request.Member} {request.Property}{(request.Clear ? " --clear" : "")}",
+        Operation.SetEnumValueProperty => $"modify enum-value-property {request.ObjectName} {request.Member} {request.Property}{(request.Clear ? " --clear" : "")}",
         Operation.AddDataSource => $"modify add-data-source {request.ObjectName} {request.Member}",
         Operation.SetControlProperty => $"modify control-property {request.ObjectName} {request.Member} {request.Property}",
         Operation.AddMenuElement => $"modify add-menu-element {request.ObjectName} {request.Member}",

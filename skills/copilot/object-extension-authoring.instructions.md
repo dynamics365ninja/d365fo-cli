@@ -159,6 +159,20 @@ add `<Fields>`, `<Controls>`, `<EnumValues>`, etc. with
 text. Re-run `d365fo index refresh --model <Model>` so subsequent
 `d365fo get` calls reflect the changes.
 
+One property of an index or of an enum value is set the same way, checked
+against the `AxTableIndex` and `AxEnumValue` contracts, and `--clear` puts it
+back to its default:
+
+```sh
+d365fo modify index-property FmVehicle VehicleIdx AlternateKey --value Yes
+d365fo modify enum-value-property FmVehicleStatus Rented Label --value @Fleet:Rented
+d365fo modify enum-value-property FmVehicleStatus Rented ConfigurationKey --clear
+```
+
+In an extension only the indexes and values the extension adds can be changed.
+An enum value's `Name` and `Value` are refused, because stored rows keep the
+number they were saved with.
+
 ## Scaffolding new EDTs and enums
 
 When you need a standalone EDT or enum (not an extension of an existing one), use the generate commands directly:
