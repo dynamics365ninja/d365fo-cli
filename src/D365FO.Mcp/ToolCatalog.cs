@@ -475,7 +475,8 @@ public static class ToolCatalog
             "Check an artifact before it is written. `mode`:\n" +
             "• xpp — the offline X++/XML best-practice validator (SEL/COC/BP/FN/TTS/CS/ATTR/EXT/KW/RPT + " +
             "XML001-XML015), 40+ compiler-grounded rules. `codeType` " +
-            "xpp | xml-table | xml-report | xml-any, auto-detected when omitted.\n" +
+            "xpp | xml-table | xml-report | xml-any, auto-detected when omitted. The team rule packs (`.d365fo/rules/*.json`, " +
+            "D365FO_LINT_RULES_PATH) load as for `lint`: their overrides set rule severities and their rules of the document's kind run too.\n" +
             "• references — every identifier in the code must exist in the index; the anti-hallucination gate. " +
             "Requires an index.\n" +
             "• form-pattern — structural AxForm pattern rules FP001-FP011, the same gate generate_object(form) enforces.\n" +

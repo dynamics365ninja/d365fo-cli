@@ -466,8 +466,21 @@ d365fo lint --category fleet/table-needs-label # one pack rule
 - **A bad pack is refused.** Invalid JSON, an unknown property, a regular expression that does not
   compile, an unknown kind or a missing field fails the run with `BAD_INPUT` naming the file. A
   skipped pack would read as a clean result.
-- **Not yet.** A pack cannot change the severity of a built-in rule, and `validate` does not read
-  packs.
+- **Severities of built-in rules.** A pack's `overrides` set the severity of a built-in lint
+  category or a `validate xpp` rule id to `note`, `warning` or `error`. Lint sections and
+  `--list-rules` then show the new `severity` with `severitySetIn` (the pack file), and SARIF
+  carries it as the rule's level. A rule set in two packs, an unknown rule and a pack rule id are
+  refused.
+
+  ```json
+  { "overrides": [ { "rule": "today-usage", "severity": "error" }, { "rule": "SEL001", "severity": "error" } ] }
+  ```
+- **`validate xpp` reads packs too** (CLI and MCP `validate`, mode `xpp`), from the same places.
+  The overrides set the severity of its violations, so an override to `error` makes it exit 2. An
+  AOT document is checked by the pack rules of its root kind (an `AxTable` file by the `AxTable`
+  rules, each method on its own with its line). Plain X++ has no kind, so it is checked by the
+  `source` rules of kind `AxClass`, the code as one method. A bad pack is refused as in lint, and
+  `data.packs` names the files that loaded.
 
 ---
 

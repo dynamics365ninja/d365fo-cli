@@ -160,7 +160,9 @@ Use `--category <name>[,<name>…]` to run specific rules. `--format sarif` emit
 Team rule packs (`.d365fo/rules/*.json`, `D365FO_LINT_RULES_PATH`) add declarative rules, loaded and
 evaluated by `D365FO.Core.Analysis.LintRulePacks` over the AOT files: an element path with a
 condition, or a regular expression over method source with a timeout. `--list-rules` shows every
-rule with its origin. See [CAPABILITIES.md — Team rule packs](CAPABILITIES.md#team-rule-packs).
+rule with its origin. A pack's `overrides` set the severity of built-in categories and validator rule
+ids, and `validate xpp` runs the pack rules of the document's kind through
+`D365FO.Core.Validation.XppPackRules`. See [CAPABILITIES.md — Team rule packs](CAPABILITIES.md#team-rule-packs).
 
 ---
 

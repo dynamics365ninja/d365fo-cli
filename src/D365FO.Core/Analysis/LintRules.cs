@@ -66,7 +66,10 @@ public static class LintRules
             {
                 id,
                 origin = "built-in",
-                severity = Meta[id].Level,
+                severity = Level(id, packs),
+                // A pack that changed the severity is named, with the built-in one it replaced.
+                severitySetIn = packs?.OverrideOf(id)?.Pack,
+                defaultSeverity = packs?.OverrideOf(id) is null ? null : Meta[id].Level,
                 description = Meta[id].Help,
             })
             .Concat((packs?.Rules ?? []).Select(r => (object)new
@@ -79,6 +82,14 @@ public static class LintRules
                 shape = r.Element is not null ? "element" : "source",
             }))
             .ToList();
+
+    /// <summary>
+    /// The severity of <paramref name="category"/> in this run: what a pack sets for a built-in
+    /// category, else its built-in level, else the pack rule's own severity.
+    /// </summary>
+    public static string Level(string category, LintRulePackSet? packs)
+        => packs?.OverrideOf(category)?.Severity
+            ?? (Meta.TryGetValue(category, out var meta) ? meta.Level : packs?.Find(category)?.Severity ?? "warning");
 
     /// <summary>The SARIF level, rule name and help text of each built-in category.</summary>
     public static readonly IReadOnlyDictionary<string, (string Level, string Name, string Help)> Meta =
@@ -264,14 +275,16 @@ public static class LintRules
     /// zero, <c>items</c> holds the first <paramref name="limit"/> and the section says it was cut.
     /// A pack rule's section also names its pack file, severity and fix.
     /// </summary>
-    public static object Section<T>(string category, IReadOnlyList<T> items, int limit, LintPackRule? rule = null)
+    public static object Section<T>(string category, IReadOnlyList<T> items, int limit, LintPackRule? rule = null,
+        LintSeverityOverride? severityOverride = null)
     {
         var cut = limit > 0 && items.Count > limit;
         return new
         {
             category,
             pack = rule?.Pack,
-            severity = rule?.Severity,
+            severity = rule?.Severity ?? severityOverride?.Severity,
+            severitySetIn = severityOverride?.Pack,
             fix = rule?.Fix,
             count = items.Count,
             shown = cut ? limit : (int?)null,

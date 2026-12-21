@@ -138,7 +138,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
             total += hits.Count;
             sections.Add(LintRules.Section(cat,
                 hits.Select(h => new { target = h.TargetName, model = h.Model, detail = h.Detail }).ToList(),
-                settings.Limit, packs.Find(cat)));
+                settings.Limit, packs.Find(cat), packs.OverrideOf(cat)));
         }
 
         var result = ToolResult<object>.Success(new
@@ -177,7 +177,8 @@ public sealed class LintCommand : Command<LintCommand.Settings>
                     name = meta.Name,
                     shortDescription = new { text = meta.Name },
                     fullDescription = new { text = meta.Help },
-                    defaultConfiguration = new { level = meta.Level },
+                    defaultConfiguration = new { level = LintRules.Level(cat, packs) },
+                    properties = packs.OverrideOf(cat) is { } set ? new { severitySetIn = set.Pack } : null,
                     helpUri = "https://github.com/dsg-tech/d365fo-cli/blob/main/docs/ROADMAP.md#7-code-quality--best-practices",
                 }
                 : packs.Find(cat) is { } rule
@@ -197,7 +198,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         var results = hitsByCat.SelectMany(kv => kv.Value.Select(h =>
         {
             var pack = packs.Find(kv.Key);
-            var level = LintRules.Meta.TryGetValue(kv.Key, out var meta) ? meta.Level : pack?.Severity ?? "warning";
+            var level = LintRules.Level(kv.Key, packs);
             return new
             {
                 ruleId = kv.Key,

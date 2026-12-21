@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — rule packs set built-in severities, and `validate xpp` reads them
+
+- A rule pack's `overrides` set the severity of a built-in lint category or a `validate xpp` rule
+  id (`note`, `warning` or `error`), so a team can treat `today-usage` or SEL001 as an error. Lint
+  sections, `--list-rules` and SARIF report the team's level and name the pack in
+  `severitySetIn`. An unknown rule, a pack rule id and a rule set in two packs are refused.
+- `validate xpp` (CLI and the MCP `validate` tool, mode `xpp`) loads the packs as lint does. The
+  overrides set its violations' severity, and the pack rules of the document's kind run: an AOT
+  document by its root kind, each method with its line, and plain X++ by the `source` rules of
+  kind `AxClass`. A bad pack is refused with `BAD_INPUT`, as in lint. Before, a team rule ran
+  only in lint, after the file was written.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

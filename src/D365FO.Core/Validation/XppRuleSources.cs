@@ -86,6 +86,9 @@ public static class XppRuleSources
         "EXC001", "EXC002", "TYP001", "TYP002", "TYP003", "COL001", "COL002",
     };
 
+    /// <summary>Every rule id of the validator: those with a source and those pending one.</summary>
+    public static IReadOnlyCollection<string> All => [.. Sources.Keys, .. Pending];
+
     /// <summary>The rules that have a recorded source.</summary>
     public static IReadOnlyCollection<string> Rules => Sources.Keys;
 

@@ -645,7 +645,7 @@ public sealed partial class ToolHandlers
             objects = objects is { Length: > 0 } ? objects : null,
             categories = run,
             totalFindings = hits.Values.Sum(h => h.Count),
-            sections = run.Select(cat => D365FO.Core.Analysis.LintRules.Section(cat, hits[cat], limit, packs.Find(cat))).ToList(),
+            sections = run.Select(cat => D365FO.Core.Analysis.LintRules.Section(cat, hits[cat], limit, packs.Find(cat), packs.OverrideOf(cat))).ToList(),
             hint = cut
                 ? $"Sections with more than {limit} findings list the first {limit}. Pass `categories` or `model` to narrow, or `limit: 0` for all."
                 : null,
@@ -2043,11 +2043,17 @@ public sealed partial class ToolHandlers
         try { if (_repo.HasPropertyStats()) stats = _repo; }
         catch { /* no index — the property rules fall back to static defaults */ }
 
-        var violations = D365FO.Core.Validation.XppValidator.Validate(code, normalized, stats);
+        // The team rule packs load as they do for `lint`, and a bad one is refused.
+        if (D365FO.Core.Analysis.LintRulePacks.TryLoad(out var packs) is { } badPack) return badPack;
+        var packWarnings = new List<string>();
+        var violations = D365FO.Core.Validation.XppPackRules.Apply(
+            D365FO.Core.Validation.XppValidator.Validate(code, normalized, stats), code, packs, packWarnings);
         return ValidationEnvelope(context, normalized, violations.Select(v =>
             (object)new { rule = v.Rule, severity = v.Severity, line = v.Line, excerpt = v.Excerpt, fix = v.Fix }),
             violations.Count(v => v.Severity == "error"),
-            violations.Count(v => v.Severity == "warning"));
+            violations.Count(v => v.Severity == "warning"),
+            packs.Files.Count > 0 ? new { packs = packs.Files } : null,
+            packWarnings);
     }
 
     /// <summary>
@@ -2102,7 +2108,8 @@ public sealed partial class ToolHandlers
     }
 
     private static ToolResult<object> ValidationEnvelope(
-        string? context, string mode, IEnumerable<object> violations, int errors, int warnings, object? extra = null)
+        string? context, string mode, IEnumerable<object> violations, int errors, int warnings, object? extra = null,
+        IReadOnlyList<string>? notChecked = null)
         => ToolResult<object>.Success(new
         {
             context,
@@ -2114,7 +2121,7 @@ public sealed partial class ToolHandlers
             verdict = errors > 0
                 ? "Fix every error before writing — the artifact is wrong as it stands."
                 : warnings > 0 ? "No errors; review the warnings." : "Clean.",
-        });
+        }, notChecked is { Count: > 0 } ? notChecked : null);
 
     /// <summary>
     /// The metadata provider's own verdict on one document: what it deserialises to, and every
