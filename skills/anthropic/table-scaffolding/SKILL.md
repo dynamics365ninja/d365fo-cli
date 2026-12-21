@@ -289,6 +289,23 @@ d365fo search query <NamePart> --output json
 
 `--join target:joinKind:parentDs` (repeatable). JoinKind: `InnerJoin`, `OuterJoin`, `ExistsJoin`, `NoExistsJoin` (no "t" — this is the real `AxQuerySimpleEmbeddedDataSource.JoinMode` spelling, confirmed against shipped platform `AxQuery` XML; `NotExistsJoin` is rejected). The join is emitted as `<UseRelations>Yes</UseRelations>`, which tells the platform to auto-derive the join key from the target table's existing AOT relation — this only works when such a relation actually exists between the two tables.
 
+To change a query that already exists, use `modify`:
+
+```sh
+# Join CustTable under SalesTable, on an explicit link: SalesTable.CustAccount = CustTable.AccountNum
+d365fo modify add-query-data-source SalesTableWithLines CustTable --table CustTable \
+  --parent SalesTable --join-mode OuterJoin --link CustAccount=AccountNum
+
+# Select only these fields of SalesLine (turns DynamicFields off)
+d365fo modify add-query-field SalesTableWithLines ItemId --data-source SalesLine
+d365fo modify add-query-field SalesTableWithLines SalesQty --data-source SalesLine
+
+d365fo modify remove-query-data-source SalesTableWithLines CustTable
+```
+
+In a link the left side is the parent's field and the right side the joined
+data source's field. Without `--link` the join uses the table relations.
+
 ### AxView — a query projected as a read-only table
 
 A view is a query with a field list: the AOS turns it into a database view, and

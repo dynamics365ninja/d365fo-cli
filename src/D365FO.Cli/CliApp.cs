@@ -325,6 +325,10 @@ public static class CliApp
                 b.AddCommand<ModifyRemoveControlCommand>("remove-control").WithDescription("Remove a control, and everything nested under it, from a live form.");
                 b.AddCommand<ModifyAddQueryRangeCommand>("add-query-range").WithDescription("Add a range to an AOT query's datasource.");
                 b.AddCommand<ModifyRemoveQueryRangeCommand>("remove-query-range").WithDescription("Remove a range from an AOT query's datasource.");
+                b.AddCommand<ModifyAddQueryDataSourceCommand>("add-query-data-source").WithDescription("Add a data source to an AOT query, as its root or joined under another.");
+                b.AddCommand<ModifyRemoveQueryDataSourceCommand>("remove-query-data-source").WithDescription("Remove a data source, and the data sources joined under it, from an AOT query.");
+                b.AddCommand<ModifyAddQueryFieldCommand>("add-query-field").WithDescription("Add a field to the field list of a data source of an AOT query.");
+                b.AddCommand<ModifyRemoveQueryFieldCommand>("remove-query-field").WithDescription("Remove a field from the field list of a data source of an AOT query.");
                 b.AddCommand<ModifyAddEntryPointCommand>("add-entry-point").WithDescription("Grant an entry point on a security privilege.");
                 b.AddCommand<ModifyAddMenuElementCommand>("add-menu-element").WithDescription("Add a submenu, menu item, tile or menu reference to a menu of a custom model, optionally inside a submenu and after an element.");
                 b.AddCommand<ModifyAddEntityMethodGrantCommand>("add-entity-method-grant").WithDescription("Grant Invoke on a data entity method (OData action) in a security privilege.");

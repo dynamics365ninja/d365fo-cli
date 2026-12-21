@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — query data sources and fields
+
+- `d365fo modify add-query-data-source <QUERY> <NAME> --table <T>` adds a data source to an AOT
+  query, as its root or joined under `--parent` at any depth, with `--join-mode` and
+  `--link <ParentField>=<Field>` relations. `remove-query-data-source` removes one with what
+  joins under it.
+- `d365fo modify add-query-field` and `remove-query-field` change the field list of a data
+  source, and switch `DynamicFields` so the query keeps compiling. Writes are journaled and
+  undoable. MCP: `modify_object` with the same action names.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

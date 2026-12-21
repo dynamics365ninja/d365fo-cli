@@ -127,6 +127,18 @@ public static partial class ObjectModifyEngine
 
         /// <summary>Remove a data entity method grant from a security privilege.</summary>
         RemoveEntityMethodGrant,
+
+        /// <summary>Add a data source to an AOT query, as its root or joined under another.</summary>
+        AddQueryDataSource,
+
+        /// <summary>Remove a data source, and the data sources joined under it, from an AOT query.</summary>
+        RemoveQueryDataSource,
+
+        /// <summary>Add a field to the field list of a data source of an AOT query.</summary>
+        AddQueryField,
+
+        /// <summary>Remove a field from the field list of a data source of an AOT query.</summary>
+        RemoveQueryField,
     }
 
     /// <summary>
@@ -1001,6 +1013,7 @@ public static partial class ObjectModifyEngine
                 && !string.Equals(request.Access, "maintain", StringComparison.OrdinalIgnoreCase) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "--entity-access must be view or maintain (the grant written on the entity when the privilege does not grant it yet)."),
+            _ when ValidateQueryDataRequest(request, kind) is { } queryFailure => queryFailure,
             _ => null,
         };
     }
@@ -1112,6 +1125,10 @@ public static partial class ObjectModifyEngine
         Operation.AddMenuElement => "add-menu-element",
         Operation.MoveControl => "move-control",
         Operation.RemoveEntityMethodGrant => "remove-entity-method-grant",
+        Operation.AddQueryDataSource => "add-query-data-source",
+        Operation.RemoveQueryDataSource => "remove-query-data-source",
+        Operation.AddQueryField => "add-query-field",
+        Operation.RemoveQueryField => "remove-query-field",
         _ => op.ToString(),
     };
 
@@ -1395,6 +1412,10 @@ public static partial class ObjectModifyEngine
             Operation.MoveControl => MoveControl(doc, request, target),
             Operation.RemoveEntityMethodGrant => RemoveEntityMethodGrant(doc, request),
             Operation.RemoveFieldGroup => RemoveFieldGroup(doc, request),
+            Operation.AddQueryDataSource => AddQueryDataSource(doc, request, target, repo, warnings),
+            Operation.RemoveQueryDataSource => RemoveQueryDataSource(doc, request, target),
+            Operation.AddQueryField => AddQueryField(doc, request, target, repo, warnings),
+            Operation.RemoveQueryField => RemoveQueryField(doc, request, target, warnings),
             _ when Removals.TryGetValue(request.Operation, out var shape) => RemoveMember(doc, request, shape),
             _ => (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Unhandled operation {request.Operation}.")),
         };

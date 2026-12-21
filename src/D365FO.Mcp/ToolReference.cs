@@ -228,6 +228,16 @@ public static class ToolReference
             "A range on field `member` of query `name`, in `dataSourceName` (optional when the query has one "
             + "datasource). `rangeValue` is the range EXPRESSION, and empty is legal — that is a range whose value "
             + "is set at run time."),
+        new(["add-query-data-source", "remove-query-data-source"],
+            "Data source `member` on query `name` (a query of your own model), over `table`. With no data "
+            + "sources it is the root. Otherwise it joins under `joinSource` (optional when the query has one root), "
+            + "`linkType` InnerJoin (default) | OuterJoin | ExistsJoin | NoExistsJoin. `fields` are links "
+            + "<parentField>=<field>, written as AxQuerySimpleDataSourceRelation entries. Without them the join "
+            + "uses the table relations (UseRelations=Yes). Removing a data source removes the ones joined under it."),
+        new(["add-query-field", "remove-query-field"],
+            "Field `member` in the field list of data source `dataSourceName` (optional when the query has one) "
+            + "of query `name`. The first listed field turns DynamicFields off, so the data source selects only "
+            + "its listed fields. Removing the last one turns it back on."),
         new(["add-entry-point", "remove-entry-point"],
             "Grant/revoke `member` on security privilege `name`, with `entryPointType` (MenuItemDisplay, Form, …) "
             + "and `access` (Read | Update | Create | Correct | Delete | Invoke)."),

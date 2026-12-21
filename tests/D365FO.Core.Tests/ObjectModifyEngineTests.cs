@@ -297,6 +297,166 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("MenuItemDisplay", reference.Element("ObjectType")!.Value);
     }
 
+    // ---- query data sources and fields -------------------------------------------
+
+    private const string RentalQueryXml =
+        "<AxQuery xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" i:type=\"AxQuerySimple\"><Name>FmRentalQuery</Name>"
+        + "<DataSources><AxQuerySimpleRootDataSource><Name>FmRental</Name><DynamicFields>Yes</DynamicFields><Table>FmRental</Table>"
+        + "<DataSources><AxQuerySimpleEmbeddedDataSource><Name>FmVehicle</Name><DynamicFields>Yes</DynamicFields>"
+        + "<Table>FmVehicle</Table><JoinMode>InnerJoin</JoinMode><UseRelations>Yes</UseRelations></AxQuerySimpleEmbeddedDataSource>"
+        + "</DataSources></AxQuerySimpleRootDataSource></DataSources></AxQuery>";
+
+    private ToolResult<object> ModifyQuery(BridgeCapture capture, ObjectModifyEngine.Operation operation, string member,
+        string? table = null, string? parent = null, string? joinMode = null, string[]? links = null,
+        string? dataSource = null, string model = "FleetCustom", string? extensionModel = null)
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation, Kind = "query", ObjectName = "FmRentalQuery", Member = member,
+            Table = table, JoinSource = parent, LinkType = joinMode, Fields = links, DataSourceName = dataSource,
+            Model = model, ExtensionModel = extensionModel,
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    private static XElement QueryDataSource(BridgeCapture capture, string name) =>
+        XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants()
+            .Single(e => e.Name.LocalName.EndsWith("DataSource", StringComparison.Ordinal) && e.Element("Name")?.Value == name);
+
+    [Fact]
+    public void Add_query_data_source_joins_under_a_nested_data_source_with_explicit_links()
+    {
+        var capture = new BridgeCapture(RentalQueryXml);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryDataSource, "FmTruck",
+            table: "FmTruck", parent: "FmVehicle", joinMode: "outerjoin", links: ["VehicleId=VehicleId"]);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var added = QueryDataSource(capture, "FmTruck");
+        Assert.Equal("AxQuerySimpleEmbeddedDataSource", added.Name.LocalName);
+        Assert.Equal("FmVehicle", added.Parent!.Parent!.Element("Name")!.Value);
+        Assert.Equal("OuterJoin", added.Element("JoinMode")!.Value);
+        Assert.Null(added.Element("UseRelations"));
+        var relation = added.Element("Relations")!.Element("AxQuerySimpleDataSourceRelation")!;
+        // Field is the parent's field, RelatedField the joined data source's, as shipped queries have it.
+        Assert.Equal("VehicleId", relation.Element("Field")!.Value);
+        Assert.Equal("FmVehicle", relation.Element("JoinDataSource")!.Value);
+        Assert.Equal("VehicleId", relation.Element("RelatedField")!.Value);
+        Assert.Null(relation.Element("Name"));
+    }
+
+    [Fact]
+    public void Add_query_data_source_without_links_uses_the_table_relations_under_the_only_root()
+    {
+        var capture = new BridgeCapture(RentalQueryXml);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryDataSource, "CustTable", table: "CustTable");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var added = QueryDataSource(capture, "CustTable");
+        Assert.Equal("FmRental", added.Parent!.Parent!.Element("Name")!.Value);
+        Assert.Equal("InnerJoin", added.Element("JoinMode")!.Value);
+        Assert.Equal("Yes", added.Element("UseRelations")!.Value);
+        Assert.Equal("Yes", added.Element("DynamicFields")!.Value);
+    }
+
+    [Fact]
+    public void The_first_data_source_of_an_empty_query_is_its_root()
+    {
+        var capture = new BridgeCapture("<AxQuery xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" i:type=\"AxQuerySimple\"><Name>FmRentalQuery</Name></AxQuery>");
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryDataSource, "FmVehicle", table: "FmVehicle");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("AxQuerySimpleRootDataSource", QueryDataSource(capture, "FmVehicle").Name.LocalName);
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.StartsWith("TABLE_NOT_INDEXED", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("FmVehicle", "FmTruck", null, null)]          // name taken by a nested data source
+    [InlineData("FmTruck", "FmTruck", "NoSuchParent", null)]  // unknown parent
+    [InlineData("FmTruck", "FmTruck", null, "Sideways")]      // unknown join mode
+    public void Add_query_data_source_refuses_what_it_cannot_write(string name, string table, string? parent, string? joinMode)
+    {
+        var capture = new BridgeCapture(RentalQueryXml);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryDataSource, name,
+            table: table, parent: parent, joinMode: joinMode);
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void A_query_of_another_model_is_not_changed_through_its_extension()
+    {
+        var capture = new BridgeCapture(readXml: null);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryDataSource, "FmTruck",
+            table: "FmTruck", model: "ApplicationSuite", extensionModel: "FleetCustom");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Contains("generate extension Query", result.Error.Hint, StringComparison.Ordinal);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void Remove_query_data_source_removes_a_nested_one_and_drops_the_empty_container()
+    {
+        var capture = new BridgeCapture(RentalQueryXml);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.RemoveQueryDataSource, "fmvehicle");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var root = QueryDataSource(capture, "FmRental");
+        Assert.Null(root.Element("DataSources"));
+    }
+
+    [Fact]
+    public void Add_query_field_lists_the_field_and_turns_dynamic_fields_off()
+    {
+        var capture = new BridgeCapture(RentalQueryXml);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryField, "VehicleId", dataSource: "FmVehicle");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var ds = QueryDataSource(capture, "FmVehicle");
+        Assert.Equal("No", ds.Element("DynamicFields")!.Value);
+        var field = ds.Element("Fields")!.Element("AxQuerySimpleDataSourceField")!;
+        Assert.Equal("VehicleId", field.Element("Field")!.Value);
+        Assert.Null(field.Element("Name"));
+        Assert.Contains(result.Warnings ?? [], w => w.StartsWith("DYNAMIC_FIELDS_OFF", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Add_query_field_needs_the_data_source_when_the_query_has_several()
+    {
+        var capture = new BridgeCapture(RentalQueryXml);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryField, "VehicleId");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+    }
+
+    [Fact]
+    public void Removing_the_last_listed_field_turns_dynamic_fields_back_on()
+    {
+        var capture = new BridgeCapture(
+            "<AxQuery xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" i:type=\"AxQuerySimple\"><Name>FmRentalQuery</Name>"
+            + "<DataSources><AxQuerySimpleRootDataSource><Name>FmRental</Name><DynamicFields>No</DynamicFields>"
+            + "<Fields><AxQuerySimpleDataSourceField><Field>RentalId</Field></AxQuerySimpleDataSourceField></Fields>"
+            + "<Table>FmRental</Table></AxQuerySimpleRootDataSource></DataSources></AxQuery>");
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.RemoveQueryField, "RentalId");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var ds = QueryDataSource(capture, "FmRental");
+        Assert.Null(ds.Element("Fields"));
+        Assert.Equal("Yes", ds.Element("DynamicFields")!.Value);
+    }
+
     // ---- entity method (OData action) grants -----------------------------------
 
     private ToolResult<object> GrantMethod(BridgeCapture capture, string method, string? entityAccess = null,
