@@ -18,6 +18,32 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — bp check returns the findings
+
+- `bp check` reads xppbp's XML log and returns `counts` (per severity), `byMoniker` and
+  `diagnostics` (severity, moniker, object, path, line, column, message), with the log path in
+  `xmlLog`. `--project <rnrproj>` keeps the findings on that project's objects; `--moniker`,
+  `--severity` and `--limit` (default 100) narrow the list. MCP `sdlc` (`action: bp-check`) takes
+  `project`, `monikers`, `severity` and `limit`.
+
+### Fixed — small CLI gaps
+
+- `bp check` passes `-packagesRoot` with `-metadata`. Without it xppbp needs the source of every
+  referenced module, and a model that references a binary-only package failed with "The source for
+  referenced module '<M>' is missing from the model store".
+- `modify add-menu-element` writes the element in no XML namespace (`<AxMenuElement xmlns="">`), as
+  Visual Studio does. In the menu's namespace the provider skipped it, and every call on a real menu
+  failed with `CHANGE_NOT_APPLIED` ("not present in the loaded object").
+- The reference check reads a class member with modifiers (`private const InventSizeId x = '17';`).
+  It took `private` as the type and so never checked the member's type. An unknown type that is a
+  table field name now names the EDT such fields use. This covers `generate class --member` and
+  `modify declaration`.
+- `label update --text <VALUE>` works with one language, as `label create` does. With several
+  languages each `--text` still names its language.
+- A failure found before a command runs (an unknown command or option, a profile or config error)
+  is written to stdout, like a command's own `{ ok: false }`. On stderr, PowerShell's `2>&1` wrapped
+  it in an error record and `ConvertFrom-Json` failed.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

@@ -313,6 +313,18 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
     }
 
     /// <inheritdoc />
+    public string? EdtOfFieldNamed(string fieldName)
+    {
+        using var conn = OpenReadOnly();
+        return conn.ExecuteScalar<string?>(@"
+            SELECT EdtName FROM TableFields
+            WHERE Name = @field COLLATE NOCASE AND EdtName IS NOT NULL AND EdtName <> ''
+            GROUP BY EdtName COLLATE NOCASE
+            ORDER BY COUNT(*) DESC, EdtName
+            LIMIT 1", new { field = fieldName });
+    }
+
+    /// <inheritdoc />
     public bool FieldExists(string tableName, string fieldName)
     {
         using var conn = OpenReadOnly();

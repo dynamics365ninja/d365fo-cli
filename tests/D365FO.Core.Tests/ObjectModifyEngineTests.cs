@@ -1853,10 +1853,22 @@ public sealed class ObjectModifyEngineTests : IDisposable
         "<AxMenuElement i:type=\"AxMenuElementSubMenu\"><Name>Setup</Name><Elements /></AxMenuElement>" +
         "</Elements></AxMenu>";
 
+    // The layout Visual Studio writes: the menu in the metadata namespace, each menu element in none.
+    private const string NamespacedMenuXml =
+        "<AxMenu xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"Microsoft.Dynamics.AX.Metadata.V1\"><Name>ConMenu</Name><Elements>" +
+        "<AxMenuElement xmlns=\"\" i:type=\"AxMenuElementSubMenu\"><Name>Periodic</Name><Elements>" +
+        "<AxMenuElement xmlns=\"\" i:type=\"AxMenuElementSubMenu\"><Name>Imports</Name><Elements>" +
+        "<AxMenuElement xmlns=\"\" i:type=\"AxMenuElementMenuItem\"><Name>ConImportA</Name><MenuItemName>ConImportA</MenuItemName></AxMenuElement>" +
+        "</Elements></AxMenuElement>" +
+        "<AxMenuElement xmlns=\"\" i:type=\"AxMenuElementSubMenu\"><Name>Empty</Name></AxMenuElement>" +
+        "</Elements></AxMenuElement>" +
+        "</Elements></AxMenu>";
+
     private (ToolResult<object> Result, BridgeCapture Capture) AddMenuElement(
-        string name, Func<ObjectModifyEngine.ModifyRequest, ObjectModifyEngine.ModifyRequest>? with = null, string model = "FleetCustom")
+        string name, Func<ObjectModifyEngine.ModifyRequest, ObjectModifyEngine.ModifyRequest>? with = null, string model = "FleetCustom",
+        string menuXml = MenuXml)
     {
-        var capture = new BridgeCapture(MenuXml);
+        var capture = new BridgeCapture(menuXml);
         using var harness = FakeBridge.Create(capture.Respond);
         var request = new ObjectModifyEngine.ModifyRequest
         {
@@ -1875,6 +1887,27 @@ public sealed class ObjectModifyEngineTests : IDisposable
         return submenu is null
             ? root.Element("Elements")!
             : root.Descendants("AxMenuElement").Single(e => e.Element("Name")?.Value == submenu).Element("Elements")!;
+    }
+
+    [Theory]
+    [InlineData("Imports")]   // a submenu inside a submenu
+    [InlineData("Periodic")]  // a submenu of the menu
+    [InlineData("Empty")]     // a submenu with no Elements list yet
+    [InlineData(null)]        // the menu itself
+    public void Add_menu_element_writes_the_element_in_no_namespace_as_visual_studio_does(string? parent)
+    {
+        var (result, capture) = AddMenuElement("ConImportNew",
+            r => r with { Parent = parent, MenuItemType = "action" }, menuXml: NamespacedMenuXml);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var root = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!;
+        var added = root.Descendants().Single(e => e.Name.LocalName == "AxMenuElement"
+                                                   && e.Elements().Any(c => c.Name.LocalName == "Name" && c.Value == "ConImportNew"));
+        Assert.Equal(XNamespace.None, added.Name.Namespace);
+        Assert.All(added.Elements(), c => Assert.Equal(XNamespace.None, c.Name.Namespace));
+        // The list it went into keeps its parent's namespace: the metadata one under the menu, none under a submenu.
+        Assert.Equal(added.Parent!.Parent!.Name.Namespace, added.Parent.Name.Namespace);
+        Assert.Contains("<AxMenuElement xmlns=\"\"", (string)capture.WriteArgs!["xml"]!);
     }
 
     [Fact]

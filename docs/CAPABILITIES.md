@@ -1146,7 +1146,14 @@ d365fo build --model MyModel --xref              # also write DYNAMICSXREFDB (xp
 d365fo sync --table MyTable,MyView               # partial sync; --full for everything
 d365fo test run --test MyModelTest --results C:\Temp\tests.xml
 d365fo bp check --model MyModel
+d365fo bp check --model MyModel --project path/to/MyProject.rnrproj --severity Error
 ```
+
+`bp check` passes `-packagesRoot` with `-metadata`, so a model that references a module shipped as
+binaries only (no source in the packages folder) is checked. It reads xppbp's XML log and returns
+counts per severity and per moniker, and the findings with their object, path, line and message.
+`--project` keeps only the findings on that project's objects; `--moniker`, `--severity` and
+`--limit` (default 100) narrow the list, not the counts. `xmlLog` is the full log.
 
 Returns `UNSUPPORTED_PLATFORM` on non-Windows.
 

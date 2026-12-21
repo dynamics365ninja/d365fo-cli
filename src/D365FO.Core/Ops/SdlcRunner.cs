@@ -505,7 +505,8 @@ public static class SdlcRunner
         RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.Compiled);
 
     public static ToolResult<object> BpCheck(
-        string? model, string? bpToolPath, string? packagesPath, string? metadataPath)
+        string? model, string? bpToolPath, string? packagesPath, string? metadataPath,
+        string? project = null, IReadOnlyList<string>? monikers = null, string? severity = null, int limit = 100)
     {
         if (string.IsNullOrEmpty(model))
             return ToolResult<object>.Fail("MISSING_ARGUMENT", "A model name is required for bp check.",
@@ -522,18 +523,42 @@ public static class SdlcRunner
 
         var bp = bpToolPath ?? Path.Combine(packagesRoot, "Bin", "xppbp.exe");
 
+        IReadOnlyList<(string Type, string Name)>? projectObjects = null;
+        if (!string.IsNullOrWhiteSpace(project))
+        {
+            if (!File.Exists(project))
+                return ToolResult<object>.Fail("BAD_INPUT", $"Project not found: {project}");
+            try { projectObjects = BpDiagnostics.ProjectObjects(project); }
+            catch (Exception ex) when (ex is System.Xml.XmlException or IOException)
+            {
+                return ToolResult<object>.Fail("BAD_INPUT", $"Could not read project {project}: {ex.Message}");
+            }
+        }
+
+        // The XML log holds every finding; the console prints only progress and a count per moniker.
+        var logDir = Path.Combine(Path.GetTempPath(), "d365fo-bp");
+        Directory.CreateDirectory(logDir);
+        var xmlLog = Path.Combine(logDir, $"{model}-{DateTime.UtcNow:yyyyMMddHHmmss}.xml");
+
         if (!File.Exists(bp))
             return ToolResult<object>.Fail("XPPBP_NOT_FOUND", $"xppbp.exe not found at: {bp}",
                 "Set D365FO_PACKAGES_PATH (or --packages) to the FrameworkDirectory that contains Bin\\xppbp.exe.");
 
         // Modern -metadata: flag, falling back to the legacy -packagesroot: when unrecognised.
-        List<string> BuildArgs(string metadataFlag) =>
-        [
-            $"{metadataFlag}{metadata}",
-            $"-module:{model}",
-            $"-model:{model}",
-            "-all",
-        ];
+        // -packagesRoot is a separate option, not only the legacy spelling: it is where the
+        // BINARIES of referenced modules are. Without it xppbp needs the source of every module
+        // the model references, and a third-party package that ships only binaries fails with
+        // "The source for referenced module '<M>' is missing from the model store".
+        List<string> BuildArgs(string metadataFlag)
+        {
+            var list = new List<string> { $"{metadataFlag}{metadata}" };
+            if (metadataFlag != "-packagesroot:") list.Add($"-packagesRoot:{packagesRoot}");
+            list.Add($"-module:{model}");
+            list.Add($"-model:{model}");
+            list.Add("-all");
+            list.Add($"-xmlLog:{xmlLog}");
+            return list;
+        }
 
         var (exit, stdout, stderr, elapsed) = Run(bp, BuildArgs("-metadata:"));
         var combined = string.Join("\n", stdout, stderr).Trim();
@@ -542,19 +567,60 @@ public static class SdlcRunner
             (exit, stdout, stderr, elapsed) = Run(bp, BuildArgs("-packagesroot:"));
 
         var tail = stdout.Split('\n').TakeLast(40).ToArray();
-        return exit == 0
-            ? ToolResult<object>.Success(new
-            {
-                exitCode = exit,
-                elapsedMs = (long)elapsed.TotalMilliseconds,
-                packagesRoot,
-                metadataPath = metadata,
-                model,
-                tail,
-            })
-            : ToolResult<object>.Fail("BP_FAILED", $"Best practice check exited with {exit}.",
+        if (exit != 0)
+            return ToolResult<object>.Fail("BP_FAILED", $"Best practice check exited with {exit}.",
                 string.Join('\n', stderr.Split('\n').TakeLast(5)));
+
+        var all = BpDiagnostics.Read(xmlLog);
+        IEnumerable<BpDiagnostics.Diagnostic> scoped = all;
+        if (projectObjects is not null) scoped = scoped.Where(d => BpDiagnostics.InProject(d, projectObjects));
+        var scopedList = scoped.ToList();
+        var shown = scopedList.AsEnumerable();
+        if (monikers is { Count: > 0 })
+            shown = shown.Where(d => monikers.Contains(d.Moniker, StringComparer.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(severity))
+            shown = shown.Where(d => string.Equals(d.Severity, severity, StringComparison.OrdinalIgnoreCase));
+        var matching = shown.ToList();
+
+        return ToolResult<object>.Success(new
+        {
+            exitCode = exit,
+            elapsedMs = (long)elapsed.TotalMilliseconds,
+            packagesRoot,
+            metadataPath = metadata,
+            model,
+            project,
+            xmlLog = File.Exists(xmlLog) ? xmlLog : null,
+            counts = new
+            {
+                total = scopedList.Count,
+                errors = scopedList.Count(d => d.Severity.Equals("Error", StringComparison.OrdinalIgnoreCase)),
+                warnings = scopedList.Count(d => d.Severity.Equals("Warning", StringComparison.OrdinalIgnoreCase)),
+                informational = scopedList.Count(d => d.Severity.Equals("Informational", StringComparison.OrdinalIgnoreCase)),
+            },
+            byMoniker = scopedList.GroupBy(d => d.Moniker, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+                .Select(g => new { moniker = g.Key, count = g.Count() }).ToList(),
+            matching = matching.Count,
+            diagnostics = matching
+                .OrderBy(d => SeverityRank(d.Severity)).ThenBy(d => d.Path, StringComparer.OrdinalIgnoreCase)
+                .Take(Math.Max(0, limit))
+                .Select(d => new
+                {
+                    severity = d.Severity, moniker = d.Moniker, objectType = d.ObjectType, objectName = d.ObjectName,
+                    path = d.Path, line = d.Line, column = d.Column, message = d.Message,
+                }).ToList(),
+            truncated = matching.Count > limit ? $"{matching.Count - limit} more; raise --limit or filter with --moniker / --severity / --project." : null,
+            tail = all.Count == 0 ? tail : null,
+        });
     }
+
+    private static int SeverityRank(string severity) => severity.ToLowerInvariant() switch
+    {
+        "error" => 0,
+        "warning" => 1,
+        _ => 2,
+    };
 
     // Well-known D365FO PackagesLocalDirectory locations, used only as a last-resort fallback
     // when neither an explicit path nor D365FO_PACKAGES_PATH is set. K:\ is the cloud-hosted

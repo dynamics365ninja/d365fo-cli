@@ -1091,7 +1091,9 @@ public static class ToolCatalog
             + "shipped placeholder SQL credentials fail with TEST_RUNNER_NOT_READY and the fix.\n"
             + "• bp-check — Microsoft Best Practices (xppbp.exe) over `model`; `packagesPath` / "
             + "`metadataPath` for a UDE layout where the framework and the model store are "
-            + "different directories.\n"
+            + "different directories. Returns counts per severity and moniker and the findings as JSON; "
+            + "`project` (an .rnrproj) scopes them to its objects, `monikers` / `severity` / `limit` "
+            + "(default 100) narrow the list.\n"
             + "Every action needs a Windows D365FO VM and refuses elsewhere with "
             + "UNSUPPORTED_PLATFORM. This is the answer to \"does what I just wrote compile?\", "
             + "which is the question that follows every write.",
@@ -1104,7 +1106,8 @@ public static class ToolCatalog
                    ("resultsPath", "string", false), ("parallel", "boolean", false),
                    ("model", "string", false), ("packagesPath", "string", false),
                    ("metadataPath", "string", false), ("tables", "array", false),
-                   ("server", "string", false), ("database", "string", false)),
+                   ("server", "string", false), ("database", "string", false),
+                   ("monikers", "array", false), ("severity", "string", false), ("limit", "integer", false)),
             (h, p) =>
             {
                 var action = StrOr(p, "action", "").ToLowerInvariant();
@@ -1126,7 +1129,9 @@ public static class ToolCatalog
                         StrOrNull(p, "resultsPath"), Bool(p, "parallel"), StrOrNull(p, "packagesPath")).Result,
                     "bp-check" or "bp" => D365FO.Core.Ops.SdlcRunner.BpCheck(
                         StrOrNull(p, "model"), StrOrNull(p, "tool"),
-                        StrOrNull(p, "packagesPath"), StrOrNull(p, "metadataPath")),
+                        StrOrNull(p, "packagesPath"), StrOrNull(p, "metadataPath"),
+                        StrOrNull(p, "project"), StrArray(p, "monikers"), StrOrNull(p, "severity"),
+                        Int(p, "limit", 100)),
                     _ => D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
                             $"Unknown action '{Str(p, "action")}' for sdlc.",
                             "Use one of: build, sync, test, bp-check."),

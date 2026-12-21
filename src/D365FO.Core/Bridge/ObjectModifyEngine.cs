@@ -2651,7 +2651,8 @@ public static partial class ObjectModifyEngine
                     submenus.Count > 0 ? $"Its submenus: {string.Join(", ", submenus)}." : "It has no submenus. Add one first with --type SubMenu."));
             }
             parentName = LocalValue(parent, "Name");
-            container = parent.Elements().FirstOrDefault(e => e.Name.LocalName == "Elements") ?? AddChild(parent, ns + "Elements");
+            // A submenu's own list is in the submenu's namespace (none, see below).
+            container = parent.Elements().FirstOrDefault(e => e.Name.LocalName == "Elements") ?? AddChild(parent, parent.Name.Namespace + "Elements");
         }
 
         var siblings = container.Elements().Where(e => e.Name.LocalName == "AxMenuElement").ToList();
@@ -2675,27 +2676,31 @@ public static partial class ObjectModifyEngine
 
         var type = MenuElementTypes.Keys.First(k => string.Equals(k, request.MenuElementType ?? "MenuItem", StringComparison.OrdinalIgnoreCase));
         var targetName = string.IsNullOrWhiteSpace(request.MenuTarget) ? request.Member : request.MenuTarget!.Trim();
-        var element = new XElement(ns + "AxMenuElement",
+        // Menu elements are in NO namespace (Visual Studio writes <AxMenuElement xmlns="" …>, and so
+        // does NavigationScaffolder). An element in the menu's own namespace is skipped by the
+        // DataContract reader, so the provider refused it as "not present in the loaded object".
+        var itemNs = XNamespace.None;
+        var element = new XElement(itemNs + "AxMenuElement",
             new XAttribute(xsi + "type", MenuElementTypes[type]),
-            new XElement(ns + "Name", request.Member));
+            new XElement(itemNs + "Name", request.Member));
         switch (type)
         {
             case "SubMenu":
-                if (!string.IsNullOrWhiteSpace(request.Label)) element.Add(new XElement(ns + "Label", request.Label));
-                element.Add(new XElement(ns + "Elements"));
+                if (!string.IsNullOrWhiteSpace(request.Label)) element.Add(new XElement(itemNs + "Label", request.Label));
+                element.Add(new XElement(itemNs + "Elements"));
                 break;
             case "MenuItem":
-                element.Add(new XElement(ns + "MenuItemName", targetName));
+                element.Add(new XElement(itemNs + "MenuItemName", targetName));
                 // Display is the contract default and the platform omits it; Action/Output are written.
                 if (request.MenuItemType is not null && !string.Equals(request.MenuItemType, "Display", StringComparison.OrdinalIgnoreCase))
-                    element.Add(new XElement(ns + "MenuItemType",
+                    element.Add(new XElement(itemNs + "MenuItemType",
                         NavigationScaffolder.MenuItemTypes.First(t => string.Equals(t, request.MenuItemType, StringComparison.OrdinalIgnoreCase))));
                 break;
             case "Tile":
-                element.Add(new XElement(ns + "Tile", targetName));
+                element.Add(new XElement(itemNs + "Tile", targetName));
                 break;
             case "MenuReference":
-                element.Add(new XElement(ns + "MenuName", targetName));
+                element.Add(new XElement(itemNs + "MenuName", targetName));
                 break;
         }
 
