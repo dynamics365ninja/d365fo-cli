@@ -127,6 +127,18 @@ public static partial class ObjectModifyEngine
 
         /// <summary>Remove a data entity method grant from a security privilege.</summary>
         RemoveEntityMethodGrant,
+
+        /// <summary>Add a full-text index to a table.</summary>
+        AddFullTextIndex,
+
+        /// <summary>Remove a full-text index from a table.</summary>
+        RemoveFullTextIndex,
+
+        /// <summary>Map a table to a map, or add connections to its mapping.</summary>
+        AddMapping,
+
+        /// <summary>Remove the mapping of a table to a map.</summary>
+        RemoveMapping,
     }
 
     /// <summary>
@@ -1001,6 +1013,7 @@ public static partial class ObjectModifyEngine
                 && !string.Equals(request.Access, "maintain", StringComparison.OrdinalIgnoreCase) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "--entity-access must be view or maintain (the grant written on the entity when the privilege does not grant it yet)."),
+            _ when ValidateTableMappingRequest(request, kind) is { } mappingFailure => mappingFailure,
             _ => null,
         };
     }
@@ -1112,6 +1125,10 @@ public static partial class ObjectModifyEngine
         Operation.AddMenuElement => "add-menu-element",
         Operation.MoveControl => "move-control",
         Operation.RemoveEntityMethodGrant => "remove-entity-method-grant",
+        Operation.AddFullTextIndex => "add-full-text-index",
+        Operation.RemoveFullTextIndex => "remove-full-text-index",
+        Operation.AddMapping => "add-mapping",
+        Operation.RemoveMapping => "remove-mapping",
         _ => op.ToString(),
     };
 
@@ -1395,6 +1412,10 @@ public static partial class ObjectModifyEngine
             Operation.MoveControl => MoveControl(doc, request, target),
             Operation.RemoveEntityMethodGrant => RemoveEntityMethodGrant(doc, request),
             Operation.RemoveFieldGroup => RemoveFieldGroup(doc, request),
+            Operation.AddFullTextIndex => AddFullTextIndex(doc, request, target, repo),
+            Operation.RemoveFullTextIndex => RemoveTableMember(doc, request, target, "FullTextIndexes", "Name", "full-text index"),
+            Operation.AddMapping => AddMapping(doc, request, target, repo, warnings),
+            Operation.RemoveMapping => RemoveTableMember(doc, request, target, "Mappings", "MappingTable", "mapping to map"),
             _ when Removals.TryGetValue(request.Operation, out var shape) => RemoveMember(doc, request, shape),
             _ => (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Unhandled operation {request.Operation}.")),
         };

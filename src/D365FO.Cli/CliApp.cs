@@ -330,6 +330,10 @@ public static class CliApp
                 b.AddCommand<ModifyAddEntityMethodGrantCommand>("add-entity-method-grant").WithDescription("Grant Invoke on a data entity method (OData action) in a security privilege.");
                 b.AddCommand<ModifyRemoveEntityMethodGrantCommand>("remove-entity-method-grant").WithDescription("Remove a data entity method grant from a security privilege.");
                 b.AddCommand<ModifyRemoveEntryPointCommand>("remove-entry-point").WithDescription("Revoke an entry point from a security privilege.");
+                b.AddCommand<ModifyAddFullTextIndexCommand>("add-full-text-index").WithDescription("Add a full-text index to a live table, or to its extension.");
+                b.AddCommand<ModifyRemoveFullTextIndexCommand>("remove-full-text-index").WithDescription("Remove a full-text index from a live table.");
+                b.AddCommand<ModifyAddMappingCommand>("add-mapping").WithDescription("Map a live table to a map, field by field, or add connections to its mapping.");
+                b.AddCommand<ModifyRemoveMappingCommand>("remove-mapping").WithDescription("Remove the mapping of a live table to a map.");
                 b.AddCommand<ModifyBatchCommand>("batch").WithDescription("Apply several changes to one object in one read-edit-write, or to many objects when each step names its object; --dry-run reports without writing.");
             });
 

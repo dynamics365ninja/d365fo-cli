@@ -228,6 +228,13 @@ public static class ToolReference
             "A range on field `member` of query `name`, in `dataSourceName` (optional when the query has one "
             + "datasource). `rangeValue` is the range EXPRESSION, and empty is legal — that is a range whose value "
             + "is set at run time."),
+        new(["add-full-text-index", "remove-full-text-index"],
+            "Full-text index `member` on table `name`, over `fields` (each must be a field of the table). A table "
+            + "has at most one. A table of another model gets it in its extension."),
+        new(["add-mapping", "remove-mapping"],
+            "Map table `name` to map `member`: `fields` are connections <MapField>=<TableField>. A mapping the "
+            + "table already has gets the connections added, and a map field connected again is repointed. "
+            + "remove-mapping removes the whole mapping. A table of another model gets it in its extension."),
         new(["add-entry-point", "remove-entry-point"],
             "Grant/revoke `member` on security privilege `name`, with `entryPointType` (MenuItemDisplay, Form, …) "
             + "and `access` (Read | Update | Create | Correct | Delete | Invoke)."),

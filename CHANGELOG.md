@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — full-text indexes and table-to-map mappings
+
+- `d365fo modify add-full-text-index <TABLE> <NAME> --field <F>` adds a full-text index to a
+  table, or to its extension, and `remove-full-text-index` removes it. A table can have only one.
+- `d365fo modify add-mapping <TABLE> <MAP> --connect <MapField>=<TableField>` maps a table to a
+  map from the table side, and `remove-mapping` removes the mapping. Fields are checked against
+  the indexed map and table. Writes are journaled and undoable. MCP: `modify_object` with the
+  same action names.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

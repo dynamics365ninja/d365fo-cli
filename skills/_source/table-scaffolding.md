@@ -189,6 +189,10 @@ Treat the defaults as a *starting point* — always replace placeholder fields
   `references` and `codeReferences`, not rewritten: fix each one, then build.
   The next database sync creates the renamed table empty. An extension is not
   renamed. Create a new one instead.
+- **Full-text index** — `d365fo modify add-full-text-index <Table> FullTextIdx
+  --field Name` adds an `AxTableFullTextIndex`, as `CatDisplayCategoryTable`
+  has one. A table can have only one, and every field must be one of the
+  table's. `remove-full-text-index` removes it.
 
 ## Validation and defaulting on the table
 
@@ -330,7 +334,18 @@ the map field and the mapped columns have to agree on it. `--map-to <table>`
 alone maps every field by identical name; the `<table>:<mapField>=<tableField>`
 form is for the ones that differ. The root element and AOT folder are `AxMap`.
 There is no map extension: to change a map's reach, extend the tables it maps
-onto.
+onto. The table side carries its own mapping, as `CustTrans` maps itself to
+`CustVendTrans`, so a table (or its extension, for a table of another model)
+can join a map without changing the map:
+
+```sh
+# <MapField>=<TableField>, repeatable
+d365fo modify add-mapping FmVehicle FmVehicleMap --connect Make=Make --connect VIN=VehicleVin
+d365fo modify remove-mapping FmVehicle FmVehicleMap
+```
+
+Connecting a map field again repoints it. A field the indexed map or table does
+not have is refused.
 
 ### Number sequence integration
 

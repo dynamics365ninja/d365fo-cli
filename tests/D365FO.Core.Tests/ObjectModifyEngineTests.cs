@@ -297,6 +297,174 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("MenuItemDisplay", reference.Element("ObjectType")!.Value);
     }
 
+    // ---- full-text indexes and table-to-map mappings ---------------------------------
+
+    private const string RentalTableXml =
+        "<AxTable><Name>FmRental</Name><Fields>"
+        + "<AxTableField i:type=\"AxTableFieldString\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>RentalId</Name></AxTableField>"
+        + "<AxTableField i:type=\"AxTableFieldString\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>Description</Name></AxTableField>"
+        + "<AxTableField i:type=\"AxTableFieldString\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>CustAccount</Name></AxTableField>"
+        + "</Fields></AxTable>";
+
+    private ToolResult<object> ModifyTableMapping(BridgeCapture capture, ObjectModifyEngine.Operation operation,
+        string member, string[]? fields = null, string table = "FmRental", string model = "FleetCustom", string? extensionModel = null)
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation, Kind = "table", ObjectName = table, Member = member, Fields = fields,
+            Model = model, ExtensionModel = extensionModel,
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    private void SeedRentalMap() =>
+        _repo.ApplyExtract(ExtractBatch.Empty("FleetCustom") with
+        {
+            Publisher = "Contoso",
+            Layer = "usr",
+            IsCustom = true,
+            Tables = new[] { new ExtractedTable("FmVehicle", null, "x", Array.Empty<ExtractedTableField>()) },
+            Maps = new[]
+            {
+                new ExtractedMap("FmRentalMap", null, null, new[]
+                {
+                    new ExtractedMapField("Id", "String", null, null),
+                    new ExtractedMapField("AccountNum", "String", null, null),
+                }),
+            },
+        });
+
+    [Fact]
+    public void Add_full_text_index_writes_the_shipped_shape()
+    {
+        var capture = new BridgeCapture(RentalTableXml);
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddFullTextIndex, "FullTextIdx", ["Description"]);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var index = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("FullTextIndexes")!.Element("AxTableFullTextIndex")!;
+        Assert.Equal("FullTextIdx", index.Element("Name")!.Value);
+        Assert.Equal("Description", index.Element("Fields")!.Element("AxTableIndexField")!.Element("DataField")!.Value);
+    }
+
+    [Fact]
+    public void A_table_takes_one_full_text_index_only()
+    {
+        var capture = new BridgeCapture(RentalTableXml.Replace("</AxTable>",
+            "<FullTextIndexes><AxTableFullTextIndex><Name>FullTextIdx</Name></AxTableFullTextIndex></FullTextIndexes></AxTable>"));
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddFullTextIndex, "SecondIdx", ["Description"]);
+
+        Assert.False(result.Ok);
+        Assert.Contains("only one", result.Error!.Message, StringComparison.Ordinal);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void A_full_text_index_on_a_field_the_table_lacks_is_refused()
+    {
+        var capture = new BridgeCapture(RentalTableXml);
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddFullTextIndex, "FullTextIdx", ["Notes"]);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.FieldNotFound, result.Error!.Code);
+    }
+
+    [Fact]
+    public void A_table_of_another_model_gets_the_full_text_index_in_its_extension()
+    {
+        var capture = new BridgeCapture(readXml: null);
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddFullTextIndex, "FullTextIdx", ["Num"],
+            table: "VendInvoiceInfoTable", model: "ApplicationSuite", extensionModel: "FleetCustom");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("tableextension", (string?)capture.WriteArgs!["kind"]);
+        Assert.Contains(XDocument.Parse((string)capture.WriteArgs["xml"]!).Descendants(), e => e.Name.LocalName == "AxTableFullTextIndex");
+    }
+
+    [Fact]
+    public void Add_mapping_pairs_the_map_field_with_the_table_field()
+    {
+        SeedRentalMap();
+        var capture = new BridgeCapture(RentalTableXml);
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddMapping, "FmRentalMap",
+            ["Id=RentalId", "AccountNum=CustAccount"]);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var mapping = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("Mappings")!.Element("AxTableMapping")!;
+        Assert.Equal("FmRentalMap", mapping.Element("MappingTable")!.Value);
+        var first = mapping.Element("Connections")!.Elements("AxTableMappingConnection").First();
+        // MapField is the map's field, MapFieldTo the table's, as CustTrans maps to CustVendTrans.
+        Assert.Equal("Id", first.Element("MapField")!.Value);
+        Assert.Equal("RentalId", first.Element("MapFieldTo")!.Value);
+    }
+
+    [Fact]
+    public void Add_mapping_adds_to_and_repoints_an_existing_mapping()
+    {
+        SeedRentalMap();
+        var capture = new BridgeCapture(RentalTableXml.Replace("</AxTable>",
+            "<Mappings><AxTableMapping><MappingTable>FmRentalMap</MappingTable><Connections>"
+            + "<AxTableMappingConnection><MapField>Id</MapField><MapFieldTo>Description</MapFieldTo></AxTableMappingConnection>"
+            + "</Connections></AxTableMapping></Mappings></AxTable>"));
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddMapping, "FmRentalMap",
+            ["Id=RentalId", "AccountNum=CustAccount"]);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var mappings = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("Mappings")!.Elements().ToList();
+        var connections = Assert.Single(mappings).Element("Connections")!.Elements().ToList();
+        Assert.Equal(2, connections.Count);
+        Assert.Equal("RentalId", connections.Single(c => c.Element("MapField")!.Value == "Id").Element("MapFieldTo")!.Value);
+    }
+
+    [Fact]
+    public void Add_mapping_refuses_a_field_the_indexed_map_lacks()
+    {
+        SeedRentalMap();
+        var capture = new BridgeCapture(RentalTableXml);
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddMapping, "FmRentalMap", ["Code=RentalId"]);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.FieldNotFound, result.Error!.Code);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void Remove_mapping_and_full_text_index_take_the_member_out()
+    {
+        var xml = RentalTableXml.Replace("</AxTable>",
+            "<FullTextIndexes><AxTableFullTextIndex><Name>FullTextIdx</Name></AxTableFullTextIndex></FullTextIndexes>"
+            + "<Mappings><AxTableMapping><MappingTable>FmRentalMap</MappingTable></AxTableMapping></Mappings></AxTable>");
+
+        var capture = new BridgeCapture(xml);
+        var mapping = ModifyTableMapping(capture, ObjectModifyEngine.Operation.RemoveMapping, "fmrentalmap");
+        Assert.True(mapping.Ok, mapping.Error?.Message);
+        Assert.Null(XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("Mappings"));
+
+        var capture2 = new BridgeCapture(xml);
+        var index = ModifyTableMapping(capture2, ObjectModifyEngine.Operation.RemoveFullTextIndex, "FullTextIdx");
+        Assert.True(index.Ok, index.Error?.Message);
+        Assert.Null(XDocument.Parse((string)capture2.WriteArgs!["xml"]!).Root!.Element("FullTextIndexes"));
+    }
+
+    [Theory]
+    [InlineData(ObjectModifyEngine.Operation.AddMapping, "Id")]         // no '='
+    [InlineData(ObjectModifyEngine.Operation.AddMapping, "=RentalId")]  // no map field
+    public void Add_mapping_refuses_a_connection_it_cannot_read(ObjectModifyEngine.Operation operation, string connection)
+    {
+        var capture = new BridgeCapture(RentalTableXml);
+
+        var result = ModifyTableMapping(capture, operation, "FmRentalMap", [connection]);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+    }
+
     // ---- entity method (OData action) grants -----------------------------------
 
     private ToolResult<object> GrantMethod(BridgeCapture capture, string method, string? entityAccess = null,
