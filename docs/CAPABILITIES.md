@@ -510,6 +510,8 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `generate tile` | `AxTile` bound to a menu item — Standard / Count (`--query`) / KPI (`--kpi`) / Link |
 | `generate workflow-category` | `AxWorkflowCategory` under a `ModuleAxapta` module (validated against the enum) |
 | `generate composite-entity` | `AxCompositeDataEntityView` — root entities with embedded entities bound by relation |
+| `generate license-code` | `AxLicenseCode` for an ISV solution: `--certificate <Resource>` (the resource holding the certificate's public key, as Microsoft Learn's ISV licensing steps set it) or `--public-key <number>`, `--label`, `--group`, `--package`, `--type` (contract enums, defaults System, AdditionalModules and Boolean left out) and up to five `--prerequisite` license codes. MCP: `generate_object` `objectType=license-code` (`licenseGroup`, `licenseType`). |
+| `generate macro-dictionary` | `AxMacroDictionary` whose `Source` holds one `#define.<Name>(<Value>)` line per `--define <Name>=<Value>`, with `Macros` empty, as every shipped dictionary has it. MCP: `generate_object` `objectType=macro-dictionary` (`defines`). |
 | `generate aggregate-entity` | `AxAggregateDataEntity` — read-only projection of an aggregate measurement's measures and dimension attributes |
 | `generate sysoperation` | Contract + Service + Controller class triple |
 | `generate number-sequence` | Module extension + EDT + form handler class |

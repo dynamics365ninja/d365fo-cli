@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — generate license code and macro dictionary
+
+- `d365fo generate license-code <NAME> --certificate <Resource>` (or `--public-key <number>`)
+  writes an `AxLicenseCode` with `--label`, `--group`, `--package`, `--type` and up to five
+  `--prerequisite` codes, checked against the contract enums. The security-modeling topic shows
+  the ISV chain: certificate resource, license code, configuration key.
+- `d365fo generate macro-dictionary <NAME> --define <Name>=<Value>` writes an
+  `AxMacroDictionary` whose `Source` holds the `#define` lines.
+- Both kinds are registered. MCP: `generate_object` with `objectType=license-code` or
+  `macro-dictionary`. Eval cases `L1-license-code-basic` and `L1-macro-dictionary-basic`.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

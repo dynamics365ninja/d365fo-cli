@@ -644,7 +644,7 @@ public static class ToolCatalog
             + "event-handler · view · map · systest · migration-script · custom-service · number-sequence · workflow · "
             + "report · report-extension · find-methods · table-relation · form-clone · datasource-method · "
             + "control-method · configuration-key · form-part · label-file · menu · resource · tile · "
-            + "workflow-category · composite-entity · aggregate-entity. Writes run the grounding gate (findings in "
+            + "workflow-category · composite-entity · aggregate-entity · license-code · macro-dictionary. Writes run the grounding gate (findings in "
             + "`grounding`; under D365FO_GROUNDING_ENFORCE=true pass a `groundingToken` from `prepare`). Each "
             + "objectType reads different parameters, several with a value format of their own (`fields` "
             + "\"<name>:<edt>[:mandatory]\" for a table): fetch them before the call with "
@@ -699,6 +699,9 @@ public static class ToolCatalog
                    ("position", "string", false), ("after", "string", false),
                    ("embedded", "array", false), ("tags", "string", false), ("modules", "string", false),
                    ("measurement", "string", false), ("measures", "array", false), ("dimensions", "array", false),
+                   ("certificate", "string", false), ("publicKey", "string", false), ("licenseGroup", "string", false),
+                   ("package", "string", false), ("licenseType", "string", false), ("prerequisites", "array", false),
+                   ("defines", "array", false),
                    ("installTo", "string", false), ("out", "string", false), ("overwrite", "boolean", false),
                    ("groundingToken", "string", false)),
             (h, p) => StrOr(p, "objectType", "").ToLowerInvariant() switch
@@ -794,13 +797,18 @@ public static class ToolCatalog
                                         StrOrNull(p, "label"), StrOrNull(p, "tags"), StrOrNull(p, "modules"), StrOrNull(p, "entityCategory")),
                 "aggregate-entity" => h.GenerateAggregateEntity(Str(p, "name"), StrOrNull(p, "measurement"), StrArray(p, "measures"),
                                         StrArray(p, "dimensions"), StrOrNull(p, "label")),
+                "license-code"    => h.GenerateLicenseCode(Str(p, "name"), StrOrNull(p, "label"), StrOrNull(p, "certificate"),
+                                        StrOrNull(p, "publicKey"), StrOrNull(p, "licenseGroup"), StrOrNull(p, "package"),
+                                        StrOrNull(p, "licenseType"), StrArray(p, "prerequisites")),
+                "macro-dictionary" => h.GenerateMacroDictionary(Str(p, "name"), StrArray(p, "defines")),
                 _ => D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
                         $"Unknown objectType '{Str(p, "objectType")}' for generate_object.",
                         "Write: table, class, coc, form. XML-only: edt, enum, query, sysoperation, business-event, runbase, "
                         + "security-policy, menu-item, privilege, duty, role, entity, extension, event-handler, view, map, "
                         + "systest, migration-script, custom-service, number-sequence, workflow, report, report-extension, "
                         + "find-methods, table-relation, form-clone, datasource-method, control-method, configuration-key, "
-                        + "form-part, label-file, menu, resource, tile, workflow-category, composite-entity, aggregate-entity. "
+                        + "form-part, label-file, menu, resource, tile, workflow-category, composite-entity, aggregate-entity, "
+                        + "license-code, macro-dictionary. "
                         + "Parameters per objectType: get_knowledge(kind=tool, topic=generate_object, section=<objectType>)."),
             }),
 

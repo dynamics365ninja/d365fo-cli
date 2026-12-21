@@ -163,6 +163,25 @@ d365fo generate configuration-key FmFleetTrial --label "@Fleet:TrialFeatures" \
   --parent-key Bank --install-to FleetManagement
 ```
 
+An ISV solution puts its keys under its own license code (Microsoft Learn, ISV
+licensing): add the certificate's public key (`.cer`) as a resource, create an
+`AxLicenseCode` whose `Certificate` names that resource, then set each key's
+`LicenseCode`.
+
+```sh
+d365fo generate resource FmFleetCert --file-name FmFleetCert.cer --source ./FmFleetCert.cer \
+  --type Certificate --model FleetManagement --install-to FleetManagement
+d365fo generate license-code FmFleetLicense --certificate FmFleetCert \
+  --label "@Fleet:License" --group Module --install-to FleetManagement
+d365fo generate configuration-key FmFleetTrial --license-code FmFleetLicense \
+  --label "@Fleet:TrialFeatures" --install-to FleetManagement
+```
+
+`Group` (System), `Type` (Boolean) and `Package` (AdditionalModules) are written
+only when they differ from those defaults. `--prerequisite` names up to five
+license codes that must be enabled first. The shipped license codes carry a
+numeric `PublicKey` instead of a certificate (`--public-key`).
+
 ```xpp
 if (isConfigurationKeyEnabled(configurationKeyNum(WHSAdvanced)))
 {

@@ -157,6 +157,14 @@ public static class ToolReference
             "XML-only. `name`, `roots` \"<entity>[:<ref>]\" (required), `embedded` "
             + "\"<entity>:<relation>[:<parentRef>]\", `label`, `tags`, `modules` (the module(s) the entity is "
             + "filed under), `entityCategory`."),
+        new(["license-code"],
+            "XML-only. `name`, `label`, `certificate` (the AxResource holding the certificate's public key .cer, the "
+            + "ISV route) or `publicKey` (a number), `licenseGroup` (System, the default, Module, Access, Language, "
+            + "Partner, Web), `package`, `licenseType` (Boolean, the default, or Number), `prerequisites` (up to five "
+            + "license codes)."),
+        new(["macro-dictionary"],
+            "XML-only. `name`, `defines` \"<Name>=<Value>\", written to Source as #define.<Name>(<Value>) lines. A "
+            + "class constant is usually the better choice for a value used in code."),
         new(["aggregate-entity"],
             "XML-only. `name`, `measurement`, `measures` \"<field>:<group>:<measure>:<edt>\", `dimensions` "
             + "\"<field>:<group>:<dimension>:<attribute>:<edt>\", `label`."),

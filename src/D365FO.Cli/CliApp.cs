@@ -291,6 +291,8 @@ public static class CliApp
                 b.AddCommand<GenerateTileCommand>("tile").WithDescription("Create an AxTile bound to a menu item (Standard, Count, KPI or Link).");
                 b.AddCommand<GenerateWorkflowCategoryCommand>("workflow-category").WithDescription("Create an AxWorkflowCategory under a ModuleAxapta module.");
                 b.AddCommand<GenerateCompositeEntityCommand>("composite-entity").WithDescription("Create an AxCompositeDataEntityView bundling root and embedded data entities.");
+                b.AddCommand<GenerateLicenseCodeCommand>("license-code").WithDescription("Create an AxLicenseCode, tied to a certificate resource, that configuration keys hang under.");
+                b.AddCommand<GenerateMacroDictionaryCommand>("macro-dictionary").WithDescription("Create an AxMacroDictionary whose Source holds #define lines.");
                 b.AddCommand<GenerateAggregateEntityCommand>("aggregate-entity").WithDescription("Create an AxAggregateDataEntity projecting an aggregate measurement's measures and dimensions.");
             });
 

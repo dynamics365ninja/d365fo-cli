@@ -88,6 +88,8 @@ public static class GenerateSurface
         new("workflow-category", "AxWorkflowCategory under a ModuleAxapta module", [Root.WorkflowCategory]),
         new("composite-entity", "AxCompositeDataEntityView bundling root and embedded entities", [Root.CompositeDataEntityView]),
         new("aggregate-entity", "AxAggregateDataEntity projecting an aggregate measurement", [Root.AggregateDataEntity]),
+        new("license-code", "AxLicenseCode an ISV solution's configuration keys hang under", [Root.LicenseCode]),
+        new("macro-dictionary", "AxMacroDictionary of #define lines", [Root.MacroDictionary]),
     ];
 
     /// <summary>Every generate subcommand, in the order <c>CliApp</c> registers them.</summary>
@@ -148,6 +150,8 @@ public static class GenerateSurface
         public const string FormPart = ObjectTypeRegistry.Folders.FormPart;
         public const string CompositeDataEntityView = ObjectTypeRegistry.Folders.CompositeDataEntityView;
         public const string AggregateDataEntity = ObjectTypeRegistry.Folders.AggregateDataEntity;
+        public const string LicenseCode = ObjectTypeRegistry.Folders.LicenseCode;
+        public const string MacroDictionary = ObjectTypeRegistry.Folders.MacroDictionary;
         public const string MapExtension = ObjectTypeRegistry.Folders.MapExtension;
         public const string MenuExtension = ObjectTypeRegistry.Folders.MenuExtension;
     }

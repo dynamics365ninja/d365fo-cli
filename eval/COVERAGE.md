@@ -14,7 +14,7 @@ Every column is derived — families from `ObjectTypeRegistry`, capabilities fro
 file cannot claim coverage that no longer exists. Regenerate with
 `d365fo eval coverage --write`; CI runs `--check`.
 
-**84 of 84 leaves complete.**
+**88 of 88 leaves complete.**
 
 ## AOT families
 
@@ -34,6 +34,8 @@ file cannot claim coverage that no longer exists. Regenerate with
 | `AxFormExtension` | formextension | ✅ | ✅ | ✅ | `form-pattern-scaffolding`, `object-extension-authoring`, `review-and-checkpoint-workflow` | `L2-form-extension-basic` | generate extension |
 | `AxFormPart` | formpart | ✅ | ✅ | ✅ | `forms-and-navigation` | `L1-form-part-basic` | generate form-part |
 | `AxLabelFile` | labelfile | ✅ | ✅ | ✅ | `label-translation` | `L1-label-file-basic` | generate label-file |
+| `AxLicenseCode` | licensecode | ✅ | ✅ | ✅ | `security-modeling` | `L1-license-code-basic` | generate license-code |
+| `AxMacroDictionary` | macrodictionary | ✅ | ✅ | ✅ | `xpp-runtime-types` | `L1-macro-dictionary-basic` | generate macro-dictionary |
 | `AxMap` | map | ✅ | ✅ | ✅ | `table-scaffolding` | `L1-map-basic`, `L1-map-multi-table` | generate map |
 | `AxMapExtension` | mapextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-map-extension` | generate extension |
 | `AxMenu` | menu | ✅ | ✅ | ✅ | `forms-and-navigation` | `L1-menu-basic` | generate menu |
@@ -107,11 +109,13 @@ whether it is taught and proven.
 | `generate form-part` | AxFormPart | ✅ | ✅ | `forms-and-navigation` | `L1-form-part-basic` |
 | `generate label-file` | AxLabelFile | ✅ | ✅ | `label-translation` | `L1-label-file-basic` |
 | `generate menu` | AxMenu | ✅ | ✅ | `form-pattern-scaffolding`, `forms-and-navigation` | `L1-menu-basic` |
-| `generate resource` | AxResource | ✅ | ✅ | `forms-and-navigation` | `L1-resource-basic` |
+| `generate resource` | AxResource | ✅ | ✅ | `forms-and-navigation`, `security-modeling` | `L1-resource-basic` |
 | `generate tile` | AxTile | ✅ | ✅ | `analytics-and-er`, `forms-and-navigation` | `L1-tile-basic` |
 | `generate workflow-category` | AxWorkflowCategory | ✅ | ✅ | `workflow-authoring` | `L1-workflow-category-basic` |
 | `generate composite-entity` | AxCompositeDataEntityView | ✅ | ✅ | `data-entity-scaffolding` | `L2-composite-entity-basic` |
 | `generate aggregate-entity` | AxAggregateDataEntity | ✅ | ✅ | `analytics-and-er` | `L2-aggregate-entity-basic` |
+| `generate license-code` | AxLicenseCode | ✅ | ✅ | `security-modeling` | `L1-license-code-basic` |
+| `generate macro-dictionary` | AxMacroDictionary | ✅ | ✅ | `xpp-runtime-types` | `L1-macro-dictionary-basic` |
 
 ## Open gaps
 
