@@ -185,7 +185,10 @@ from the `d365fo agent-prompt` / MCP server instructions.
 6. EDT-label exception: when adding a field whose EDT carries a label, do NOT
    set `--label` on the field — it inherits.
 7. ALWAYS write meaningful `/// <summary>` on public/protected members.
-8. NEVER call `[SysObsolete]` methods.
+8. NEVER call `[SysObsolete]` methods. `d365fo analyze obsolete --model <MODEL>` lists the
+   classes and methods marked `[SysObsolete]` that a model still uses, each with its message
+   (which names the replacement) and `error: true` when the use is a compile error. Fix the
+   `error` ones first.
 9. NEVER make instance fields `public` — default `protected`; expose via `parmFoo`.
 10. NEVER `doInsert`/`doUpdate`/`doDelete` for normal logic — migration only.
 11. Standard data events: `[DataEventHandler]`, NOT `[SubscribesTo + delegateStr]`.

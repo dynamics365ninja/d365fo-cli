@@ -763,6 +763,26 @@ matches — and also when the corpus could not be read at all, which is a differ
 `coverage.searched: false` means the second, and the result says so rather than letting an empty
 list read as "unused".
 
+### `analyze obsolete`
+
+Where a model's X++ still uses classes and methods marked `[SysObsolete]`, from any model:
+
+```sh
+d365fo analyze obsolete --model ContosoExt [--limit N] [--sites N] [--include-name-only] --output json
+```
+
+Each obsolete member comes with the attribute's message, `error: true` when its second argument
+makes every use a compile error, the number of uses and up to `--sites` lines (default 5). Errors
+sort first. `declared` lists what the model retires itself, with its own uses. Three shapes are
+matched in method bodies with comments and strings blanked: a reference to an obsolete class
+(in its declared case, so a variable named after its type is not counted again),
+`Class::method(`, and `x.method(` when `x` is `this`, an X++ global (`infolog`) or a variable or
+member whose declared type the code names. `--include-name-only` also pins calls on an unknown
+receiver when every indexed method of that name is obsolete. Kernel classes are not indexed, so a
+form control's `setFocus()` would be blamed on `WinAPI`: these are off by default. Code that is
+itself obsolete is skipped. The obsolete set covers classes and class methods: the index records
+attributes for classes only.
+
 ### `analyze impact`
 
 Change-impact graph for a named object: CoC wrappers, event handlers, object extensions, form datasources, data entities, and queries that reference it.

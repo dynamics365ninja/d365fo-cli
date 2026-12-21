@@ -907,6 +907,17 @@ d365fo analyze api-usage DocumentManagement --limit 10 --output json
 Separates construction from static calls from declarations. When an API is never constructed, it
 says so — a `new` is then the wrong shape.
 
+### `analyze obsolete` — `[SysObsolete]` APIs a model still uses
+
+```sh
+d365fo analyze obsolete --model ContosoExt --output json
+d365fo analyze obsolete --model ContosoExt --limit 0 --sites 0 --output json   # everything
+```
+
+Read `targets[].message` for the replacement and fix the `error: true` ones first: they stop the
+build. `coverage.filesUnreadable` above zero means some source files could not be read, and an
+empty list is then not proof of a clean model.
+
 ### `analyze completeness` — cross-check project against index
 
 ```sh

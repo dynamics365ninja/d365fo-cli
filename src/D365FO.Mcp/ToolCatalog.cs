@@ -907,13 +907,17 @@ public static class ToolCatalog
             + "• implementations (`method`) — who else declares it, with the signature each declared; read this "
             + "before writing an override or a CoC wrapper\n"
             + "• api-usage (`api`) — how it is really reached: constructed, called statically, declared as a "
-            + "type; says so when an API is never constructed, which means a `new` is the wrong shape",
+            + "type; says so when an API is never constructed, which means a `new` is the wrong shape\n"
+            + "• obsolete (`model`) — where the model's X++ still uses classes and methods marked [SysObsolete]: "
+            + "each member with its message, `error` when the attribute makes the use a compile error, and the "
+            + "sites (`sites` per member, default 5); `includeNameOnly` adds calls pinned by method name alone; `declared` "
+            + "lists what the model retires itself",
             Schema(("mode", "string", true), ("object", "string", false), ("model", "string", false),
                    ("path", "string", false), ("skipLabels", "boolean", false),
                    ("skipEdts", "boolean", false), ("skipSecurity", "boolean", false),
                    ("scenario", "string", false), ("method", "string", false), ("api", "string", false),
                    ("limit", "integer", false), ("gitBase", "string", false), ("gitHead", "string", false),
-                   ("repo", "string", false)),
+                   ("repo", "string", false), ("sites", "integer", false), ("includeNameOnly", "boolean", false)),
             (h, p) => StrOr(p, "mode", "integration").ToLowerInvariant() switch
             {
                 "impact" => StrOrNull(p, "gitBase") is { } gitBase
@@ -928,6 +932,7 @@ public static class ToolCatalog
                                         StrOrNull(p, "model"), Int(p, "limit", 20)),
                 "api-usage" or "api" => h.AnalyzeApiUsage(StrOr(p, "api", Str(p, "object")),
                                         StrOrNull(p, "model"), Int(p, "limit", 25)),
+                "obsolete" => h.AnalyzeObsolete(StrOrNull(p, "model"), Int(p, "limit", 50), Int(p, "sites", 5), Bool(p, "includeNameOnly")),
                 _        => h.AnalyzeIntegration(StrOrNull(p, "model")),
             }),
 

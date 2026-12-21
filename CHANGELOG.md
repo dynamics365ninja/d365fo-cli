@@ -18,6 +18,22 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `analyze obsolete`: the `[SysObsolete]` classes and methods a model still uses
+
+- `d365fo analyze obsolete --model <MODEL>` (MCP `analyze mode=obsolete`) reads the model's method
+  bodies, comments and strings blanked, and reports every use of a class or class method marked
+  `[SysObsolete]` in any model: grouped by member, with the attribute's message, `error` when the
+  use is a compile error, the use count and the lines. `declared` lists what the model retires
+  itself. On a current platform, ApplicationFoundation still makes 190 uses of 70 obsolete members.
+- `x.method()` is pinned exactly when `x` is `this`, an X++ global or a variable whose type the code
+  declares. `--include-name-only` adds unknown receivers when every indexed method of that name is
+  obsolete, off by default because kernel classes are not indexed.
+- A class-level row whose `[SysObsolete]` really sits on a constant or field of the declaration
+  block (the index records those against the class) is checked against the class file and dropped.
+  `Global` and `FormRunConfigurationClass` were reported as obsolete classes before this check.
+- `ModelCodeCorpus` reads a model's method bodies from the files the index names and reports the
+  files it could not read, so an empty answer from an unread corpus says so.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
