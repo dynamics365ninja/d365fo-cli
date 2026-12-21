@@ -38,8 +38,8 @@ file cannot claim coverage that no longer exists. Regenerate with
 | `AxMapExtension` | mapextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-map-extension` | generate extension |
 | `AxMenu` | menu | ✅ | ✅ | ✅ | `forms-and-navigation` | `L1-menu-basic` | generate menu |
 | `AxMenuExtension` | menuextension | ✅ | ✅ | ✅ | `forms-and-navigation`, `object-extension-authoring` | `L2-menu-extension` | generate extension |
-| `AxMenuItemAction` | menuitemaction | ✅ | ✅ | ✅ | `form-pattern-scaffolding` | `L1-menu-item-action` | generate menu-item |
-| `AxMenuItemDisplay` | menuitemdisplay | ✅ | ✅ | ✅ | `form-pattern-scaffolding` | `L1-menu-item-basic` | generate menu-item |
+| `AxMenuItemAction` | menuitemaction | ✅ | ✅ | ✅ | `form-pattern-scaffolding`, `xpp-best-practice-rules` | `L1-menu-item-action` | generate menu-item |
+| `AxMenuItemDisplay` | menuitemdisplay | ✅ | ✅ | ✅ | `form-pattern-scaffolding`, `xpp-best-practice-rules` | `L1-menu-item-basic` | generate menu-item |
 | `AxMenuItemOutput` | menuitemoutput | ✅ | ✅ | ✅ | `form-pattern-scaffolding` | `L1-menu-item-output` | generate menu-item |
 | `AxQuery` | query | ✅ | ✅ | ✅ | `forms-and-navigation`, `object-extension-authoring`, `table-scaffolding`, `workflow-authoring` | `L1-query-basic`, `L1-query-join` | generate query |
 | `AxQuerySimpleExtension` | queryextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-query-extension` | generate extension |
