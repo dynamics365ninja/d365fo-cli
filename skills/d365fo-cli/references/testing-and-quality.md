@@ -48,7 +48,12 @@ they report in the same turn, re-run, and only then write.
 - **There is no `assertExpectedException`.** An expected exception is
   *declared*, not asserted: call `this.parmExceptionExpected(true)` (optionally
   with a message pattern) **before** the call that must throw;
-  `clearExceptionExpected()` resets it.
+  `clearExceptionExpected()` resets it. `validate xpp` reports a call to
+  `assertExpectedException` as TST001.
+- `validate xpp` also reports a class with `[SysTestMethod]` methods that extends
+  nothing (TST002, error: the runner finds no test and the build is clean) and a
+  `[SysTestMethod]` method with no `assert…()`, `fail()` or
+  `parmExceptionExpected` (TST003, warning: it passes whatever the code does).
 - **Every test runs in a transaction that is always rolled back**, so database
   state needs no cleanup — and there is no rollback attribute to add.
 - `[SysTestTarget(classStr(X), UtilElementType::Class)]` records what the class

@@ -29,7 +29,8 @@ public interface IPropertyStatsProvider
 /// and VAR001,
 /// and OP002,
 /// and SEL018,
-/// and COL002):
+/// and COL002,
+/// and TST001, TST002, TST003 and RPT103):
 /// checks generated code against the D365FO rule canon without requiring xppbp.exe or a
 /// Windows VM. Keyword scans run against a comment/string-masked copy of the source
 /// (<see cref="XppLexer"/>) so a keyword inside a literal cannot fire a rule, and the
@@ -98,6 +99,10 @@ public interface IPropertyStatsProvider
 ///   RPT002  DP has processReport() but no [SRSReportDataSetAttribute] getter
 ///   RPT101  AxReport XML without a design node (codeType="xml-report")
 ///   RPT102  AxReport dataset without &lt;Query&gt; (codeType="xml-report")
+///   RPT103  A report parameter's UserVisibility other than Hidden or Internal (codeType="xml-report")
+///   TST001  assertExpectedException, which X++ does not have (<see cref="TestClassRules"/>)
+///   TST002  [SysTestMethod] in a class that extends nothing (the runner finds no test)
+///   TST003  A [SysTestMethod] method that asserts nothing
 ///   XML001  AxTable XML missing an index with &lt;AlternateKey&gt;Yes&lt;/AlternateKey&gt;
 ///   XML002  AxTable missing &lt;Label&gt;            (data-driven)
 ///   XML003  AxTable missing &lt;TableGroup&gt;       (data-driven, suggests common standard values)
@@ -185,6 +190,7 @@ public static class XppValidator
             // would only produce noise, so the report document gets its own rule set.
             CheckReportHasDesign(code, violations);
             CheckReportDatasetShape(code, violations);
+            CheckReportParameterVisibility(code, violations);
             RunXmlShapeRules(code, sourcePath, violations);
         }
         else if (normalized == CodeTypeXmlTable)
@@ -286,6 +292,7 @@ public static class XppValidator
         OperatorCompileRules.Check(code, masked, violations);
         SqlStatementRules.Check(code, masked, violations);
         CollectionMutationRules.Check(code, masked, violations);
+        TestClassRules.Check(code, masked, violations);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
@@ -2653,6 +2660,29 @@ public static class XppValidator
                 "<AxReportDataSet> without <Query>",
                 "A ReportDataProvider dataset needs <Query>SELECT * FROM DPClass.TmpTable</Query> (with " +
                 "<DataSourceType>ReportDataProvider</DataSourceType>) — without it the dataset is empty at run time."));
+        }
+    }
+
+    /// <summary>
+    /// RPT103 — a report parameter whose <c>UserVisibility</c> is not <c>Hidden</c> or
+    /// <c>Internal</c>, the only two values shipped reports use. A parameter the user sees leaves
+    /// the element out. An unknown value is dropped when the report is read, so a parameter meant
+    /// to be hidden (<c>True</c>, <c>Yes</c>) is shown in the dialog and the build stays clean.
+    /// A warning: the two values are what ships, which does not prove the platform refuses a third.
+    /// </summary>
+    private static void CheckReportParameterVisibility(string code, List<XppViolation> v)
+    {
+        if (!XmlScan.RootIs(code, "AxReport")) return;
+        var lines = code.Split('\n');
+        foreach (Match m in Regex.Matches(code, @"<UserVisibility>\s*([^<]*?)\s*</UserVisibility>"))
+        {
+            var value = m.Groups[1].Value;
+            if (value.Equals("Hidden", StringComparison.OrdinalIgnoreCase) || value.Equals("Internal", StringComparison.OrdinalIgnoreCase)) continue;
+            var line = LineNumber(code, m.Index);
+            v.Add(new XppViolation("RPT103", "warning", line, line - 1 < lines.Length ? lines[line - 1].Trim() : m.Value,
+                $"UserVisibility '{value}' is not a value shipped reports use: they write Hidden or Internal, and a " +
+                "parameter the user sees leaves the element out. An unknown value is dropped when the report is read, " +
+                "so a parameter meant to be hidden is shown in the dialog and the build stays clean."));
         }
     }
 

@@ -18,6 +18,20 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — TST001, TST002, TST003 and RPT103 from the MCP server
+
+- `validate xpp` reports the SysTest shapes that build cleanly and test nothing: a call to
+  `assertExpectedException`, which X++ does not have (**TST001**, error), a class with
+  `[SysTestMethod]` methods that extends nothing, so the runner finds no test (**TST002**, error),
+  and a `[SysTestMethod]` method with no `assert…()`, `fail()` or `parmExceptionExpected`
+  (**TST003**, warning). TST002 asks for any `extends`, because most test classes reach
+  `SysTestCase` through a base of their own. Names inside strings and comments fire nothing.
+- `validate xpp` warns **RPT103** on a report parameter whose `UserVisibility`
+  is not `Hidden` or `Internal` (AxReport XML), the only values shipped reports write. An unknown value is
+  dropped on read, so a parameter meant to be hidden shows in the dialog.
+- Ported from the upstream MCP server's `validate_code` rules of the same ids. The four are on
+  the `XppRuleSources` pending list.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
