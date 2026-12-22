@@ -49,6 +49,8 @@ public sealed record ExtractBatch(
     public IReadOnlyList<ExtractedConfigurationKey> ConfigurationKeys { get; init; } = Array.Empty<ExtractedConfigurationKey>();
     public IReadOnlyList<ExtractedTile>             Tiles             { get; init; } = Array.Empty<ExtractedTile>();
     public IReadOnlyList<ExtractedWorkspace>        Workspaces        { get; init; } = Array.Empty<ExtractedWorkspace>();
+    /// <summary>v31: KPIs, aggregate measurements and dimensions, license codes, macro dictionaries and resources.</summary>
+    public IReadOnlyList<ExtractedAotObject>        AotObjects        { get; init; } = Array.Empty<ExtractedAotObject>();
 
     public static ExtractBatch Empty(string model) => new(
         model, null, null, false,
@@ -303,6 +305,19 @@ public sealed record ExtractedTile(
     string? MenuItemType,
     string? Label,
     string? TileType,
+    string? SourcePath);
+
+/// <summary>
+/// v31: an object of a kind the index keeps only by name: <c>Kpi</c>, <c>AggregateMeasurement</c>,
+/// <c>AggregateDimension</c>, <c>LicenseCode</c>, <c>MacroDictionary</c> or <c>Resource</c>.
+/// <paramref name="Detail"/> is the one property worth showing in a list: a KPI's measurement,
+/// the tables a measurement or dimension reads, a license code's type, a resource's type and file.
+/// </summary>
+public sealed record ExtractedAotObject(
+    string Kind,
+    string Name,
+    string? Label,
+    string? Detail,
     string? SourcePath);
 
 /// <summary>An AxWorkspace navigation descriptor.</summary>

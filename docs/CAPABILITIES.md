@@ -175,7 +175,9 @@ Fuzzy substring search across every indexed type.
 ```
 search table|class|edt|enum|query|view|entity|report|service|workflow|label
 search business-event|security-policy|configuration-key|tile|workspace
-search any <query> [--kind k,k,…]   — UNIONs all types, returns byKind counts
+search any <query> [--kind k,k,…]   — UNIONs all types, returns byKind counts (KPIs, aggregate
+                                      measurements and dimensions, license codes, macro dictionaries
+                                      and resources included)
 search <query>                      — the same: a first word that is not a sub-command runs `search any`
 search form|menu-item|map <query>   — runs `search any <query> --kind form|menuitem|map`
 ```

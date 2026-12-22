@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — KPIs, aggregates, license codes, macros and resources in the index
+
+- The extractor reads `AxKPI`, `AxAggregateMeasurement`, `AxAggregateDimension`, `AxLicenseCode`,
+  `AxMacroDictionary` and `AxResource` into a new `AotObjects` table. `get` by name (`find object`),
+  `models objects --kind Kpi|AggregateMeasurement|AggregateDimension|LicenseCode|MacroDictionary|Resource`
+  and `search any` (also with `--kind kpi`, `licensecode`, `macro` and the rest) now find them. Until
+  now an agent that looked for an existing KPI or macro dictionary got no answer and wrote a duplicate.
+- A model with only these folders is now recognised as a model.
+- **Reindex needed.** Schema v31 clears the fingerprint of every model whose folder holds one of
+  these kinds, so the next `index refresh` reads it again. A model with no class or table has no
+  path to check: run `index extract --force` for it.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

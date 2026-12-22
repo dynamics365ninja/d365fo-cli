@@ -290,7 +290,7 @@ public sealed class SearchAnyCommand : Command<SearchAnyCommand.Settings>
         public int Limit { get; init; } = 100;
 
         [CommandOption("--kind <KINDS>")]
-        [System.ComponentModel.Description("Comma-separated kind filter, e.g. 'table,class,edt'. Omit to search all kinds.")]
+        [System.ComponentModel.Description("Comma-separated kind filter, e.g. 'table,class,edt'. Also kpi, aggregatemeasurement, aggregatedimension, licensecode, macro and resource. Omit to search all kinds.")]
         public string? Kind { get; init; }
     }
 

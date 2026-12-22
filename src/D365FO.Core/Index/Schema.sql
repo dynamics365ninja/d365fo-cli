@@ -726,6 +726,22 @@ CREATE TABLE IF NOT EXISTS Tiles (
 );
 CREATE INDEX IF NOT EXISTS IX_Tiles_Name ON Tiles(Name);
 
+-- v31: objects the index keeps by name only (Kind: Kpi, AggregateMeasurement,
+-- AggregateDimension, LicenseCode, MacroDictionary, Resource). Detail holds the one
+-- property a list shows (a KPI's measurement, the tables a measurement reads, …).
+CREATE TABLE IF NOT EXISTS AotObjects (
+    Id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    Kind        TEXT NOT NULL,
+    Name        TEXT NOT NULL,
+    Label       TEXT,
+    Detail      TEXT,
+    ModelId     INTEGER NOT NULL,
+    SourcePath  TEXT,
+    FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
+);
+CREATE INDEX IF NOT EXISTS IX_AotObjects_Name ON AotObjects(Name COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS IX_AotObjects_Model ON AotObjects(ModelId, Kind);
+
 -- AxWorkspace descriptors (navigation workspace declarations, not AxForm).
 CREATE TABLE IF NOT EXISTS Workspaces (
     Id          INTEGER PRIMARY KEY AUTOINCREMENT,

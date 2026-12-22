@@ -145,6 +145,7 @@ public sealed class MetadataExtractor
         List<ExtractedConfigurationKey>  configKeys       = null!;
         List<ExtractedTile>              tiles            = null!;
         List<ExtractedWorkspace>         workspaces       = null!;
+        List<ExtractedAotObject>         aotObjects       = null!;
         IReadOnlyList<LabelAudit.FileUses>? labelUses     = null;
 
         Parallel.Invoke(
@@ -250,6 +251,9 @@ public sealed class MetadataExtractor
             // AxForm whose design Pattern is Workspace; indexing them properly means walking
             // forms, not a folder. Left empty rather than pretending to read something.
             () => workspaces       = new List<ExtractedWorkspace>(),
+            () => aotObjects       = AotObjectKinds
+                .SelectMany(k => ReadAll(Path.Combine(modelRoot, Folder(k.Kind)), (d, f) => ParseAotObject(d, f, k.Label, k.Detail)))
+                .ToList(),
             // v28: with the method bodies, the label tokens every XML file uses, so `labels audit`
             // reads only the files changed since this extract.
             () => labelUses        = CaptureMethodSource ? LabelAudit.ScanModel(modelRoot) : null
@@ -293,6 +297,7 @@ public sealed class MetadataExtractor
             ConfigurationKeys = configKeys,
             Tiles            = tiles,
             Workspaces       = workspaces,
+            AotObjects       = aotObjects,
             LabelUses        = labelUses,
         };
     }
@@ -1762,6 +1767,40 @@ public sealed class MetadataExtractor
             Label:        Local(root, "Label"),
             TileType:     Local(root, "Type") ?? Local(root, "TileType"),
             SourcePath:   file);
+    }
+
+    // -------- v31: KPIs, aggregates, license codes, macros and resources --------
+
+    /// <summary>The kinds read into <c>AotObjects</c>: registry kind, the label the index shows, and the detail to keep.</summary>
+    private static readonly (string Kind, string Label, Func<XElement, string?> Detail)[] AotObjectKinds =
+    [
+        ("kpi", "Kpi", r => Local(r, "Measurement")),
+        ("aggregatemeasurement", "AggregateMeasurement", r => JoinDistinct(r.Descendants()
+            .Where(e => e.Name.LocalName == "AxMeasureGroup").Select(g => Local(g, "Table")))),
+        ("aggregatedimension", "AggregateDimension", r => Local(r, "Table")),
+        ("licensecode", "LicenseCode", r => Local(r, "Type")),
+        ("macrodictionary", "MacroDictionary", _ => null),
+        ("resource", "Resource", r => (Local(r, "TypeOfResource"), Local(r, "FileName")) switch
+        {
+            (null, null) => null,
+            (var t, null) => t,
+            (null, var f) => f,
+            var (t, f) => $"{t}: {f}",
+        }),
+    ];
+
+    private static string? JoinDistinct(IEnumerable<string?> values)
+    {
+        var list = values.Where(v => !string.IsNullOrWhiteSpace(v)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return list.Count == 0 ? null : string.Join(", ", list);
+    }
+
+    private static ExtractedAotObject? ParseAotObject(XDocument doc, string file, string kind, Func<XElement, string?> detail)
+    {
+        var root = doc.Root;
+        if (root is null) return null;
+        var name = Local(root, "Name") ?? Path.GetFileNameWithoutExtension(file);
+        return new ExtractedAotObject(kind, name, Local(root, "Label"), detail(root), file);
     }
 
     // -------- v11: workspaces --------
