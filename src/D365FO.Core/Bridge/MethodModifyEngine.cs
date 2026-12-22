@@ -273,7 +273,13 @@ public static partial class MethodModifyEngine
         string MethodName,
         string Source,
         string? Model = null,
-        string? GroundingToken = null);
+        string? GroundingToken = null)
+    {
+        /// <summary>Set by <c>modify add-odata-action</c>, whose source holds the attribute.</summary>
+        public ODataActionInfo? ODataAction { get; init; }
+
+        internal string Command => ODataAction is null ? "modify add-method" : "modify add-odata-action";
+    }
 
     /// <summary>
     /// Entry point for <c>d365fo modify add-method</c> and MCP <c>modify_method</c> with
@@ -287,7 +293,7 @@ public static partial class MethodModifyEngine
         var options = bridgeOptions ?? DefaultBridgeOptions();
         var switchedOff = BridgeGate.ExplicitlyDisabled();
         if (switchedOff || !BridgeClient.IsAvailable(options))
-            return BridgeUnavailable("modify add-method", switchedOff);
+            return BridgeUnavailable(request.Command, switchedOff);
 
         using var client = new BridgeClient(options);
         return AddCore(request, repo, client);
@@ -318,7 +324,9 @@ public static partial class MethodModifyEngine
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 $"{kind} '{request.ObjectName}' belongs to model '{notCustom}', which is not a configured custom model, " +
                 "so a method cannot be added to it.",
-                kind == "class"
+                request.ODataAction is not null
+                    ? ODataExtensionHint
+                    : kind == "class"
                     ? $"Add the method to an extension class in your model instead (`d365fo generate coc {request.ObjectName}` " +
                       "creates one), or add the model to D365FO_CUSTOM_MODELS if you own it."
                     : $"Add the method to an extension class of the {kind} in your model instead, " +
@@ -346,6 +354,7 @@ public static partial class MethodModifyEngine
         // ---- 3. Grounding + fail-closed validation gate (the same one `modify method` runs) ----
         var warnings = new List<string>();
         if (shapeRepair is not null) warnings.Add(shapeRepair);
+        if (CheckODataAction(root, request, warnings) is { } actionFailure) return actionFailure;
         var (grounding, gateFailure) = CheckGrounding(
             new ModifyRequest(kind, request.ObjectName, request.MethodName, null, model, request.GroundingToken, request.Source),
             repo, warnings, oldCode: null,
@@ -379,7 +388,7 @@ public static partial class MethodModifyEngine
         ObjectModifyEngine.RecordJournalEntry(
             new ObjectModifyEngine.WriteTarget(kind, request.ObjectName, model!, IsExtension: false, Exists: true),
             xml!,
-            $"modify add-method {kind} {request.ObjectName} {request.MethodName}",
+            $"{request.Command} {kind} {request.ObjectName} {request.MethodName}",
             journalDbOverride);
 
         if (WriteBack(client, kind, request.ObjectName, model!, newXml) is { } writeFailure)
@@ -396,6 +405,9 @@ public static partial class MethodModifyEngine
             source = "bridge",
             mode = "add",
             isStatic = AotMethodSourceRules.DeclaresStatic(request.Source),
+            odataAction = request.ODataAction is { } action
+                ? new { name = action.Name, boundTo = action.Bound ? "record" : "collection" }
+                : null,
             newBody = storedSource,
             grounding,
         }, warnings);

@@ -1665,6 +1665,11 @@ public sealed partial class ToolHandlers
         => D365FO.Core.Bridge.MethodModifyEngine.SetDeclaration(
             new D365FO.Core.Bridge.MethodModifyEngine.DeclarationRequest(kind, name, source ?? string.Empty, model, groundingToken), _repo);
 
+    /// <summary><c>d365fo modify add-odata-action</c>.</summary>
+    public ToolResult<object> AddODataAction(string entity, string actionName, string? source, string[]? collections, string? model, string? groundingToken)
+        => D365FO.Core.Bridge.MethodModifyEngine.AddODataAction(
+            new D365FO.Core.Bridge.MethodModifyEngine.ODataActionRequest(entity, actionName, source ?? string.Empty, collections, model, groundingToken), _repo);
+
     /// <summary><c>d365fo modify remove-method</c>.</summary>
     public ToolResult<object> RemoveMethod(string kind, string name, string method, string? model)
         => D365FO.Core.Bridge.MethodModifyEngine.RemoveMethod(kind, name, method, model, _repo);

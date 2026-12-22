@@ -111,8 +111,11 @@ d365fo modify property entity FmVehicleEntity PublicCollectionName --value FmVeh
 # A property of one entity field
 d365fo modify field-property FmVehicleEntity Mileage AllowEdit --value No
 
-# postLoad, mapEntityToDataSource, an OData action: the whole method as source
+# postLoad, mapEntityToDataSource: the whole method as source
 d365fo modify add-method entity FmVehicleEntity postLoad --source-file postLoad.xpp
+
+# An OData action: the public method without OData attributes, the command writes them
+d365fo modify add-odata-action FmVehicleEntity ResetCounter --source-file resetCounter.xpp
 ```
 
 - A table field with `AllowEditOnCreate=No` cannot be set by an OData or DMF
@@ -140,6 +143,19 @@ d365fo modify add-method entity FmVehicleEntity postLoad --source-file postLoad.
 
 If the singular ends in `s`, set the plural explicitly (`FleetStatus` →
 `FleetStatuses`).
+
+## Add an OData action
+
+`modify add-odata-action <ENTITY> <ACTION> --source-file <file>.xpp` adds the method and writes
+`SysODataActionAttribute`. Do not write the attribute yourself.
+
+- An instance method is bound to one record and works on `this`. A `static` method is bound to
+  the entity collection. The command takes this from the signature.
+- The method must be `public`.
+- A `List`, `Set` or `Array` parameter or return value needs its element type:
+  `--collection return=String --collection _lines=Record:FmVehicle`.
+- An entity extension is refused: the platform does not support actions there. Put the action on
+  an entity in your own model.
 
 ## OData actions need an Invoke grant
 

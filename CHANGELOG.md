@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `modify add-odata-action`
+
+- `modify add-odata-action <ENTITY> <ACTION> --source-file <PATH>` (MCP `modify_method`
+  `action=odata-action`) adds an OData action to a data entity in a custom model. It writes
+  `SysODataActionAttribute`, bound to a record for an instance method and to the collection for a
+  static one, and `SysODataCollectionAttribute` for each `--collection`. A `List`, `Set` or `Array`
+  without its element type, a method that is not public, a second action with the same name and an
+  entity extension are refused.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

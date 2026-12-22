@@ -503,6 +503,14 @@ d365fo generate duty FmReportingDuty --privilege FmReportsViewPriv \
   --into-role src/MyModel/AxSecurityRole/FmVehicleAdminRole.xml
 ```
 
+Add an OData action. The source is the public method without OData attributes; `static` binds the
+action to the entity collection, an instance method is bound to one record:
+
+```sh
+d365fo modify add-odata-action FmVehicleEntity GetOpenTrips --source-file getOpenTrips.xpp \
+  --collection return=String
+```
+
 An entity with OData actions (`[SysODataActionAttribute]` methods) needs an Invoke grant on each
 action. The entity grant does not cover them:
 

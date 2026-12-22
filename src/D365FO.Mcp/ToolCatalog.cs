@@ -819,25 +819,31 @@ public static class ToolCatalog
             "the object already has is refused (ALREADY_EXISTS). Use generate_object to create new objects. " +
             "`action` reaches the class-level edits: `declaration` replaces the declaration of a class/table/form/entity " +
             "with `source` (doc comment, attributes, header, member variables; `d365fo modify declaration`), " +
+            "`odata-action` adds an OData action to the data entity `name`: `odataAction` is its OData name, `source` the whole " +
+            "public method without OData attributes (instance = bound to a record, static = to the collection), `collections` " +
+            "the element type of each List/Set/Array, e.g. `return=String` (`modify add-odata-action`), " +
             "`remove` removes `method` from a class/table/form in a custom model (`modify remove-method`), and " +
             "`rename` renames the class, table, EDT or base enum `name` to `newName` in a custom model (`modify rename`): " +
             "its own self-references (a table's own methods and self-relations too) are rewritten, other objects that use " +
             "the old name are listed in `references` and `codeReferences`, not changed; extensions are refused. `method` is " +
-            "required except for declaration and rename.",
+            "required except for declaration, odata-action and rename.",
             Schema(("kind", "string", true), ("name", "string", true), ("method", "string", false),
                    ("body", "string", false), ("source", "string", false), ("model", "string", false),
                    ("groundingToken", "string", false), ("add", "boolean", false),
-                   ("action", "string", false), ("newName", "string", false)),
+                   ("action", "string", false), ("newName", "string", false),
+                   ("odataAction", "string", false), ("collections", "array", false)),
             (h, p) => StrOr(p, "action", "").ToLowerInvariant() switch
             {
                 "" or "method" => h.ModifyMethod(Str(p, "kind"), Str(p, "name"), Str(p, "method"), StrOrNull(p, "body"),
                         StrOrNull(p, "model"), StrOrNull(p, "groundingToken"), StrOrNull(p, "source"), Bool(p, "add")),
                 "declaration" => h.ModifyDeclaration(Str(p, "kind"), Str(p, "name"), StrOrNull(p, "source"),
                         StrOrNull(p, "model"), StrOrNull(p, "groundingToken")),
+                "odata-action" => h.AddODataAction(Str(p, "name"), Str(p, "odataAction"), StrOrNull(p, "source"),
+                        StrArray(p, "collections"), StrOrNull(p, "model"), StrOrNull(p, "groundingToken")),
                 "remove" => h.RemoveMethod(Str(p, "kind"), Str(p, "name"), Str(p, "method"), StrOrNull(p, "model")),
                 "rename" => h.RenameObject(Str(p, "kind"), Str(p, "name"), Str(p, "newName"), StrOrNull(p, "model")),
                 _ => ToolResult<object>.Fail("BAD_INPUT", $"Unknown action '{Str(p, "action")}' for modify_method.",
-                        "Use declaration, remove or rename, or omit action to replace/add a method."),
+                        "Use declaration, odata-action, remove or rename, or omit action to replace/add a method."),
             }),
 
         new Descriptor("modify_object", ToolEffect.Destructive,

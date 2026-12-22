@@ -392,6 +392,90 @@ public sealed class MethodModifyEngineTests : IDisposable
         Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
     }
 
+    // ---- OData actions ----
+
+    private static (string? Source, ToolResult<object>? Failure) PlanAction(string source, params string[] collections)
+    {
+        var (add, failure) = MethodModifyEngine.PlanODataAction(
+            new MethodModifyEngine.ODataActionRequest("ContosoTableEntity", "DoIt", source, collections), null);
+        return (add?.Source, failure);
+    }
+
+    [Theory]
+    [InlineData("public void doIt()\n{\n}", "[SysODataActionAttribute(\"DoIt\", true)]\npublic void doIt()\n{\n}")]
+    [InlineData("public static void doIt()\n{\n}", "[SysODataActionAttribute(\"DoIt\", false)]\npublic static void doIt()\n{\n}")]
+    [InlineData("    /// <summary>static [x]</summary>\r\n    public void doIt()\r\n    {\r\n    }",
+        "    /// <summary>static [x]</summary>\r\n    [SysODataActionAttribute(\"DoIt\", true)]\r\n    public void doIt()\r\n    {\r\n    }")]
+    [InlineData("[Hookable(false)]\npublic void doIt()\n{\n}", "[SysODataActionAttribute(\"DoIt\", true),\n Hookable(false)]\npublic void doIt()\n{\n}")]
+    public void OData_action_attribute_follows_the_signature(string source, string expected)
+        => Assert.Equal(expected, PlanAction(source).Source);
+
+    [Fact]
+    public void OData_action_collections_get_their_element_type()
+    {
+        var (source, failure) = PlanAction("public static List doIt(Array _ids, Set _lines, str _x)\n{\n}",
+            "RETURN=string", "_IDS=int64", "_lines = Record : FmVehicle");
+
+        Assert.Null(failure);
+        Assert.StartsWith("[SysODataActionAttribute(\"DoIt\", false),\n SysODataCollectionAttribute(\"return\", Types::String),\n " +
+            "SysODataCollectionAttribute(\"_ids\", Types::Int64),\n SysODataCollectionAttribute(\"_lines\", Types::Record, \"FmVehicle\")]\npublic static List", source);
+    }
+
+    [Theory]
+    [InlineData("void doIt()\n{\n}", "", "not public")]
+    [InlineData("private void doIt()\n{\n}", "", "not public")]
+    [InlineData("[SysODataAction('X', true)]\npublic void doIt()\n{\n}", "", "already has an OData attribute")]
+    [InlineData("public List doIt(Set _ids)\n{\n}", "return=String", "_ids (Set)")]
+    [InlineData("public void doIt(str _x)\n{\n}", "_x=String", "not a List, Set or Array")]
+    [InlineData("public List doIt()\n{\n}", "return=Text", "not an element type")]
+    [InlineData("public List doIt()\n{\n}", "return=Record", "needs the name")]
+    [InlineData("public List doIt()\n{\n}", "String", "not a collection type")]
+    [InlineData("public void a()\n{\n}\npublic void b()\n{\n}", "", "")]
+    [InlineData("return 1;", "", "")]
+    [InlineData("", "", "")]
+    public void OData_action_that_cannot_work_is_refused(string source, string collection, string message)
+    {
+        var (_, failure) = PlanAction(source, collection.Length == 0 ? [] : [collection]);
+        Assert.Equal(D365FoErrorCodes.BadInput, failure!.Error!.Code);
+        Assert.Contains(message, failure.Error.Message);
+    }
+
+    [Theory]
+    [InlineData("ContosoTableEntity.Extension")]
+    [InlineData("ContosoHelper")]   // a class, as an extension class of an entity is
+    public void OData_action_on_an_extension_is_refused(string target)
+    {
+        SeedCustomModel();
+        var (add, failure) = MethodModifyEngine.PlanODataAction(
+            new MethodModifyEngine.ODataActionRequest(target, "DoIt", "public void doIt()\n{\n}"), _repo);
+        Assert.Null(add);
+        Assert.Contains("extension", failure!.Error!.Hint);
+    }
+
+    [Fact]
+    public void OData_action_is_written_once_and_names_what_is_left_to_do()
+    {
+        SeedCustomModel();
+        MethodModifyEngine.AddRequest Plan(string method, string action) => MethodModifyEngine.PlanODataAction(
+            new MethodModifyEngine.ODataActionRequest("ContosoTableEntity", action, $"public str {method}()\n{{\n    return '';\n}}"), _repo).Request!;
+
+        var (result, xml, journal) = RunAdd(EntityWithoutMethodsXml, Plan("doIt", "DoIt"));
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var action = Assert.Single(D365FO.Core.Scaffolding.EntityMethodGrants.Find(System.Xml.Linq.XElement.Parse(xml!)));
+        Assert.Equal(("doIt", "DoIt"), (action.Method, action.ActionName));
+        var data = System.Text.Json.JsonSerializer.SerializeToElement(result.Data).GetProperty("odataAction");
+        Assert.Equal("record", data.GetProperty("boundTo").GetString());
+        Assert.Contains(result.Warnings!, w => w.Contains("add-entity-method-grant <PRIVILEGE> ContosoTableEntity doIt"));
+        Assert.Contains(result.Warnings!, w => w.StartsWith("ENTITY_NOT_PUBLIC", StringComparison.Ordinal));
+        Assert.StartsWith("modify add-odata-action", Assert.Single(D365FO.Core.Journal.ModificationJournal.ForIndex(journal).List(10)).Command);
+
+        // The same action name on another method, against the entity as it now is.
+        var (second, rewritten, _) = RunAdd(xml!.Replace("</Name>", "</Name><IsPublic>Yes</IsPublic>", StringComparison.Ordinal), Plan("other", "doit"));
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, second.Error!.Code);
+        Assert.Null(rewritten);
+    }
+
     // ---- issue #256: add a new method to an existing object ----
 
     private const string CustomClassXml =
