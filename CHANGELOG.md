@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — custom flags follow `D365FO_CUSTOM_MODELS`
+
+- A model added to `D365FO_CUSTOM_MODELS` stayed standard in the index until
+  `index refresh --model <M> --force` read it again, because a refresh skips a model whose files
+  did not change. So the lint checks and the read-through freshness check left it out. Now each
+  command that opens the index (CLI, MCP) compares every model's custom flag with the setting and
+  corrects the flags that differ, with no re-extract. `index status` reports the corrected models
+  (`custom-flags-updated`). An empty setting changes nothing.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
