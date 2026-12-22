@@ -63,7 +63,10 @@ Form methods (form, data source, data source field and control) are in the index
 d365fo find refs CustPostInvoice                # coverage.notSearched counts the models left out
 d365fo find refs CustPostInvoice --all-models   # also scan every other model from disk (minutes)
 d365fo find refs SalesTable.initFromSalesQuotationTable   # member search, text-based (match.kind)
+d365fo find refs SalesLine -l 0                 # every hit, not the first 200 objects
 ```
+
+Custom models are searched first, so an answer cut at `--limit` keeps them. A cut answer says `truncated: true` and a warning names `-l 0`.
 
 The flag is remembered per model. `index refresh --model <M>` and `index sync <M>` without a flag keep the model's method bodies indexed; `--no-index-source` drops them.
 

@@ -203,12 +203,21 @@ public static class MethodSourceSearch
             // syntax. unicode61 tokenization makes this an identifier-token match, close to the
             // \bword\b disk scan.
             static string Quote(string t) => "\"" + t.Replace("\"", "\"\"") + "\"";
-            IEnumerable<MethodSourceMatch> rows = member is null
-                ? repo.SearchMethodSource(Quote(token), limit, ftsModels, normKind, objectName: null, bodyOf: token)
-                : repo.SearchMethodSource(Quote(token) + " AND " + Quote(member.Owner), limit, ftsModels, normKind, objectName: null, bodyOf: token)
-                    .Concat(repo.SearchMethodSource(Quote(token), limit, ftsModels, normKind, objectName: member.Owner, bodyOf: token))
+            // Custom models first, then the rest: a cut answer keeps the code the caller owns
+            // instead of filling up with standard methods. Each part is read page by page past
+            // the repository's row cap, so the limit, not the cap, decides where the answer stops.
+            var custom = CustomSet(states, customModelPatterns);
+            var parts = new[]
+            {
+                ftsModels.Where(custom.Contains).ToList(),
+                ftsModels.Where(m => !custom.Contains(m)).ToList(),
+            }.Where(p => p.Count > 0);
+            IEnumerable<MethodSourceMatch> Rows(IReadOnlyCollection<string> models) => member is null
+                ? Paged((n, o) => repo.SearchMethodSource(Quote(token), n, models, normKind, objectName: null, bodyOf: token, offset: o))
+                : Paged((n, o) => repo.SearchMethodSource(Quote(token) + " AND " + Quote(member.Owner), n, models, normKind, objectName: null, bodyOf: token, offset: o))
+                    .Concat(Paged((n, o) => repo.SearchMethodSource(Quote(token), n, models, normKind, objectName: member.Owner, bodyOf: token, offset: o)))
                     .DistinctBy(r => (r.Kind, r.ObjectName, r.MethodName, r.Model));
-            foreach (var mm in rows)
+            foreach (var mm in parts.SelectMany(Rows))
             {
                 if (hits.Count >= limit) { truncated = true; break; }
                 // The tokenizer drops the '@' and the ':', so "@File:Key" matches the words
@@ -242,12 +251,15 @@ public static class MethodSourceSearch
         var ftsSet = new HashSet<string>(ftsModels, StringComparer.OrdinalIgnoreCase);
         int Covered(string m) => ftsSet.Contains(m) ? levels.GetValueOrDefault(m) : SourceIndexLevel.None;
         var diskModels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var customModels = CustomSet(states, customModelPatterns);
         var sources = repo.EnumerateSourcePaths(model)
             .Where(s => normKind is null || string.Equals(s.Kind, normKind, StringComparison.OrdinalIgnoreCase))
             .Where(s => inScope.Contains(s.Model))
             .Where(s => s.Kind == "Form"
                 ? Covered(s.Model) < SourceIndexLevel.WithForms
                 : Covered(s.Model) < SourceIndexLevel.ClassesAndTables)
+            // Custom models first here too (a stable sort keeps the order within each part).
+            .OrderBy(s => customModels.Contains(s.Model) ? 0 : 1)
             .Select(s => { diskModels.Add(s.Model); return s; });
         ScanSources(sources, token, rx, Keep, limit, sampleLinesPerHit, hits, ref scanned, ref truncated);
 
@@ -336,6 +348,30 @@ public static class MethodSourceSearch
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Every row of a query that the repository answers <see cref="MetadataRepository.MaxRowLimit"/>
+    /// rows at a time, read lazily: the caller stops pulling once it has enough.
+    /// </summary>
+    private static IEnumerable<MethodSourceMatch> Paged(Func<int, int, IReadOnlyList<MethodSourceMatch>> page)
+    {
+        const int size = MetadataRepository.MaxRowLimit;
+        for (var offset = 0; ; offset += size)
+        {
+            var rows = page(size, offset);
+            foreach (var row in rows) yield return row;
+            if (rows.Count < size) yield break;
+        }
+    }
+
+    /// <summary>The custom models: extracted as custom, or named by <c>D365FO_CUSTOM_MODELS</c>.</summary>
+    private static HashSet<string> CustomSet(IReadOnlyList<ModelSourceState> states, IEnumerable<string>? customModelPatterns)
+    {
+        var matcher = new ModelMatcher(customModelPatterns ?? D365FoSettings.FromEnvironment().CustomModels);
+        return new HashSet<string>(
+            states.Where(s => s.IsCustom || matcher.IsMatch(s.Name)).Select(s => s.Name),
+            StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>

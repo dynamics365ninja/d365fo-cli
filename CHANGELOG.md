@@ -18,6 +18,20 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `find refs` says when it cut the answer, and `-l 0` returns everything
+
+- The method-body search read at most 1,000 rows from `MethodSourceFts` and then answered
+  `truncated: false`, because the hits never reached the limit. On a large installation standard
+  methods filled those rows, and an answer with a fraction of the custom callers looked complete.
+  The search now reads the index page by page until the limit is met, and `truncated` is true only
+  when more hits were there.
+- Custom models (`Models.IsCustom` or `D365FO_CUSTOM_MODELS`) are searched first, from the index
+  and from disk, so a cut answer keeps the code you own.
+- `find refs -l 0` and `find_references` with `limit: 0` return every hit. They used to fall back
+  to the default of 200.
+- A cut answer carries a warning that names `--limit 0`. `analyze`, the rename reference list and
+  the MCP `find_references` share the search and get the same fix. No reindex is needed.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

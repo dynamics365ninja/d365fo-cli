@@ -3028,7 +3028,9 @@ public sealed partial class ToolHandlers
                 "allModels and model contradict each other.",
                 "Name one model with --model (MCP: model), or search every model with --all-models (MCP: allModels).");
         if (!ModelFilter.TryResolve(_repo, model, out model, out var badModel)) return badModel!;
-        if (limit <= 0) limit = 200;
+        // 0 (or less) means every hit. It used to fall back to the default of 200, so asking for
+        // everything quietly gave the same cut answer.
+        if (limit <= 0) limit = int.MaxValue;
 
         if (lines > 0)
         {
@@ -3060,13 +3062,13 @@ public sealed partial class ToolHandlers
                 propertyCount = result.Properties?.Count,
                 propertiesTruncated = result.Properties is null ? (bool?)null : result.PropertiesTruncated,
                 properties = MethodSourceSearch.PropertiesPayload(result),
-            }, result.Caveat is null ? null : [result.Caveat]);
+            }, RefsWarnings(result.Caveat, result.Truncated, items.Count, "methods"));
         }
 
         // Names only: no sample lines, so the FTS path opens no source file at all. More hits
         // are read than objects returned, so the object list is not cut short by objects with
         // many matching methods.
-        var hitLimit = (int)Math.Min((long)limit * HitsPerObject, 10000);
+        var hitLimit = limit == int.MaxValue ? int.MaxValue : (int)Math.Min((long)limit * HitsPerObject, 10000);
         var scan = MethodSourceSearch.Find(_repo, name, kind, model, hitLimit, sampleLinesPerHit: 0, allModels: allModels);
         var objects = scan.Hits
             .GroupBy(h => (h.Kind, h.Name, h.Model))
@@ -3099,7 +3101,21 @@ public sealed partial class ToolHandlers
             propertyCount = scan.Properties is null ? (int?)null : Math.Min(scan.Properties.Count, limit),
             propertiesTruncated = scan.Properties is null ? (bool?)null : scan.PropertiesTruncated || scan.Properties.Count > limit,
             properties = MethodSourceSearch.PropertiesPayload(scan, limit),
-        }, scan.Caveat is null ? null : [scan.Caveat]);
+        }, RefsWarnings(scan.Caveat, scan.Truncated || objects.Count > limit, Math.Min(objects.Count, limit), "objects"));
+    }
+
+    /// <summary>
+    /// The caveat, and a cut answer said in words: <c>truncated</c> alone was easy to miss, and an
+    /// answer cut at the limit reads like the whole list.
+    /// </summary>
+    private static string[]? RefsWarnings(string? caveat, bool truncated, int returned, string unit)
+    {
+        var warnings = new List<string>();
+        if (caveat is not null) warnings.Add(caveat);
+        if (truncated)
+            warnings.Add($"The answer was cut at {returned} {unit}: there are more. Custom models come first. "
+                + "Pass --limit 0 (MCP: limit 0) for every hit, or narrow with --model or --kind.");
+        return warnings.Count == 0 ? null : warnings.ToArray();
     }
 
     /// <summary>

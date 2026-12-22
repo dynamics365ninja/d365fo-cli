@@ -971,10 +971,14 @@ public sealed partial class MetadataRepository
     /// <see cref="SearchMethodSource(string, int, string?, string?)"/> over a set of models
     /// (null: every model), optionally narrowed to the methods of one object.
     /// </summary>
-    /// <remarks><paramref name="bodyOf"/> also returns <see cref="MethodSourceMatch.Body"/> for methods of that name.</remarks>
+    /// <remarks>
+    /// <paramref name="bodyOf"/> also returns <see cref="MethodSourceMatch.Body"/> for methods of that name.
+    /// One call returns at most <see cref="MaxRowLimit"/> rows. <paramref name="offset"/> skips rows of the
+    /// same ordering, so a caller that needs more reads the next page instead of stopping silently at the cap.
+    /// </remarks>
     public IReadOnlyList<MethodSourceMatch> SearchMethodSource(
         string query, int limit, IReadOnlyCollection<string>? models, string? kind, string? objectName,
-        string? bodyOf = null)
+        string? bodyOf = null, int offset = 0)
     {
         limit = ClampLimit(limit, 100);
         if (models is { Count: 0 }) return Array.Empty<MethodSourceMatch>();
@@ -999,8 +1003,8 @@ public sealed partial class MetadataRepository
                   {ModelFilter}
                   AND ($kind  IS NULL OR Kind  = $kind)
                   AND ($obj   IS NULL OR ObjectName = $obj COLLATE NOCASE)
-                ORDER BY rank
-                LIMIT $limit";
+                ORDER BY rank, rowid
+                LIMIT $limit OFFSET $offset";
             var modelFilter = "";
             if (models is not null)
             {
@@ -1011,6 +1015,7 @@ public sealed partial class MetadataRepository
             cmd.CommandText = cmd.CommandText.Replace("{ModelFilter}", modelFilter, StringComparison.Ordinal);
             cmd.Parameters.AddWithValue("$q", query);
             cmd.Parameters.AddWithValue("$limit", limit);
+            cmd.Parameters.AddWithValue("$offset", Math.Max(0, offset));
             cmd.Parameters.AddWithValue("$kind", (object?)kind ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$obj", (object?)objectName ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$own", (object?)bodyOf ?? DBNull.Value);

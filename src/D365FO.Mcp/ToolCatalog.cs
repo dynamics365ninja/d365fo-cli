@@ -455,7 +455,8 @@ public static class ToolCatalog
             "`kind` is a reference kind (Call/Type/Extends/Implements/Property/Attribute/…), no `model`/`allModels`; `Owner.member` " +
             "(also `Enum::Value`, `Form.DataSource.method`) scopes to one member, and `resolved: false` means the database " +
             "has no such name. Returns one row per " +
-            "referencing object (`limit` caps objects, default 200); `lines: N` returns one row per method with " +
+            "referencing object (`limit` caps objects, default 200, 0 = all; custom models come first, and a cut answer " +
+            "says `truncated: true`); `lines: N` returns one row per method with " +
             "up to N sample lines (xref: one row per reference with line/column)." + RelativePathsHelp,
             Schema(("name", "string", true), ("kind", "string", false), ("model", "string", false), ("limit", "integer", false),
                    ("lines", "integer", false), ("allModels", "boolean", false), ("xref", "boolean", false),
