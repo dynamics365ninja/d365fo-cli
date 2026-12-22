@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — kernel enums and table-buffer methods in reference checks
+
+- `validate references` and `modify add-method` refused `SelectionField::Sum` with
+  `unknown-type`, because no AxEnum file holds the kernel enum. `SelectionField`, `TableType`,
+  `DialogBoxType` and `UtilEntryLevel` are now known kernel enums. With the bridge, a value is
+  checked against the enum (`UtilEntryLevel::cus`); when the bridge cannot read the values
+  (`SelectionField`), the call is a warning (`unverified-enum-member`), as for other kernel enums.
+- Calls to kernel table-buffer methods such as `linkPhysicalTableInstance`,
+  `takeOwnershipOfTempDBTable`, `getPhysicalTableName`, `readPast`, `concurrencyModel`,
+  `disableCache` and `validTimeStateUpdateMode` no longer warn `unknown-method`.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

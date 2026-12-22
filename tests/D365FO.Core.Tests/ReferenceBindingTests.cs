@@ -248,6 +248,39 @@ public sealed class ReferenceBindingTests : IDisposable
         Assert.Equal(refused, findings.Any(v => v.Kind == "handler-target" && v.Severity == "error"));
     }
 
+    // ── Kernel enums and buffer methods ─────────────────────────────────────
+
+    [Theory]
+    [InlineData("SelectionField::Sum")]
+    [InlineData("TableType::TempDB")]
+    [InlineData("DialogBoxType::InfoBox")]
+    [InlineData("UtilEntryLevel::cus")]
+    public void A_kernel_enum_no_axenum_holds_is_not_an_unknown_type(string value)
+        => Assert.DoesNotContain(Resolve($"int i = {value};"), v => v.Kind == "unknown-type");
+
+    [Theory]
+    [InlineData("linkPhysicalTableInstance(_other)")]
+    [InlineData("takeOwnershipOfTempDBTable(_other)")]
+    [InlineData("getPhysicalTableName()")]
+    [InlineData("readPast(true)")]
+    [InlineData("concurrencyModel(ConcurrencyModel::Optimistic)")]
+    [InlineData("disableCache(true)")]
+    [InlineData("validTimeStateUpdateMode(ValidTimeStateUpdate::Correction)")]
+    public void A_kernel_buffer_method_on_a_table_is_known(string call)
+        => Assert.DoesNotContain(Resolve(OnOrder(call)), v => v.Kind == "unknown-method");
+
+    [Fact]
+    public void A_method_no_table_or_kernel_has_is_still_reported()
+        => Assert.Contains(Resolve(OnOrder("fmNoSuchMethod()")), v => v.Kind == "unknown-method");
+
+    private static string OnOrder(string call) => $$"""
+        public void go(OrderTable _other)
+        {
+            OrderTable buffer;
+            buffer.{{call}};
+        }
+        """;
+
     // ── Obsolete calls ──────────────────────────────────────────────────────
 
     [Fact]

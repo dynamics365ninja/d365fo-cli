@@ -197,6 +197,9 @@ public static partial class ReferenceResolver
         "isolationlevel", "utilelementtype", "tablegroup", "accessright", "accesstype",
         "sortorder", "joinmode", "menuitemtype", "messageseverity", "openmode", "units",
         "rangestatus", "dialogbutton", "timezone",
+        // Query aggregates (QueryBuildDataSource.addSelectionField), table types, dialog box
+        // types and layers: compiled X++ uses them, and no AxEnum file holds them.
+        "selectionfield", "tabletype", "dialogboxtype", "utilentrylevel",
     };
 
     /// <summary>
@@ -246,6 +249,10 @@ public static partial class ReferenceResolver
         "tablename", "fieldbuffercount", "dispose", "getfieldvalue", "setfieldvalue",
         "existsalready", "renameprimarykey", "aosvalidatedelete", "aosvalidateinsert",
         "aosvalidateread", "aosvalidateupdate", "joinchildren", "rowcount", "queryrun",
+        // Temp tables, caching, locking and the rest of xRecord, each used in the standard application.
+        "linkphysicaltableinstance", "takeownershipoftempdbtable", "getphysicaltablename",
+        "company", "concurrencymodel", "readpast", "disablecache", "datasource", "isformdatasource",
+        "checkinvalidfieldaccess", "overwritesystemfields", "validtimestateupdatemode",
     };
 
     /// <summary>System fields present on every table (kernel-managed, not in metadata XML).</summary>
