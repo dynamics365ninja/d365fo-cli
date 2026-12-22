@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — .NET statics and class constants in the reference check
+
+- The reference check of `modify method`, `modify add-method`, `modify declaration`, the `generate`
+  gate and `validate references` blocked valid X++ (#406):
+  - `System.IO.Path::Combine(…)`: a type named by its namespace is a .NET type and is not judged.
+  - `Regex::IsMatch(…)` with a `using` import, also one in the object's declaration: a warning
+    (`unverified-type`), not an error. An alias (`using Rx = …`) is known.
+  - `MyClass::MyConst`: constants and static fields are now looked up in the declaration of the
+    class or table, its base types and their extension classes. One that is missing there is still an
+    error; when a declaration cannot be read it is a warning.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

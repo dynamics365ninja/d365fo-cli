@@ -112,6 +112,109 @@ public class ReferenceResolverTests : IDisposable
 
     private ResolveResult Resolve(string code) => ReferenceResolver.Resolve(code, _repo);
 
+    // ── .NET imports and constants (issue 406) ───────────────────────────────
+
+    [Theory]
+    [InlineData("str p = System.IO.Path::Combine(_a, _b);")]
+    [InlineData("str p = Newtonsoft.Json.JsonConvert::SerializeObject(_a);")]
+    [InlineData("str p = System . Guid::NewGuid();")]
+    [InlineData("str p = Contoso.CustBalance::frobnicate();")]   // the last part is also an AOT class
+    public void A_static_call_on_a_namespace_qualified_type_is_not_judged(string body)
+        => Assert.DoesNotContain(Resolve($"void run(str _a, str _b) {{ {body} }}").Violations, v => v.Identifier.Contains("::"));
+
+    [Fact]
+    public void An_unknown_type_is_only_a_warning_when_the_declaration_imports_a_namespace()
+    {
+        const string code = "void run(str _a) { boolean b = Regex::IsMatch(_a, 'x'); }";
+
+        var blocked = Assert.Single(Resolve(code).Violations, v => v.Identifier == "Regex::IsMatch");
+        Assert.Equal(("unknown-type", "error"), (blocked.Kind, blocked.Severity));
+
+        var hit = Assert.Single(
+            ReferenceResolver.Resolve(code, _repo, "MyClass", [], "using System.Text.RegularExpressions;\nclass MyClass\n{\n}").Violations,
+            v => v.Identifier == "Regex::IsMatch");
+        Assert.Equal(("unverified-type", "warning"), (hit.Kind, hit.Severity));
+        Assert.Contains("System.Text.RegularExpressions", hit.Detail);
+    }
+
+    [Fact]
+    public void An_import_alias_is_a_net_type_and_a_using_block_is_no_import()
+    {
+        const string code = "void run(str _a) { using (var s = _a) { } boolean b = Rx::IsMatch(_a, 'x'); }";
+
+        Assert.Contains(Resolve(code).Violations, v => v.Kind == "unknown-type" && v.Severity == "error");
+        Assert.DoesNotContain(
+            ReferenceResolver.Resolve(code, _repo, "MyClass", [], "using Rx = System.Text.RegularExpressions.Regex;\nclass MyClass { }").Violations,
+            v => v.Identifier.StartsWith("Rx", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_import_does_not_excuse_a_missing_member_of_an_indexed_type()
+    {
+        var r = ReferenceResolver.Resolve("void run() { CustBalance::frobnicate(); }", _repo, "MyClass", [], "using System.IO;\nclass MyClass { }");
+        Assert.Contains(r.Violations, v => v.Kind == "unknown-static-member" && v.Severity == "error");
+    }
+
+    [Fact]
+    public void Constants_are_checked_against_the_declarations_on_disk()
+    {
+        var dir = Directory.CreateTempSubdirectory("d365fo-const-");
+        try
+        {
+            string Write(string name, string declaration)
+            {
+                var path = Path.Combine(dir.FullName, name + ".xml");
+                File.WriteAllText(path, $"<AxClass><Name>{name}</Name><SourceCode><Declaration><![CDATA[{declaration}]]></Declaration><Methods /></SourceCode></AxClass>");
+                return path;
+            }
+
+            ExtractedClass Class(string name, string? parent, string path) => new(name, parent, false, false, path, Array.Empty<ExtractedMethod>());
+            _repo.ApplyExtract(ExtractBatch.Empty("FmModel") with
+            {
+                IsCustom = true,
+                Classes =
+                [
+                    Class("FmBase", null, Write("FmBase",
+                        "class FmBase\n{\n    public const str Prefix = 'A, Quoted = 1';\n    const int One = 1, Two = One;\n    // const int Commented = 1;\n    private static int counter;\n    int instanceField;\n}")),
+                    Class("FmSub", "FmBase", Write("FmSub", "class FmSub extends FmBase\n{\n}")),
+                    Class("FmOrphan", "NotIndexed", Write("FmOrphan", "class FmOrphan extends NotIndexed\n{\n}")),
+                    Class("FmBase_Extension", null, Write("FmBase_Extension",
+                        "[ExtensionOf(classStr(FmBase))]\nfinal class FmBase_Extension\n{\n    private static str cacheKey = 'x';\n}")),
+                ],
+                CocExtensions = [new ExtractedCoc("FmBase", "run", "FmBase_Extension")],
+            });
+
+            foreach (var found in new[] { "FmBase::Prefix", "fmbase::prefix", "FmSub::Prefix", "FmBase::Two", "FmSub::counter", "FmBase::cacheKey" })
+                Assert.DoesNotContain(Resolve($"void run() {{ var x = {found}; }}").Violations, v => v.Identifier.Contains("::"));
+
+            foreach (var missing in new[] { "FmSub::Prefixx", "FmBase::Commented", "FmBase::Quoted", "FmBase::instanceField", "FmBase::Prefix()" })
+                Assert.Contains(Resolve($"void run() {{ var x = {missing}; }}").Violations,
+                    v => v.Kind == "unknown-static-member" && v.Severity == "error");
+
+            // A base that is not indexed can hold it: say so, do not block.
+            var orphan = Assert.Single(Resolve("void run() { var x = FmOrphan::Prefix; }").Violations, v => v.Identifier.Contains("::"));
+            Assert.Equal(("unverified-static-member", "warning"), (orphan.Kind, orphan.Severity));
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void A_constant_in_the_objects_own_new_declaration_is_known()
+    {
+        const string declaration = "class MyClass\n{\n    const str Prefix = 'A';\n}";
+        const string code = "void run() { str s = MyClass::Prefix; }";
+
+        Assert.DoesNotContain(ReferenceResolver.Resolve(code, _repo, "MyClass", [], declaration).Violations, v => v.Identifier.Contains("::"));
+        Assert.Contains(ReferenceResolver.Resolve(code, _repo, "MyClass", [], "class MyClass { }").Violations, v => v.Severity == "error");
+
+        // An extension class reaches its own static field through the type it extends.
+        Assert.DoesNotContain(ReferenceResolver.Resolve("void run() { str s = CustBalance::key; }", _repo, "CustBalance_Extension", [],
+            "[ExtensionOf(classStr(CustBalance))]\nfinal class CustBalance_Extension\n{\n    static str key;\n}").Violations, v => v.Identifier.Contains("::"));
+    }
+
     // ── Intrinsics ───────────────────────────────────────────────────────────
 
     [Fact]

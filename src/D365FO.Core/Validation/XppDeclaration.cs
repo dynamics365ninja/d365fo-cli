@@ -36,6 +36,14 @@ public sealed record XppDeclaration(
         => $"{(Modifiers.Count > 0 ? string.Join(' ', Modifiers) + " " : "")}{ReturnType} {Name}(" +
            $"{string.Join(", ", Parameters.Select(p => $"{p.Type} {p.Name}"))})";
 
+    /// <summary>
+    /// Whether <paramref name="source"/>, a class or table declaration, declares a constant or
+    /// static field called <paramref name="name"/>.
+    /// </summary>
+    public static bool DeclaresStaticField(string source, string name)
+        => Regex.IsMatch(XppLexer.Mask(source),
+            $@"\b(?:const|static)\b[^;(){{}}]*?(?<=\w\s+|[\],]\s*){Regex.Escape(name)}\s*[=;,\[]", RegexOptions.IgnoreCase);
+
     private const string ModifierPattern =
         "public|protected|private|internal|static|final|abstract|display|edit|server|client|delegate";
 

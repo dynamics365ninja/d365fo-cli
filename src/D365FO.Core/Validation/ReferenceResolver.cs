@@ -5,7 +5,7 @@ namespace D365FO.Core.Validation;
 
 /// <summary>
 /// One unresolved reference found by <see cref="ReferenceResolver"/>.
-/// Kind: unknown-type | unknown-static-member | unknown-method | unknown-field |
+/// Kind: unknown-type | unverified-type | unknown-static-member | unverified-static-member | unknown-method | unknown-field |
 /// unknown-label | unknown-intrinsic-target | arity-mismatch | wrong-member-kind |
 /// coc-target | handler-target | obsolete-method.
 /// </summary>
@@ -64,6 +64,12 @@ public interface IReferenceIndex
     /// <paramref name="ignoreExtensionClass"/> leaves one extension class's contributions out.
     /// </summary>
     MemberResolution LookupMember(string ownerName, string memberName, DeclaringKind kind, string? ignoreExtensionClass = null);
+
+    /// <summary>
+    /// Whether a class or table, a base of it or an extension class of those, declares the constant or static field. False
+    /// only when every declaration in the chain was read; null when that is not known.
+    /// </summary>
+    bool? DeclaresStaticField(string ownerName, string fieldName, DeclaringKind kind) => null;
 
     /// <summary>Field on a table/view/entity/map incl. extension-added fields (system fields handled by the resolver).</summary>
     bool FieldExists(string tableName, string fieldName);
@@ -374,6 +380,14 @@ public static partial class ReferenceResolver
         return (new string(chars), strings);
     }
 
+    /// <summary>True when the name at <paramref name="index"/> follows a dot, as the last part of a namespace path.</summary>
+    private static bool IsNamespaceQualified(string code, int index)
+    {
+        var i = index - 1;
+        while (i >= 0 && char.IsWhiteSpace(code[i])) i--;
+        return i >= 0 && code[i] == '.';
+    }
+
     private static int LineOf(string code, int index)
     {
         int line = 1;
@@ -487,6 +501,33 @@ public static partial class ReferenceResolver
         return scope;
     }
 
+    /// <summary>The <c>using</c> directives in the code: imported namespaces and <c>using X = Ns.Type</c> aliases.</summary>
+    private static (IReadOnlyList<string> Namespaces, HashSet<string> Aliases) CollectImports(string cleaned)
+    {
+        var namespaces = new List<string>();
+        var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match m in Regex.Matches(cleaned,
+            @"(?<=^|[;{}])\s*using\s+(?:(?<alias>[A-Za-z_]\w*)\s*=\s*)?(?<ns>@?[A-Za-z_]\w*(?:\s*\.\s*@?[A-Za-z_]\w*)*)\s*;",
+            RegexOptions.IgnoreCase | RegexOptions.Multiline))
+        {
+            if (m.Groups["alias"].Success) aliases.Add(m.Groups["alias"].Value);
+            else if (!namespaces.Contains(m.Groups["ns"].Value)) namespaces.Add(m.Groups["ns"].Value);
+        }
+        return (namespaces, aliases);
+    }
+
+    private static bool IsCall(string code, int index)
+    {
+        while (index < code.Length && char.IsWhiteSpace(code[index])) index++;
+        return index < code.Length && code[index] == '(';
+    }
+
+    private static bool? SafeDeclaresStaticField(IReferenceIndex index, string owner, string name, DeclaringKind kind)
+    {
+        try { return index.DeclaresStaticField(owner, name, kind); }
+        catch { return null; }
+    }
+
     // ── Main resolver ───────────────────────────────────────────────────────
 
     public static ResolveResult Resolve(string code, IReferenceIndex index)
@@ -496,13 +537,17 @@ public static partial class ReferenceResolver
     /// Resolve <paramref name="code"/> written inside <paramref name="owner"/>, whose methods
     /// <paramref name="ownMembers"/> are known even when the index has not seen them yet: the
     /// method being added (recursion) and siblings added since the last index refresh.
+    /// <paramref name="ownDeclaration"/> is the owner's declaration source: its <c>using</c>
+    /// imports and constants are in scope for every method.
     /// </summary>
-    public static ResolveResult Resolve(string code, IReferenceIndex index, string? owner, IReadOnlyCollection<string>? ownMembers)
+    public static ResolveResult Resolve(string code, IReferenceIndex index, string? owner, IReadOnlyCollection<string>? ownMembers, string? ownDeclaration = null)
     {
         var violations = new List<ReferenceViolation>();
         int verifiedCount = 0;
         var (cleaned, strings) = CleanCode(code);
         var locals = CollectLocals(cleaned);
+        var maskedDeclaration = ownDeclaration is null ? "" : CleanCode(ownDeclaration).Cleaned;
+        var imports = CollectImports(maskedDeclaration + "\n" + cleaned);
 
         var kindCache = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
         // One provider connection for every enum this run asks about. Found member lists answer
@@ -623,6 +668,7 @@ public static partial class ReferenceResolver
         var callerObsolete = Regex.IsMatch(cleaned, @"\bSysObsolete(?:Attribute)?\b", RegexOptions.IgnoreCase);
         var obsoleteChecked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var definedHere = TypesDefinedOrExtended(cleaned);
+        var declaredTypes = TypesDefinedOrExtended(maskedDeclaration);
         void CheckObsolete(string owner, string member, DeclaringKind kind, int line)
         {
             if (!obsoleteChecked.Add($"{owner}.{member}")) return;
@@ -721,6 +767,12 @@ public static partial class ReferenceResolver
             int line = LineOf(cleaned, m.Index);
 
             if (locals.DeclaredNames.Contains(typeName)) continue;
+            if (IsNamespaceQualified(cleaned, m.Index))
+            {
+                // System.Text.RegularExpressions.Regex::Escape: a .NET type named by its namespace.
+                // .NET assemblies are not in the index, so there is nothing to check it against.
+                continue;
+            }
             if (KernelTypes.Contains(typeName) || Knowledge.KernelEdts.Contains(typeName)
                 || (extraKernelTypes.Contains(typeName) && !KernelEnums.Contains(typeName)))
             {
@@ -728,7 +780,7 @@ public static partial class ReferenceResolver
                 continue;
             }
             if (owner is not null && string.Equals(typeName, owner, StringComparison.OrdinalIgnoreCase)
-                && ownSet.Contains(member))
+                && (ownSet.Contains(member) || XppDeclaration.DeclaresStaticField(maskedDeclaration, member)))
             {
                 verifiedCount++;
                 continue;
@@ -738,6 +790,15 @@ public static partial class ReferenceResolver
             if (kinds.Count == 0)
             {
                 if (VerifyEnumMember(typeName, member, line)) continue;
+                if (imports.Aliases.Contains(typeName)) continue;
+                if (imports.Namespaces.Count > 0)
+                {
+                    violations.Add(new ReferenceViolation("unverified-type", "warning", line,
+                        $"{typeName}::{member}",
+                        $"\"{typeName}\" not found in the index. It can be a .NET type from an imported namespace " +
+                        $"({string.Join(", ", imports.Namespaces)}); .NET types are not indexed, so it could not be checked."));
+                    continue;
+                }
                 violations.Add(new ReferenceViolation("unknown-type", "error", line,
                     $"{typeName}::{member}",
                     $"\"{typeName}\" not found in the index. Use `d365fo search any {typeName}` to find the correct name. " +
@@ -767,6 +828,37 @@ public static partial class ReferenceResolver
                     $"{typeName}::{member}",
                     $"\"{typeName}\" is a {string.Join("/", kinds)}; its methods are not indexed, so \"{member}\" could not be checked. " +
                     "Check the object's XML if unsure."));
+                continue;
+            }
+            if (method is null && !IsCall(cleaned, m.Index + m.Length))
+            {
+                // No parentheses, so a constant or static field: the index holds neither, the
+                // declarations do.
+                if ((definedHere.Contains(typeName) && XppDeclaration.DeclaresStaticField(cleaned, member))
+                    || (declaredTypes.Contains(typeName) && XppDeclaration.DeclaresStaticField(maskedDeclaration, member)))
+                {
+                    verifiedCount++;
+                    continue;
+                }
+                switch (SafeDeclaresStaticField(index, typeName, member,
+                    kinds.Contains("class", StringComparer.OrdinalIgnoreCase) ? DeclaringKind.Class : DeclaringKind.Table))
+                {
+                    case true:
+                        verifiedCount++;
+                        break;
+                    case false:
+                        violations.Add(new ReferenceViolation("unknown-static-member", "error", line,
+                            $"{typeName}::{member}",
+                            $"No constant or static field \"{member}\" in the declaration of {typeName}, its base types or their extensions. " +
+                            $"Use `d365fo read class {typeName} --declaration`."));
+                        break;
+                    default:
+                        violations.Add(new ReferenceViolation("unverified-static-member", "warning", line,
+                            $"{typeName}::{member}",
+                            $"\"{member}\" is not a method of {typeName}. It can be a constant or static field, but not every " +
+                            "declaration in the inheritance chain could be read, so it could not be checked."));
+                        break;
+                }
                 continue;
             }
             if (method is null)
