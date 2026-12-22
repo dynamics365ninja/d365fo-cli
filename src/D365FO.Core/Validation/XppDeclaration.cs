@@ -36,7 +36,7 @@ public sealed record XppDeclaration(
         => $"{(Modifiers.Count > 0 ? string.Join(' ', Modifiers) + " " : "")}{ReturnType} {Name}(" +
            $"{string.Join(", ", Parameters.Select(p => $"{p.Type} {p.Name}"))})";
 
-    private const string ModifierPattern =
+    internal const string ModifierPattern =
         "public|protected|private|internal|static|final|abstract|display|edit|server|client|delegate";
 
     /// <summary>

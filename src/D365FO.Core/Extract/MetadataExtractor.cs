@@ -605,7 +605,10 @@ public sealed class MetadataExtractor
             var mname = Local(me, "Name");
             if (string.IsNullOrEmpty(mname)) continue;
             var source = Local(me, "Source") ?? string.Empty;
-            var signature = ExtractSignatureLine(source);
+            // The whole declaration, up to its closing parenthesis and on one line: framework
+            // methods put one parameter on each line, and the first line alone is no signature.
+            var signature = D365FO.Core.Analysis.MethodShape.FromSource(mname!, source)?.Signature
+                ?? ExtractSignatureLine(source);
             var returnType = InferReturnType(signature);
             // The signature line is trimmed, so `static void main(Args _args)` has no space before
             // `static`; a " static " search missed it and indexed every such method as an instance one.

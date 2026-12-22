@@ -62,7 +62,9 @@ public sealed class ReferenceBindingTests : IDisposable
             ("closedProtected", "[Wrappable(false)]\nprotected void closedProtected()\n{\n}"),
             ("noHook", "[Hookable(false)]\npublic void noHook()\n{\n}"),
             ("gone", "/// <summary>Old.</summary>\n[SysObsolete('Use run instead', true, 31\\12\\2020)]\npublic void gone()\n{\n}"),
-            ("old", "[SysObsolete('Use run instead', false, 31\\12\\2020)]\npublic static void old()\n{\n}"));
+            ("old", "[SysObsolete('Use run instead', false, 31\\12\\2020)]\npublic static void old()\n{\n}"),
+            ("internalRun", "internal static void internalRun()\n{\n}"),
+            ("internalWork", "internal void internalWork()\n{\n}"));
         var table = Aot("OrderTable",
             ("validateWrite", "public boolean validateWrite()\n{\n    return super();\n}"),
             ("find", "public static OrderTable find(RecId _recId)\n{\n    return null;\n}"));
@@ -93,6 +95,14 @@ public sealed class ReferenceBindingTests : IDisposable
                 new ExtractedCoc("Poster", "removed", "Poster_Mine_Extension"),
             },
             Labels: Array.Empty<ExtractedLabel>()));
+
+        // A custom model's internal member: the snippet may be in that model, so no warning.
+        var helper = Aot("FmHelper", ("internalRun", "internal static void internalRun()\n{\n}"));
+        _repo.ApplyExtract(ExtractBatch.Empty("FmCustom") with
+        {
+            IsCustom = true,
+            Classes = [new ExtractedClass("FmHelper", null, false, false, helper.File, helper.Methods)],
+        });
     }
 
     private IReadOnlyList<ReferenceViolation> Resolve(string code) => ReferenceResolver.Resolve(code, _repo).Violations;
@@ -247,6 +257,30 @@ public sealed class ReferenceBindingTests : IDisposable
         var findings = Resolve(Handler($"[PostHandlerFor(classStr(Poster), methodStr(Poster, {method}))]", "XppPrePostArgs _args"));
         Assert.Equal(refused, findings.Any(v => v.Kind == "handler-target" && v.Severity == "error"));
     }
+
+    // ── Internal members of a standard model ────────────────────────────────
+
+    [Theory]
+    [InlineData("Poster::internalRun();", "Poster.internalRun")]
+    [InlineData("Poster poster = new Poster();\nposter.internalWork();", "Poster.internalWork")]
+    public void Call_to_an_internal_member_of_a_standard_model_is_a_warning(string code, string identifier)
+    {
+        var finding = Assert.Single(Resolve(code), v => v.Kind == "internal-member");
+        Assert.Equal("warning", finding.Severity);
+        Assert.Equal(identifier, finding.Identifier);
+        Assert.Contains("ApplicationSuite", finding.Detail);
+    }
+
+    [Theory]
+    [InlineData("Poster::construct();")]
+    [InlineData("FmHelper::internalRun();")]
+    [InlineData("class Poster\n{\n    void go()\n    {\n        Poster::internalRun();\n    }\n}")]
+    public void Public_members_custom_models_and_the_class_itself_raise_no_internal_warning(string code)
+        => Assert.DoesNotContain(Resolve(code), v => v.Kind == "internal-member");
+
+    [Fact]
+    public void An_extension_class_calling_an_internal_member_is_warned()
+        => Assert.Contains(Resolve(Coc("public void go()\n{\n    Poster::internalRun();\n}")), v => v.Kind == "internal-member");
 
     // ── Obsolete calls ──────────────────────────────────────────────────────
 

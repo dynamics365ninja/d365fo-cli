@@ -91,6 +91,13 @@ public interface IReferenceIndex
     /// names, so a name missing from that list is unverified, not wrong.
     /// </summary>
     bool EnumMembersAreClrNames(string enumName) => false;
+
+    /// <summary>
+    /// The model of the class or table <paramref name="typeName"/> when that model is a standard
+    /// (not custom) one; null when the type is custom, not indexed, or the index cannot say.
+    /// The resolver asks it before it reports a call to an <c>internal</c> member.
+    /// </summary>
+    string? StandardModelOf(string typeName) => null;
 }
 
 /// <summary>
@@ -623,10 +630,14 @@ public static partial class ReferenceResolver
         var callerObsolete = Regex.IsMatch(cleaned, @"\bSysObsolete(?:Attribute)?\b", RegexOptions.IgnoreCase);
         var obsoleteChecked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var definedHere = TypesDefinedOrExtended(cleaned);
+        var classesHere = Regex.Matches(cleaned, @"\bclass\s+(\w+)", RegexOptions.IgnoreCase)
+            .Select(c => c.Groups[1].Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
         void CheckObsolete(string owner, string member, DeclaringKind kind, int line)
         {
             if (!obsoleteChecked.Add($"{owner}.{member}")) return;
             if (ObsoleteCall(index, owner, member, kind, line, callerObsolete) is { } obsolete) violations.Add(obsolete);
+            // A class may call its own internal members; an extension class in another model may not.
+            if (!classesHere.Contains(owner) && InternalCall(index, owner, member, kind, line) is { } hidden) violations.Add(hidden);
         }
 
         // ── 2. Intrinsic functions ───────────────────────────────────────────

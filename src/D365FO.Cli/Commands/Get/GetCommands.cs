@@ -308,6 +308,29 @@ public sealed class GetClassCommand : Command<GetClassCommand.Settings>
     /// <c>--brief</c>: the summary shape (<see cref="D365FO.Core.Analysis.ClassBrief"/>), from
     /// the bridge when it answers, else from the index.
     /// </summary>
+    /// <summary>
+    /// Give each method of a bridge payload the <c>Access</c> its source declares. The payload's
+    /// own <c>Visibility</c> says <c>Private</c> for methods the source declares public, so it is
+    /// no guide to whether another model may call a method.
+    /// </summary>
+    internal static void AddMethodAccess(System.Text.Json.Nodes.JsonObject payload)
+    {
+        var methods = payload.FirstOrDefault(kv => kv.Key.Equals("Methods", StringComparison.OrdinalIgnoreCase)).Value;
+        IEnumerable<System.Text.Json.Nodes.JsonObject> items = methods switch
+        {
+            System.Text.Json.Nodes.JsonArray array => array.OfType<System.Text.Json.Nodes.JsonObject>(),
+            System.Text.Json.Nodes.JsonObject single => [single],
+            _ => [],
+        };
+        foreach (var method in items)
+        {
+            var name = (method["Name"] as System.Text.Json.Nodes.JsonValue)?.ToString();
+            var source = (method["Source"] as System.Text.Json.Nodes.JsonValue)?.ToString();
+            if (name is not null && D365FO.Core.Analysis.MethodShape.FromSource(name, source) is { } shape)
+                method["Access"] = shape.Access;
+        }
+    }
+
     internal static ToolResult<object> Brief(string name)
     {
         var repo = RepoFactory.Create();
@@ -341,6 +364,7 @@ public sealed class GetClassCommand : Command<GetClassCommand.Settings>
             var bridged = BridgeGate.TryReadClass(settings.Name);
             if (bridged is not null)
             {
+                if (bridged is System.Text.Json.Nodes.JsonObject classObj) AddMethodAccess(classObj);
                 return RenderHelpers.Render(kind, ToolResult<object>.Success(bridged));
             }
         }

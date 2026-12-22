@@ -126,6 +126,29 @@ public static partial class ReferenceResolver
             .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The finding for a call that reaches an <c>internal</c> method of a standard model, or null.
+    /// Custom code is in another model, and the compiler rejects the call there unless the model
+    /// grants it <c>InternalsVisibleTo</c>. A warning, not an error: the snippet's own model is not
+    /// known here, and Microsoft grants that access to some of its own models.
+    /// </summary>
+    private static ReferenceViolation? InternalCall(IReferenceIndex index, string owner, string member, DeclaringKind kind, int line)
+    {
+        var found = SafeLookupMember(index, owner, member, kind);
+        if (found.State != MemberState.Found || found.Source is null) return null;
+        if (XppDeclaration.Parse(found.Source, member) is not { } decl || !decl.Has("internal")) return null;
+        var declaring = found.Owner ?? owner;
+        string? model;
+        try { model = index.StandardModelOf(declaring); }
+        catch { model = null; }
+        if (model is null) return null;
+
+        return new ReferenceViolation("internal-member", "warning", line, $"{declaring}.{decl.Name}",
+            $"{declaring}.{decl.Name} is internal to model {model}: code in another model cannot call it unless " +
+            $"{model} grants that model InternalsVisibleTo. Check the access with `d365fo get method {declaring} {decl.Name}`, " +
+            "and call a public member instead.");
+    }
+
     /// <summary>The finding for a call that reaches a <c>[SysObsolete]</c> method, or null.</summary>
     private static ReferenceViolation? ObsoleteCall(
         IReferenceIndex index, string owner, string member, DeclaringKind kind, int line, bool callerObsolete)

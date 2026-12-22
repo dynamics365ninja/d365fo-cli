@@ -122,6 +122,12 @@ public sealed record MethodInfo(
     bool IsStatic)
 {
     /// <summary>
+    /// The access modifier the signature declares: <c>public</c>, <c>protected</c>, <c>private</c>
+    /// or <c>internal</c>; <c>public</c> when it declares none, as X++ treats it.
+    /// </summary>
+    public string Access => D365FO.Core.Analysis.MethodShape.AccessOf(Signature);
+
+    /// <summary>
     /// Class the method is actually declared on. Null for methods declared on the
     /// class being inspected; set only on entries in
     /// <see cref="ClassDetails.InheritedMethods"/>.

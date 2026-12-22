@@ -17,6 +17,20 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
     private const int MemberWalkLimit = 20;
 
     /// <inheritdoc />
+    public string? StandardModelOf(string typeName)
+    {
+        if (string.IsNullOrWhiteSpace(typeName)) return null;
+        using var conn = OpenReadOnly();
+        return conn.QueryFirstOrDefault<string>(@"
+            SELECT m.Name FROM Classes o JOIN Models m ON m.ModelId = o.ModelId
+            WHERE o.Name = @typeName COLLATE NOCASE AND m.IsCustom = 0
+            UNION ALL
+            SELECT m.Name FROM Tables o JOIN Models m ON m.ModelId = o.ModelId
+            WHERE o.Name = @typeName COLLATE NOCASE AND m.IsCustom = 0
+            LIMIT 1", new { typeName });
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// Extensions are symbols too. An extension row does not live in any of the object tables —
     /// it records the object it EXTENDS — so <c>NumberSeqModule.Kitting</c>, an enum extension the

@@ -18,6 +18,26 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — method access, whole signatures and flights
+
+- `get method` (MCP `get_method`) gives the method's whole `signature`, its `access`, `static`,
+  `returnType`, `parameters` (with defaults), and the `flights` and `features` its body checks.
+  The full `get class` answer gives each method's `access` (through the bridge, read from the
+  method's source: the bridge's own `Visibility` says `Private` for public methods).
+- `validate references` warns `internal-member` for a call to an `internal` method of a standard
+  model. Custom code is in another model, so the compiler rejects the call unless that model
+  grants `InternalsVisibleTo`. A class may still call its own internal members; an extension
+  class may not, and is warned.
+
+### Fixed — signatures that span several lines
+
+- `get class --brief` gave only the first line of a declaration written over several lines, for
+  example `TaxAmountCur taxCalcWithoutSource(TaxGroup              _taxGroup,` for a method with
+  12 parameters. The brief now reads each method from its source: the whole declaration on one
+  line, with `access`, `static`, `returnType` and `parameters` (`type`, `name`, `default`).
+- The index keeps the whole declaration as a method's signature, so arity checks and the CoC
+  planner see every parameter. Run `d365fo index refresh` to update an existing index.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

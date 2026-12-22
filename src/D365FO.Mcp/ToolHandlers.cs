@@ -1975,7 +1975,7 @@ public sealed partial class ToolHandlers
                 kind, name, path = src.Path,
                 declaration = src.Declaration,
                 methodCount = src.Methods.Count,
-                methods = src.Methods.Select(m => new { name = m.Name, signature = MethodSignature(m.Body) }),
+                methods = src.Methods.Select(m => new { name = m.Name, signature = Signature(m.Name, m.Body) }),
             });
         }
 
@@ -1987,13 +1987,38 @@ public sealed partial class ToolHandlers
 
         return (include ?? "both").ToLowerInvariant() switch
         {
-            "signature" => ToolResult<object>.Success(new { kind, name, path = src.Path, method = hit.Name, signature = MethodSignature(hit.Body) }),
+            "signature" => ToolResult<object>.Success(MethodAnswer(kind, name, src.Path, hit, withSource: false)),
             "source"    => ToolResult<object>.Success(new { kind, name, path = src.Path, method = hit.Name, source = hit.Body }),
-            _           => ToolResult<object>.Success(new { kind, name, path = src.Path, method = hit.Name, signature = MethodSignature(hit.Body), source = hit.Body }),
+            _           => ToolResult<object>.Success(MethodAnswer(kind, name, src.Path, hit, withSource: true)),
         };
     }
 
     /// <summary>The method header (everything up to the opening brace), collapsed to one line.</summary>
+    /// <summary>
+    /// <c>get_method</c> for one method: the declaration (<see cref="D365FO.Core.Analysis.MethodShape"/>),
+    /// its access, <c>static</c>, return type, parameters, and the flights and features it checks.
+    /// </summary>
+    private static object MethodAnswer(string kind, string name, string path, XppSourceReader.SourceBlock hit, bool withSource)
+    {
+        var shape = D365FO.Core.Analysis.MethodShape.FromSource(hit.Name, hit.Body);
+        return new
+        {
+            kind, name, path, method = hit.Name,
+            signature = shape?.Signature ?? MethodSignature(hit.Body),
+            access = shape?.Access,
+            @static = shape?.Static == true ? true : (bool?)null,
+            returnType = shape?.ReturnType,
+            parameters = shape?.Parameters,
+            flights = shape?.Flights is { Count: > 0 } flights ? flights : null,
+            features = shape?.Features is { Count: > 0 } features ? features : null,
+            source = withSource ? hit.Body : null,
+        };
+    }
+
+    /// <summary>The declaration on one line, without doc comments or attributes; the text before the body when none can be read.</summary>
+    private static string Signature(string name, string body)
+        => D365FO.Core.Analysis.MethodShape.FromSource(name, body)?.Signature ?? MethodSignature(body);
+
     private static string MethodSignature(string body)
     {
         if (string.IsNullOrEmpty(body)) return "";
