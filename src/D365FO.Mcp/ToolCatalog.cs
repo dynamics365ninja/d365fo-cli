@@ -415,7 +415,9 @@ public static class ToolCatalog
         new Descriptor("extension_info", ToolEffect.Read,
             "D365FO extensibility analyzer. Pick a `mode`: " +
             "coc (Chain-of-Command extensions for `target` class, optionally scoped to `method`) · " +
-            "events (DataEventHandler / SubscribesTo handlers bound to `target`; set `objectType` to its kind) · " +
+            "events (handlers bound to `target`: SubscribesTo, DataEventHandler, Form/FormDataSource/FormDataField/FormControlEventHandler, " +
+            "PreHandlerFor and PostHandlerFor, any casing; set `objectType` to the kind: Delegate, Table, Form, FormDataSource, " +
+            "FormDataField, FormControl or Method) · " +
             "table-merge (all TableExtensions targeting `target` table + the effective merged schema: base fields, " +
             "indexes, relations and field groups with every extension folded in, each member labelled with the " +
             "object that contributes it; reports any extension whose file could not be read rather than dropping it) · " +

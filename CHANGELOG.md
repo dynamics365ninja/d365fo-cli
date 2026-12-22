@@ -18,6 +18,21 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `find handlers` reads every handler attribute
+
+- `[PreHandlerFor]` and `[PostHandlerFor]` are indexed as `Method` handlers: the object is the
+  class or table, the member is the method the `*MethodStr` names, and the event type is `Pre` or
+  `Post`. `find handlers SalesFormLetter` used to answer 0 for a class with two post-handlers.
+- `[FormDataFieldEventHandler]` is indexed as `FormDataField`, with `DataSource.Field` as the member.
+- Handler attribute names and the `*Str` intrinsics in them match without case, as X++ does, and
+  arguments spread over several lines are read.
+- The event type is read from `FormEventType::Initialized`, the form X++ writes. Only
+  `FormEventType.Initialized` was read, so most rows had no event type. `FormDataFieldEventType`
+  joins the list.
+- `[SubscribesTo(classStr(X), delegateStr(X, d))]` records `d` as the member. It recorded `X`.
+- The attribute list is `MetadataExtractor.HandlerKinds`, the same list the MCP server reads.
+- **Re-extract needed**: `d365fo index refresh --model <Model> --force`. No schema change.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

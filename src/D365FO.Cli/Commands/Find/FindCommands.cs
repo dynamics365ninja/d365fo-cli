@@ -178,7 +178,7 @@ public sealed class FindHandlersCommand : Command<FindHandlersCommand.Settings>
         public string Object { get; init; } = "";
 
         [CommandOption("--kind <KIND>")]
-        [System.ComponentModel.Description("Filter: Form/FormDataSource/FormControl/Table/Delegate")]
+        [System.ComponentModel.Description("Filter: Form/FormDataSource/FormDataField/FormControl/Table/Delegate/Method (Method: PreHandlerFor and PostHandlerFor, event type Pre or Post)")]
         public string? Kind { get; init; }
 
         [CommandOption("-l|--limit <N>")]

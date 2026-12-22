@@ -1147,21 +1147,45 @@ public sealed class MetadataExtractor
             // Accept only PascalCase identifiers and attribute names ending in
             // "Handler", "Of", "SubscribesTo", "Attribute". Keep it permissive —
             // we later filter again when turning attributes into subscribers.
-            if (n.Length < 2 || !char.IsUpper(n[0])) continue;
+            // A handler attribute is kept in any casing: X++ ignores case, and a lower-case
+            // [dataEventHandler(...)] subscribes like any other.
+            if (n.Length < 2 || (!char.IsUpper(n[0]) && !HandlerKinds.ContainsKey(n))) continue;
             yield return (n, m.Groups["args"].Value);
         }
     }
 
-    // First two *Str(...) identifiers, e.g. formStr(CustTable) or
-    // formDataSourceStr(CustTable, CustTable).
+    // Up to three identifiers of each *Str(...) intrinsic, e.g. formStr(CustTable),
+    // formDataSourceStr(CustTable, CustTable) or formDataFieldStr(CustTable, CustTable, AccountNum).
+    // Case-insensitive like X++ (classstr, tablestr). Only attribute arguments are scanned, so the
+    // subStr() intrinsic cannot turn up here.
     private static readonly System.Text.RegularExpressions.Regex StrArgRx = new(
-        @"(?<kind>\w+)Str\s*\(\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)(?:\s*,\s*(?<extra>[A-Za-z_][A-Za-z0-9_]*))?",
-        System.Text.RegularExpressions.RegexOptions.Compiled);
+        @"(?<kind>\w+)Str\s*\(\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)(?:\s*,\s*(?<extra>[A-Za-z_][A-Za-z0-9_]*))?(?:\s*,\s*(?<extra2>[A-Za-z_][A-Za-z0-9_]*))?",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-    // FormEventType.Initialized, DataEventType.Inserting, etc.
+    // FormEventType::Initialized, DataEventType::Inserting, etc. X++ writes `::`; `.` is kept for
+    // older text that used it.
     private static readonly System.Text.RegularExpressions.Regex EventTypeRx = new(
-        @"(?<group>FormEventType|DataEventType|FormDataSourceEventType|FormControlEventType)\.(?<type>[A-Za-z_][A-Za-z0-9_]*)",
-        System.Text.RegularExpressions.RegexOptions.Compiled);
+        @"(?<group>FormEventType|DataEventType|FormDataSourceEventType|FormDataFieldEventType|FormControlEventType)\s*(?:::|\.)\s*(?<type>[A-Za-z_][A-Za-z0-9_]*)",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// The handler attributes, matched without case, and the <c>SourceKind</c> each one records.
+    /// The MCP server reads the same list, so both tools find the same handlers.
+    /// <c>PreHandlerFor</c> and <c>PostHandlerFor</c> are <c>Method</c> handlers: the member is
+    /// the method the <c>*MethodStr</c> names, and the event type is <c>Pre</c> or <c>Post</c>.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> HandlerKinds =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["SubscribesTo"] = "Delegate",
+            ["DataEventHandler"] = "Table",
+            ["FormEventHandler"] = "Form",
+            ["FormDataSourceEventHandler"] = "FormDataSource",
+            ["FormDataFieldEventHandler"] = "FormDataField",
+            ["FormControlEventHandler"] = "FormControl",
+            ["PreHandlerFor"] = "Method",
+            ["PostHandlerFor"] = "Method",
+        };
 
     private static IEnumerable<ExtractedEventSubscriber> DetectSubscribers(ExtractedClass c)
     {
@@ -1176,35 +1200,49 @@ public sealed class MetadataExtractor
 
     private static (string? Kind, string? Source, string? Member, string? EventType) ClassifyHandler(string attrName, string args)
     {
-        string? kind = attrName switch
-        {
-            "FormEventHandler" => "Form",
-            "FormDataSourceEventHandler" => "FormDataSource",
-            "FormControlEventHandler" => "FormControl",
-            "DataEventHandler" => "Table",
-            "SubscribesTo" => "Delegate",
-            _ => null,
-        };
-        if (kind is null) return (null, null, null, null);
+        if (!HandlerKinds.TryGetValue(attrName, out var kind)) return (null, null, null, null);
 
-        var m = StrArgRx.Match(args ?? string.Empty);
-        if (!m.Success) return (null, null, null, null);
-        var source = m.Groups["name"].Value;
-        var member = m.Groups["extra"].Success && m.Groups["extra"].Length > 0
-            ? m.Groups["extra"].Value
-            : null;
+        var matches = StrArgRx.Matches(args ?? string.Empty);
+        if (matches.Count == 0) return (null, null, null, null);
+        var first = matches[0];
+        var source = first.Groups["name"].Value;
+        static string? Group(System.Text.RegularExpressions.Match m, string g) =>
+            m.Groups[g].Success && m.Groups[g].Length > 0 ? m.Groups[g].Value : null;
+        // The member a later argument names: delegateStr(X, d) → d, methodStr(X, m) → m. A
+        // one-argument form (delegateStr(d)) names it directly.
+        static string? MemberOf(System.Text.RegularExpressions.Match m) => Group(m, "extra") ?? Group(m, "name");
 
+        string? member;
         string? eventType = null;
-        var em = EventTypeRx.Match(args ?? string.Empty);
-        if (em.Success) eventType = em.Groups["type"].Value;
-
-        // [SubscribesTo(classStr(X), delegateStr(Y))] — Y arrives as a second
-        // *Str(...) match; StrArgRx only returns the first, so look again.
-        if (kind == "Delegate")
+        switch (kind)
         {
-            var matches = StrArgRx.Matches(args ?? string.Empty);
-            if (matches.Count >= 2)
-                member = matches[1].Groups["name"].Value;
+            case "Delegate":
+                // [SubscribesTo(classStr(X), delegateStr(X, d))]: the delegate is the second
+                // argument of the second intrinsic. Its first was recorded, which is X again.
+                member = matches.Count >= 2 ? MemberOf(matches[1]) : null;
+                break;
+            case "Method":
+                // [PostHandlerFor(classStr(X), methodStr(X, m))], tableMethodStr, staticMethodStr …
+                var method = matches.Cast<System.Text.RegularExpressions.Match>().Skip(1)
+                    .FirstOrDefault(m => m.Groups["kind"].Value.EndsWith("method", StringComparison.OrdinalIgnoreCase));
+                member = method is null ? null : MemberOf(method);
+                eventType = attrName.StartsWith("Pre", StringComparison.OrdinalIgnoreCase) ? "Pre" : "Post";
+                break;
+            case "FormDataField":
+                // formDataFieldStr(Form, DataSource, Field) → DataSource.Field
+                member = Group(first, "extra") is { } ds
+                    ? Group(first, "extra2") is { } field ? ds + "." + field : ds
+                    : null;
+                break;
+            default:
+                member = Group(first, "extra");
+                break;
+        }
+
+        if (eventType is null)
+        {
+            var em = EventTypeRx.Match(args ?? string.Empty);
+            if (em.Success) eventType = em.Groups["type"].Value;
         }
         return (kind, source, member, eventType);
     }

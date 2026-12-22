@@ -51,7 +51,7 @@ Score xppc / MSBuild output against the fix-hint rules and return ranked, machin
 
 ### `extension_info`
 
-D365FO extensibility analyzer. Pick a `mode`: coc (Chain-of-Command extensions for `target` class, optionally scoped to `method`) · events (DataEventHandler / SubscribesTo handlers bound to `target`; set `objectType` to its kind) · table…
+D365FO extensibility analyzer. Pick a `mode`: coc (Chain-of-Command extensions for `target` class, optionally scoped to `method`) · events (handlers bound to `target`: SubscribesTo, DataEventHandler, Form/FormDataSource/FormDataField/For…
 
 | CLI command | Discriminator |
 |---|---|
