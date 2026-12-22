@@ -62,6 +62,9 @@ public static class RenderHelpers
 
     public static int Render<T>(OutputMode.Kind kind, ToolResult<T> result, Action<T>? tableRenderer, bool resolveLabels)
     {
+        // Which profile answered: with several customers on one machine, the envelope says it.
+        if (result.Profile is null && ProfileStamp.Current() is { } stamp)
+            result = result with { Profile = stamp };
         if (PendingFreshness is { } freshness)
         {
             PendingFreshness = null;

@@ -121,7 +121,8 @@ First match wins:
 
 1. the global `--profile <name>` option (anywhere on the command line, also `--profile=<name>`; everything after a literal `--` is left alone),
 2. the `D365FO_PROFILE` environment variable,
-3. `D365FO_PROFILE` in the global `settings.json` (written by `d365fo config use <name>`).
+3. `D365FO_PROFILE` in a `.d365fo/settings.json` found from the working folder upwards (see below),
+4. `D365FO_PROFILE` in the global `settings.json` (written by `d365fo config use <name>`).
 
 `d365fo config current` and `d365fo config list` say which one is active and which of these selected it; `d365fo doctor` reports it as the first check.
 
@@ -147,9 +148,17 @@ All of them accept `--output json`.
 
 `d365fo-cli-mcp` resolves settings through the same chain, so a profile can be pinned per MCP client — either `"env": { "D365FO_PROFILE": "contoso" }` in the client's server config or `"args": ["--profile", "contoso"]`. A missing profile makes the server exit at start-up with the same `PROFILE_NOT_FOUND` error instead of serving another environment's index.
 
-### Not (yet) supported
+### A profile per working folder
 
-Per-repository configuration (a `.d365fo/settings.json` discovered from the working directory, the way git and npm find theirs) is a possible follow-up; today, pick the profile explicitly.
+Put a `.d365fo/settings.json` in a repository (or any folder above where you work) to pick its profile:
+
+```json
+{ "D365FO_PROFILE": "contoso" }
+```
+
+The CLI and the MCP server look for it from the working folder upwards, the way git finds `.git`, and take the first one that sets `D365FO_PROFILE`. The walk stops below your home folder, so `~/.d365fo` (the global configuration folder on some systems) is never read as a working-folder file. Only `D365FO_PROFILE` is read from this file. Every other setting still comes from the profile itself. The flag and the environment variable win over it, and it wins over `d365fo config use`. A missing profile named there is the same hard `PROFILE_NOT_FOUND` error, and the message names the file.
+
+Every JSON answer carries `"profile": { "name": "contoso", "from": "folder" }` (`from` is `flag`, `env`, `folder` or `settings`), so an agent can see which environment answered.
 
 ---
 

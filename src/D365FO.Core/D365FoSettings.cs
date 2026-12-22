@@ -146,6 +146,10 @@ public sealed record D365FoSettings(
     internal static string? ReadGlobalJsonValue(string key)
         => GetJsonConfig().TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : null;
 
+    /// <summary>One key of a key/value JSON file (a working folder's <c>.d365fo/settings.json</c>), or null.</summary>
+    internal static string? ReadJsonFileValue(string path, string key)
+        => LoadJsonFile(path).TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : null;
+
     /// <summary>All key/values of the global settings.json (no env, no profile).</summary>
     public static IReadOnlyDictionary<string, string> ReadGlobalJson() => GetJsonConfig();
 

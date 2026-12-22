@@ -86,8 +86,11 @@ public static class ToolCatalog
             raw = D365FO.Core.Index.IndexReadFreshness.Attach(read, freshness);
         if (raw is ToolResult<object> listed && WantsRelativePaths(descriptor, args))
             raw = D365FO.Core.Index.RelativeSourcePaths.Apply(listed);
-        return scope.Flush() is { } refreshed && raw is ToolResult<object> result
-            ? D365FO.Core.Index.IndexAutoRefresh.Attach(result, refreshed)
+        if (scope.Flush() is { } refreshed && raw is ToolResult<object> result)
+            raw = D365FO.Core.Index.IndexAutoRefresh.Attach(result, refreshed);
+        // Which profile answered, the same field the CLI envelope carries.
+        return raw is ToolResult<object> { Profile: null } answered && ProfileStamp.Current() is { } stamp
+            ? answered with { Profile = stamp }
             : raw;
     }
 

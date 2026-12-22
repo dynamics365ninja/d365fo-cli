@@ -18,6 +18,15 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — a profile per working folder
+
+- A `.d365fo/settings.json` found from the working folder upwards can set `D365FO_PROFILE`. It ranks
+  after the `--profile` flag and the environment variable, and before `d365fo config use`. The walk
+  stops below the home folder. On an installation with several custom repositories, each repository
+  can now pick its own environment without a shell variable.
+- Every JSON envelope from the CLI and the MCP server carries `profile` (`name` and `from`), so the
+  caller sees which environment answered. No reindex is needed.
+
 ### Added — read-only metadata roots
 
 - `D365FO_ADDITIONAL_METADATA_PATHS` lists metadata roots to read and never write, for a repo that
