@@ -1577,6 +1577,21 @@ public sealed partial class MetadataRepository
     }
 
     /// <summary>
+    /// Names of the metadata extensions in <paramref name="model"/> (<c>CustTable.CNT</c>), one per
+    /// extension object: how the model names its extensions, whatever kind they extend.
+    /// </summary>
+    public IReadOnlyList<string> ObjectExtensionNamesInModel(string model)
+    {
+        using var conn = OpenReadOnly();
+        return conn.Query<string>(@"
+            SELECT e.ExtensionName
+            FROM ObjectExtensions e
+            JOIN Models m ON m.ModelId = e.ModelId
+            WHERE m.Name = @model COLLATE NOCASE
+            ORDER BY e.ExtensionName", new { model }).ToList();
+    }
+
+    /// <summary>
     /// Classes whose name ends with <c>_Extension</c> but where no method
     /// carries an <c>ExtensionOf</c> attribute — typical false extension
     /// from copy-paste scaffolding.

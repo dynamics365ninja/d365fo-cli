@@ -74,7 +74,8 @@ public static class ToolReference
         new(["entity"],
             "XML-only. `name`, `table` (required), `fields` \"<entityField>[:<tableField>]\", `entityCategory`."),
         new(["extension"],
-            "XML-only. `extensionKind` table|form|edt|enum|view|query|dataEntityView|map|menu, `target`, `suffix`. "
+            "XML-only. `extensionKind` table|form|edt|enum|view|query|dataEntityView|map|menu, `target`, `suffix` "
+            + "(default D365FO_EXTENSION_SUFFIX, else Extension). "
             + "A menu extension takes the menu spellings — `submenus`, `items` \"[<parent>/]<menuItem>\" where "
             + "<parent> is a new submenu or an existing element of the base menu, `tiles`, `menuRefs`, "
             + "`inContentArea`, `position` Begin|End|AfterItem, `after`."),
@@ -110,7 +111,7 @@ public static class ToolReference
         new(["report-extension"],
             "XML-only. `pattern` dataset|custom-design|menu-redirect, with `dpClass`+`tmpTable`, or "
             + "`report`+`design`, or `controller`+`report`+`design`. `suffix` names the extension class "
-            + "(default Extension). dataset: `datasetAccessor` is the DP's dataset accessor method — read it off "
+            + "(default D365FO_EXTENSION_SUFFIX, else Extension). dataset: `datasetAccessor` is the DP's dataset accessor method — read it off "
             + "the DP, never derive it from the temp-table name. With it you get the bulk PostHandlerFor shape, "
             + "without it the per-row DataEventHandler. custom-design: `baseController` is the controller base "
             + "class (default SrsReportRunController), `documentType` the PrintMgmtDocumentType value to resolve "
@@ -257,8 +258,9 @@ public static class ToolReference
         new(["extension-fallback", "extension"],
             "When the object's model is not in D365FO_CUSTOM_MODELS the edit is written to the "
             + "<Target>.<Suffix> extension in a custom model instead of the object itself, creating that "
-            + "extension if needed, and says so in `warnings`. Force it with `extensionSuffix`, pick the model "
-            + "with `extensionModel` (default: the first configured custom model), or refuse the in-place path "
+            + "extension if needed, and says so in `warnings`. The suffix is the one the "
+            + "model's own extension of the object uses, else D365FO_EXTENSION_SUFFIX, else Extension. Force it "
+            + "with `extensionSuffix`, pick the model with `extensionModel` (default: the first configured custom model), or refuse the in-place path "
             + "entirely with `requireExtension`."),
     ];
 

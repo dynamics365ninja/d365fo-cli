@@ -145,8 +145,10 @@ onto, extend the tables it is mapped to instead.
 `generate extension` takes exactly two positional arguments (`<KIND> <TARGET>`);
 the suffix is a named `--suffix <SUFFIX>` option, not a third positional
 argument — passing it positionally fails with "Could not match '<value>' with
-an argument." If `--suffix` is omitted it defaults to the `--install-to`
-model name (or `Extension`).
+an argument." If `--suffix` is omitted it defaults to the
+`D365FO_EXTENSION_SUFFIX` setting, then to the `--install-to` model name (or
+`Extension`). When the team's suffix differs from the model name, set it once:
+`d365fo config set D365FO_EXTENSION_SUFFIX <Suffix>`.
 
 The scaffold emits a minimal `<AxXxxExtension>` element with the
 `<Name>Target.Suffix</Name>` shape Visual Studio expects. After scaffolding,

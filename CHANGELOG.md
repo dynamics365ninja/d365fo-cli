@@ -18,6 +18,23 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — a default extension suffix (`D365FO_EXTENSION_SUFFIX`)
+
+- `D365FO_EXTENSION_SUFFIX` (environment, profile or `settings.json`; `config set` / `config show`)
+  names the suffix of a new extension when the call gives none. `generate extension`,
+  `generate report-extension` and `modify` use it, in the CLI and over MCP. An explicit suffix wins (#407).
+- Without the setting the fallback is as before (the model name or `Extension`), but the CLI and
+  `modify` warn when most extensions of the target model use another suffix.
+
+### Fixed — extension names
+
+- `modify` on a standard object named a new extension after the first extension the index listed for
+  that name, of any model and any kind: a new table extension of `CustTable` could take the suffix of
+  a Microsoft form extension. Only the target model's own extension of the same kind counts now. A
+  form extension with the same name is no longer taken for an existing table extension.
+- A bare `modify … --extension` always used `Extension`; it now takes the default suffix as documented.
+- A suffix with a leading dot (`.CNT`) no longer gives `CustTable..CNT`.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

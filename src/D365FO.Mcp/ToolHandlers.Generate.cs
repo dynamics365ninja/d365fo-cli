@@ -359,7 +359,7 @@ public sealed partial class ToolHandlers
         string pattern, string? dpClass, string? tmpTable, string? datasetAccessor, string? report,
         string? design, string? documentType, string? baseController, string? controller, string? suffix)
     {
-        var effectiveSuffix = string.IsNullOrWhiteSpace(suffix) ? "Extension" : suffix!;
+        var effectiveSuffix = ExtensionSuffix.Normalize(suffix) ?? ExtensionSuffix.Configured() ?? "Extension";
 
         switch ((pattern ?? "").ToLowerInvariant())
         {

@@ -483,7 +483,7 @@ public sealed class GenerateExtensionCommand : Command<GenerateExtensionCommand.
         public string Target { get; init; } = "";
 
         [CommandOption("--suffix <SUFFIX>")]
-        [System.ComponentModel.Description("Extension suffix. Defaults to the InstallTo model name or 'Extension'.")]
+        [System.ComponentModel.Description("Extension suffix. Defaults to D365FO_EXTENSION_SUFFIX, then the InstallTo model name, then 'Extension'.")]
         public string? Suffix { get; init; }
 
         [CommandOption("--field <SPEC>")]
@@ -585,8 +585,7 @@ public sealed class GenerateExtensionCommand : Command<GenerateExtensionCommand.
         if (!hasInstall && !hasOut)
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--out or --install-to is required."));
 
-        var suffix = settings.Suffix
-            ?? (hasInstall ? settings.InstallTo! : "Extension");
+        var suffix = GenerateSuffix.Resolve(settings.Suffix, settings.InstallTo, "Extension", out var suffixWarning);
         var normalizedKind = settings.Kind.Replace("-", "").Replace("_", "");
         var axFolder = normalizedKind.ToLowerInvariant() switch
         {
@@ -719,12 +718,28 @@ public sealed class GenerateExtensionCommand : Command<GenerateExtensionCommand.
                 backup = res.BackupPath,
                 model = settings.InstallTo,
                 grounding = gate.Grounding,
-            }, typeResolver.Warning() is { } typeWarning ? [typeWarning] : null);
+            }, new[] { typeResolver.Warning(), suffixWarning }.OfType<string>().ToArray() is { Length: > 0 } extra ? extra : null);
         }
         catch (Exception ex)
         {
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.WriteFailed, ex.Message));
         }
+    }
+}
+
+/// <summary>The extension suffix of a <c>generate</c> command that takes <c>--suffix</c> and <c>--install-to</c>.</summary>
+internal static class GenerateSuffix
+{
+    /// <summary><c>--suffix</c>, else the setting, else the model name, else <paramref name="noModelFallback"/>.</summary>
+    internal static string Resolve(string? suffix, string? installTo, string noModelFallback, out string? warning)
+    {
+        var model = string.IsNullOrWhiteSpace(installTo) ? null : installTo.Trim();
+        D365FO.Core.Index.MetadataRepository? repo = null;
+        if (model is not null)
+        {
+            try { repo = RepoFactory.Create(); } catch { /* the index only adds a hint */ }
+        }
+        return ExtensionSuffix.Resolve(suffix, model ?? noModelFallback, repo, model, out warning);
     }
 }
 

@@ -235,7 +235,8 @@ public static partial class ObjectModifyEngine
 
         /// <summary>
         /// Force the extension path even when the base object is writable, and/or name the
-        /// suffix. Null means "decide automatically"; a non-null value always extends.
+        /// suffix. Null means "decide automatically"; a non-null value always extends. An empty
+        /// value extends with the default suffix.
         /// </summary>
         public string? ExtensionSuffix { get; init; }
 
@@ -1161,8 +1162,6 @@ public static partial class ObjectModifyEngine
 
         var extKind = extensionType.Kind;
 
-        var suffix = request.ExtensionSuffix is { Length: > 0 } s ? s : DefaultSuffix(request, repo);
-        var extName = $"{request.ObjectName}.{suffix}";
         var extModel = request.ExtensionModel ?? FirstCustomModel(repo);
         if (string.IsNullOrWhiteSpace(extModel))
         {
@@ -1171,6 +1170,14 @@ public static partial class ObjectModifyEngine
                 "configured custom model, so the change must go into an extension.",
                 "Set D365FO_CUSTOM_MODELS, or pass --extension-model <MODEL>."));
         }
+
+        var suffix = ExistingSuffix(request, kind, extModel!, repo);
+        if (suffix is null)
+        {
+            suffix = ExtensionSuffix.Resolve(request.ExtensionSuffix, "Extension", repo, extModel, out var suffixWarning);
+            if (suffixWarning is not null) warnings.Add(suffixWarning);
+        }
+        var extName = $"{request.ObjectName}.{suffix}";
 
         if (!forced)
         {
@@ -1183,22 +1190,28 @@ public static partial class ObjectModifyEngine
     }
 
     /// <summary>
-    /// Reuse the suffix an existing extension of the same object already uses, so a model
-    /// does not accumulate <c>CustTable.Fleet</c> alongside <c>CustTable.Extension</c>.
-    /// Falls back to the conventional <c>Extension</c>.
+    /// The suffix <paramref name="model"/>'s own extension of the same object already uses, so the
+    /// model does not accumulate <c>CustTable.Fleet</c> alongside <c>CustTable.Extension</c>. Null
+    /// when the caller named a suffix or the model has no such extension.
     /// </summary>
-    private static string DefaultSuffix(ModifyRequest request, MetadataRepository? repo)
+    /// <remarks>
+    /// Only the target model and the object's own kind count. CustTable is a table and a form, and
+    /// Microsoft's models extend both: taking any extension named the new table extension after
+    /// whichever one the index listed first.
+    /// </remarks>
+    private static string? ExistingSuffix(ModifyRequest request, string kind, string model, MetadataRepository? repo)
     {
-        if (repo is null) return "Extension";
+        if (repo is null || ExtensionSuffix.Normalize(request.ExtensionSuffix) is not null) return null;
         try
         {
             var existing = repo.FindExtensions(request.ObjectName, null)
+                .Where(e => string.Equals(e.Kind, kind, StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(e.Model, model, StringComparison.OrdinalIgnoreCase))
                 .Select(e => e.ExtensionName)
                 .FirstOrDefault(n => n.Contains('.'));
-            if (existing is not null) return existing[(existing.IndexOf('.') + 1)..];
+            return existing?[(existing.IndexOf('.') + 1)..];
         }
-        catch { /* index hiccup — the conventional suffix is always safe */ }
-        return "Extension";
+        catch { return null; /* index hiccup — the default suffix is always safe */ }
     }
 
     private static bool ExtensionExists(string baseKind, string extensionName, MetadataRepository? repo)
@@ -1208,7 +1221,9 @@ public static partial class ObjectModifyEngine
         {
             var baseName = extensionName[..extensionName.IndexOf('.')];
             return repo.FindExtensions(baseName, null)
-                .Any(e => string.Equals(e.ExtensionName, extensionName, StringComparison.OrdinalIgnoreCase));
+                // A table and a form can share a name, and then also an extension name.
+                .Any(e => string.Equals(e.Kind, baseKind, StringComparison.OrdinalIgnoreCase)
+                          && string.Equals(e.ExtensionName, extensionName, StringComparison.OrdinalIgnoreCase));
         }
         catch { return false; }
     }

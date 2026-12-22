@@ -1425,7 +1425,7 @@ public sealed partial class ToolHandlers
             return ToolResult<object>.Fail("BAD_INPUT", "target is required: the object being extended.");
         try
         {
-            var effectiveSuffix = string.IsNullOrWhiteSpace(suffix) ? "Extension" : suffix!;
+            var effectiveSuffix = ExtensionSuffix.Normalize(suffix) ?? ExtensionSuffix.Configured() ?? "Extension";
             if (string.Equals((extensionKind ?? "").Replace("-", ""), "menu", StringComparison.OrdinalIgnoreCase))
             {
                 // A menu extension is its additions: the same spellings `generate menu` takes,

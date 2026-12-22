@@ -17,7 +17,7 @@ public abstract class ModifyObjectSettings : D365OutputSettings
     public string? Model { get; init; }
 
     [CommandOption("--extension [SUFFIX]")]
-    [System.ComponentModel.Description("Write to the <Target>.<SUFFIX> extension instead of the object itself (default suffix: the one an existing extension already uses, else 'Extension'). Implied automatically when the object lives outside D365FO_CUSTOM_MODELS.")]
+    [System.ComponentModel.Description("Write to the <Target>.<SUFFIX> extension instead of the object itself (default suffix: the one the model's own extension of the object already uses, else D365FO_EXTENSION_SUFFIX, else 'Extension'). Implied automatically when the object lives outside D365FO_CUSTOM_MODELS.")]
     public Spectre.Console.Cli.FlagValue<string>? Extension { get; init; }
 
     [CommandOption("--extension-model <MODEL>")]
@@ -32,9 +32,11 @@ public abstract class ModifyObjectSettings : D365OutputSettings
     [System.ComponentModel.Description("After the write, list the object it wrote (the base object, or the extension it created) in this Visual Studio project, once.")]
     public string? Project { get; init; }
 
-    /// <summary>Suffix requested via <c>--extension</c>; null when the flag was not passed.</summary>
-    internal string? ResolvedExtensionSuffix =>
-        Extension is { IsSet: true } f ? (string.IsNullOrWhiteSpace(f.Value) ? "Extension" : f.Value) : null;
+    /// <summary>
+    /// Suffix requested via <c>--extension</c>; null when the flag was not passed, empty when it was
+    /// passed without a value (extend, with the default suffix).
+    /// </summary>
+    internal string? ResolvedExtensionSuffix => Extension is { IsSet: true } f ? f.Value ?? "" : null;
 }
 
 internal static class ModifyRunner

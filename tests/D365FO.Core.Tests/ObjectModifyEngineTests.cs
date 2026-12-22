@@ -2657,6 +2657,79 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal(0, capture.WriteCount);
     }
 
+    // ---- the default extension suffix (issue 407) ----------------------------
+
+    /// <summary>Add a field to CustTable with <c>D365FO_EXTENSION_SUFFIX</c> set; the extension name written.</summary>
+    private (string? Name, string? Verb, IReadOnlyList<string> Warnings) ExtendCustTable(string? setting, string? requested = null)
+    {
+        var previous = Environment.GetEnvironmentVariable(ExtensionSuffix.SettingKey);
+        Environment.SetEnvironmentVariable(ExtensionSuffix.SettingKey, setting);
+        try
+        {
+            var capture = new BridgeCapture("<AxTableExtension><Name>CustTable.Read</Name></AxTableExtension>");
+            using var harness = FakeBridge.Create(capture.Respond);
+            var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+            {
+                Operation = ObjectModifyEngine.Operation.AddField,
+                Kind = "table",
+                ObjectName = "CustTable",
+                Member = "FleetRating",
+                Type = "Name",
+                ExtensionSuffix = requested,
+            }, _repo, harness.Client, _journalDb);
+            Assert.True(result.Ok, result.Error?.Message);
+            return ((string?)capture.WriteArgs!["name"], capture.WriteVerb, result.Warnings ?? []);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(ExtensionSuffix.SettingKey, previous);
+        }
+    }
+
+    private void IndexExtensions(string model, bool isCustom, params (string Kind, string Target, string Name)[] extensions) =>
+        _repo.ApplyExtract(ExtractBatch.Empty(model) with
+        {
+            IsCustom = isCustom,
+            Extensions = extensions.Select(e => new ExtractedObjectExtension(e.Kind, e.Target, e.Name, null)).ToArray(),
+        });
+
+    [Theory]
+    [InlineData("CNT", null, "CustTable.CNT")]
+    [InlineData(".CNT", null, "CustTable.CNT")]
+    [InlineData("CNT", "", "CustTable.CNT")]        // a bare --extension
+    [InlineData("CNT", ".FAB", "CustTable.FAB")]    // the caller's suffix wins
+    public void A_new_extension_takes_the_configured_suffix(string setting, string? requested, string expected)
+        => Assert.Equal(expected, ExtendCustTable(setting, requested).Name);
+
+    [Fact]
+    public void The_target_models_own_extension_wins_over_the_setting()
+    {
+        IndexExtensions("FleetCustom", true, ("Table", "CustTable", "CustTable.Fleet"));
+
+        var (name, verb, _) = ExtendCustTable("CNT");
+
+        Assert.Equal("CustTable.Fleet", name);
+        Assert.NotEqual("createObject", verb);
+        Assert.Equal("CustTable.Fleet", ExtendCustTable("CNT", "").Name);
+    }
+
+    [Fact]
+    public void Extensions_of_another_model_or_another_kind_do_not_name_a_new_one()
+    {
+        IndexExtensions("CreditManagement", false, ("Table", "CustTable", "CustTable.CredMan"));
+        IndexExtensions("FleetCustom", true, ("Form", "CustTable", "CustTable.FleetForm"));
+
+        Assert.Equal("CustTable.CNT", ExtendCustTable("CNT").Name);
+    }
+
+    [Fact]
+    public void A_form_extension_of_the_same_name_is_not_taken_for_the_table_extension()
+    {
+        IndexExtensions("FleetCustom", true, ("Form", "CustTable", "CustTable.CNT"));
+
+        Assert.Equal("createObject", ExtendCustTable("CNT").Verb);
+    }
+
     // ---- extension fallback --------------------------------------------------
 
     [Fact]

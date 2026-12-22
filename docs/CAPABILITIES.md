@@ -490,7 +490,7 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `generate datasource-method` | Add/override a method on a form datasource (form-level `SourceCode`); `--list` shows overridable methods |
 | `generate control-method` | Add/override a method on a form control (form-level `SourceCode`); `--list` shows overridable methods |
 | `generate entity` | `AxDataEntityView` — fields (`--field` adds to `--all-fields`), keys (`--key` repeatable or comma-separated, each checked against the entity's fields; `--key-recid` keys on RecId), `--relation` (constraint-joined; `…:<Cardinality>:<RelationshipType>:<RelatedCardinality>`, this entity's side then the related entity's), `--computed-field` (unmapped, method-backed). `--label` (a `@File:Key` token also labels the privileges `@File:KeyView` / `@File:KeyMaintain` when those labels exist, else `PRIVILEGE_LABEL_MISSING`), `PrimaryCompanyContext=DataAreaId` when the root table saves data per company (`--primary-company-context <FIELD>\|none`), `--set-based`. The default staging name follows the `--install-to` model's entities when they clearly drop `Entity` (`<X>Entity` → `<X>Staging`). `--overwrite` warns `OVERWRITE_DROPS` with the properties and methods of the old file the new one does not have. `--data-management` also emits the DMF staging table. A public entity (one with a key) also gets `<Entity>View` / `<Entity>Maintain` privileges, as VS's wizard writes them (`--no-privileges` skips) |
-| `generate extension` | `AxTableExtension` / `AxFormExtension` / `AxEdtExtension` / `AxEnumExtension` / `AxViewExtension` / `AxQuerySimpleExtension` / `AxDataEntityViewExtension` / `AxMapExtension` / `AxMenuExtension` (`--submenu`, `--item <Parent>/<MenuItem>`, `--after`) / `AxSecurityDutyExtension` / `AxSecurityRoleExtension` |
+| `generate extension` | `AxTableExtension` / `AxFormExtension` / `AxEdtExtension` / `AxEnumExtension` / `AxViewExtension` / `AxQuerySimpleExtension` / `AxDataEntityViewExtension` / `AxMapExtension` / `AxMenuExtension` (`--submenu`, `--item <Parent>/<MenuItem>`, `--after`) / `AxSecurityDutyExtension` / `AxSecurityRoleExtension`. Without `--suffix` the name takes `D365FO_EXTENSION_SUFFIX`, else the `--install-to` model name (with a warning when most extensions of that model use another suffix), else `Extension` |
 | `generate event-handler` | X++ event subscriber class with correct attribute |
 | `generate privilege` | `AxSecurityPrivilege` (entry point and/or `--data-entity` OData/DMF grant). `--data-entity-method <NAME>` (repeatable) grants Invoke on an entity method (OData action) in an `AxSecurityDataEntityMethodPermission`; `*` grants every `[SysODataActionAttribute]` method the entity file has. The name is the X++ method, not the action name in the attribute (shipped grants name the method). The entity grant does not cover an action, so the result warns `ENTITY_ACTION_NOT_GRANTED` with each action of the entity that the privilege leaves out, and `ENTITY_METHOD_NOT_ACTION` for a name that is not an action. Actions are not granted by default: a view privilege that can invoke every action is wider than it looks. Only `Invoke` is written; most shipped method grants carry all six permissions, and both work. MCP: `generate_object` `dataEntityMethods`, `dataEntityAccess` |
 | `generate duty` | `AxSecurityDuty` — privileges plus `--description`, `--context-string`, `--disabled` |
@@ -550,9 +550,9 @@ Every `modify` sub-command decides where the write lands. If the object's model 
 exist — rather than editing a Microsoft or ISV object in place, and the redirect is
 reported in `warnings`. `--extension [SUFFIX]` forces that path for any object;
 `--extension-model` picks the owning model; `--require-extension` refuses the
-in-place path entirely. The suffix defaults to whatever an existing extension of the
-same object already uses, so a model does not accumulate `CustTable.Fleet` next to
-`CustTable.Extension`.
+in-place path entirely. The suffix defaults to the one the target model's own
+extension of the same object already uses, so a model does not accumulate `CustTable.Fleet`
+next to `CustTable.Extension`; then to `D365FO_EXTENSION_SUFFIX`; then to `Extension`.
 
 Every `modify` write (including `modify method`) records its exact pre-image in the
 modification journal — revert with `d365fo undo`.
