@@ -282,7 +282,9 @@ public static class FormPatternRepairer
             }
             else
             {
-                hits.AddRange(actual.Where(el => !consumed.Contains(el) && TypeMatches(el, spec.ControlTypes)));
+                hits.AddRange(actual.Where(el => !consumed.Contains(el) && TypeMatches(el, spec.ControlTypes)
+                    && !FormPatternValidator.BelongsToLaterSlot(el, specs, s, TypeMatches,
+                        e => FormDesignWalker.Child(e, "Style")?.Value.Trim())));
             }
 
             if (hits.Count == 0)

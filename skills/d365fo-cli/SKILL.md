@@ -293,7 +293,7 @@ terminal. Its `body` field holds the same text, and it works from any folder.
 | [`discovery-and-failure-recovery`](references/discovery-and-failure-recovery.md) | discover before use, recovering from METHOD_NOT_FOUND / *_NOT_FOUND / BAD_INPUT, which failures genuinely block |
 | [`document-attachments`](references/document-attachments.md) | DocuRef, DocuValue, DocuType, DocumentManagement::attachFile, attachment retrieval |
 | [`event-handler-authoring`](references/event-handler-authoring.md) | `[DataEventHandler]`, `[SubscribesTo]`, pre/post handlers, declaring delegates, subscriber order |
-| [`form-pattern-scaffolding`](references/form-pattern-scaffolding.md) | FormRun lifecycle, 9 form patterns, Display/Action/Output menu items |
+| [`form-pattern-scaffolding`](references/form-pattern-scaffolding.md) | FormRun lifecycle, 10 form patterns, Display/Action/Output menu items |
 | [`forms-and-navigation`](references/forms-and-navigation.md) | Form lifecycle extension points, menus and submenu nesting |
 | [`global-class-statics`](references/global-class-statics.md) | Global statics, bare vs qualified calls, overlap with predefined functions |
 | [`integration-dmf-dualwrite`](references/integration-dmf-dualwrite.md) | DMF, dual-write, virtual entities, uploaded-file readers |

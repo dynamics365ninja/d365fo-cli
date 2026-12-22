@@ -50,8 +50,10 @@ public static class ToolReference
             + "when the declaration cannot be read. `targetKind` class|table|form|data-entity|view|map, default "
             + "detected — a class or table wins over a same-named form. Writes to disk."),
         new(["form"],
-            "`name`, `table`, `pattern` SimpleList|SimpleListDetails|DetailsMaster|DetailsTransaction|Dialog|"
-            + "TableOfContents|Lookup|ListPage|Workspace, `caption`, `fields`, `linesTable`. Writes to disk. The "
+            "`name`, `table`, `pattern` SimpleList|SimpleListDetails|DetailsMaster|DetailsTransaction|"
+            + "TaskParentChild|Dialog|TableOfContents|Lookup|ListPage|Workspace, `caption`, `fields`, `linesTable` and "
+            + "`linesFields` (lines grid of DetailsTransaction and TaskParentChild; TaskParentChild needs `linesTable`). "
+            + "Writes to disk. The "
             + "form-pattern rules it is checked against: object_patterns(domain=form)."),
         new(["edt"], "XML-only. `name`, `extends`, `label`, `size`."),
         new(["enum"], "XML-only. `name`, `label`, `values`."),

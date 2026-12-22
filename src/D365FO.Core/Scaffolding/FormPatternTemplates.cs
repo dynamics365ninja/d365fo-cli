@@ -28,11 +28,23 @@ public sealed record FormTemplateOptions
     /// <summary>Section definitions for <c>TableOfContents</c> / <c>Dialog</c> / <c>Workspace</c>.</summary>
     public IReadOnlyList<FormSectionSpec> Sections { get; init; } = Array.Empty<FormSectionSpec>();
 
-    /// <summary>Lines datasource name for <see cref="FormPattern.DetailsTransaction"/>. Defaults to <c>{DsName}Lines</c>.</summary>
+    /// <summary>
+    /// Lines datasource name for <see cref="FormPattern.DetailsTransaction"/> and
+    /// <see cref="FormPattern.TaskParentChild"/>. Defaults to <c>{DsName}Lines</c>.
+    /// </summary>
     public string? LinesDsName { get; init; }
 
-    /// <summary>Lines datasource table for <see cref="FormPattern.DetailsTransaction"/>. Defaults to <see cref="LinesDsName"/>.</summary>
+    /// <summary>Lines datasource table. Defaults to <see cref="LinesDsName"/>.</summary>
     public string? LinesDsTable { get; init; }
+
+    /// <summary>Field names rendered as columns of the lines grid.</summary>
+    public IReadOnlyList<string> LinesFields { get; init; } = Array.Empty<string>();
+
+    /// <summary>
+    /// <see cref="ControlTypeResolver"/> for the lines table. Separate because a header and its
+    /// lines can both have a field of one name with different types.
+    /// </summary>
+    public Func<string, (string AxType, string TypeElement)>? LinesControlTypeResolver { get; init; }
 
     /// <summary>
     /// Field name → the form control it should be rendered as (issue #164 / R5).
@@ -49,7 +61,7 @@ public sealed record FormTemplateOptions
 public sealed record FormSectionSpec(string Name, string Caption);
 
 /// <summary>
-/// Generates pattern-correct <c>AxForm</c> XML for the nine D365FO patterns
+/// Generates pattern-correct <c>AxForm</c> XML for the ten D365FO patterns
 /// supported by <c>d365fo-mcp-server</c>. Templates are stored as embedded
 /// resources under <c>FormTemplates/</c>; placeholders use the
 /// <c>{Name}</c> convention and are substituted at render time.
@@ -61,6 +73,7 @@ public sealed record FormSectionSpec(string Name, string Caption);
 ///   <item><term>SimpleListDetails</term><description>PaymTerm</description></item>
 ///   <item><term>DetailsMaster</term><description>CustTable</description></item>
 ///   <item><term>DetailsTransaction</term><description>SalesTable</description></item>
+///   <item><term>TaskParentChild</term><description>CustCollectionAgencyFeeSetup_W</description></item>
 ///   <item><term>Dialog</term><description>ProjTableCreate</description></item>
 ///   <item><term>TableOfContents</term><description>CustParameters</description></item>
 ///   <item><term>Lookup</term><description>SysLanguageLookup</description></item>
@@ -79,6 +92,7 @@ public static class FormPatternTemplates
         FormPattern.SimpleListDetails  => BuildSimpleListDetails(opt),
         FormPattern.DetailsMaster      => BuildDetailsMaster(opt),
         FormPattern.DetailsTransaction => BuildDetailsTransaction(opt),
+        FormPattern.TaskParentChild    => BuildTaskParentChild(opt),
         FormPattern.Dialog             => BuildDialog(opt),
         FormPattern.TableOfContents    => BuildTableOfContents(opt),
         FormPattern.Lookup             => BuildLookup(opt),
@@ -147,8 +161,7 @@ public static class FormPatternTemplates
     public static string BuildDetailsTransaction(FormTemplateOptions opt)
     {
         var (dsName, dsTable) = ResolveDs(opt);
-        var linesDs = string.IsNullOrEmpty(opt.LinesDsName) ? $"{dsName}Lines" : opt.LinesDsName!;
-        var linesTable = string.IsNullOrEmpty(opt.LinesDsTable) ? linesDs : opt.LinesDsTable!;
+        var (linesDs, linesTable) = ResolveLinesDs(opt, dsName);
         var header = string.Concat(opt.GridFields.Select(f => RenderGridFieldControl("Header", f, dsName, 34, opt.ControlTypeResolver)));
         var headerTitle = RenderHeaderTitle(opt.GridFields.FirstOrDefault(), dsName, indent: 16);
 
@@ -162,6 +175,26 @@ public static class FormPatternTemplates
             ["Caption"]             = RenderCaption(opt.Caption),
             ["HeaderTitleControl"]  = headerTitle,
             ["HeaderFieldControls"] = header,
+            ["LinesGridControls"]   = RenderGridControls("LineViewLinesGrid", opt.LinesFields, linesDs, 32, opt.LinesControlTypeResolver),
+        });
+    }
+
+    public static string BuildTaskParentChild(FormTemplateOptions opt)
+    {
+        var (dsName, dsTable) = ResolveDs(opt);
+        var (linesDs, linesTable) = ResolveLinesDs(opt, dsName);
+
+        return Fill("TaskParentChild.template.xml", new()
+        {
+            ["FormName"]             = opt.FormName,
+            ["DsName"]               = dsName,
+            ["DsTable"]              = dsTable,
+            ["LinesDsName"]          = linesDs,
+            ["LinesDsTable"]         = linesTable,
+            ["Caption"]              = RenderCaption(opt.Caption),
+            ["DefaultColumnProperty"] = RenderDefaultColumnProperty(opt.GridFields, "HeaderGrid", indent: 16),
+            ["HeaderGridControls"]   = RenderGridControls("HeaderGrid", opt.GridFields, dsName, 16, opt.ControlTypeResolver),
+            ["LinesGridControls"]    = RenderGridControls("LinesGrid", opt.LinesFields, linesDs, 16, opt.LinesControlTypeResolver),
         });
     }
 
@@ -292,6 +325,38 @@ public static class FormPatternTemplates
         var ds = string.IsNullOrEmpty(opt.DsName) ? opt.FormName : opt.DsName!;
         var t  = string.IsNullOrEmpty(opt.DsTable) ? ds : opt.DsTable!;
         return (ds, t);
+    }
+
+    private static (string Ds, string Table) ResolveLinesDs(FormTemplateOptions opt, string headerDs)
+    {
+        var ds = string.IsNullOrEmpty(opt.LinesDsName) ? $"{headerDs}Lines" : opt.LinesDsName!;
+        var t  = string.IsNullOrEmpty(opt.LinesDsTable) ? ds : opt.LinesDsTable!;
+        return (ds, t);
+    }
+
+    /// <summary>A grid's whole <c>Controls</c> element: its bound columns, or empty.</summary>
+    private static string RenderGridControls(
+        string gridName, IReadOnlyList<string> fields, string ds, int indent,
+        Func<string, (string AxType, string TypeElement)>? resolve)
+    {
+        var pad = new string(' ', indent);
+        return fields.Count == 0
+            ? $"{pad}<Controls />\n"
+            : $"{pad}<Controls>\n"
+              + string.Concat(fields.Select(f => RenderGridFieldControl(gridName, f, ds, indent + 2, resolve)))
+              + $"{pad}</Controls>\n";
+    }
+
+    /// <summary>
+    /// The quick filter's default column, left out when the grid has none: naming a control
+    /// that does not exist is worse than letting the user pick the column.
+    /// </summary>
+    private static string RenderDefaultColumnProperty(IReadOnlyList<string> fields, string gridName, int indent)
+    {
+        if (fields.Count == 0) return string.Empty;
+        var pad = new string(' ', indent);
+        return $"{pad}<AxFormControlExtensionProperty>\n{pad}  <Name>defaultColumnName</Name>\n{pad}  <Type>String</Type>\n"
+             + $"{pad}  <Value>{gridName}_{fields[0]}</Value>\n{pad}</AxFormControlExtensionProperty>\n";
     }
 
     private static string DefaultColumn(FormTemplateOptions opt, string dsName) =>

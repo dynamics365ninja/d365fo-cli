@@ -1815,13 +1815,15 @@ public sealed partial class ToolHandlers
     public ToolResult<object> GenerateForm(
         string name, string? table, string? pattern, string? caption,
         string[]? fields, string? linesTable,
-        string? installTo, string? outPath, bool overwrite, string? groundingToken = null)
+        string? installTo, string? outPath, bool overwrite, string? groundingToken = null, string[]? linesFields = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             return ToolResult<object>.Fail("BAD_INPUT", "name is required.");
 
         if (!D365FO.Core.Scaffolding.FormPatternNormalizer.TryNormalize(pattern, out var fp, out var patternError))
             return ToolResult<object>.Fail("BAD_INPUT", patternError!);
+        if (D365FO.Core.Scaffolding.FormLines.Check(fp, linesTable, linesFields?.Length ?? 0, sectionCount: 0) is { } linesError)
+            return ToolResult<object>.Fail("BAD_INPUT", linesError);
 
         // The same field → control mapping as the CLI: without it every field was a String control.
         var xml = D365FO.Core.Scaffolding.XppScaffolder.Form(
@@ -1830,7 +1832,11 @@ public sealed partial class ToolHandlers
             Array.Empty<D365FO.Core.Scaffolding.FormSectionSpec>(), linesTable,
             controlTypeResolver: string.IsNullOrWhiteSpace(table)
                 ? null
-                : D365FO.Core.FormPatterns.FieldControlTypes.Resolver(_repo, table, linesTable));
+                : D365FO.Core.FormPatterns.FieldControlTypes.Resolver(_repo, table, linesTable),
+            linesFields: linesFields,
+            linesControlTypeResolver: string.IsNullOrWhiteSpace(linesTable)
+                ? null
+                : D365FO.Core.FormPatterns.FieldControlTypes.Resolver(_repo, linesTable));
 
         // Pre-write pattern self-test — same gate as `d365fo generate form`.
         var report = D365FO.Core.FormPatterns.FormPatternValidator.ValidateXml(xml);
@@ -1845,7 +1851,11 @@ public sealed partial class ToolHandlers
         }
 
         return WriteScaffoldString(xml, name, "AxForm", "AxForm", installTo, outPath, overwrite,
-            new { table, pattern = fp.ToString() }, groundingToken: groundingToken);
+            new
+            {
+                table, linesTable, pattern = fp.ToString(),
+                notes = D365FO.Core.Scaffolding.FormLines.Warnings(fp, _repo, table, linesTable, fields?.Length ?? 0, linesFields?.Length ?? 0),
+            }, groundingToken: groundingToken);
     }
 
     private static bool FormPatternEnforced() =>

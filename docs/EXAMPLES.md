@@ -375,7 +375,7 @@ d365fo generate simple-list FmVehicleListPage --table FmVehicle \
 
 > **Deprecated alias.** Use `generate form --pattern SimpleList` instead.
 
-### Form (any of nine D365FO patterns)
+### Form (any of ten D365FO patterns)
 
 ```sh
 d365fo generate form FmVehicleDetails \
@@ -392,13 +392,14 @@ d365fo generate form FmVehicleDetails \
 | `SimpleListDetails` | List + detail panel |
 | `DetailsMaster` | Full master record (CustTable shape) |
 | `DetailsTransaction` | Header + lines — add `--lines-table <TABLE>` |
+| `TaskParentChild` | Header grid above a lines grid — needs `--lines-table <TABLE>` |
 | `Dialog` | Modal popup |
 | `TableOfContents` | Tabbed settings page |
 | `Lookup` | Dropdown lookup |
 | `ListPage` | Navigation list |
 | `Workspace` | KPI tiles + panorama |
 
-`--field` (repeatable) — grid/detail columns. `--section Name:Caption` — tabs / panorama sections. `--lines-table <TABLE>` — secondary datasource for `DetailsTransaction`.
+`--field` (repeatable) — grid/detail columns. `--section Name:Caption` — tabs / panorama sections. `--lines-table <TABLE>` — secondary datasource for `DetailsTransaction` and `TaskParentChild`. `--lines-field` (repeatable) — columns of the lines grid.
 
 **Pattern gate:** before writing, `generate form` validates the generated XML
 against the form-pattern catalog (rules FP001–FP011). Structural violations

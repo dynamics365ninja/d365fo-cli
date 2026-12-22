@@ -95,6 +95,79 @@ public class FormPatternScaffoldingTests
     }
 
     [Fact]
+    public void TaskParentChild_puts_the_header_grid_above_the_lines_grid_and_joins_the_lines()
+    {
+        var doc = XDocument.Parse(XppScaffolder.Form("FmOrder", "FmOrderHeader", FormPattern.TaskParentChild,
+            linesTable: "FmOrderLine",
+            gridFields: new[] { "OrderNum" },
+            controlTypeResolver: _ => ("AxFormStringControl", "String"),
+            linesFields: new[] { "OrderNum", "Qty" },
+            linesControlTypeResolver: f => f == "Qty" ? ("AxFormRealControl", "Real") : ("AxFormInt64Control", "Int64")));
+
+        var root = doc.Root!.Element(Ax + "Design")!.Element("Controls")!.Elements().Select(e => e.Element("Name")!.Value);
+        Assert.Equal(new[] { "ActionPane", "CustomFilterGroup", "HeaderTab", "Splitter", "LinesTab" }, root);
+
+        var lines = doc.Descendants("AxFormDataSource").Single(d => d.Element("Name")!.Value == "FmOrderLine");
+        Assert.Equal("FmOrderHeader", lines.Element("JoinSource")!.Value);
+
+        XElement Control(string name) => doc.Descendants("AxFormControl").Single(c => c.Element("Name")!.Value == name);
+        Assert.Equal("FmOrderHeader", Control("HeaderGrid").Element("DataSource")!.Value);
+        Assert.Equal("FmOrderLine", Control("LinesGrid").Element("DataSource")!.Value);
+        Assert.Equal("FmOrderLine", Control("LinesButtonGroup").Element("DataSource")!.Value);
+
+        // One field name in both tables: each grid takes the type from its own table.
+        Assert.Equal("String", Control("HeaderGrid_OrderNum").Element("Type")!.Value);
+        Assert.Equal("Int64", Control("LinesGrid_OrderNum").Element("Type")!.Value);
+        Assert.Equal("Real", Control("LinesGrid_Qty").Element("Type")!.Value);
+
+        // Control names are the form's X++ identifiers, so none may repeat.
+        var names = doc.Descendants("AxFormControl").Select(c => c.Element("Name")!.Value).ToList();
+        Assert.Equal(names.Count, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
+    [Fact]
+    public void TaskParentChild_quick_filter_names_only_a_column_that_exists()
+    {
+        var without = XppScaffolder.Form("FmOrder", "FmOrderHeader", FormPattern.TaskParentChild, linesTable: "FmOrderLine");
+        Assert.DoesNotContain("defaultColumnName", without);
+
+        var with = XppScaffolder.Form("FmOrder", "FmOrderHeader", FormPattern.TaskParentChild, linesTable: "FmOrderLine", gridFields: new[] { "OrderNum" });
+        Assert.Contains("<Value>HeaderGrid_OrderNum</Value>", with);
+    }
+
+    /// <summary>Out of order, the writer moves the elements and leaves the file badly laid out.</summary>
+    [Fact]
+    public void TaskParentChild_template_is_in_contract_order()
+    {
+        var doc = XDocument.Parse(XppScaffolder.Form("FmOrder", "FmOrderHeader", FormPattern.TaskParentChild,
+            linesTable: "FmOrderLine", caption: "@Fleet:Orders", gridFields: new[] { "OrderNum" }, linesFields: new[] { "Qty" }));
+        var before = doc.ToString();
+        ContractOrderCanonicalizer.Apply(doc);
+        Assert.Equal(before, doc.ToString());
+    }
+
+    [Fact]
+    public void DetailsTransaction_lines_fields_become_lines_grid_columns()
+    {
+        var doc = XDocument.Parse(XppScaffolder.Form("FmOrder", "FmOrderHeader", FormPattern.DetailsTransaction,
+            linesTable: "FmOrderLine", linesFields: new[] { "Qty" }));
+        var column = doc.Descendants("AxFormControl").Single(c => c.Element("Name")!.Value == "LineViewLinesGrid_Qty");
+        Assert.Equal("FmOrderLine", column.Element("DataSource")!.Value);
+    }
+
+    [Theory]
+    [InlineData(FormPattern.TaskParentChild, null, 0, 0, "needs a lines table")]
+    [InlineData(FormPattern.TaskParentChild, "FmOrderLine", 1, 1, "takes no --section")]
+    [InlineData(FormPattern.SimpleList, null, 1, 0, "need a pattern with a lines grid")]
+    [InlineData(FormPattern.TaskParentChild, "FmOrderLine", 1, 0, null)]
+    [InlineData(FormPattern.DetailsTransaction, null, 0, 1, null)]
+    public void FormLines_refuses_what_the_form_could_not_show(FormPattern pattern, string? linesTable, int linesFields, int sections, string? expected)
+    {
+        var error = FormLines.Check(pattern, linesTable, linesFields, sections);
+        if (expected is null) Assert.Null(error); else Assert.Contains(expected, error);
+    }
+
+    [Fact]
     public void Dialog_with_no_datasource_emits_empty_DataSources_element()
     {
         var xml = XppScaffolder.Form("FmAskUser", dataSourceTable: null, FormPattern.Dialog,
@@ -216,6 +289,8 @@ public class FormPatternScaffoldingTests
     [Theory]
     [InlineData("master",        FormPattern.DetailsMaster)]
     [InlineData("transaction",   FormPattern.DetailsTransaction)]
+    [InlineData("TaskParentChild", FormPattern.TaskParentChild)]
+    [InlineData("task-double",   FormPattern.TaskParentChild)]
     [InlineData("toc",           FormPattern.TableOfContents)]
     [InlineData("panorama",      FormPattern.Workspace)]
     [InlineData("Simple-List",   FormPattern.SimpleList)]
@@ -277,6 +352,7 @@ public class FormPatternScaffoldingTests
     [InlineData(FormPattern.DetailsTransaction, new[] { "Overview" })]
     [InlineData(FormPattern.SimpleListDetails, new[] { "Overview", "General" })]
     [InlineData(FormPattern.DetailsMaster, new[] { "Overview", "General" })]
+    [InlineData(FormPattern.TaskParentChild, new string[0])]
     [InlineData(FormPattern.Dialog, new string[0])]
     public void RequiredFieldGroups_lists_datagroups_referenced_by_templates(FormPattern pattern, string[] expected)
     {

@@ -251,7 +251,7 @@ Load the matching one before writing or reviewing code in that area:
 | [`discovery-and-failure-recovery`](../discovery-and-failure-recovery/SKILL.md) | discover before use, recovering from METHOD_NOT_FOUND / *_NOT_FOUND / BAD_INPUT, which failures genuinely block |
 | [`document-attachments`](../document-attachments/SKILL.md) | DocuRef, DocuValue, DocuType, DocumentManagement::attachFile, attachment retrieval |
 | [`event-handler-authoring`](../event-handler-authoring/SKILL.md) | `[DataEventHandler]`, `[SubscribesTo]`, pre/post handlers, declaring delegates, subscriber order |
-| [`form-pattern-scaffolding`](../form-pattern-scaffolding/SKILL.md) | FormRun lifecycle, 9 form patterns, Display/Action/Output menu items |
+| [`form-pattern-scaffolding`](../form-pattern-scaffolding/SKILL.md) | FormRun lifecycle, 10 form patterns, Display/Action/Output menu items |
 | [`forms-and-navigation`](../forms-and-navigation/SKILL.md) | Form lifecycle extension points, menus and submenu nesting |
 | [`global-class-statics`](../global-class-statics/SKILL.md) | Global statics, bare vs qualified calls, overlap with predefined functions |
 | [`integration-dmf-dualwrite`](../integration-dmf-dualwrite/SKILL.md) | DMF, dual-write, virtual entities, uploaded-file readers |

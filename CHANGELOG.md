@@ -18,6 +18,26 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `generate form --pattern TaskParentChild`
+
+- `generate form` and MCP `generate_object(objectType=form)` write a `TaskParentChild` 1.2 form: a
+  header grid with a quick filter, a splitter, and a lines grid with Add and Remove buttons. The
+  lines datasource is joined to the header. `--lines-table` is required, and `--section` is refused.
+- New option `--lines-field` (MCP `linesFields`): columns of the lines grid, for `TaskParentChild`
+  and `DetailsTransaction`. Each column gets its control type from the lines table.
+- A form with header and lines warns when the index has no relation between the two tables, because
+  the lines grid then does not follow the selected header.
+
+### Fixed — false form-pattern errors on shipped forms
+
+- The catalog entry for `TaskParentChild` now takes its versions and structure from the AOT registry.
+  It listed 1.1 and 1.0, so all 184 shipped forms of the pattern (all 1.2) got an FP002 warning.
+- The validator finds the right slot when an optional control is absent: a control with the style of
+  a later slot, or placed after the next required control, is no longer taken for the absent one.
+- A sub-pattern that is in the registry but not in the catalog (`TabPageTabularFields`) is no longer
+  an FP007 error; the FP001 warning stays. Over the 9,558 shipped forms these changes remove 17 false
+  errors and add none.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

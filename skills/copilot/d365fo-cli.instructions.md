@@ -268,7 +268,7 @@ yourself for tasks where no such file is (bug investigation, questions, reviews)
 | [`discovery-and-failure-recovery`](discovery-and-failure-recovery.instructions.md) | discover before use, recovering from METHOD_NOT_FOUND / *_NOT_FOUND / BAD_INPUT, which failures genuinely block |
 | [`document-attachments`](document-attachments.instructions.md) | DocuRef, DocuValue, DocuType, DocumentManagement::attachFile, attachment retrieval |
 | [`event-handler-authoring`](event-handler-authoring.instructions.md) | `[DataEventHandler]`, `[SubscribesTo]`, pre/post handlers, declaring delegates, subscriber order |
-| [`form-pattern-scaffolding`](form-pattern-scaffolding.instructions.md) | FormRun lifecycle, 9 form patterns, Display/Action/Output menu items |
+| [`form-pattern-scaffolding`](form-pattern-scaffolding.instructions.md) | FormRun lifecycle, 10 form patterns, Display/Action/Output menu items |
 | [`forms-and-navigation`](forms-and-navigation.instructions.md) | Form lifecycle extension points, menus and submenu nesting |
 | [`global-class-statics`](global-class-statics.instructions.md) | Global statics, bare vs qualified calls, overlap with predefined functions |
 | [`integration-dmf-dualwrite`](integration-dmf-dualwrite.instructions.md) | DMF, dual-write, virtual entities, uploaded-file readers |

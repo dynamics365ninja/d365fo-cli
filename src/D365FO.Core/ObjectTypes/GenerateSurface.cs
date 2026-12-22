@@ -43,7 +43,7 @@ public static class GenerateSurface
         new("find-methods", "Standard static find()/exist()/findRecId() from a table's unique index, mergeable into the table XML", [Root.Table]),
         new("class", "AxClass skeleton", [Root.Class]),
         new("coc", "Chain-of-Command wrapper class", [Root.Class]),
-        new("form", "AxForm in one of nine patterns", [Root.Form]),
+        new("form", "AxForm in one of ten patterns", [Root.Form]),
         new("datasource-method", "Method override on a form datasource", [Root.Form]),
         new("control-method", "Method override on a form control", [Root.Form]),
         new("form-clone", "Copy of an existing AxForm under a new name, datasources optionally re-bound", [Root.Form]),

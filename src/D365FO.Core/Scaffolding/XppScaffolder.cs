@@ -471,7 +471,9 @@ public static class XppScaffolder
     /// <param name="caption">Optional caption / label string.</param>
     /// <param name="gridFields">Field names rendered as grid / detail columns.</param>
     /// <param name="sections">Sections for <c>TableOfContents</c> / <c>Dialog</c> / <c>Workspace</c>.</param>
-    /// <param name="linesTable">Lines datasource table for <see cref="FormPattern.DetailsTransaction"/>.</param>
+    /// <param name="linesTable">
+    /// Lines datasource table for <see cref="FormPattern.DetailsTransaction"/> and <see cref="FormPattern.TaskParentChild"/>.
+    /// </param>
     /// <param name="controlTypeResolver">
     /// Field name → form control type (issue #164 / R5). Without it every bound field is
     /// rendered as a string control, whatever the field really is.
@@ -484,6 +486,8 @@ public static class XppScaffolder
     /// absent passes it here and the binding is omitted. A table that could not be read passes
     /// nothing: absence of evidence is not evidence of absence.
     /// </param>
+    /// <param name="linesFields">Field names rendered as columns of the lines grid.</param>
+    /// <param name="linesControlTypeResolver"><paramref name="controlTypeResolver"/> for the lines table.</param>
     public static string Form(
         string formName,
         string? dataSourceTable = null,
@@ -493,7 +497,9 @@ public static class XppScaffolder
         IReadOnlyList<FormSectionSpec>? sections = null,
         string? linesTable = null,
         Func<string, (string AxType, string TypeElement)>? controlTypeResolver = null,
-        IReadOnlyCollection<string>? omitDataGroups = null)
+        IReadOnlyCollection<string>? omitDataGroups = null,
+        IReadOnlyList<string>? linesFields = null,
+        Func<string, (string AxType, string TypeElement)>? linesControlTypeResolver = null)
     {
         var opt = new FormTemplateOptions
         {
@@ -505,6 +511,8 @@ public static class XppScaffolder
             Sections     = sections ?? Array.Empty<FormSectionSpec>(),
             LinesDsName  = linesTable,
             LinesDsTable = linesTable,
+            LinesFields  = linesFields ?? Array.Empty<string>(),
+            LinesControlTypeResolver = linesControlTypeResolver,
             ControlTypeResolver = controlTypeResolver,
         };
         var xml = FormPatternTemplates.Build(pattern, opt);
