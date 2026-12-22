@@ -2339,7 +2339,27 @@ public sealed partial class MetadataRepository
             ["service"]    = "SELECT 'Service' AS Kind, s.Name AS Name, m.Name AS Model FROM Services s JOIN Models m ON m.ModelId=s.ModelId WHERE s.Name LIKE @like ESCAPE '!'",
             ["workflow"]   = "SELECT 'Workflow' AS Kind, w.Name AS Name, m.Name AS Model FROM WorkflowTypes w JOIN Models m ON m.ModelId=w.ModelId WHERE w.Name LIKE @like ESCAPE '!'",
             ["map"]        = "SELECT 'Map' AS Kind, mp.Name AS Name, m.Name AS Model FROM Maps mp JOIN Models m ON m.ModelId=mp.ModelId WHERE mp.Name LIKE @like ESCAPE '!'",
+            ["role"]       = RoleUsageSql,
+            ["securityrole"] = RoleUsageSql,
+            ["duty"]       = DutyUsageSql,
+            ["securityduty"] = DutyUsageSql,
+            ["privilege"]  = PrivilegeUsageSql,
+            ["securityprivilege"] = PrivilegeUsageSql,
+            ["extension"]  = ExtensionUsageSql,
         };
+
+    // Security objects and extensions are found by their own name: an exact duty or table
+    // extension name answered 0 although `security` and `find extensions` knew it.
+    private const string RoleUsageSql =
+        "SELECT 'SecurityRole' AS Kind, sr.Name AS Name, m.Name AS Model FROM SecurityRoles sr JOIN Models m ON m.ModelId=sr.ModelId WHERE sr.Name LIKE @like ESCAPE '!'";
+    private const string DutyUsageSql =
+        "SELECT 'SecurityDuty' AS Kind, sd.Name AS Name, m.Name AS Model FROM SecurityDuties sd JOIN Models m ON m.ModelId=sd.ModelId WHERE sd.Name LIKE @like ESCAPE '!'";
+    private const string PrivilegeUsageSql =
+        "SELECT 'SecurityPrivilege' AS Kind, sp.Name AS Name, m.Name AS Model FROM SecurityPrivileges sp JOIN Models m ON m.ModelId=sp.ModelId WHERE sp.Name LIKE @like ESCAPE '!'";
+    // TableExtension, FormExtension, … by the extension's name (Target.Suffix), not the target's:
+    // matched on the target, SalesTable would list every extension of it.
+    private const string ExtensionUsageSql =
+        "SELECT ox.Kind || 'Extension' AS Kind, ox.ExtensionName AS Name, m.Name AS Model FROM ObjectExtensions ox JOIN Models m ON m.ModelId=ox.ModelId WHERE ox.ExtensionName LIKE @like ESCAPE '!'";
 
     /// <summary>
     /// Variant of <see cref="FindUsages"/> that filters to specific object kinds.
@@ -2931,6 +2951,14 @@ public sealed partial class MetadataRepository
             SELECT 'Workflow', w.Name, m.Name FROM WorkflowTypes w JOIN Models m ON m.ModelId=w.ModelId WHERE w.Name LIKE @like ESCAPE '!'
             UNION ALL
             SELECT 'Map', mp.Name, m.Name FROM Maps mp JOIN Models m ON m.ModelId=mp.ModelId WHERE mp.Name LIKE @like ESCAPE '!'
+            UNION ALL
+            " + RoleUsageSql + @"
+            UNION ALL
+            " + DutyUsageSql + @"
+            UNION ALL
+            " + PrivilegeUsageSql + @"
+            UNION ALL
+            " + ExtensionUsageSql + @"
             )
             ORDER BY " + UsageRank + @", Name
             LIMIT @limit", new { like, exact = EscapeLike(tokens.Length > 0 ? tokens[0] : needle), limit = sqlLimit });

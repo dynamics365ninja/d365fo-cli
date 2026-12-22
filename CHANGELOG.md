@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `search any` finds security objects and extensions, and an empty answer says where else to look
+
+- `search any` (and the MCP `search` without a type) also reads security roles, duties and
+  privileges (`SecurityRole`, `SecurityDuty`, `SecurityPrivilege`) and object extensions by the
+  extension's name (`TableExtension`, `FormExtension`, …). The exact name of a duty or a table
+  extension used to answer 0.
+- `--kind` takes `role`, `duty`, `privilege` (also `securityrole`, …) and `extension`.
+- An answer with no hit carries a warning that names `security <name>`, `find extensions`,
+  `find refs` and `labels search`. No reindex is needed.
+
 ### Fixed — name search ranks exact and prefix matches first, and `*` and `?` are wildcards
 
 - `search class|table|edt|enum|query|view|entity|report|service|…` sorted by custom model first

@@ -482,8 +482,19 @@ public sealed partial class ToolHandlers
             .Select(t => new { kind = t.Kind, name = t.Name, model = t.Model })
             .ToList();
         var byKind = rows.GroupBy(r => r.kind).ToDictionary(g => g.Key, g => g.Count());
-        return ToolResult<object>.Success(new { count = rows.Count, byKind, items = rows });
+        return ToolResult<object>.Success(new { count = rows.Count, byKind, items = rows },
+            rows.Count == 0 ? [SearchAnyEmptyHint(query)] : null);
     }
+
+    /// <summary>
+    /// What to try when <c>search any</c> finds no object by that name. A bare zero read as "no
+    /// such thing", while the name may be a member, a label or a security chain.
+    /// </summary>
+    public static string SearchAnyEmptyHint(string query) =>
+        $"No indexed object name contains '{query.Trim()}'. Object names only: `d365fo security {query.Trim()}` traces a "
+        + "role, duty or privilege chain, `d365fo find extensions <Target>` lists the extensions of an object, "
+        + "`d365fo find refs <Name>` searches method bodies, and `d365fo labels search` searches label texts. "
+        + "Check the model is indexed with `d365fo index status`.";
 
     public ToolResult<object> SuggestEdt(string fieldName, int limit = 5)
     {
