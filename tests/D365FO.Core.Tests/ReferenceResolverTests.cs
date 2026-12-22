@@ -426,6 +426,37 @@ public class ReferenceResolverTests : IDisposable
         Assert.Contains(r.Violations, v => v.Kind == "arity-mismatch" && v.Severity == "error");
     }
 
+    /// <summary>
+    /// The indexed text is judged only when it holds the method's own, complete parameter list.
+    /// Standard code produced every one of these.
+    /// </summary>
+    [Theory]
+    [InlineData("#define.maxCol(256)", "1, 2", false)]                              // a macro line, not the declaration
+    [InlineData("#ParmMethod(ItemId)", "", false)]
+    [InlineData("public static void run(int _a,", "1, 2, 3", false)]               // the first line of a longer one
+    [InlineData("static void run(int _a)//, int _b)", "1", false)]                  // a comment after it
+    [InlineData("static void run(int _a)//, int _b)", "1, 2", true)]
+    [InlineData("static void run(int _a /* (x, y) */, int _b)", "1, 2", false)]
+    [InlineData("static void run(int _a, str _b = strFmt('%1,', 2))", "1", false)]
+    [InlineData("static void run(int _a, str _b = strFmt('%1,', 2))", "1, 2, 3", true)]
+    [InlineData("static void run(int _a, int _b)", "x < y ? x : y, 2", false)]      // a comparison, not a generic type
+    [InlineData("static void run(int _a, int _b)", "x > y ? x : y, 2", false)]
+    [InlineData("static void run(int _a, int _b)", "x < y ? x : y", true)]
+    [InlineData("static void run(int _a, int _b)", "x < y ? x : y, 2, 3", true)]
+    [InlineData("static void run(Object _a)", "new Dictionary<str, int>()", false)]
+    [InlineData("static void run(Dictionary<str, int> _a)", "1, 2", true)]
+    public void Arity_is_judged_on_the_methods_own_parameter_list(string signature, string arguments, bool mismatch)
+    {
+        _repo.ApplyExtract(ExtractBatch.Empty("FmModel") with
+        {
+            Classes = [new ExtractedClass("FmRunner", null, false, false, "x", [new ExtractedMethod("run", signature, "void", true)])],
+        });
+
+        var hits = Resolve($"void go(int x, int y) {{ FmRunner::run({arguments}); }}").Violations.Where(v => v.Kind == "arity-mismatch");
+
+        Assert.Equal(mismatch ? 1 : 0, hits.Count());
+    }
+
     [Fact]
     public void Inherited_static_method_found_through_chain()
     {

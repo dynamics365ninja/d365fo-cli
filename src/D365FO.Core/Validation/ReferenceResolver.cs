@@ -384,28 +384,33 @@ public static partial class ReferenceResolver
 
     // ── Signature arity ─────────────────────────────────────────────────────
 
-    private static (int Min, int Max)? ParseSignatureArity(string signature)
+    private static (int Min, int Max)? ParseSignatureArity(string signature, string methodName)
     {
-        int open = signature.IndexOf('(');
-        int close = signature.LastIndexOf(')');
-        if (open == -1 || close == -1 || close < open) return null;
-        var inner = signature.Substring(open + 1, close - open - 1).Trim();
-        if (inner.Length == 0) return (0, 0);
+        // Only the method's own, complete parameter list says how many arguments it takes. An
+        // index can hold a macro line (`#define.maxCol(256)`) or the first line of a longer
+        // declaration, and a comment after the declaration can hold parentheses.
+        var code = CleanCode(signature).Cleaned;
+        var name = Regex.Match(code, $@"(?<![\w.:#]){Regex.Escape(methodName)}\s*\(", RegexOptions.IgnoreCase);
+        if (!name.Success || ExtractCallArgs(code, name.Index + name.Length - 1) is not { } inner) return null;
+        if (inner.Trim().Length == 0) return (0, 0);
         var parameters = SplitTopLevel(inner);
         int optional = parameters.Count(p => p.Contains('='));
         return (parameters.Count - optional, parameters.Count);
     }
 
-    /// <summary>Split on top-level commas (ignores commas inside (), [], &lt;&gt;).</summary>
-    private static List<string> SplitTopLevel(string text)
+    /// <summary>
+    /// Split on top-level commas: ignores commas inside (), [] and, unless
+    /// <paramref name="angleBrackets"/> is false, &lt;&gt;.
+    /// </summary>
+    private static List<string> SplitTopLevel(string text, bool angleBrackets = true)
     {
         var parts = new List<string>();
         int depth = 0;
         var current = new StringBuilder();
         foreach (char ch in text)
         {
-            if (ch is '(' or '[' or '<') depth++;
-            else if (ch is ')' or ']' or '>') depth = Math.Max(0, depth - 1);
+            if (ch is '(' or '[' || (angleBrackets && ch == '<')) depth++;
+            else if (ch is ')' or ']' || (angleBrackets && ch == '>')) depth = Math.Max(0, depth - 1);
             if (ch == ',' && depth == 0)
             {
                 parts.Add(current.ToString());
@@ -436,8 +441,14 @@ public static partial class ReferenceResolver
         return null;
     }
 
-    private static int CountCallArgs(string argsText)
-        => argsText.Trim().Length == 0 ? 0 : SplitTopLevel(argsText).Count;
+    /// <summary>
+    /// The number of arguments in a call. <c>&lt;</c> is a comparison (<c>a &lt; b ? c : d, e</c>) or
+    /// opens a generic type (<c>Map&lt;str, int&gt;</c>), so with one in the text both readings count.
+    /// </summary>
+    private static (int AsComparison, int AsGeneric) CountCallArgs(string argsText)
+        => argsText.Trim().Length == 0
+            ? (0, 0)
+            : (SplitTopLevel(argsText, angleBrackets: false).Count, SplitTopLevel(argsText).Count);
 
     // ── Local declaration collection ────────────────────────────────────────
 
@@ -783,7 +794,7 @@ public static partial class ReferenceResolver
             // Arity check when the call site and the signature are both parseable
             if (method.Signature is not null)
             {
-                var arity = ParseSignatureArity(method.Signature);
+                var arity = ParseSignatureArity(method.Signature, member);
                 int afterMatch = m.Index + m.Length;
                 int callOpen = cleaned.IndexOf('(', afterMatch);
                 var between = callOpen == -1 ? "" : cleaned[afterMatch..callOpen];
@@ -792,8 +803,9 @@ public static partial class ReferenceResolver
                     var argsText = ExtractCallArgs(cleaned, callOpen);
                     if (argsText is not null)
                     {
-                        int count = CountCallArgs(argsText);
-                        if (count < arity.Value.Min || count > arity.Value.Max)
+                        var (count, asGeneric) = CountCallArgs(argsText);
+                        bool Fits(int n) => n >= arity.Value.Min && n <= arity.Value.Max;
+                        if (!Fits(count) && !Fits(asGeneric))
                         {
                             violations.Add(new ReferenceViolation("arity-mismatch", "error", line,
                                 $"{typeName}::{member}",

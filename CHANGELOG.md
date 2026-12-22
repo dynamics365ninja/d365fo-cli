@@ -18,6 +18,13 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — false `arity-mismatch` errors in the reference check
+
+- The check counts the parameters only when the indexed signature holds the complete parameter list of
+  the method. A macro line (`#define.maxCol(256)`), a cut declaration or a comment after the
+  declaration no longer gives an error that blocks `modify method` and `modify add-method`.
+- `<` in an argument (`a < b ? c : d, e`) is no longer always read as the start of a generic type.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
