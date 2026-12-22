@@ -57,7 +57,7 @@ d365fo find refs CustPostInvoice        # now served from FTS
 
 Both answer one row per referencing object with the methods that match — the answer to "who uses X", at a fraction of the tokens. `--lines N` returns one row per method with up to N sample lines and the source path instead.
 
-Form methods (form, data source, data source field and control) are in the index too, so a source-indexed model needs no disk scan. A form hit's `methods` name the member, for example `CustTable.init` or `OkButton.clicked`. Without `--model`, `find refs` searches the source-indexed models and the custom models only, and says so:
+Form methods (form, data source, data source field and control) and the methods of data entities, views and maps are in the index too, so a source-indexed model needs no disk scan. `--kind dataentity`, `view` or `map` narrows to one of them. A form hit's `methods` name the member, for example `CustTable.init` or `OkButton.clicked`. Without `--model`, `find refs` searches the source-indexed models and the custom models only, and says so:
 
 ```sh
 d365fo find refs CustPostInvoice                # coverage.notSearched counts the models left out

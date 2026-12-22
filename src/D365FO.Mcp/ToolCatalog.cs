@@ -440,7 +440,7 @@ public static class ToolCatalog
             }),
 
         new Descriptor("find_references", ToolEffect.Read,
-            "Where a symbol is used. Default: text scan of indexed X++ source — `kind` (class/table/form) and " +
+            "Where a symbol is used. Default: text scan of indexed X++ source — `kind` (class/table/form/dataentity/view/map) and " +
             "`model` narrow it. Without `model` the scope is the models with source indexed plus the custom " +
             "models; `allModels: true` also scans every other model from disk (minutes on a full installation). " +
             "`coverage` names what was answered from the index, from disk, and not searched. `Owner.member` " +

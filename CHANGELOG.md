@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `find refs` reads data entity, view and map methods
+
+- Method bodies of data entities, views and maps go into `MethodSourceFts` with
+  `index extract --index-source`, and the disk scan reads those files too. An entity that writes
+  or sends the searched field used to be missing from the answer.
+- `find refs --kind` and `find_references` `kind` accept `dataentity`, `view` and `map`. A hit's
+  `kind` is `DataEntity`, `View` or `Map`.
+- **Re-extract needed** to answer these kinds from the index:
+  `d365fo index refresh --model <Model> --force --index-source`. Until then a source-indexed model
+  is read from the index for classes, tables and forms and from disk for its data entities, views
+  and maps (the new `SourceIndexLevel.WithEntitiesAndViews`, 3, tells the two apart). No schema change.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

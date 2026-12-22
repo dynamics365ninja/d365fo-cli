@@ -233,15 +233,19 @@ public sealed class MetadataExtractor
             // i:type, never as a folder (registry: query, ground-truthed against a full AOS
             // folder census).
             () => queries      = ReadAll(Path.Combine(modelRoot, Folder("query")), ParseQuery),
-            () => views        = ReadAll(Path.Combine(modelRoot, Folder("view")),           ParseView),
-            () => dataEntities = ReadAll(Path.Combine(modelRoot, Folder("dataentityview")), ParseDataEntity),
+            // Views and data entities carry methods too; their bodies join MethodSourceFts with source capture on.
+            () => views        = ReadAll(Path.Combine(modelRoot, Folder("view")),
+                                     (d, f) => ParseView(d, f) is { } v ? v with { MethodBodies = TopLevelMethodBodies(d) } : null),
+            () => dataEntities = ReadAll(Path.Combine(modelRoot, Folder("dataentityview")),
+                                     (d, f) => ParseDataEntity(d, f) is { } e ? e with { MethodBodies = TopLevelMethodBodies(d) } : null),
             // AxReportSsrs was read here too; no such folder exists on any AOS (census 2026-08-05)
             // — SSRS reports are AxReport files whose design is RDL.
             () => reports      = ReadAll(Path.Combine(modelRoot, Folder("report")), (d, f) => ParseReport(d, f, "Rdl")),
             () => services         = ReadAll(Path.Combine(modelRoot, Folder("service")),          ParseService),
             () => serviceGroups    = ReadAll(Path.Combine(modelRoot, Folder("servicegroup")),     ParseServiceGroup),
             () => workflowTypes    = ReadAll(Path.Combine(modelRoot, Folder("workflowtemplate")), ParseWorkflowType),
-            () => maps             = ReadAll(Path.Combine(modelRoot, Folder("map")),              ParseMap),
+            () => maps             = ReadAll(Path.Combine(modelRoot, Folder("map")),
+                                         (d, f) => ParseMap(d, f) is { } m ? m with { MethodBodies = TopLevelMethodBodies(d) } : null),
             () => securityPolicies = ReadAll(Path.Combine(modelRoot, Folder("securitypolicy")),   ParseSecurityPolicy),
             () => configKeys       = ReadAll(Path.Combine(modelRoot, Folder("configurationkey")), ParseConfigurationKey),
             () => tiles            = ReadAll(Path.Combine(modelRoot, Folder("tile")),             ParseTile),
@@ -1475,6 +1479,27 @@ public sealed class MetadataExtractor
                 parent));
             CollectQueryDataSources(ds, dsName, acc);
         }
+    }
+
+    /// <summary>
+    /// The object's own methods (<c>SourceCode/Methods</c>, not those of its data sources), when
+    /// source capture is on. Empty otherwise.
+    /// </summary>
+    private IReadOnlyList<FormMethodSource.Member> TopLevelMethodBodies(XDocument doc)
+    {
+        if (!CaptureMethodSource || doc.Root is null) return Array.Empty<FormMethodSource.Member>();
+        var container = doc.Root.Elements().FirstOrDefault(x => x.Name.LocalName == "SourceCode")
+            ?.Elements().FirstOrDefault(x => x.Name.LocalName == "Methods");
+        if (container is null) return Array.Empty<FormMethodSource.Member>();
+        var bodies = new List<FormMethodSource.Member>();
+        foreach (var me in Children(container, "Method"))
+        {
+            var name = Local(me, "Name");
+            var source = Local(me, "Source");
+            if (!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(source))
+                bodies.Add(new FormMethodSource.Member(name!, source!));
+        }
+        return bodies;
     }
 
     // -------- views --------

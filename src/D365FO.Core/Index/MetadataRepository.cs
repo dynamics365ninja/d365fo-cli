@@ -2963,6 +2963,21 @@ public sealed partial class MetadataRepository
             SELECT 'Form', f.Name, m.Name, f.SourcePath
               FROM Forms f JOIN Models m ON m.ModelId=f.ModelId
              WHERE f.SourcePath IS NOT NULL AND f.SourcePath <> ''
+               AND (@model IS NULL OR m.Name = @model)
+            UNION ALL
+            SELECT 'DataEntity', e.Name, m.Name, e.SourcePath
+              FROM DataEntities e JOIN Models m ON m.ModelId=e.ModelId
+             WHERE e.SourcePath IS NOT NULL AND e.SourcePath <> ''
+               AND (@model IS NULL OR m.Name = @model)
+            UNION ALL
+            SELECT 'View', v.Name, m.Name, v.SourcePath
+              FROM Views v JOIN Models m ON m.ModelId=v.ModelId
+             WHERE v.SourcePath IS NOT NULL AND v.SourcePath <> ''
+               AND (@model IS NULL OR m.Name = @model)
+            UNION ALL
+            SELECT 'Map', mp.Name, m.Name, mp.SourcePath
+              FROM Maps mp JOIN Models m ON m.ModelId=mp.ModelId
+             WHERE mp.SourcePath IS NOT NULL AND mp.SourcePath <> ''
                AND (@model IS NULL OR m.Name = @model)";
         return conn.Query<SourcePathRow>(sql, new { model = modelFilter })
             .Select(r => (r.Kind, r.Name, r.Model, r.SourcePath))
@@ -3178,7 +3193,7 @@ public sealed partial class MetadataRepository
         try { conn.Execute("DELETE FROM MethodSourceFts WHERE Model=@n", new { n = batch.Model }, tx); }
         catch (Microsoft.Data.Sqlite.SqliteException) { indexMethodSource = false; }
         conn.Execute("UPDATE Models SET SourceIndexed=@s WHERE ModelId=@m",
-            new { s = indexMethodSource ? SourceIndexLevel.WithForms : SourceIndexLevel.None, m = modelId }, tx);
+            new { s = indexMethodSource ? SourceIndexLevel.WithEntitiesAndViews : SourceIndexLevel.None, m = modelId }, tx);
         // v28: the label uses `labels audit` reads, replaced the same way.
         WriteLabelUses(conn, (SqliteTransaction)tx, modelId, batch.LabelUses);
         // Labels are keyed by file+lang, not model; we delete by file instead.
@@ -3589,6 +3604,8 @@ public sealed partial class MetadataRepository
             foreach (var f in v.Fields)
                 conn.Execute(@"INSERT INTO ViewFields(ViewId, Name, DataSource, DataField) VALUES(@v, @n, @ds, @df)",
                              new { v = viewId, n = f.Name, ds = f.DataSource, df = f.DataField }, tx);
+            foreach (var mb in v.MethodBodies)
+                IndexBody("View", v.Name, v.SourcePath, mb.Name, mb.Body);
         }
         foreach (var e in batch.DataEntities)
         {
@@ -3603,6 +3620,8 @@ public sealed partial class MetadataRepository
             foreach (var ds in e.DataSources)
                 conn.Execute(@"INSERT INTO DataEntityDataSources(EntityId, Name, TableName, ParentDs) VALUES(@e, @n, @t, @p)",
                              new { e = entityId, n = ds.Name, t = ds.Table, p = ds.ParentDs }, tx);
+            foreach (var mb in e.MethodBodies)
+                IndexBody("DataEntity", e.Name, e.SourcePath, mb.Name, mb.Body);
         }
         foreach (var r in batch.Reports)
         {
@@ -3643,6 +3662,8 @@ public sealed partial class MetadataRepository
                            VALUES(@n, @m, @l, @p)",
                          new { n = map.Name, m = modelId, l = map.Label, p = map.SourcePath }, tx);
             var mapId = conn.ExecuteScalar<long>("SELECT last_insert_rowid()", transaction: tx);
+            foreach (var mb in map.MethodBodies)
+                IndexBody("Map", map.Name, map.SourcePath, mb.Name, mb.Body);
             foreach (var f in map.Fields)
             {
                 conn.Execute(@"INSERT INTO MapFields(MapId, Name, Type, EdtName, Label)

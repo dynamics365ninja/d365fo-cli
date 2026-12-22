@@ -3019,10 +3019,10 @@ public sealed partial class ToolHandlers
         // An unknown kind used to pass through and "simply match nothing" — a clean empty
         // answer to a typo.
         if (!string.IsNullOrWhiteSpace(kind)
-            && kind.Trim().ToLowerInvariant() is not ("class" or "table" or "form"))
+            && kind.Trim().ToLowerInvariant() is not ("class" or "table" or "form" or "dataentity" or "dataentityview" or "entity" or "view" or "map"))
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 $"Unknown kind '{kind}' for the text scan.",
-                "Use class | table | form. A reference kind (Call, Type, Extends, …) needs the xref query.");
+                "Use class | table | form | dataentity | view | map. A reference kind (Call, Type, Extends, …) needs the xref query.");
         if (allModels && !string.IsNullOrWhiteSpace(model))
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 "allModels and model contradict each other.",

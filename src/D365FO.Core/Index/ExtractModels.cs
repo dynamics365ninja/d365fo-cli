@@ -142,6 +142,10 @@ public sealed record ExtractedLabelFile(string File, string Language, string Sou
 /// <summary>A D365FO AxMap object — a shared field template mapped onto multiple tables.</summary>
 public sealed record ExtractedMap(string Name, string? Label, string? SourcePath, IReadOnlyList<ExtractedMapField> Fields)
 {
+    /// <summary>Method bodies, transient like <see cref="ExtractedForm.MethodBodies"/>.</summary>
+    public IReadOnlyList<D365FO.Core.Extract.FormMethodSource.Member> MethodBodies { get; init; }
+        = Array.Empty<D365FO.Core.Extract.FormMethodSource.Member>();
+
     /// <summary>Names of the tables that implement this map.</summary>
     public IReadOnlyList<string> MappedTables { get; init; } = Array.Empty<string>();
 }
@@ -213,7 +217,12 @@ public sealed record ExtractedSecurityEntryPoint(
 public sealed record ExtractedQuery(string Name, string? SourcePath, IReadOnlyList<ExtractedQueryDataSource> DataSources);
 public sealed record ExtractedQueryDataSource(string Name, string? Table, string? JoinMode, string? ParentDs);
 
-public sealed record ExtractedView(string Name, string? Label, string? QueryName, string? SourcePath, IReadOnlyList<ExtractedViewField> Fields);
+public sealed record ExtractedView(string Name, string? Label, string? QueryName, string? SourcePath, IReadOnlyList<ExtractedViewField> Fields)
+{
+    /// <summary>Method bodies, transient like <see cref="ExtractedForm.MethodBodies"/>.</summary>
+    public IReadOnlyList<D365FO.Core.Extract.FormMethodSource.Member> MethodBodies { get; init; }
+        = Array.Empty<D365FO.Core.Extract.FormMethodSource.Member>();
+}
 public sealed record ExtractedViewField(string Name, string? DataSource, string? DataField);
 
 public sealed record ExtractedDataEntity(
@@ -228,6 +237,10 @@ public sealed record ExtractedDataEntity(
 {
     /// <summary>The data sources under <c>ViewMetadata</c>, a nested one with its parent.</summary>
     public IReadOnlyList<ExtractedQueryDataSource> DataSources { get; init; } = Array.Empty<ExtractedQueryDataSource>();
+
+    /// <summary>Method bodies, transient like <see cref="ExtractedForm.MethodBodies"/>.</summary>
+    public IReadOnlyList<D365FO.Core.Extract.FormMethodSource.Member> MethodBodies { get; init; }
+        = Array.Empty<D365FO.Core.Extract.FormMethodSource.Member>();
 }
 public sealed record ExtractedDataEntityField(string Name, string? DataSource, string? DataField, bool IsMandatory, bool IsReadOnly);
 
