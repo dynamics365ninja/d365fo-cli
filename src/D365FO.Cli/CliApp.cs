@@ -86,6 +86,7 @@ public static class CliApp
                 b.SetDescription("Fetch full metadata for a named object.");
                 b.AddCommand<GetTableCommand>("table").WithDescription("Table shape: fields + relations.");
                 b.AddCommand<GetEdtCommand>("edt").WithDescription("Extended Data Type definition.");
+                b.AddCommand<GetMapCommand>("map").WithDescription("Table map (AxMap): fields with base types, mapped tables and methods.");
                 b.AddCommand<GetClassCommand>("class").WithDescription("Class methods and signatures.");
                 b.AddCommand<GetEnumCommand>("enum").WithDescription("Enum values.");
                 b.AddCommand<GetMenuItemCommand>("menu-item").WithDescription("Menu item -> object mapping.");

@@ -52,18 +52,22 @@ public sealed partial class ToolHandlers
     public ToolResult<object> GetTable(string name)
     {
         var t = _repo.GetTableDetails(name);
+        if (t is null && KernelTypeLookup.Result("table", name) is { } kernel) return kernel;
         return t is null
             ? ToolResult<object>.Fail("TABLE_NOT_FOUND", $"Table '{name}' not found.", "Run 'd365fo index build'.")
             : ToolResult<object>.Success(new { table = t.Table, fields = t.Fields, relations = t.Relations });
     }
 
     /// <summary><c>get_object_info(objectType=table, detail=brief)</c> — see <see cref="D365FO.Core.Analysis.TableBrief"/>.</summary>
-    public ToolResult<object> GetTableBrief(string name)
+    /// <param name="withMethods">Add each method's name, static flag, return type and its kind and base type.</param>
+    public ToolResult<object> GetTableBrief(string name, bool withMethods = false)
     {
         var t = _repo.GetTableDetails(name);
+        if (t is null && KernelTypeLookup.Result("table", name) is { } kernel) return kernel;
         return t is null
             ? ToolResult<object>.Fail("TABLE_NOT_FOUND", $"Table '{name}' not found.", "Run 'd365fo index build'.")
-            : ToolResult<object>.Success(D365FO.Core.Analysis.TableBrief.FromIndex(t, _repo.GetEdtBaseType));
+            : ToolResult<object>.Success(D365FO.Core.Analysis.TableBrief.FromIndex(t, _repo.GetEdtBaseType,
+                withMethods ? new TypeDescriber(_repo) : null));
     }
 
     /// <summary><c>get_object_info(objectType=class, detail=brief)</c> — see <see cref="D365FO.Core.Analysis.ClassBrief"/>.</summary>
@@ -87,6 +91,7 @@ public sealed partial class ToolHandlers
     public ToolResult<object> GetEdt(string name)
     {
         var resolved = _repo.GetEdtResolved(name);
+        if (resolved is null && KernelTypeLookup.Result("edt", name) is { } kernel) return kernel;
         return resolved is null
             ? ToolResult<object>.Fail("EDT_NOT_FOUND", $"EDT '{name}' not found.")
             : ToolResult<object>.Success(
@@ -102,6 +107,7 @@ public sealed partial class ToolHandlers
     public ToolResult<object> GetClass(string name)
     {
         var c = _repo.GetClassDetails(name);
+        if (c is null && KernelTypeLookup.Result("class", name) is { } kernel) return kernel;
         return c is null
             ? ToolResult<object>.Fail("CLASS_NOT_FOUND", $"Class '{name}' not found.")
             : ToolResult<object>.Success(c);
@@ -110,6 +116,7 @@ public sealed partial class ToolHandlers
     public ToolResult<object> GetEnum(string name)
     {
         var e = _repo.GetEnum(name);
+        if (e is null && KernelTypeLookup.Result("enum", name) is { } kernel) return kernel;
         return e is null
             ? ToolResult<object>.Fail("ENUM_NOT_FOUND", $"Enum '{name}' not found.")
             : ToolResult<object>.Success(e);

@@ -181,6 +181,9 @@ search form|menu-item|map <query>   — runs `search any <query> --kind form|men
 ```
 
 `form`, `menu-item` and `map` have no sub-command of their own, but agents type them anyway.
+
+A name that equals the whole query, in any casing, comes first, so `search any CustTable --limit 5`
+returns the exact match before the names that only contain it. `get map <NAME>` reads one map.
 `search form CustTable` used to become `search any form CustTable` and fail on the stray second
 word. It now runs `search any CustTable --kind form`, with every other option passed on. Adding
 `--kind` as well is not rewritten, so two filters fail rather than one being dropped.
@@ -211,7 +214,7 @@ get method <Owner> <method>   — one method's source; also `get method <Owner>.
 
 An unknown sub-command (`get metod`, `find field`) answers with the sub-commands that do exist, inline in `error.hint`, and the closest one by edit distance when one is close. An unknown top-level command lists the commands the same way.
 
-`get table <T> --brief` returns a summary: the table's properties, each field's name, type and EDT, index names with their fields, and the relations the table declares with their related table. It is a fraction of the full answer (no field labels or property bags, no field groups, relation constraints or method signatures, just `methodCount`), so read it first and ask for parts with `--include` when you need them. It does not combine with `--include` or `--merged`. MCP: `get_object_info(objectType=table, detail=brief)`.
+`get table <T> --brief` returns a summary: the table's properties, each field's name, type and EDT, index names with their fields, and the relations the table declares with their related table. It is a fraction of the full answer (no field labels or property bags, no field groups, relation constraints or method signatures, just `methodCount`), so read it first and ask for parts with `--include` when you need them. `--brief --include methods` adds each method's name, `static`, return type, the return type's kind (`primitive`, `edt`, `enum`, `table`, `class`, …) and its base type, so one call types both the fields and the methods. It does not combine with other parts or `--merged`. MCP: `get_object_info(objectType=table, detail=brief)`, with `methods=true` for the methods.
 
 `get class <C> --brief` returns the class's properties and each method's name and signature, without bodies. Through the bridge the full answer carries every method's source, so the brief is a small fraction of it. Read one body with `get method`. From the index, inherited methods are counted (`inheritedMethodCount`), not listed. MCP: `get_object_info(objectType=class, detail=brief)`.
 
@@ -243,6 +246,18 @@ access and XML parse failures remain errors.
 accepts both flags and applies each only to its matching kind. The MCP
 `get_object_info` and `batch_get_info` routes expose the same options and rich
 payloads. Batch warnings and errors belong to individual items.
+
+Names are matched case-insensitively (`class:dirparty` finds `DirParty`); the answer has
+the AOT casing. Each table field in a `get batch` / `get object` answer carries `baseType`
+(`String`, `Real`, `Enum`, …) next to its EDT, and `get edt` gives `BaseType` from the bridge
+too. `get map <NAME>` (kind `map` in `get object` / `get batch`, MCP `objectType=map`) returns a
+table map's fields with their base types, the tables it is mapped onto, and its methods, read
+from the map's XML.
+
+A kernel type, defined by the X++ runtime with no AOT element (`RecId`, `CreatedDateTime`,
+`DataAreaId`, `NoYes`, `DialogButton`, `Common`, `xSession`, `DateTimeUtil`), is answered with
+`kernel: true` and its base type where known, not with `*_NOT_FOUND`. So a name that does not
+exist and a kernel name are told apart. The kernel lists are the ones `validate` uses.
 
 ### `security`
 

@@ -18,6 +18,42 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — index lookups that find what the AOT has
+
+- `get map <NAME>`, and the kind `map` in `get object`, `get batch` and MCP
+  `get_object_info(objectType=map)`. The answer has the map's fields with their base types, the
+  tables it is mapped onto, and its methods, read from the map's XML. The index has kept maps
+  since schema v11, but no `get` route read them.
+- A kernel type (`RecId`, `CreatedDateTime`, `DataAreaId`, `NoYes`, `DialogButton`, `Common`,
+  `xSession`, `DateTimeUtil`) is answered with `kernel: true` and its base type where known. Before,
+  `get edt RecId` said `EDT_NOT_FOUND`, the same as for a name that does not exist. The kernel
+  lists are the ones `validate` already uses. A name that is kernel only for another kind
+  (`get class RecId`) is still not found.
+- `get table --brief --include methods` (MCP `detail=brief` with `methods=true`) adds each
+  method's name, `static`, return type, and the return type's kind and base type.
+- `D365FO_INDEX_FORM_ADAPTORS=1` puts the `*FormAdaptor` packages in the index, so `search` and
+  `get` find the form adaptor classes that UI tests use (`SalesTableFormAdaptor`). Off by default.
+
+### Changed — index lookups
+
+- `get` matches names case-insensitively and answers with the AOT casing: `get batch class:dirparty`
+  finds `DirParty`. Only `get edt` did this before. A data entity's public names are matched the
+  same way.
+- `search` puts a name that equals the whole query (in any casing) first, so a common name is no
+  longer pushed past `--limit` by the names that only contain it.
+- Each table field in `get batch` / `get object` answers carries `baseType` (`String`, `Real`,
+  `Enum`, …) next to its EDT. `get edt` gives `BaseType` when the bridge answers too.
+
+### Fixed — method return types and map field types in the index
+
+- The extractor took `internal`, `display` and `edit` for a method's return type. On a full AOT,
+  about 45,000 class methods were indexed with return type `internal` and about 8,800 table
+  methods with `display` or `edit`. Modifiers are now skipped in any casing. Run
+  `d365fo index refresh` to correct an existing index.
+- A map field was indexed by its element name, `AxMapBaseField`, which is the same for every
+  field. It is now indexed by its concrete type (`AxMapFieldEnum`, …). `get map` reads the type
+  from the XML until the index is refreshed.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

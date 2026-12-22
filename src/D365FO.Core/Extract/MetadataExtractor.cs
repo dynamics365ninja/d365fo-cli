@@ -49,16 +49,15 @@ public sealed class MetadataExtractor
 
         foreach (var packageDir in EnumerateDirectories(packagesRoot))
         {
-            // Skip FormAdaptor companion packages (e.g. *_FormAdaptor, *FormAdaptor).
-            // These are generated shims containing no real AOT metadata and
-            // the upstream d365fo-mcp-server ignores them as well.
-            if (IsFormAdaptorPackage(Path.GetFileName(packageDir))) continue;
+            // Skip FormAdaptor companion packages (e.g. *_FormAdaptor, *FormAdaptor) unless
+            // D365FO_INDEX_FORM_ADAPTORS is set: see SkipFormAdaptorPackage.
+            if (SkipFormAdaptorPackage(Path.GetFileName(packageDir))) continue;
             var descriptors = LoadPackageDescriptors(packageDir);
             foreach (var modelDir in EnumerateDirectories(packageDir))
             {
                 // Skip anything that does not look like a model folder.
                 if (!HasAnyAotSubfolder(modelDir)) continue;
-                if (IsFormAdaptorPackage(Path.GetFileName(modelDir))) continue;
+                if (SkipFormAdaptorPackage(Path.GetFileName(modelDir))) continue;
                 var model = Path.GetFileName(modelDir)!;
                 ExtractBatch batch;
                 try
@@ -307,9 +306,28 @@ public sealed class MetadataExtractor
     }
 
     /// <summary>
-    /// FormAdaptor packages are generated shims (e.g. <c>ApplicationSuiteFormAdaptor</c>,
-    /// <c>Dimensions_FormAdaptor</c>). They contain no real AOT metadata and are
-    /// excluded from the index — matching the upstream d365fo-mcp-server behavior.
+    /// Setting that puts the FormAdaptor packages in the index. Off by default.
+    /// </summary>
+    public const string IndexFormAdaptorsKey = "D365FO_INDEX_FORM_ADAPTORS";
+
+    /// <summary>
+    /// True when a FormAdaptor package or model is to be left out: it is one, and
+    /// <see cref="IndexFormAdaptorsKey"/> is not set. Every walk of the packages roots (extract,
+    /// sync, prune, staleness, the source reader) asks this, so they agree on what is indexed.
+    /// </summary>
+    public static bool SkipFormAdaptorPackage(string? name)
+    {
+        if (!IsFormAdaptorPackage(name)) return false;
+        try { return !D365FoSettings.ResolveFlag(IndexFormAdaptorsKey); }
+        catch { return true; }
+    }
+
+    /// <summary>
+    /// FormAdaptor packages (e.g. <c>ApplicationSuiteFormAdaptor</c>, <c>Dimensions_FormAdaptor</c>)
+    /// hold the generated form adaptor classes that UI tests drive forms with
+    /// (<c>SalesTableFormAdaptor</c>; about 5,700 classes in <c>ApplicationSuiteFormAdaptor</c>).
+    /// Production code never uses them, so they are left out of the index by default, as the
+    /// upstream d365fo-mcp-server does; <see cref="IndexFormAdaptorsKey"/> puts them in.
     /// </summary>
     public static bool IsFormAdaptorPackage(string? name) =>
         !string.IsNullOrEmpty(name) &&
@@ -1019,6 +1037,33 @@ public sealed class MetadataExtractor
     /// <c>get table</c> present it as the exact declaration a CoC wrapper has to match, which is
     /// the one thing a green build cannot correct.
     /// </remarks>
+    /// <summary>
+    /// Name, signature, return type and static flag of each top-level method in an AOT XML
+    /// document, read the way the extractor reads class and table methods. <c>get map</c> uses
+    /// it: the index keeps a map's fields and mapped tables, not its methods.
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Signature, string? ReturnType, bool IsStatic)> MethodSummaries(string xml)
+    {
+        var root = XDocument.Parse(xml).Root;
+        if (root is null) return [];
+        var container = root.Elements().FirstOrDefault(x => x.Name.LocalName == "Methods")
+            ?? root.Descendants().FirstOrDefault(x =>
+                x.Name.LocalName == "Methods" && x.Parent is { } p && p.Name.LocalName == "SourceCode");
+        if (container is null) return [];
+        var methods = new List<(string, string, string?, bool)>();
+        foreach (var me in Children(container, "Method"))
+        {
+            var name = Local(me, "Name");
+            if (string.IsNullOrEmpty(name)) continue;
+            var signature = ExtractSignatureLine(Local(me, "Source") ?? string.Empty);
+            var paren = signature.IndexOf('(');
+            var isStatic = D365FO.Core.Validation.AotMethodSourceRules.StaticModifier.IsMatch(
+                paren < 0 ? signature : signature[..paren]);
+            methods.Add((name!, signature, InferReturnType(signature), isStatic));
+        }
+        return methods;
+    }
+
     private static string ExtractSignatureLine(string source)
     {
         // Find the first non-empty, non-attribute, non-comment line — that's the
@@ -1074,9 +1119,16 @@ public sealed class MetadataExtractor
 
     private static string? InferReturnType(string signature)
     {
-        // Heuristic: "public void foo(...)" -> "void"; skip access modifiers.
-        var tokens = signature.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var modifiers = new HashSet<string>(StringComparer.Ordinal) { "public", "protected", "private", "static", "final", "abstract", "client", "server" };
+        // Heuristic: "public void foo(...)" -> "void"; skip the modifiers. `internal`, `display`
+        // and `edit` were not skipped, so ~45k class methods on a full AOT were indexed with
+        // return type "internal" and every display/edit method with "display"/"edit". X++ is
+        // case-insensitive, so the modifiers are too.
+        var tokens = signature.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var modifiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "public", "protected", "private", "internal", "static", "final", "abstract",
+            "client", "server", "display", "edit", "extern",
+        };
         foreach (var tok in tokens)
         {
             if (modifiers.Contains(tok)) continue;
@@ -1659,7 +1711,10 @@ public sealed class MetadataExtractor
             {
                 var fn = Local(f, "Name");
                 if (string.IsNullOrEmpty(fn)) continue;
-                fields.Add(new ExtractedMapField(fn!, Local(f, "ExtendedDataType") ?? f.Name.LocalName, Local(f, "ExtendedDataType"), Local(f, "Label")));
+                // A map field is written <AxMapBaseField i:type="AxMapFieldEnum">: the concrete
+                // type is the i:type, not the element name, which is the same for every field.
+                var concrete = f.Attributes().FirstOrDefault(a => a.Name.LocalName == "type")?.Value ?? f.Name.LocalName;
+                fields.Add(new ExtractedMapField(fn!, Local(f, "ExtendedDataType") ?? concrete, Local(f, "ExtendedDataType"), Local(f, "Label")));
             }
         }
 

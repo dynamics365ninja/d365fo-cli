@@ -475,7 +475,7 @@ public sealed partial class MetadataRepository
             JOIN Models m ON m.ModelId = c.ModelId
             WHERE {nameWhere}
               AND (@model IS NULL OR m.Name = @model)
-            ORDER BY m.IsCustom DESC, c.Name
+            ORDER BY " + ExactFirstOn("c.Name") + @"m.IsCustom DESC, c.Name
             LIMIT @limit";
         return conn.Query<ClassInfo>(sql, p).ToList();
     }
@@ -502,6 +502,7 @@ public sealed partial class MetadataRepository
     public ClassDetails? GetClassDetails(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "Classes", name);
         // Execute all queries in one round-trip via QueryMultiple to avoid
         // sequential open/close cycles on the connection pool.
         //
@@ -561,6 +562,7 @@ public sealed partial class MetadataRepository
     public TableDetails? GetTableDetails(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "Tables", name);
         var table = conn.QueryFirstOrDefault<TableInfo>(@"
             SELECT t.TableId, t.Name, m.Name AS Model, t.Label, t.SourcePath,
                    t.SaveDataPerCompany, t.CacheLookup, t.OccEnabled, t.ValidTimeStateFieldType,
@@ -1056,6 +1058,7 @@ public sealed partial class MetadataRepository
     public MenuItemInfo? GetMenuItem(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "MenuItems", name);
         var mi = conn.QueryFirstOrDefault<MenuItemInfo>($@"
             SELECT {MenuItemColumns}
             FROM MenuItems mi JOIN Models m ON m.ModelId = mi.ModelId
@@ -1371,6 +1374,7 @@ public sealed partial class MetadataRepository
     public FormDetails? GetForm(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "Forms", name);
         var form = conn.QueryFirstOrDefault<FormInfo>(@"
             SELECT f.FormId, f.Name, m.Name AS Model, f.SourcePath
             FROM Forms f JOIN Models m ON m.ModelId = f.ModelId
@@ -1385,6 +1389,7 @@ public sealed partial class MetadataRepository
     public SecurityRoleDetails? GetSecurityRole(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "SecurityRoles", name);
         var header = conn.QueryFirstOrDefault<(string Name, string? Label, string Model)>(@"
             SELECT r.Name, r.Label, m.Name AS Model
             FROM SecurityRoles r JOIN Models m ON m.ModelId = r.ModelId
@@ -1398,6 +1403,7 @@ public sealed partial class MetadataRepository
     public SecurityDutyDetails? GetSecurityDuty(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "SecurityDuties", name);
         var header = conn.QueryFirstOrDefault<(string Name, string? Label, string Model)>(@"
             SELECT d.Name, d.Label, m.Name AS Model
             FROM SecurityDuties d JOIN Models m ON m.ModelId = d.ModelId
@@ -1410,6 +1416,7 @@ public sealed partial class MetadataRepository
     public SecurityPrivilegeDetails? GetSecurityPrivilege(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "SecurityPrivileges", name);
         var header = conn.QueryFirstOrDefault<(string Name, string? Label, string Model)>(@"
             SELECT p.Name, p.Label, m.Name AS Model
             FROM SecurityPrivileges p JOIN Models m ON m.ModelId = p.ModelId
@@ -1969,13 +1976,14 @@ public sealed partial class MetadataRepository
         return conn.Query<QueryInfo>($@"
             SELECT q.QueryId, q.Name, m.Name AS Model, q.SourcePath
             FROM Queries q JOIN Models m ON m.ModelId = q.ModelId
-            WHERE {nameWhere} ORDER BY m.IsCustom DESC, q.Name LIMIT @limit",
+            WHERE {nameWhere} ORDER BY " + ExactFirstOn("q.Name") + @"m.IsCustom DESC, q.Name LIMIT @limit",
             p).ToList();
     }
 
     public QueryDetails? GetQuery(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "Queries", name);
         var q = conn.QueryFirstOrDefault<QueryInfo>(@"
             SELECT q.QueryId, q.Name, m.Name AS Model, q.SourcePath
             FROM Queries q JOIN Models m ON m.ModelId = q.ModelId
@@ -1995,13 +2003,14 @@ public sealed partial class MetadataRepository
         return conn.Query<ViewInfo>($@"
             SELECT v.ViewId, v.Name, m.Name AS Model, v.Label, v.QueryName, v.SourcePath
             FROM Views v JOIN Models m ON m.ModelId = v.ModelId
-            WHERE {nameWhere} ORDER BY m.IsCustom DESC, v.Name LIMIT @limit",
+            WHERE {nameWhere} ORDER BY " + ExactFirstOn("v.Name") + @"m.IsCustom DESC, v.Name LIMIT @limit",
             p).ToList();
     }
 
     public ViewDetails? GetView(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "Views", name);
         var v = conn.QueryFirstOrDefault<ViewInfo>(@"
             SELECT v.ViewId, v.Name, m.Name AS Model, v.Label, v.QueryName, v.SourcePath
             FROM Views v JOIN Models m ON m.ModelId = v.ModelId
@@ -2023,7 +2032,7 @@ public sealed partial class MetadataRepository
                    e.StagingTable, e.QueryName, e.Label, e.SourcePath
             FROM DataEntities e JOIN Models m ON m.ModelId = e.ModelId
             WHERE {nameWhere}
-            ORDER BY m.IsCustom DESC, e.Name LIMIT @limit",
+            ORDER BY " + ExactFirstOn("e.Name") + @"m.IsCustom DESC, e.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2041,16 +2050,20 @@ public sealed partial class MetadataRepository
             SELECT e.EntityId, e.Name, m.Name AS Model, e.PublicEntityName, e.PublicCollectionName,
                    e.StagingTable, e.QueryName, e.Label, e.SourcePath
             FROM DataEntities e JOIN Models m ON m.ModelId = e.ModelId
-            WHERE e.Name = @n OR e.PublicEntityName = @n OR e.PublicCollectionName = @n
-            ORDER BY CASE WHEN e.Name = @n THEN 0 WHEN e.PublicEntityName = @n THEN 1 ELSE 2 END,
+            WHERE e.Name = @n COLLATE NOCASE OR e.PublicEntityName = @n COLLATE NOCASE
+               OR e.PublicCollectionName = @n COLLATE NOCASE
+            ORDER BY CASE WHEN e.Name = @n THEN 0 WHEN e.PublicEntityName = @n THEN 1
+                          WHEN e.PublicCollectionName = @n THEN 2
+                          WHEN e.Name = @n COLLATE NOCASE THEN 3
+                          WHEN e.PublicEntityName = @n COLLATE NOCASE THEN 4 ELSE 5 END,
                      m.IsCustom DESC, e.Name
             LIMIT 1", new { n = name });
         if (e is null) return null;
         var fields = conn.Query<DataEntityFieldInfo>(@"
             SELECT Name, DataSource, DataField, IsMandatory, IsReadOnly
             FROM DataEntityFields WHERE EntityId = @id", new { id = e.EntityId }).ToList();
-        var matchedOn = string.Equals(e.Name, name, StringComparison.Ordinal) ? "name"
-            : string.Equals(e.PublicEntityName, name, StringComparison.Ordinal) ? "publicEntityName"
+        var matchedOn = string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase) ? "name"
+            : string.Equals(e.PublicEntityName, name, StringComparison.OrdinalIgnoreCase) ? "publicEntityName"
             : "publicCollectionName";
         return new DataEntityDetails(e, fields, matchedOn);
     }
@@ -2063,13 +2076,14 @@ public sealed partial class MetadataRepository
         return conn.Query<ReportInfo>($@"
             SELECT r.ReportId, r.Name, r.Kind, m.Name AS Model, r.SourcePath
             FROM Reports r JOIN Models m ON m.ModelId = r.ModelId
-            WHERE {nameWhere} ORDER BY m.IsCustom DESC, r.Name LIMIT @limit",
+            WHERE {nameWhere} ORDER BY " + ExactFirstOn("r.Name") + @"m.IsCustom DESC, r.Name LIMIT @limit",
             p).ToList();
     }
 
     public ReportDetails? GetReport(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "Reports", name);
         var r = conn.QueryFirstOrDefault<ReportInfo>(@"
             SELECT r.ReportId, r.Name, r.Kind, m.Name AS Model, r.SourcePath
             FROM Reports r JOIN Models m ON m.ModelId = r.ModelId
@@ -2089,13 +2103,14 @@ public sealed partial class MetadataRepository
         return conn.Query<ServiceInfo>($@"
             SELECT s.ServiceId, s.Name, s.Class, m.Name AS Model, s.SourcePath
             FROM Services s JOIN Models m ON m.ModelId = s.ModelId
-            WHERE {nameWhere} ORDER BY m.IsCustom DESC, s.Name LIMIT @limit",
+            WHERE {nameWhere} ORDER BY " + ExactFirstOn("s.Name") + @"m.IsCustom DESC, s.Name LIMIT @limit",
             p).ToList();
     }
 
     public ServiceDetails? GetService(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "Services", name);
         var s = conn.QueryFirstOrDefault<ServiceInfo>(@"
             SELECT s.ServiceId, s.Name, s.Class, m.Name AS Model, s.SourcePath
             FROM Services s JOIN Models m ON m.ModelId = s.ModelId
@@ -2110,6 +2125,7 @@ public sealed partial class MetadataRepository
     public ServiceGroupDetails? GetServiceGroup(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "ServiceGroups", name);
         var g = conn.QueryFirstOrDefault<ServiceGroupInfo>(@"
             SELECT g.GroupId, g.Name, m.Name AS Model, g.SourcePath
             FROM ServiceGroups g JOIN Models m ON m.ModelId = g.ModelId
@@ -2130,7 +2146,7 @@ public sealed partial class MetadataRepository
             SELECT w.Name, w.Category, w.DocumentClass, m.Name AS Model, w.SourcePath
             FROM WorkflowTypes w JOIN Models m ON m.ModelId = w.ModelId
             WHERE {nameWhere}
-            ORDER BY m.IsCustom DESC, w.Name LIMIT @limit",
+            ORDER BY " + ExactFirstOn("w.Name") + @"m.IsCustom DESC, w.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2146,7 +2162,7 @@ public sealed partial class MetadataRepository
             SELECT mp.MapId, mp.Name, m.Name AS Model, mp.Label, mp.SourcePath
             FROM Maps mp JOIN Models m ON m.ModelId = mp.ModelId
             WHERE {nameWhere}
-            ORDER BY m.IsCustom DESC, mp.Name LIMIT @limit",
+            ORDER BY " + ExactFirstOn("mp.Name") + @"m.IsCustom DESC, mp.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2154,6 +2170,7 @@ public sealed partial class MetadataRepository
     public MapDetails? GetMap(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "Maps", name);
         using var multi = conn.QueryMultiple(@"
             SELECT mp.MapId, mp.Name, m.Name AS Model, mp.Label, mp.SourcePath
             FROM Maps mp JOIN Models m ON m.ModelId = mp.ModelId
@@ -2185,7 +2202,7 @@ public sealed partial class MetadataRepository
             FROM BusinessEvents be JOIN Models m ON m.ModelId = be.ModelId
             WHERE {nameWhere}
               AND (@category IS NULL OR be.Category LIKE @catLike ESCAPE '!')
-            ORDER BY m.IsCustom DESC, be.Name LIMIT @limit",
+            ORDER BY " + ExactFirstOn("be.Name") + @"m.IsCustom DESC, be.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2206,7 +2223,7 @@ public sealed partial class MetadataRepository
         return conn.Query<SecurityPolicyInfo>($@"
             {SecurityPolicySelect}
             WHERE {nameWhere}
-            ORDER BY m.IsCustom DESC, sp.Name LIMIT @limit",
+            ORDER BY " + ExactFirstOn("sp.Name") + @"m.IsCustom DESC, sp.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2256,7 +2273,7 @@ public sealed partial class MetadataRepository
             SELECT ck.Id, ck.Name, ck.Label, ck.IsEnabled, ck.ParentKey, ck.LicenseCode, m.Name AS Model
             FROM ConfigurationKeys ck JOIN Models m ON m.ModelId = ck.ModelId
             WHERE {nameWhere}
-            ORDER BY m.IsCustom DESC, ck.Name LIMIT @limit",
+            ORDER BY " + ExactFirstOn("ck.Name") + @"m.IsCustom DESC, ck.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2278,7 +2295,7 @@ public sealed partial class MetadataRepository
             SELECT t.Id, t.Name, t.MenuItemName, t.MenuItemType, t.Label, t.TileType, m.Name AS Model, t.SourcePath
             FROM Tiles t JOIN Models m ON m.ModelId = t.ModelId
             WHERE {nameWhere}
-            ORDER BY m.IsCustom DESC, t.Name LIMIT @limit",
+            ORDER BY " + ExactFirstOn("t.Name") + @"m.IsCustom DESC, t.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2291,7 +2308,7 @@ public sealed partial class MetadataRepository
             SELECT ws.Id, ws.Name, ws.Label, m.Name AS Model, ws.SourcePath
             FROM Workspaces ws JOIN Models m ON m.ModelId = ws.ModelId
             WHERE {nameWhere}
-            ORDER BY m.IsCustom DESC, ws.Name LIMIT @limit",
+            ORDER BY " + ExactFirstOn("ws.Name") + @"m.IsCustom DESC, ws.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2367,8 +2384,9 @@ public sealed partial class MetadataRepository
         var tokens = QueryTokens(needle);
         var like = $"%{EscapeLike(tokens.Length > 0 ? tokens[0] : needle)}%";
         var sqlLimit = tokens.Length > 1 ? Math.Min(limit * 20, 5000) : limit;
-        var sql = string.Join("\nUNION ALL\n", fragments) + "\nORDER BY Name\nLIMIT @limit";
-        var rows = conn.Query<UsageRow>(sql, new { like, limit = sqlLimit });
+        var sql = "SELECT Kind, Name, Model FROM (\n" + string.Join("\nUNION ALL\n", fragments)
+            + "\n)\nORDER BY " + ExactFirst + "Name\nLIMIT @limit";
+        var rows = conn.Query<UsageRow>(sql, new { like, exact = needle.Trim(), limit = sqlLimit });
         return KeepRowsCarryingEveryToken(rows, tokens, limit);
     }
 
@@ -2697,7 +2715,7 @@ public sealed partial class MetadataRepository
             FROM Tables t JOIN Models m ON m.ModelId = t.ModelId
             WHERE {nameWhere}
               AND (@model IS NULL OR m.Name = @model)
-            ORDER BY m.IsCustom DESC, t.Name
+            ORDER BY " + ExactFirstOn("t.Name") + @"m.IsCustom DESC, t.Name
             LIMIT @limit", p).ToList();
     }
 
@@ -2712,7 +2730,7 @@ public sealed partial class MetadataRepository
                    e.ReferenceTable, e.FormHelp, e.AnalysisUsage, e.EnumType, e.ReferenceField
             FROM Edts e JOIN Models m ON m.ModelId = e.ModelId
             WHERE {nameWhere}
-            ORDER BY m.IsCustom DESC, e.Name
+            ORDER BY " + ExactFirstOn("e.Name") + @"m.IsCustom DESC, e.Name
             LIMIT @limit", p).ToList();
     }
 
@@ -2725,13 +2743,14 @@ public sealed partial class MetadataRepository
             SELECT e.Name, m.Name AS Model, e.Label
             FROM Enums e JOIN Models m ON m.ModelId = e.ModelId
             WHERE {nameWhere}
-            ORDER BY m.IsCustom DESC, e.Name
+            ORDER BY " + ExactFirstOn("e.Name") + @"m.IsCustom DESC, e.Name
             LIMIT @limit", p).ToList();
     }
 
     public EnumDetails? GetEnum(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "Enums", name);
         var en = conn.QueryFirstOrDefault<EnumHeaderRow>(@"
             SELECT e.EnumId AS EnumId, e.Name AS Name, m.Name AS Model, e.Label AS Label
             FROM Enums e JOIN Models m ON m.ModelId = e.ModelId
@@ -2892,7 +2911,10 @@ public sealed partial class MetadataRepository
         // Widened only when there is a second token to filter on; a single-token query keeps
         // exactly the cap the caller asked for.
         var sqlLimit = tokens.Length > 1 ? Math.Min(limit * 20, 5000) : limit;
+        // Wrapped in a sub-select: SQLite allows only result columns in the ORDER BY of a UNION,
+        // and the exact-match term is an expression.
         var rows = conn.Query<UsageRow>(@"
+            SELECT Kind, Name, Model FROM (
             SELECT 'Table' AS Kind, t.Name AS Name, m.Name AS Model FROM Tables t JOIN Models m ON m.ModelId=t.ModelId WHERE t.Name LIKE @like ESCAPE '!'
             UNION ALL
             SELECT 'Class', c.Name, m.Name FROM Classes c JOIN Models m ON m.ModelId=c.ModelId WHERE c.Name LIKE @like ESCAPE '!' OR c.ExtendsName LIKE @like ESCAPE '!'
@@ -2918,8 +2940,9 @@ public sealed partial class MetadataRepository
             SELECT 'Workflow', w.Name, m.Name FROM WorkflowTypes w JOIN Models m ON m.ModelId=w.ModelId WHERE w.Name LIKE @like ESCAPE '!'
             UNION ALL
             SELECT 'Map', mp.Name, m.Name FROM Maps mp JOIN Models m ON m.ModelId=mp.ModelId WHERE mp.Name LIKE @like ESCAPE '!'
-            ORDER BY Name
-            LIMIT @limit", new { like, limit = sqlLimit });
+            )
+            ORDER BY " + ExactFirst + @"Name
+            LIMIT @limit", new { like, exact = needle.Trim(), limit = sqlLimit });
         return KeepRowsCarryingEveryToken(rows, tokens, limit);
     }
 
@@ -3949,6 +3972,7 @@ public sealed partial class MetadataRepository
     private static (string Where, DynamicParameters Params) NameFilter(string query, object? extra, params string[] columns)
     {
         var p = new DynamicParameters(extra);
+        p.Add("exact", (query ?? "").Trim());
         var tokens = (query ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (tokens.Length == 0) tokens = new[] { query ?? "" };
 
@@ -3965,6 +3989,32 @@ public sealed partial class MetadataRepository
             perColumn.Add(perToken.Count == 1 ? perToken[0] : "(" + string.Join(" AND ", perToken) + ")");
         }
         return (perColumn.Count == 1 ? perColumn[0] : "(" + string.Join(" OR ", perColumn) + ")", p);
+    }
+
+    /// <summary>
+    /// The leading <c>ORDER BY</c> term that puts a row whose <c>Name</c> is the whole query
+    /// (in any casing) before the substring hits, so a common name such as <c>NoYes</c> is not
+    /// pushed past the row limit by the names that merely contain it. Needs an <c>@exact</c>
+    /// parameter; <see cref="NameFilter"/> adds one.
+    /// </summary>
+    private const string ExactFirst = "CASE WHEN Name = @exact COLLATE NOCASE THEN 0 ELSE 1 END, ";
+
+    /// <summary>The same term for a query whose name column is <paramref name="column"/>.</summary>
+    private static string ExactFirstOn(string column) => $"CASE WHEN {column} = @exact COLLATE NOCASE THEN 0 ELSE 1 END, ";
+
+    /// <summary>
+    /// <paramref name="name"/> in the casing the index stores it in <paramref name="table"/>, or
+    /// unchanged when no row matches. AOT names are case-insensitive, and callers pass names in
+    /// other casings (an ER export writes <c>dirparty</c>); the getters compare names exactly,
+    /// so each resolves the stored casing first. An exact-case row wins over a case variant.
+    /// </summary>
+    private static string CanonicalName(SqliteConnection conn, string table, string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return name;
+        var stored = conn.QueryFirstOrDefault<string>(
+            $"SELECT Name FROM {table} WHERE Name = @name COLLATE NOCASE ORDER BY CASE WHEN Name = @name THEN 0 ELSE 1 END LIMIT 1",
+            new { name });
+        return stored ?? name;
     }
 
     /// <summary>
