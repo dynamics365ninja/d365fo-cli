@@ -15,7 +15,11 @@ public sealed partial class MetadataRepository
 {
     /// <summary>Current schema version tracked in PRAGMA user_version.</summary>
     /// <remarks>
-    /// v29: CocExtensions.TargetKind and TargetElement — what an <c>[ExtensionOf]</c> class
+    /// v30: CocExtensions.Wraps (the method calls <c>next</c>) and a nullable TargetMethod, so an
+    /// <c>[ExtensionOf]</c> class with no method has a row. Every method used to be a row and read
+    /// as a wrapper, and a class with no method had none. The table is rebuilt with its rows kept
+    /// (Wraps null), and the SourceFingerprint of every model with CoC rows is cleared.
+    /// &lt;para&gt;v29: CocExtensions.TargetKind and TargetElement — what an <c>[ExtensionOf]</c> class
     /// extends (<c>tableStr</c>, <c>formDataSourceStr</c>, …) and the data source or control
     /// inside it. Before, a form-data-source wrapper on form VendTrans and a table wrapper on
     /// table VendTrans were the same row, so a method added to the form resolved on the table
@@ -55,7 +59,7 @@ public sealed partial class MetadataRepository
     /// EnsureSchema, with no re-extract.&lt;/para&gt;
     /// &lt;para&gt;v17: LabelFiles table (per-label-file source paths for the disk check).&lt;/para&gt;
     /// </remarks>
-    public const int CurrentSchemaVersion = 29;
+    public const int CurrentSchemaVersion = 30;
 
     private static readonly Lazy<string> SchemaSql = new(LoadEmbeddedSchema);
 
@@ -172,6 +176,16 @@ public sealed partial class MetadataRepository
             if (cocCols.Count > 0 && !cocCols.Contains("TargetElement"))
                 conn.Execute("ALTER TABLE CocExtensions ADD COLUMN TargetElement TEXT", transaction: tx);
         }
+        // v30: TargetMethod becomes nullable, which SQLite can only do by rebuilding the table.
+        // Moved aside here, before Schema.sql creates the new shape, and copied back after it.
+        var rebuildCoc = false;
+        if (current > 0 && current < 30
+            && conn.ExecuteScalar<long>("SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name='CocExtensions'", transaction: tx) > 0)
+        {
+            conn.Execute("DROP INDEX IF EXISTS IX_Coc_Target", transaction: tx);
+            conn.Execute("ALTER TABLE CocExtensions RENAME TO CocExtensions_v29", transaction: tx);
+            rebuildCoc = true;
+        }
         if (current < 8)
         {
             // v8: Form pattern columns. Backfilled lazily — extractor will
@@ -229,6 +243,14 @@ public sealed partial class MetadataRepository
         // Run the full schema SQL after all ADD COLUMN migrations so that
         // CREATE INDEX statements referencing new columns succeed.
         conn.Execute(SchemaSql.Value, transaction: tx);
+        if (rebuildCoc)
+        {
+            // Wraps stays null ("unknown") until the re-extract the fingerprint reset asks for.
+            conn.Execute(@"INSERT INTO CocExtensions(CocId, TargetClass, TargetMethod, ExtensionClass, ModelId, TargetKind, TargetElement)
+                           SELECT CocId, TargetClass, TargetMethod, ExtensionClass, ModelId, TargetKind, TargetElement
+                           FROM CocExtensions_v29", transaction: tx);
+            conn.Execute("DROP TABLE CocExtensions_v29", transaction: tx);
+        }
 
         if (current < 10)
         {
@@ -434,10 +456,10 @@ public sealed partial class MetadataRepository
             conn.Execute("UPDATE Models SET SourceFingerprint = NULL WHERE SourceIndexed > 0", transaction: tx);
         }
 
-        if (current > 0 && current < 29)
+        if (current > 0 && current < 30)
         {
-            // v29: the target kind is only in the extension class's file. A model with CoC rows
-            // is read again on the next `index refresh`.
+            // v29: the target kind, and v30: whether a method calls next, are only in the
+            // extension class's file. A model with CoC rows is read again on the next `index refresh`.
             conn.Execute("UPDATE Models SET SourceFingerprint = NULL WHERE ModelId IN (SELECT ModelId FROM CocExtensions)",
                 transaction: tx);
         }
@@ -765,7 +787,7 @@ public sealed partial class MetadataRepository
         using var conn = OpenReadOnly();
         var sql = @"
             SELECT c.TargetClass, c.TargetMethod, c.ExtensionClass, m.Name AS Model,
-                   c.TargetKind, c.TargetElement
+                   c.TargetKind, c.TargetElement, c.Wraps
             FROM CocExtensions c JOIN Models m ON m.ModelId = c.ModelId
             WHERE c.TargetClass = @cls
               AND (@method IS NULL OR c.TargetMethod = @method)
@@ -3483,10 +3505,10 @@ public sealed partial class MetadataRepository
 
         foreach (var coc in batch.CocExtensions)
         {
-            conn.Execute(@"INSERT INTO CocExtensions(TargetClass, TargetMethod, ExtensionClass, ModelId, TargetKind, TargetElement)
-                           VALUES(@tc, @tm, @ec, @m, @tk, @te)",
+            conn.Execute(@"INSERT INTO CocExtensions(TargetClass, TargetMethod, ExtensionClass, ModelId, TargetKind, TargetElement, Wraps)
+                           VALUES(@tc, @tm, @ec, @m, @tk, @te, @w)",
                          new { tc = coc.TargetClass, tm = coc.TargetMethod, ec = coc.ExtensionClass, m = modelId,
-                               tk = coc.TargetKind, te = coc.TargetElement }, tx);
+                               tk = coc.TargetKind, te = coc.TargetElement, w = coc.Wraps ? 1 : 0 }, tx);
         }
 
         // Labels are the highest-volume insert (100k+ for large models).

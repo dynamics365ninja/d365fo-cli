@@ -638,6 +638,9 @@ public sealed class MetadataExtractor
                 hasForUpdateWithoutUpdate, hasTryCatchInTts, hasEmptyLoop,
                 IsEmptyOverride: false)
             {
+                CallsNext = System.Text.RegularExpressions.Regex.IsMatch(codeOnly,
+                    $@"\bnext\s+{System.Text.RegularExpressions.Regex.Escape(mname!)}\s*\(",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase),
                 // v15: keep the body only when source indexing is requested.
                 Body = CaptureMethodSource ? source : null,
             });
@@ -1140,8 +1143,16 @@ public sealed class MetadataExtractor
             target = InferTargetFromExtensionName(c.Name);
         }
         if (string.IsNullOrEmpty(target)) yield break;
+        // A class that declares no method still extends its target: one row with no method, so
+        // `find coc` lists it like `find extensions` does.
+        if (c.Methods.Count == 0)
+        {
+            yield return new ExtractedCoc(target!, null, c.Name, kind, element) { Wraps = false };
+            yield break;
+        }
+        // A method that calls next wraps the target's method. One that does not is added.
         foreach (var m in c.Methods)
-            yield return new ExtractedCoc(target!, m.Name, c.Name, kind, element);
+            yield return new ExtractedCoc(target!, m.Name, c.Name, kind, element) { Wraps = m.CallsNext };
     }
 
     // -------- attributes & event subscribers --------

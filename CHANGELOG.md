@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `find coc` tells wrappers from added methods, and lists a class with no methods
+
+- Every method of an `[ExtensionOf]` class was a CoC row, so a method the extension adds read as a
+  wrapper. Each row now carries `wraps`: true when the method calls `next`, false when the
+  extension adds it.
+- An `[ExtensionOf]` class with no method had no row, so `find coc` left it out while
+  `find extensions` listed it. It now has one row with no method (`targetMethod: null`).
+- **Index schema v30** (`CocExtensions.Wraps`, `TargetMethod` nullable). The upgrade rebuilds the
+  table and keeps its rows with `wraps` unknown, and clears the source fingerprint of every model
+  with CoC rows, so the next `d365fo index refresh` re-extracts them. Builds on v29 (#427).
+
 ### Fixed — CoC rows keep the target kind and element (schema v29)
 
 - A CoC row kept only the first identifier of `[ExtensionOf(…Str(…))]`. A wrapper of the form
