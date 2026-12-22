@@ -18,6 +18,14 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — the last case-sensitive name lookups
+
+- A table's methods, indexes and delete actions (`find tablemethods`, `tableindexes`,
+  `tabledeleteactions`, MCP `get_table` with `methods`, `indexes` or `deleteActions`),
+  `get business-event`, `get security-policy` and the coverage side of `get security` now match
+  the name in any casing, like the other `get` lookups. The exact spelling still wins. No reindex
+  is needed.
+
 ### Added — index lookups that find what the AOT has
 
 - `get map <NAME>`, and the kind `map` in `get object`, `get batch` and MCP

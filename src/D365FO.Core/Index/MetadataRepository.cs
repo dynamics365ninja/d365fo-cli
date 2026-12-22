@@ -1453,15 +1453,16 @@ public sealed partial class MetadataRepository
         {
             targets.AddRange(conn.Query<(string, string)>(@"
                 SELECT DISTINCT ObjectName, ObjectType FROM SecurityPrivilegeEntryPoints
-                WHERE ObjectName = @n AND ObjectType IS NOT NULL", new { n = name }));
+                WHERE ObjectName = @n COLLATE NOCASE AND ObjectType IS NOT NULL", new { n = name }));
             // A form, class or report is granted through the menu items that open it,
             // and a menu item through itself.
             targets.AddRange(conn.Query<(string, string)>(@"
                 SELECT DISTINCT Name, 'MenuItem' || Kind FROM MenuItems
-                WHERE Object = @n OR Name = @n
+                WHERE Object = @n COLLATE NOCASE OR Name = @n COLLATE NOCASE
                 ORDER BY Name", new { n = name }));
-            if (conn.ExecuteScalar<long>("SELECT COUNT(*) FROM Tables WHERE Name = @n", new { n = name }) > 0)
-                targets.Add((name, "Table"));
+            var table = CanonicalName(conn, "Tables", name);
+            if (conn.ExecuteScalar<long>("SELECT COUNT(*) FROM Tables WHERE Name = @n", new { n = table }) > 0)
+                targets.Add((table, "Table"));
         }
         targets = targets
             .DistinctBy(t => (t.ObjectName.ToUpperInvariant(), t.ObjectType.ToUpperInvariant()))
@@ -1491,6 +1492,7 @@ public sealed partial class MetadataRepository
     public IReadOnlyList<TableMethodInfo> GetTableMethods(string table)
     {
         using var conn = OpenReadOnly();
+        table = CanonicalName(conn, "Tables", table);
         return conn.Query<TableMethodInfo>(@"
             SELECT tm.Name, tm.Signature, tm.ReturnType, tm.IsStatic
             FROM TableMethods tm
@@ -1501,6 +1503,7 @@ public sealed partial class MetadataRepository
     public IReadOnlyList<TableIndexInfo> GetTableIndexes(string table)
     {
         using var conn = OpenReadOnly();
+        table = CanonicalName(conn, "Tables", table);
         return conn.Query<TableIndexInfo>(@"
             SELECT ti.Name, ti.AllowDuplicates, ti.AlternateKey, ti.FieldsCsv
             FROM TableIndexes ti
@@ -1542,6 +1545,7 @@ public sealed partial class MetadataRepository
     public IReadOnlyList<TableDeleteActionInfo> GetTableDeleteActions(string table)
     {
         using var conn = OpenReadOnly();
+        table = CanonicalName(conn, "Tables", table);
         return conn.Query<TableDeleteActionInfo>(@"
             SELECT da.Name, da.RelatedTable, da.DeleteAction
             FROM TableDeleteActions da
@@ -2209,6 +2213,7 @@ public sealed partial class MetadataRepository
     public BusinessEventInfo? GetBusinessEvent(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "BusinessEvents", name);
         return conn.QueryFirstOrDefault<BusinessEventInfo>(@"
             SELECT be.Id, be.Name, be.Category, be.ContractClass, m.Name AS Model, be.SourcePath
             FROM BusinessEvents be JOIN Models m ON m.ModelId = be.ModelId
@@ -2230,6 +2235,7 @@ public sealed partial class MetadataRepository
     public SecurityPolicyInfo? GetSecurityPolicy(string name)
     {
         using var conn = OpenReadOnly();
+        name = CanonicalName(conn, "SecurityPolicies", name);
         var policy = conn.QueryFirstOrDefault<SecurityPolicyInfo>($@"
             {SecurityPolicySelect}
             WHERE sp.Name = @name LIMIT 1", new { name });
