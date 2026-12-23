@@ -18,6 +18,10 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — method source pasted back from a read
+
+- `modify method`/`modify add-method` accept a method exactly as read commands return it (signature in column 1, the rest already indented): only the signature is indented, instead of every line gaining four more spaces and tripping BPIndentationError.
+
 ## [0.7.0] - 2026-12-25
 
 About fifty new commands: `analyze unused`, `obsolete`, `calls` and `extension-health`, `review branch`,

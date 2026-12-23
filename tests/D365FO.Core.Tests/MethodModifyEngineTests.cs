@@ -659,6 +659,8 @@ public sealed class MethodModifyEngineTests : IDisposable
     [InlineData("public void m()\r\n{\r\n}", "    public void m()\r\n    {\r\n    }")]          // line endings kept
     [InlineData("public void m()\n{\n}\r\n", "    public void m()\n    {\n    }\r\n")]           // mixed endings: every line shifted
     [InlineData("public str m()\n{\n    return @\"a\nb\";\n}", "public str m()\n{\n    return @\"a\nb\";\n}")] // verbatim string: untouched
+    [InlineData("public void m()\n    {\n        info(\"x\");\n    }", "    public void m()\n    {\n        info(\"x\");\n    }")] // read-back shape: signature only
+    [InlineData("public void m()\r\n\t{\r\n\t}", "\tpublic void m()\r\n\t{\r\n\t}")]                 // read-back shape keeps the body's indent
     public void A_method_source_is_stored_in_visual_studio_columns(string given, string stored)
         => Assert.Equal(stored, MethodModifyEngine.IndentForStorage(given));
 
