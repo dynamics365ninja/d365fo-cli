@@ -1040,7 +1040,7 @@ These commands wrap the Microsoft tooling Visual Studio uses, so you can drive t
 ```powershell
 d365fo build --project C:\AosService\PackagesLocalDirectory\MyModel\MyModel.rnrproj
 d365fo sync --table MyTable          # or --full
-d365fo test run --suite MyModel.Tests
+d365fo test run --test MyModelTest
 d365fo bp check --model MyModel
 ```
 

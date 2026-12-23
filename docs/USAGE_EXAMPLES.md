@@ -221,7 +221,7 @@ your edit will answer about your file with complete confidence and yesterday's c
 d365fo verify ConFleet                  # every object on disk is listed in the .rnrproj
 d365fo lint                             # best practice over the index — custom models only, by default
 d365fo build --project ./ConFleet.rnrproj
-d365fo test run --suite ConFleet.Tests
+d365fo test run --test ConFleetVehicleServiceTest
 ```
 
 `verify` is the cheap one to run first: an object the project file does not list does not compile

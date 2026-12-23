@@ -422,12 +422,47 @@ public static class SdlcRunner
                 $"{Path.GetFileName(runner)} cannot run as it is set up: {string.Join(" ", check.Problems)}",
                 "The runner's files belong to the platform installation, so d365fo does not change them."), Clean: null);
 
-        var classes = (testClasses ?? []).Where(c => !string.IsNullOrWhiteSpace(c)).ToList();
+        // Classes and single methods need a call each; SysTestSelection says why.
+        var selection = SysTestSelection.Parse(testClasses);
+        var requested = new List<string?>();
+        if (selection.Classes.Count > 0) requested.Add("/test:" + string.Join(',', selection.Classes));
+        if (selection.Methods.Count > 0) requested.Add("/tst:" + string.Join(',', selection.Methods));
+        if (requested.Count == 0) requested.Add(null);
 
+        // The runner starts in its own folder, so a relative path would be read there.
+        var givenPath = string.IsNullOrWhiteSpace(resultsPath) ? null : Path.GetFullPath(resultsPath!);
+        var temp = Path.Combine(Path.GetTempPath(), $"d365fo-systest-run-{Guid.NewGuid():N}");
+        var runs = new List<RunnerCall>();
+        try
+        {
+            Directory.CreateDirectory(temp);
+            foreach (var option in requested)
+            {
+                // Without the document nothing can say which tests ran, so it is always asked for.
+                var document = givenPath is not null && runs.Count == 0 ? givenPath : Path.Combine(temp, $"{runs.Count}.xml");
+                runs.Add(CallTestRunner(runner, option, granularity, document, parallel));
+            }
+
+            return Outcome(runner, selection, granularity, givenPath, check.Warnings, runs);
+        }
+        finally
+        {
+            try { Directory.Delete(temp, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* temp files */ }
+        }
+    }
+
+    /// <summary>One call of the runner and what it left behind.</summary>
+    private sealed record RunnerCall(
+        int Exit, string StdOut, string StdErr, TimeSpan Elapsed, string Document,
+        bool DocumentExists, bool DocumentWritten, SysTestRunResults? Results);
+
+    private static RunnerCall CallTestRunner(string runner, string? testOption, string? granularity, string document, bool parallel)
+    {
         var args = new List<string>();
-        if (classes.Count > 0) args.Add("/test:" + string.Join(',', classes));
+        if (testOption is not null) args.Add(testOption);
         if (!string.IsNullOrWhiteSpace(granularity)) args.Add("/granularity:" + granularity);
-        if (!string.IsNullOrWhiteSpace(resultsPath)) args.Add("/xml:" + resultsPath);
+        args.Add("/xml:" + document);
         if (parallel) args.Add("/parallel");
         // Without /unattended the runner prints "Press any key to continue" and calls
         // Console.ReadKey, which throws when its input is not a console: every run failed.
@@ -435,7 +470,7 @@ public static class SdlcRunner
 
         var started = DateTime.UtcNow;
         var (exit, stdout, stderr, elapsed) = Run(runner, args, Path.GetDirectoryName(runner));
-        if (System.Text.RegularExpressions.Regex.IsMatch(stdout + stderr, @"Invalid option:\s*/?unattended", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        if (Regex.IsMatch(stdout + stderr, @"Invalid option:\s*/?unattended", RegexOptions.IgnoreCase))
         {
             args.Remove("/unattended");
             (exit, stdout, stderr, elapsed) = Run(runner, args, Path.GetDirectoryName(runner));
@@ -443,58 +478,105 @@ public static class SdlcRunner
 
         // Only a document this run wrote: one left at the same path by an earlier run would
         // report that run's verdict as this one's.
-        var resultsExist = !string.IsNullOrWhiteSpace(resultsPath) && File.Exists(resultsPath!);
-        var resultsWritten = resultsExist && File.GetLastWriteTimeUtc(resultsPath!) >= started.AddSeconds(-2);
+        var exists = File.Exists(document);
+        var written = exists && File.GetLastWriteTimeUtc(document) >= started.AddSeconds(-2);
 
         // The verdict comes from the runner's own result document, not from its exit code: it
         // exits non-zero when a test fails, and a run that dies half way still exits 0 with its
         // remaining cases marked pending.
-        var results = resultsWritten ? SysTestResults.TryParseFile(resultsPath) : null;
+        return new RunnerCall(exit, stdout, stderr, elapsed, document, exists, written,
+            written ? SysTestResults.TryParseFile(document) : null);
+    }
 
-        var hint = SysTestRunner.HintFor(stdout + "\n" + stderr);
-        if (exit != 0 && results is null)
+    private static TestRunOutcome Outcome(
+        string runner, SysTestSelection selection, string? granularity, string? givenPath,
+        IReadOnlyList<string> checkWarnings, IReadOnlyList<RunnerCall> runs)
+    {
+        static string? Hint(RunnerCall run) => SysTestRunner.HintFor(run.StdOut + "\n" + run.StdErr);
+
+        if (runs.All(r => r.Results is null) && runs.FirstOrDefault(r => r.Exit != 0) is { } failed)
         {
+            var hint = Hint(failed);
             return new TestRunOutcome(
-                ToolResult<object>.Fail("TESTS_FAILED", $"Runner exited with {exit}." + (hint is null ? "" : " " + hint),
-                    string.Join('\n', (stderr.Length > 0 ? stderr : stdout).Split('\n').TakeLast(5))),
+                ToolResult<object>.Fail("TESTS_FAILED", $"Runner exited with {failed.Exit}." + (hint is null ? "" : " " + hint),
+                    Tail(failed.StdErr.Length > 0 ? failed.StdErr : failed.StdOut, 5)),
                 Clean: null);
         }
 
-        var warnings = new List<string>(check.Warnings);
-        if (hint is not null && results is null) warnings.Add(hint);
-        if (results is { Passed: 0, Failed: 0, Skipped: 0, Pending: 0 })
-            warnings.Add(classes.Count > 0
-                ? $"No test ran. The runner skips a class it does not know without an error: check {string.Join(", ", classes)} (the class must be built and extend SysTestCase)."
-                : "No test ran.");
-        if (exit != 0)
-            warnings.Add($"The runner exited with {exit}; the results are read from the document it wrote.");
-        if (!resultsWritten && !string.IsNullOrWhiteSpace(resultsPath))
-            warnings.Add(resultsExist
-                ? $"The document at {resultsPath} is older than this run, so it was not read."
-                : $"The runner exited cleanly but wrote no result document at {resultsPath}.");
-        else if (resultsWritten && results is null)
-            warnings.Add($"{resultsPath} is not a SysTest result document (expected a <test-results> root).");
+        var warnings = new List<string>(checkWarnings);
+        SysTestRunResults? results = null;
+        foreach (var run in runs)
+        {
+            if (run.Results is not null) results = results is null ? run.Results : results.Add(run.Results);
+            else if (Hint(run) is { } hint) warnings.Add(hint);
 
+            if (run.Exit != 0)
+                warnings.Add(run.Results is null
+                    ? $"The runner exited with {run.Exit} and wrote no results for {(ReferenceEquals(run, runs[0]) ? "the test classes" : "the test methods")}."
+                    : $"The runner exited with {run.Exit}; the results are read from the document it wrote.");
+            var name = run.Document == givenPath ? givenPath : "the temporary result path";
+            if (!run.DocumentWritten && run.Exit == 0)
+                warnings.Add(run.DocumentExists
+                    ? $"The document at {name} is older than this run, so it was not read."
+                    : $"The runner exited cleanly but wrote no result document at {name}, so nothing says which tests ran.");
+            else if (run.DocumentWritten && run.Results is null)
+                warnings.Add($"{name} is not a SysTest result document (expected a <test-results> root).");
+        }
+
+        // The runner drops a class it does not know without a message, and a test that did not run
+        // looks like one that did not fail.
+        var notRun = results is null ? [] : selection.NotIn(results);
+        var filtered = !string.IsNullOrWhiteSpace(granularity);
+        if (notRun.Count > 0)
+            warnings.Add($"Requested but not in the results: {string.Join(", ", notRun)}. The runner skips a class it does not know without an error: "
+                         + "check the name, that the class is built and extends SysTestCase, and that it has test methods"
+                         + (filtered ? $" of granularity {granularity}." : "."));
+        else if (results is { Cases.Count: 0 })
+            warnings.Add("No test ran.");
+
+        // The first call wrote to the caller's path. Give that document the second call's tests too.
+        var documentReady = runs[0].DocumentWritten;
+        if (givenPath is not null)
+        {
+            foreach (var run in runs.Skip(1).Where(r => r.Results is not null))
+            {
+                try
+                {
+                    if (!documentReady) File.Delete(givenPath);
+                    SysTestResults.AppendFile(givenPath, run.Document);
+                    documentReady = true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+                {
+                    warnings.Add($"The test methods' results could not be added to {givenPath} ({ex.Message}); the counts here include them.");
+                }
+            }
+        }
+
+        var exit = runs.FirstOrDefault(r => r.Exit != 0)?.Exit ?? 0;
         var payload = ToolResult<object>.Success(new
         {
             exitCode = exit,
-            elapsedMs = (long)elapsed.TotalMilliseconds,
+            elapsedMs = (long)runs.Sum(r => r.Elapsed.TotalMilliseconds),
             runner,
-            testClasses = classes,
-            resultsPath = resultsWritten ? resultsPath : null,
+            testClasses = selection.All,
+            resultsPath = documentReady ? givenPath : null,
             results = results is null ? null : new
             {
-                clean = results.Clean,
+                clean = results.Clean && (notRun.Count == 0 || filtered),
                 passed = results.Passed,
                 failed = results.Failed,
                 skipped = results.Skipped,
                 pending = results.Pending,
                 failures = results.Failures.Select(f => new { name = f.Name, message = f.FailureMessage }).ToList(),
+                notRun,
             },
-            tail = stdout.Split('\n').TakeLast(40).ToArray(),
+            tail = runs.SelectMany(r => r.StdOut.Split('\n').TakeLast(40)).ToArray(),
         }, warnings.Count > 0 ? warnings : null);
 
-        return new TestRunOutcome(payload, exit == 0 ? results?.Clean : false);
+        // With a granularity filter a class can have no matching test, so that alone is not a failure.
+        var clean = exit != 0 || (notRun.Count > 0 && !filtered) ? false : results?.Clean;
+        return new TestRunOutcome(payload, clean);
     }
 
     // -------------------------------------------------------------- BP check

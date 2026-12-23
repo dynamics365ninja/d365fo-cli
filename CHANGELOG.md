@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `test run` skipped `Class.method` tests without a message
+
+- `test run --test Class.method` (MCP `sdlc` `action=test`) runs that one test. The method went into
+  the runner's `/test:` option, which takes class names only: the runner dropped it and exited 0.
+  Methods now go into `/tst:`, an option its help text does not list. When a request has classes and
+  methods, the runner starts one time for each group, and the results are put together, also in the
+  document at `--results`.
+- Each requested class or method is compared with the result document. One that is not there is in
+  `results.notRun`, `clean` is `false` and the exit code is 2. With `--granularity` it is a warning only.
+- `test run` gives a verdict without `--results` too, from a temporary document. A relative
+  `--results` path starts at the current folder, not at the folder of the runner.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

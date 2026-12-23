@@ -87,7 +87,9 @@ they report in the same turn, re-run, and only then write.
 - Naming: `<TestedClass>Test` (for example `FmVehicleServiceTest`). Pick one
   convention per model and keep it — a mixed `<Class>_Test` / `<Class>Test` model
   is the sort of inconsistency that makes a suite hard to run selectively.
-- Run from Visual Studio's Test Explorer, or `d365fo test run` on the VM.
+- Run from Visual Studio's Test Explorer, or `d365fo test run` on the VM:
+  `--test <Class>` or `--test <Class.method>`, repeatable. Read `results.notRun`:
+  a requested test in that list did not run, so it did not pass.
 
 ```xpp
 /// <summary>

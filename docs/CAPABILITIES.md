@@ -1163,8 +1163,15 @@ and fails when it has no console. Before it starts, it reads the runner's `.conf
 `System.ValueTuple` redirect with no DLL next to the runner, or the shipped placeholder SQL
 credentials (`AOSUser` / `$CREDENTIAL_PLACEHOLDER$`), fail with `TEST_RUNNER_NOT_READY` and the
 change to make; a database that differs from the AOS `web.config` is a warning. d365fo does not
-change the runner's files. A run in which no test ran gives a warning, because the runner skips a
-class it does not know without an error.
+change the runner's files.
+
+`--test` takes a class or one test as `Class.method`, and can be repeated. Classes and methods need
+separate calls of the runner, so a mix of the two starts it twice (about one minute more) and gives
+one result. The runner skips a class it does not know without an error. `test run` therefore compares
+the request with the result document: a requested test that did not run is in `results.notRun`,
+`clean` is `false` and the exit code is 2. With `--granularity` it is only a warning, because a class
+can have no test of that granularity. `--results` keeps the document; without it the verdict comes
+from a temporary one.
 
 `build` on the xppc route validates the forms it built — those the project lists, else every form
 of the model — against their patterns, because Visual Studio fails such a build and xppc never

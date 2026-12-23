@@ -134,9 +134,8 @@ public sealed class SyncCommand : Command<SyncCommand.Settings>
 /// noticed: the command was never run against a real installation.
 /// </para>
 /// <para>
-/// <c>--results</c> asks the runner for its XML result document, which is the input an L4
-/// oracle needs. Without it the only output is a tail of console text, which is a log, not a
-/// result.
+/// The verdict always comes from the runner's XML result document, which is the input an L4
+/// oracle needs; <c>--results</c> says where to keep it.
 /// </para>
 /// </remarks>
 public sealed class TestRunCommand : Command<TestRunCommand.Settings>
@@ -147,8 +146,8 @@ public sealed class TestRunCommand : Command<TestRunCommand.Settings>
         [System.ComponentModel.Description("Path to the runner. Defaults to D365FO_SYSTESTCONSOLE_PATH, then SysTestConsole.exe or SysTestConsole.<version>.exe in <packages>\\bin (OneBox roots too), then PATH.")]
         public string? RunnerPath { get; init; }
 
-        [CommandOption("--test <CLASS>")]
-        [System.ComponentModel.Description("Repeatable: test class to run. Maps to the runner's /test: option.")]
+        [CommandOption("--test <NAME>")]
+        [System.ComponentModel.Description("Repeatable: a test class, or one test as Class.method. A requested test that did not run makes the result not clean (exit code 2).")]
         public string[] TestClasses { get; init; } = Array.Empty<string>();
 
         [CommandOption("--suite <NAME>")]
@@ -160,7 +159,7 @@ public sealed class TestRunCommand : Command<TestRunCommand.Settings>
         public string? Granularity { get; init; }
 
         [CommandOption("--results <PATH>")]
-        [System.ComponentModel.Description("Write the runner's XML result document here (/xml:). Required for any structured verdict.")]
+        [System.ComponentModel.Description("Keep the runner's XML result document here (/xml:). Without it a temporary document gives the verdict.")]
         public string? ResultsPath { get; init; }
 
         [CommandOption("--parallel")]
