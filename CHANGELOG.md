@@ -18,6 +18,10 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `find refs` on fields a table extension adds
+
+- `find refs <Field>` no longer warns that a field a table extension adds is unknown, and the unknown-name hint suggests the qualified `find refs <Table>.<Field>` for fields.
+
 ## [0.7.0] - 2026-12-25
 
 About fifty new commands: `analyze unused`, `obsolete`, `calls` and `extension-health`, `review branch`,

@@ -531,7 +531,8 @@ public static class MethodSourceSearch
             return known is not null || repo.IsKnownMemberName(needle)
                 ? null
                 : $"'{needle}' is not a known object, method or field in the index. The text search ran anyway "
-                  + "(it also finds kernel functions and macros). If you meant an object, check the spelling with "
+                  + "(it also finds kernel functions and macros). For a field, qualify it: "
+                  + $"`d365fo find refs <Table>.{needle}`. If you meant an object, check the spelling with "
                   + $"`d365fo search any {needle}`.";
         }
         catch (Microsoft.Data.Sqlite.SqliteException)
