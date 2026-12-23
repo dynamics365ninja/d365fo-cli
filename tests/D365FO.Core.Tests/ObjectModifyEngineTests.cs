@@ -3809,6 +3809,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
         {
             _repo.ApplyExtract(ExtractBatch.Empty("FleetCustom") with
             {
+                IsCustom = true,
                 Extensions = [new ExtractedObjectExtension("Form", "FmVehicleList", "FmVehicleList.Fleet", null)],
             });
         }
@@ -4067,6 +4068,28 @@ public sealed class ObjectModifyEngineTests : IDisposable
         IndexExtensions("FleetCustom", true, ("Form", "CustTable", "CustTable.CNT"));
 
         Assert.Equal("createObject", ExtendCustTable("CNT", extensionExists: false).Verb);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_extension_is_not_written_into_a_model_that_is_not_custom(bool dryRun)
+    {
+        var capture = new BridgeCapture(readXml: null) { BaseFormXml = FormXml };
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddControl,
+            Kind = "form", ObjectName = "FmVehicleList", Member = "Foo", Type = "CheckBox",
+            ExtensionSuffix = "Fleet", ExtensionModel = "ApplicationSuite", RequireExtension = true,
+            DryRun = dryRun,
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Contains("not a configured custom model", result.Error.Message);
+        Assert.Equal(0, capture.WriteCount);
     }
 
     // ---- extension fallback --------------------------------------------------

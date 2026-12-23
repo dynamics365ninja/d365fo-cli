@@ -1456,6 +1456,15 @@ public static partial class ObjectModifyEngine
         }
         var extName = $"{request.ObjectName}.{suffix}";
 
+        // An explicit target is trusted only while no custom model is known at all; otherwise it
+        // must be one of them, or the extension would land in a Microsoft or ISV model.
+        if (request.ExtensionModel is { Length: > 0 } && !IsCustomModel(extModel, repo) && FirstCustomModel(repo) is not null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"Cannot write extension '{extName}' to model '{extModel}': it is not a configured custom model. Nothing was written.",
+                "Pass a model you own with --extension-model, or add it to D365FO_CUSTOM_MODELS."));
+        }
+
         // An extension name is unique across models and the provider reads by name alone, so one
         // that lives in another model would be read there and written, contents and all, here.
         var home = ExtensionHome(extensionType, extName, extModel, repo);
