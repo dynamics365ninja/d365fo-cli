@@ -23,11 +23,18 @@ public sealed class MenuPlacementTests : IDisposable
         Item("AxMenuItemDisplay", "ContosoTableNew", "ContosoTable", "New Contoso record");
         Item("AxMenuItemAction", "ContosoHiddenAction", "ContosoHiddenController", "Hidden");
 
+        // One name, two items: the Display one opens a form, the Output one a report.
+        Item("AxMenuItemDisplay", "ContosoStatement", "ContosoStatementForm", "Statement");
+        Item("AxMenuItemOutput", "ContosoStatement", "ContosoStatementReport", "Print statement");
+
         Menu("MainMenu", "Main menu", Reference("Common", "ContosoCommon"));
         Menu("ContosoCommon", "Common", SubMenu("Shared", "Shared", MenuItem("ContosoTableNew")));
         Menu("ContosoModule", "Contoso module",
             SubMenu("Records", "Records", MenuItem("ContosoTableListPage")));
         Menu("ContosoMobile", "Contoso mobile", MenuItem("ContosoTableListPage"));
+        Menu("ContosoForms", "Contoso forms", MenuItem("ContosoStatement"));
+        Menu("ContosoReports", "Contoso reports",
+            Element("MenuItem", "<Name>ContosoStatement</Name><MenuItemName>ContosoStatement</MenuItemName><MenuItemType>Output</MenuItemType>"));
         Extension("MainMenu.ContosoCore", Added(Reference("ContosoModule", "ContosoModule")));
         Extension("ContosoModule.ContosoCore", Added(MenuItem("ContosoTableDetails", "Record details"), parent: "Records"));
 
@@ -130,6 +137,41 @@ public sealed class MenuPlacementTests : IDisposable
             Placements(data).Select(p => p.GetProperty("menuItem").GetString()!).Order());
         var common = Placements(data).Single(p => p.GetProperty("menuItem").GetString() == "ContosoTableNew");
         Assert.Equal(["Common > Shared > New Contoso record"], Navigation(common));
+    }
+
+    [Fact]
+    public void Items_of_different_types_that_share_a_name_are_told_apart()
+    {
+        var (_, byName) = Find("contosostatement");
+        Assert.Equal("menuItem", byName.GetProperty("matchedBy").GetString());
+        Assert.Equal(["Contoso forms > Statement", "Contoso reports > Print statement"],
+            Placements(byName).SelectMany(Navigation).Order());
+
+        var (_, report) = Find("ContosoStatementReport");
+        Assert.Equal("ContosoReports", Assert.Single(Placements(report)).GetProperty("menu").GetString());
+    }
+
+    [Fact]
+    public void Other_items_that_open_an_object_of_the_same_name_are_listed()
+    {
+        Item("AxMenuItemDisplay", "ContosoTable", "ContosoTable", "Contoso table");
+        new MetadataRepository(DbPath).ApplyExtract(new MetadataExtractor().ExtractModel(Model, "ContosoCore", [], isCustom: true), sourceFingerprint: "fp2");
+        var (_, data) = Find("ContosoTable");
+        Assert.Equal(0, data.GetProperty("count").GetInt32());
+        Assert.Equal(["ContosoTableDetails", "ContosoTableNew"],
+            data.GetProperty("alsoOpenedBy").EnumerateArray().Select(i => i.GetProperty("name").GetString()!).Order());
+        Assert.Contains("alsoOpenedBy", data.GetProperty("hint").GetString());
+    }
+
+    [Fact]
+    public void More_routes_than_are_listed_is_said()
+    {
+        Extension("MainMenu.ContosoMany", Enumerable.Range(1, 12)
+            .Select(i => Added(Reference($"ContosoMobile{i}", "ContosoMobile"))).ToArray());
+        var (_, data) = Find("ContosoTableListPage");
+        var mobile = Placements(data).Single(p => p.GetProperty("menu").GetString() == "ContosoMobile");
+        Assert.Equal(10, Navigation(mobile).Length);
+        Assert.True(mobile.GetProperty("routesTruncated").GetBoolean());
     }
 
     [Fact]

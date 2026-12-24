@@ -39,7 +39,7 @@ d365fo get entity CustomersV3        # → CustCustomerV3Entity, data.matchedOn 
 d365fo find menu-items CustTable     # Display/Action/Output items whose Object is CustTable
 d365fo get menu-item CustTable       # the reverse: kind, object, objectType of one item
 d365fo find menu-placement CustTableListPage   # where it sits in the navigation, routes from MainMenu
-d365fo find menu-placement CustTable           # every menu item that opens the form, placed
+d365fo find menu-placement CustTable           # a form name places every menu item that opens it; a menu item of that name wins, and alsoOpenedBy lists the others
 ```
 
 ### `find` — trace cross-references

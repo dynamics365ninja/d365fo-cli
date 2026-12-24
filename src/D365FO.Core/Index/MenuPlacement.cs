@@ -34,15 +34,23 @@ public static class MenuPlacement
         // A menu item by that name wins. Otherwise the name is an object, and its menu items are placed.
         var items = new List<MenuItemInfo>();
         string matchedBy;
-        if (repo.GetMenuItem(target) is { } item) { items.Add(item); matchedBy = "menuItem"; }
+        if (repo.FindMenuItemsByName(target) is { Count: > 0 } named) { items.AddRange(named); matchedBy = "menuItem"; }
         else
         {
             items.AddRange(repo.FindMenuItemsByObject(target));
             matchedBy = items.Count > 0 ? "object" : "name";
         }
-        var wanted = items.Count > 0
-            ? items.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>([target], StringComparer.OrdinalIgnoreCase);
+        // The name can also be an object that other menu items open (CustTable is a menu item and a form).
+        // Those are named, so an answer about the item is not read as one about the object.
+        var alsoOpenedBy = matchedBy == "menuItem"
+            ? repo.FindMenuItemsByObject(target)
+                .Where(o => !items.Any(i => i.Kind == o.Kind && string.Equals(i.Name, o.Name, StringComparison.OrdinalIgnoreCase)))
+                .Select(o => new { name = o.Name, kind = o.Kind }).ToList()
+            : [];
+        // A Display and an Output item can share a name and open different objects, so the type counts too.
+        bool Wanted(MenuNodeMetadata node) => items.Count > 0
+            ? ItemOf(node, items) is not null
+            : string.Equals(node.MenuItemName, target, StringComparison.OrdinalIgnoreCase);
 
         if (menuFiles.Count == 0)
             return ToolResult<object>.Fail("SOURCE_UNAVAILABLE", "No AxMenu files were found under the metadata roots.",
@@ -63,7 +71,7 @@ public static class MenuPlacement
                     if (!referencedFrom.TryGetValue(node.MenuName!, out var list)) referencedFrom[node.MenuName!] = list = [];
                     list.Add((menu.Metadata.Name, path));
                 }
-                else if (IsMenuItem(node) && node.MenuItemName is { } mi && wanted.Contains(mi))
+                else if (IsMenuItem(node) && Wanted(node))
                     hits.Add((menu.Metadata.Name, path));
             });
 
@@ -72,15 +80,18 @@ public static class MenuPlacement
             .Select(h =>
             {
                 var node = h.Path[^1];
-                var routes = Routes(h.Menu, referencedFrom, [], 0).Take(MaxRoutesPerPlacement).ToList();
+                var routes = Routes(h.Menu, referencedFrom, [], 0).Take(MaxRoutesPerPlacement + 1).ToList();
+                var moreRoutes = routes.Count > MaxRoutesPerPlacement;
+                if (moreRoutes) routes.RemoveAt(MaxRoutesPerPlacement);
                 var inMenu = h.Path.Select(n => NodeLabel(n, menus, labels, items)).ToList();
                 return new
                 {
                     menuItem = node.MenuItemName,
-                    menuItemType = node.MenuItemType ?? "Display",
+                    menuItemType = TypeOf(node),
                     menu = h.Menu,
                     elementPath = h.Path.Select(n => n.Name).ToList(),
                     reachableFromMainMenu = routes.Count > 0,
+                    routesTruncated = moreRoutes ? true : (bool?)null,
                     navigation = routes.Count > 0
                         ? routes.Select(r => string.Join(" > ", r.Select(n => NodeLabel(n, menus, labels, items)).Concat(inMenu))).ToList()
                         : [string.Join(" > ", new[] { MenuLabel(h.Menu, menus, labels) }.Concat(inMenu))],
@@ -93,12 +104,14 @@ public static class MenuPlacement
                 ? $"No menu item named '{target}' or opening an object named '{target}' is indexed, and no menu holds it. "
                   + $"Check the spelling with `search any {target}`."
                 : "No menu holds these menu items. They may be reached from a workspace tile, a form button or code: "
-                  + $"`find references {items[0].Name}` lists those.";
+                  + $"`find references {items[0].Name}` lists those."
+                  + (alsoOpenedBy.Count == 0 ? "" : $" Other menu items open an object named '{target}': see alsoOpenedBy, and place them by name.");
         return ToolResult<object>.Success(new
         {
             target,
             matchedBy,
             menuItems = items.Select(i => new { name = i.Name, kind = i.Kind, @object = i.Object, label = labels.Text(i.Label), model = i.Model }).ToList(),
+            alsoOpenedBy = alsoOpenedBy.Count == 0 ? null : alsoOpenedBy,
             count = placements.Count,
             placements,
             menusRead = menus.Count,
@@ -207,15 +220,19 @@ public static class MenuPlacement
     private static bool IsReference(MenuNodeMetadata n) => n.Type is "MenuReference";
     private static bool IsMenuItem(MenuNodeMetadata n) => n.Type is "MenuItem";
 
+    // The menu XML leaves the type out for a Display item.
+    private static string TypeOf(MenuNodeMetadata n) => string.IsNullOrEmpty(n.MenuItemType) ? "Display" : n.MenuItemType!;
+
+    private static MenuItemInfo? ItemOf(MenuNodeMetadata node, List<MenuItemInfo> items) => items.FirstOrDefault(i =>
+        string.Equals(i.Name, node.MenuItemName, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(i.Kind, TypeOf(node), StringComparison.OrdinalIgnoreCase));
+
     private static string NodeLabel(MenuNodeMetadata node, Dictionary<string, LoadedMenu> menus, LabelCache labels, List<MenuItemInfo> items)
     {
         if (labels.Text(node.Label) is { } own) return own;
         if (IsReference(node) && node.MenuName is { } referenced) return MenuLabel(referenced, menus, labels);
         if (IsMenuItem(node) && node.MenuItemName is { } mi)
-        {
-            var info = items.FirstOrDefault(i => string.Equals(i.Name, mi, StringComparison.OrdinalIgnoreCase));
-            return labels.Text(info?.Label) ?? mi;
-        }
+            return labels.Text(ItemOf(node, items)?.Label) ?? mi;
         return node.Name;
     }
 
