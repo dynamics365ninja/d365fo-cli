@@ -26,6 +26,29 @@ public class XppSourceScanTests
     }
 
     [Fact]
+    public void Mask_ends_a_verbatim_string_at_its_quote()
+    {
+        // Shipped shapes: a multi-line SQL statement in @'…', a path that ends in a backslash.
+        var src = "sql = @'\nWHILE x BEGIN {\n'; a(); path = @'C:\\temp\\'; b(); q = @\"'\"; c();";
+        var masked = XppSourceScan.Mask(src);
+
+        Assert.DoesNotContain("WHILE", masked);
+        Assert.DoesNotContain("{", masked);
+        foreach (var call in new[] { "a();", "b();", "c();" })
+        {
+            Assert.Equal(src.IndexOf(call, StringComparison.Ordinal), masked.IndexOf(call, StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void A_method_named_do_is_not_a_loop()
+    {
+        var code = XppSourceScan.Mask("protected void do()\n{\n    a();\n}");
+        Assert.Empty(XppSourceScan.LoopBodies(code));
+        Assert.Empty(XppSourceScan.LoopBodies("this.do(); a();"));
+    }
+
+    [Fact]
     public void LoopBodies_cover_block_and_single_statement_bodies()
     {
         var code = XppSourceScan.Mask(

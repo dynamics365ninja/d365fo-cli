@@ -16,6 +16,7 @@ public class TodayUsageHeuristicTests
     [InlineData("if (x.TransDate < Today ())")]
     [InlineData("d = max(today(), x);")]
     [InlineData("d = !today() ? a : b;")]
+    [InlineData("d = useMax ? maxDate() :today();")]
     public void A_call_of_the_global_function_is_reported(string code) => Assert.True(Flags(code));
 
     [Theory]

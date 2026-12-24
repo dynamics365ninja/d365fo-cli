@@ -649,7 +649,7 @@ public sealed class MetadataExtractor
     // ---- v12 lint heuristic helpers ----
 
     private static readonly System.Text.RegularExpressions.Regex TodayCallRx = new(
-        @"(?<![\w.:])today\s*\(\s*\)",
+        @"(?<![\w.]|::)today\s*\(\s*\)",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>
