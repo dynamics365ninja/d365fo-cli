@@ -180,7 +180,10 @@ name that starts with the query before one that merely contains it. In the per-k
 ```
 search table|class|edt|enum|query|view|entity|report|service|workflow|label
 search business-event|security-policy|configuration-key|tile|workspace
-search any <query> [--kind k,k,…]   — UNIONs all types (security roles, duties, privileges and extensions too), returns byKind counts and a hint when empty
+search any <query> [--kind k,k,…]   — UNIONs all types, returns byKind counts and a hint when empty
+                                      (security roles, duties, privileges and extensions, KPIs,
+                                      aggregate measurements and dimensions, license codes, macro
+                                      dictionaries and resources included)
 search <query>                      — the same: a first word that is not a sub-command runs `search any`
 search form|menu-item|map <query>   — runs `search any <query> --kind form|menuitem|map`
 ```
@@ -306,7 +309,7 @@ outside it — Design properties included — as it was.
 Cross-reference queries.
 
 ```
-find coc <Class>[::<method>] [--limit N] — Chain-of-Command wrappers (first 100 by default, `total` when cut)
+find coc <Class>[::<method>] [--limit N] — Chain-of-Command wrappers (first 100 by default, `total` when cut). Each row has `targetKind` (`class`, `table`, `form`, `formdatasource`, `formdatafield`, `formcontrol`, …) and `targetElement` (the data source or control), so a form wrapper and a table wrapper of the same name are told apart. `wraps` is true for a method that calls `next` and false for one the extension adds, and an extension class with no method has one row with `targetMethod: null`
 find usages <needle> [--kind k,k,…]  — All references by kind
 find extensions <target>              — All object extensions
 find handlers <object> [--limit N]    — Event subscribers (first 100 by default, `total` when cut)
