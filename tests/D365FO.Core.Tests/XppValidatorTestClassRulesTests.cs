@@ -139,14 +139,15 @@ public class XppValidatorTestClassRulesTests
 
     [Theory]
     [InlineData("<UserVisibility>Internal</UserVisibility>")]
+    [InlineData("<UserVisibility>Visible</UserVisibility>")] // ParameterVisibility's default
     [InlineData("")]
-    public void Rpt103_accepts_the_shipped_values_and_a_left_out_element(string visibility)
+    public void Rpt103_accepts_the_values_of_the_enum_and_a_left_out_element(string visibility)
         => Assert.Empty(Rules(Report(visibility), "RPT103", XppValidator.CodeTypeXmlReport));
 
     [Theory]
     [InlineData("True")]
-    [InlineData("Visible")]
-    public void Rpt103_flags_a_value_shipped_reports_never_use(string value)
+    [InlineData("Yes")]
+    public void Rpt103_flags_a_value_the_enum_does_not_have(string value)
     {
         var v = Assert.Single(Rules(Report($"<UserVisibility>{value}</UserVisibility>"), "RPT103", XppValidator.CodeTypeXmlReport));
         Assert.Equal("warning", v.Severity);

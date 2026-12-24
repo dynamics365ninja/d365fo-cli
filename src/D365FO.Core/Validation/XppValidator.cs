@@ -99,7 +99,7 @@ public interface IPropertyStatsProvider
 ///   RPT002  DP has processReport() but no [SRSReportDataSetAttribute] getter
 ///   RPT101  AxReport XML without a design node (codeType="xml-report")
 ///   RPT102  AxReport dataset without &lt;Query&gt; (codeType="xml-report")
-///   RPT103  A report parameter's UserVisibility other than Hidden or Internal (codeType="xml-report")
+///   RPT103  A report parameter's UserVisibility other than Visible, Hidden or Internal (codeType="xml-report")
 ///   TST001  assertExpectedException, which X++ does not have (<see cref="TestClassRules"/>)
 ///   TST002  [SysTestMethod] in a class that extends nothing (the runner finds no test)
 ///   TST003  A [SysTestMethod] method that asserts nothing
@@ -2664,11 +2664,10 @@ public static class XppValidator
     }
 
     /// <summary>
-    /// RPT103 — a report parameter whose <c>UserVisibility</c> is not <c>Hidden</c> or
-    /// <c>Internal</c>, the only two values shipped reports use. A parameter the user sees leaves
-    /// the element out. An unknown value is dropped when the report is read, so a parameter meant
-    /// to be hidden (<c>True</c>, <c>Yes</c>) is shown in the dialog and the build stays clean.
-    /// A warning: the two values are what ships, which does not prove the platform refuses a third.
+    /// RPT103 — a report parameter whose <c>UserVisibility</c> is not a <c>ParameterVisibility</c>
+    /// value: <c>Visible</c> (the default, which shipped reports leave out), <c>Hidden</c> or
+    /// <c>Internal</c>. The serializer throws on any other (<c>True</c>, <c>Yes</c>), so the report
+    /// does not load. XML008 says so for the whole document. This names the values for the parameter.
     /// </summary>
     private static void CheckReportParameterVisibility(string code, List<XppViolation> v)
     {
@@ -2677,12 +2676,12 @@ public static class XppValidator
         foreach (Match m in Regex.Matches(code, @"<UserVisibility>\s*([^<]*?)\s*</UserVisibility>"))
         {
             var value = m.Groups[1].Value;
-            if (value.Equals("Hidden", StringComparison.OrdinalIgnoreCase) || value.Equals("Internal", StringComparison.OrdinalIgnoreCase)) continue;
+            if (value.Equals("Hidden", StringComparison.OrdinalIgnoreCase) || value.Equals("Internal", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("Visible", StringComparison.OrdinalIgnoreCase)) continue;
             var line = LineNumber(code, m.Index);
             v.Add(new XppViolation("RPT103", "warning", line, line - 1 < lines.Length ? lines[line - 1].Trim() : m.Value,
-                $"UserVisibility '{value}' is not a value shipped reports use: they write Hidden or Internal, and a " +
-                "parameter the user sees leaves the element out. An unknown value is dropped when the report is read, " +
-                "so a parameter meant to be hidden is shown in the dialog and the build stays clean."));
+                $"UserVisibility '{value}' is not a value the report metadata knows, and the report does not load with it. " +
+                "Write Hidden or Internal, or leave the element out for a parameter the user sees (the default, Visible)."));
         }
     }
 

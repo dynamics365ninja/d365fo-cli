@@ -27,8 +27,8 @@ was ported from.
   (**TST003**, warning). TST002 asks for any `extends`, because most test classes reach
   `SysTestCase` through a base of their own. Names inside strings and comments fire nothing.
 - `validate xpp` warns **RPT103** on a report parameter whose `UserVisibility`
-  is not `Hidden` or `Internal` (AxReport XML), the only values shipped reports write. An unknown value is
-  dropped on read, so a parameter meant to be hidden shows in the dialog.
+  is not `Visible` (the default), `Hidden` or `Internal` (AxReport XML). The report does not load with
+  any other value, which **XML008** reports as an error too.
 - Ported from the upstream MCP server's `validate_code` rules of the same ids. The four are on
   the `XppRuleSources` pending list.
 
