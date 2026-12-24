@@ -36,7 +36,42 @@ public sealed record XppDeclaration(
         => $"{(Modifiers.Count > 0 ? string.Join(' ', Modifiers) + " " : "")}{ReturnType} {Name}(" +
            $"{string.Join(", ", Parameters.Select(p => $"{p.Type} {p.Name}"))})";
 
-    private const string ModifierPattern =
+    /// <summary>
+    /// Whether <paramref name="source"/>, a class or table declaration, declares a constant or
+    /// static field called <paramref name="name"/>.
+    /// </summary>
+    public static bool DeclaresStaticField(string source, string name)
+    {
+        var masked = XppLexer.Mask(source);
+        foreach (Match keyword in Regex.Matches(masked, @"\b(?:const|static)\b", RegexOptions.IgnoreCase))
+        {
+            // Read each declarator up to its top-level comma: `const int K = (1 + 2), L = 3;`.
+            // What stands after a `=` is a value, and a `{` means a method or a class.
+            var depth = 0;
+            var start = keyword.Index + keyword.Length;
+            var end = -1;
+            for (var i = start; i < masked.Length; i++)
+            {
+                var ch = masked[i];
+                if (ch is '(' or '[') depth++;
+                else if (ch is ')' or ']') depth--;
+                else if (ch is '{' or '}') break;
+                else if (ch == '=' && depth == 0 && end < 0) end = i;
+                else if (ch is ',' or ';' && depth == 0)
+                {
+                    var declarator = masked[start..(end < 0 ? i : end)];
+                    if (Regex.IsMatch(declarator, $@"(?<!\w){Regex.Escape(name)}\s*(?:\[[^\]]*\]\s*)?$", RegexOptions.IgnoreCase)) return true;
+                    if (ch == ';') break;
+                    start = i + 1;
+                    end = -1;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    internal const string ModifierPattern =
         "public|protected|private|internal|static|final|abstract|display|edit|server|client|delegate";
 
     /// <summary>

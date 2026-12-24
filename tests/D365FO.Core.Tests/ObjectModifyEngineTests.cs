@@ -2772,6 +2772,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
     [Theory]
     [InlineData("", "<AxEnumValue><Name>None</Name></AxEnumValue><AxEnumValue><Name>Open</Name><Value>4</Value></AxEnumValue>", "5")]
     [InlineData("<UseEnumValue>Yes</UseEnumValue>", "<AxEnumValue><Name>None</Name></AxEnumValue>", "1")]
+    [InlineData("", "<AxEnumValue><Name>Open</Name><Value>254</Value></AxEnumValue>", "256")] // xppc reserves 255
     [InlineData("", "", null)] // the first member is 0, which is left out
     [InlineData("<UseEnumValue>No</UseEnumValue>", "<AxEnumValue><Name>None</Name></AxEnumValue><AxEnumValue><Name>Open</Name><Value>1</Value></AxEnumValue>", null)]
     public void A_new_member_is_numbered_when_the_enum_stores_values(string useEnumValue, string members, string? expected)

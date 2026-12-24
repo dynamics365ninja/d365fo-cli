@@ -343,11 +343,11 @@ public static class IndexSync
 
         foreach (var pkg in SafeDirs(packagesRoot))
         {
-            // Mirror MetadataExtractor: skip FormAdaptor shim packages.
-            if (MetadataExtractor.IsFormAdaptorPackage(Path.GetFileName(pkg))) continue;
+            // Mirror MetadataExtractor: skip FormAdaptor packages unless the setting asks for them.
+            if (MetadataExtractor.SkipFormAdaptorPackage(Path.GetFileName(pkg))) continue;
             foreach (var model in SafeDirs(pkg))
             {
-                if (MetadataExtractor.IsFormAdaptorPackage(Path.GetFileName(model))) continue;
+                if (MetadataExtractor.SkipFormAdaptorPackage(Path.GetFileName(model))) continue;
                 // Filter by name before probing the directory for AOT markers.
                 if (onlyModel is { Length: > 0 } only &&
                     !string.Equals(Path.GetFileName(model), only, StringComparison.OrdinalIgnoreCase) &&
