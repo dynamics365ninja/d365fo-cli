@@ -571,7 +571,11 @@ public static class SdlcRunner
             return ToolResult<object>.Fail("BP_FAILED", $"Best practice check exited with {exit}.",
                 string.Join('\n', stderr.Split('\n').TakeLast(5)));
 
-        var all = BpDiagnostics.Read(xmlLog);
+        // Without the log the findings are unknown, and zero findings would pass a gate.
+        var all = BpDiagnostics.Read(xmlLog, out var readable);
+        if (!readable)
+            return ToolResult<object>.Fail("BP_FAILED", $"xppbp exited with 0 but left no readable XML log at {xmlLog}, so its findings are unknown.",
+                string.Join('\n', tail.TakeLast(5)));
         IEnumerable<BpDiagnostics.Diagnostic> scoped = all;
         if (projectObjects is not null) scoped = scoped.Where(d => BpDiagnostics.InProject(d, projectObjects));
         var scopedList = scoped.ToList();
