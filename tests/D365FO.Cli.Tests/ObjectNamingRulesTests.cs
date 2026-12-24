@@ -135,4 +135,18 @@ public class ObjectNamingRulesTests
         Assert.Equal("SalesFormLetter", result);
         Assert.Null(note);
     }
+
+    // The AOT folders of query and menu item extensions are not spelled like their base kind:
+    // AxQuerySimpleExtension, AxMenuItemActionExtension. Unmapped, the dot every shipped one
+    // carries was INVALID_CHARS.
+    [Theory]
+    [InlineData("AxQuerySimpleExtension")]
+    [InlineData("AxMenuItemActionExtension")]
+    [InlineData("menu-item-display-extension")]
+    [InlineData("MenuItemOutputExtension")]
+    public void An_extension_kind_named_after_its_AOT_folder_takes_the_dotted_name(string kind)
+    {
+        Assert.Empty(ObjectNamingRules.Validate(kind, "FmVehicle.FleetExtension"));
+        Assert.Contains(ObjectNamingRules.Validate(kind, "FmVehicleFleet"), x => x.Code == "EXTENSION_SUFFIX");
+    }
 }
