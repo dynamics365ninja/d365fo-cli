@@ -385,6 +385,39 @@ public sealed class ObjectModifyEngineTests : IDisposable
     }
 
     [Fact]
+    public void An_extension_does_not_add_a_second_full_text_index_to_the_table()
+    {
+        var capture = new BridgeCapture("<AxTable><Name>VendInvoiceInfoTable</Name><FullTextIndexes><AxTableFullTextIndex>"
+            + "<Name>FullTextIdx</Name></AxTableFullTextIndex></FullTextIndexes></AxTable>");
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddFullTextIndex, "ExtIdx", ["Num"],
+            table: "VendInvoiceInfoTable", model: "ApplicationSuite", extensionModel: "FleetCustom");
+
+        Assert.False(result.Ok);
+        Assert.Contains("VendInvoiceInfoTable already has full-text index 'FullTextIdx'", result.Error!.Message, StringComparison.Ordinal);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    // CustInvoiceStandardLineTemplate maps CustInvoiceLineMap.TaxItemGroup to a field it inherits.
+    [Fact]
+    public void Add_mapping_takes_a_field_the_table_inherits()
+    {
+        SeedRentalMap();
+        _repo.ApplyExtract(ExtractBatch.Empty("FleetBase") with
+        {
+            IsCustom = true,
+            Tables = new[] { new ExtractedTable("FmContract", null, "x", new[] { new ExtractedTableField("Owner", "String", null, null, false) }) },
+        });
+        var xml = RentalTableXml.Replace("</Name><Fields>", "</Name><Extends>FmContract</Extends><Fields>", StringComparison.Ordinal);
+
+        var inherited = ModifyTableMapping(new BridgeCapture(xml), ObjectModifyEngine.Operation.AddMapping, "FmRentalMap", ["AccountNum=Owner"]);
+        Assert.True(inherited.Ok, inherited.Error?.Message);
+
+        var unknown = ModifyTableMapping(new BridgeCapture(xml), ObjectModifyEngine.Operation.AddMapping, "FmRentalMap", ["AccountNum=Nonsense"]);
+        Assert.Equal(D365FoErrorCodes.FieldNotFound, unknown.Error!.Code);
+    }
+
+    [Fact]
     public void Add_mapping_pairs_the_map_field_with_the_table_field()
     {
         SeedRentalMap();

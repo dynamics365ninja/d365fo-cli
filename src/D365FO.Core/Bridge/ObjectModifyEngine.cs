@@ -1412,7 +1412,7 @@ public static partial class ObjectModifyEngine
             Operation.MoveControl => MoveControl(doc, request, target),
             Operation.RemoveEntityMethodGrant => RemoveEntityMethodGrant(doc, request),
             Operation.RemoveFieldGroup => RemoveFieldGroup(doc, request),
-            Operation.AddFullTextIndex => AddFullTextIndex(doc, request, target, repo),
+            Operation.AddFullTextIndex => AddFullTextIndex(doc, request, target, repo, client),
             Operation.RemoveFullTextIndex => RemoveTableMember(doc, request, target, "FullTextIndexes", "Name", "full-text index"),
             Operation.AddMapping => AddMapping(doc, request, target, repo, warnings),
             Operation.RemoveMapping => RemoveTableMember(doc, request, target, "Mappings", "MappingTable", "mapping to map"),

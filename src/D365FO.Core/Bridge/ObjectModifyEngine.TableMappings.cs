@@ -65,7 +65,7 @@ public static partial class ObjectModifyEngine
     }
 
     private static (object?, ToolResult<object>?) AddFullTextIndex(
-        XDocument doc, ModifyRequest request, WriteTarget target, MetadataRepository? repo)
+        XDocument doc, ModifyRequest request, WriteTarget target, MetadataRepository? repo, BridgeClient client)
     {
         var root = doc.Root!;
         var ns = root.Name.Namespace;
@@ -81,11 +81,20 @@ public static partial class ObjectModifyEngine
 
         // SQL Server allows one full-text index per table.
         var existing = indexes.Elements().Select(e => LocalValue(e, "Name")).FirstOrDefault();
+        var owner = target.Name;
+        if (existing is null && target.IsExtension)
+        {
+            // The one the base table has counts too. A base table that cannot be read checks nothing.
+            var (baseTable, _, _) = ReadObjectDocument(client, "table", request.ObjectName);
+            existing = baseTable?.Root!.Elements().Where(e => e.Name.LocalName == "FullTextIndexes").Elements()
+                .Select(e => LocalValue(e, "Name")).FirstOrDefault();
+            owner = request.ObjectName;
+        }
         if (existing is not null)
         {
             return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"{target.Name} already has full-text index '{existing}', and a table can have only one.",
-                $"Add the fields to '{existing}', or remove it first."));
+                $"{owner} already has full-text index '{existing}', and a table can have only one.",
+                $"Add the fields to '{existing}', or remove it first, in the model that owns it."));
         }
 
         var fields = request.Fields!.Select(f => f.Trim()).ToList();
@@ -117,6 +126,16 @@ public static partial class ObjectModifyEngine
             .ToList();
 
         var missing = MissingTableFields(doc, request, target, repo, connections.Select(c => c.TableField).ToList());
+        if (missing.Count > 0)
+        {
+            // Unlike an index, a mapping can name a field the table inherits.
+            var parent = target.IsExtension ? request.ObjectName : LocalValue(root, "Extends");
+            if (!string.IsNullOrWhiteSpace(parent))
+            {
+                var inherited = FieldsThroughInheritance(parent!, repo);
+                missing = inherited is null ? [] : missing.Where(f => !inherited.Contains(f)).ToList();
+            }
+        }
         if (missing.Count > 0)
         {
             return (null, ToolResult<object>.Fail(D365FoErrorCodes.FieldNotFound,
