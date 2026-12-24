@@ -572,8 +572,8 @@ public sealed class MetadataExtractor
         };
     }
 
-    private static readonly System.Text.RegularExpressions.Regex ReturnTrueRx = new(
-        @"\breturn\s+true\s*;",
+    private static readonly System.Text.RegularExpressions.Regex ReturnOtherRx = new(
+        @"\breturn\b(?!\s+false\s*;)",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     private static readonly System.Text.RegularExpressions.Regex ReturnFalseRx = new(
@@ -582,8 +582,8 @@ public sealed class MetadataExtractor
 
     /// <summary>
     /// Whether a <c>canGoBatch()</c> override switches batch off: it returns <c>false</c> and
-    /// never <c>true</c>. An override that returns an expression may allow batch, so it is not
-    /// judged. Comments and strings are ignored.
+    /// nothing else. An override that also returns an expression or <c>super()</c> may allow
+    /// batch, so it is not judged. Comments and strings are ignored.
     /// </summary>
     /// <remarks>
     /// <c>RunBaseBatch.canGoBatch()</c> returns true, so a subclass without the override can be
@@ -595,7 +595,7 @@ public sealed class MetadataExtractor
     {
         var code = StripCommentsAndStrings(System.Text.RegularExpressions.Regex.Replace(
             source, @"/\*.*?\*/", " ", System.Text.RegularExpressions.RegexOptions.Singleline));
-        return ReturnFalseRx.IsMatch(code) && !ReturnTrueRx.IsMatch(code);
+        return ReturnFalseRx.IsMatch(code) && !ReturnOtherRx.IsMatch(code);
     }
 
     private IReadOnlyList<ExtractedMethod> ExtractMethods(XElement root)

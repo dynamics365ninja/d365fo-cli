@@ -23,6 +23,8 @@ public class BatchNoCangoHeuristicTests : IDisposable
     [InlineData("public boolean canGoBatch()\n{\n    // return true;\n    return false;\n}", true)]
     [InlineData("public boolean canGoBatch()\n{\n    /* return false; */\n    return this.isBatchable();\n}", false)]
     [InlineData("public boolean canGoBatch()\n{\n    if (inquiryOnly)\n    {\n        return false;\n    }\n    return true;\n}", false)]
+    [InlineData("public boolean canGoBatch()\n{\n    if (this.parmDetailSummary() == TaxReportDetailSummary::Detail)\n    {\n        return false;\n    }\n    return !this.parmIsPreview();\n}", false)] // TaxReport
+    [InlineData("public boolean canGoBatch()\n{\n    if (inquiryOnly)\n    {\n        return false;\n    }\n    return super();\n}", false)]
     public void An_override_switches_batch_off_only_when_it_returns_false(string source, bool expected)
         => Assert.Equal(expected, MetadataExtractor.CanGoBatchReturnsFalse(source));
 
