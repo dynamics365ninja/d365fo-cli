@@ -49,6 +49,8 @@ public sealed record ExtractBatch(
     public IReadOnlyList<ExtractedConfigurationKey> ConfigurationKeys { get; init; } = Array.Empty<ExtractedConfigurationKey>();
     public IReadOnlyList<ExtractedTile>             Tiles             { get; init; } = Array.Empty<ExtractedTile>();
     public IReadOnlyList<ExtractedWorkspace>        Workspaces        { get; init; } = Array.Empty<ExtractedWorkspace>();
+    /// <summary>v31: KPIs, aggregate measurements and dimensions, license codes, macro dictionaries and resources.</summary>
+    public IReadOnlyList<ExtractedAotObject>        AotObjects        { get; init; } = Array.Empty<ExtractedAotObject>();
 
     public static ExtractBatch Empty(string model) => new(
         model, null, null, false,
@@ -108,6 +110,12 @@ public sealed record ExtractedMethod(string Name, string? Signature, string? Ret
     bool IsEmptyOverride = false)
 {
     /// <summary>
+    /// The body calls <c>next &lt;name&gt;(</c>, outside comments and strings: in an
+    /// <c>[ExtensionOf]</c> class that makes the method a Chain of Command wrapper.
+    /// </summary>
+    public bool CallsNext { get; init; }
+
+    /// <summary>
     /// v15: Raw X++ source of the method body. Transient — only populated when
     /// the extractor runs with source capture enabled (<c>index extract
     /// --index-source</c>) and consumed by <c>ApplyExtract</c> to feed the
@@ -137,7 +145,25 @@ public sealed record ExtractedEdt(string Name, string? Extends, string? BaseType
 public sealed record ExtractedEnum(string Name, string? Label, IReadOnlyList<ExtractedEnumValue> Values);
 public sealed record ExtractedEnumValue(string Name, int? Value, string? Label);
 public sealed record ExtractedMenuItem(string Name, string Kind, string? Object, string? ObjectType, string? Label);
-public sealed record ExtractedCoc(string TargetClass, string TargetMethod, string ExtensionClass);
+/// <param name="TargetClass">The object the extension class extends: the first argument of its
+/// <c>[ExtensionOf(…Str(…))]</c> (the form, for a data source or control wrapper).</param>
+/// <param name="TargetMethod">The method the extension class declares. Null on the one row of an
+/// extension class that declares no method.</param>
+/// <param name="ExtensionClass">The extension class.</param>
+/// <param name="TargetKind">The intrinsic's kind, lower-case (<c>class</c>, <c>table</c>,
+/// <c>form</c>, <c>formdatasource</c>, <c>formdatafield</c>, <c>formcontrol</c>,
+/// <c>dataentityview</c>, …). Null when the target was inferred from the class name.</param>
+/// <param name="TargetElement">The element inside the target the further arguments name: the
+/// data source or control, or <c>DataSource.Field</c>. Null for a whole-object extension.</param>
+public sealed record ExtractedCoc(string TargetClass, string? TargetMethod, string ExtensionClass,
+    string? TargetKind = null, string? TargetElement = null)
+{
+    /// <summary>
+    /// v30: the method calls <c>next</c>, so it wraps the target's method. False for a method the
+    /// extension adds, and for the row of a class with no method.
+    /// </summary>
+    public bool Wraps { get; init; }
+}
 public sealed record ExtractedLabel(string File, string Language, string Key, string? Value);
 
 /// <summary>One physical <c>.label.txt</c> the extractor read: its logical file id, language, and disk path.</summary>
@@ -307,6 +333,19 @@ public sealed record ExtractedTile(
     string? MenuItemType,
     string? Label,
     string? TileType,
+    string? SourcePath);
+
+/// <summary>
+/// v31: an object of a kind the index keeps only by name: <c>Kpi</c>, <c>AggregateMeasurement</c>,
+/// <c>AggregateDimension</c>, <c>LicenseCode</c>, <c>MacroDictionary</c> or <c>Resource</c>.
+/// <paramref name="Detail"/> is the one property worth showing in a list: a KPI's measurement,
+/// the tables a measurement or dimension reads, a license code's type, a resource's type and file.
+/// </summary>
+public sealed record ExtractedAotObject(
+    string Kind,
+    string Name,
+    string? Label,
+    string? Detail,
     string? SourcePath);
 
 /// <summary>An AxWorkspace navigation descriptor.</summary>
