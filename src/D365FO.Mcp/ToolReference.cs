@@ -66,7 +66,7 @@ public static class ToolReference
             + "`objectTypeTarget` Form|Class|Report|Query (default Form), `label`, `neededPermission`."),
         new(["privilege"],
             "XML-only. `name`, then `entryPoint` + `entryKind`, or `dataEntity`. `access` "
-            + "Read|Update|Create|Correct|Delete. `dataEntityAccess` view|maintain. `dataEntityMethods` = entity "
+            + "Read|Update|Create|Correct|Delete. `dataEntityAccess` view | maintain | a level | a list such as Read,Update. `dataEntityMethods` = entity "
             + "methods (OData actions) to grant Invoke on, by X++ method name, \"*\" = every action the entity has. "
             + "`label`."),
         new(["duty"], "XML-only. `name`, `privileges`, `label`."),
@@ -122,7 +122,9 @@ public static class ToolReference
             + "exist (default) or exists, `var` the local buffer variable name."),
         new(["table-relation"],
             "XML-only. `table` (or `name`), `fields` — AxTableRelation fragments derived from the EDTs the "
-            + "fields use."),
+            + "fields use (or the EDTs those extend), marked EDTRelation=Yes with the field's EDT as SourceEDT. "
+            + "`notMigrated` lists fields whose existing relation lacks those marks; fields with "
+            + "IgnoreEDTRelation=Yes are skipped."),
         new(["form-clone"],
             "XML-only. `name`, `from` an indexed form name or an XML path, `rebind` \"<OldTable>=<NewTable>\" "
             + "also drops datasource fields the new table lacks and reports controls bound to them, `caption` "
@@ -182,21 +184,27 @@ public static class ToolReference
             + "`type`), or `virtual: true` with `type` as the EDT. Position: `after` or `before` another field."),
         new(["field-property"],
             "Set `property` (AllowEdit, AllowEditOnCreate, Mandatory, Visible, HelpText, IgnoreEDTRelation, "
-            + "StringSize, …) of table or data entity (`kind` entity) field `member` to `value`; checked against "
-            + "the field's AOT contract, NoYes properties take Yes/No."),
+            + "StringSize, Label, …) of table or data entity (`kind` entity) field `member` to `value`, or remove "
+            + "it with `clear: true`; checked against the field's AOT contract, NoYes properties take Yes/No."),
         new(["add-index", "remove-index"],
             "An index `member` over `fields` (order is the key order); unique unless `allowDuplicates`, "
             + "`alternateKey` marks it an alternate key."),
         new(["add-relation", "remove-relation"],
             "A foreign key `member` to `relatedTable`.`relatedField`. Add takes `fixed` / `relatedFixed` arrays "
             + "of Field=Value constraints (value an integer or Enum::Value), `cardinality`, `relatedCardinality` "
-            + "(default ZeroOne for an optional field), `relationshipType`, `noValidate`."),
+            + "(default ZeroOne for an optional field), `relationshipType`, `noValidate`. More field pairs: "
+            + "`constraints` [\"Field=RelatedField\" or \"Field\"]; `relationName` (default `member`), `onDelete`, "
+            + "`foreignKey: true` for an AxTableRelationForeignKey."),
         new(["relation-property"],
-            "Set `property` (Validate, RelatedTableCardinality, Cardinality, RelationshipType, …) of relation "
-            + "`member` on table `name` to `value`; checked against the AxTableRelation contract."),
+            "Set `property` of relation `member` on table `name` (Validate, RelatedTableCardinality, OnDelete, "
+            + "EDTRelation, …) or data entity (`kind` entity: Role, RelatedDataEntityRole, …) to `value`, or "
+            + "remove it with `clear: true`; checked against the relation's contract."),
+        new(["delete-action-property"],
+            "Set `property` (Relation, DeleteAction, Table) of delete action `member` on table `name` to `value`, "
+            + "or remove it with `clear: true`; checked against the AxTableDeleteAction contract."),
         new(["add-field-group", "remove-field-group"],
-            "A field group `member` over `fields` (an existing group takes the missing ones; in a table "
-            + "extension a group of the base table is extended). Position: `after` or `before` — for an existing "
+            "A field group `member` over `fields` (an existing group takes the missing ones, and `label` sets "
+            + "its label: `fields` may then be left out; in a table extension a group of the base table is extended). Position: `after` or `before` — for an existing "
             + "group a field of the group, for a new group another group."),
         new(["add-delete-action", "remove-delete-action"],
             "`relatedTable` governed with `deleteAction` (Cascade | Restricted | CascadeRestricted | None); the "
@@ -235,14 +243,38 @@ public static class ToolReference
             "Map table `name` to map `member`: `fields` are connections <MapField>=<TableField>. A mapping the "
             + "table already has gets the connections added, and a map field connected again is repointed. "
             + "remove-mapping removes the whole mapping. A table of another model gets it in its extension."),
+        new(["add-query-data-source", "remove-query-data-source"],
+            "Data source `member` on query `name` (a query of your own model), over `table`. With no data "
+            + "sources it is the root. Otherwise it joins under `joinSource` (optional when the query has one root), "
+            + "`linkType` InnerJoin (default) | OuterJoin | ExistsJoin | NoExistsJoin. `fields` are links "
+            + "<parentField>=<field>, written as AxQuerySimpleDataSourceRelation entries. Without them the join "
+            + "uses the table relations (UseRelations=Yes). Removing a data source removes the ones joined under it."),
+        new(["add-query-field", "remove-query-field"],
+            "Field `member` in the field list of data source `dataSourceName` (optional when the query has one) "
+            + "of query `name`. The first listed field turns DynamicFields off, so the data source selects only "
+            + "its listed fields. Removing the last one turns it back on."),
         new(["add-entry-point", "remove-entry-point"],
             "Grant/revoke `member` on security privilege `name`, with `entryPointType` (MenuItemDisplay, Form, …) "
             + "and `access` (Read | Update | Create | Correct | Delete | Invoke)."),
+        new(["add-service-operation", "remove-service-operation", "add-group-service", "remove-group-service"],
+            "Operation `member` on service `name` (`kind` service), calling `method` of the service class "
+            + "(defaults to `member`), or service `member` in service group `name` (`kind` servicegroup). A method "
+            + "the indexed class lacks warns SERVICE_METHOD_NOT_FOUND, a service the index lacks SERVICE_NOT_INDEXED. "
+            + "Services have no extension, so a service of another model is changed in place, with a warning."),
+        new(["add-privilege", "remove-privilege", "add-duty", "remove-duty"],
+            "Put privilege `member` in security duty `name` (`kind` duty) or role (`kind` role), or duty `member` "
+            + "in role `name`. A duty or role of another model gets the reference in its extension, and an "
+            + "extension cannot remove what the object it extends grants. A name the index does not have is "
+            + "written as given, with a NOT_INDEXED warning."),
         new(["add-entity-method-grant", "remove-entity-method-grant"],
             "Grant/revoke Invoke on method `member` of data entity `dataEntity` (an OData action) in security "
             + "privilege `name`. `member` is the X++ method name, not the action name in "
             + "[SysODataActionAttribute]. The entity grant alone does not let a caller invoke an action. When the "
-            + "privilege does not grant the entity yet, pass `entityAccess` (view | maintain) to add that grant too."),
+            + "privilege does not grant the entity yet, pass `entityAccess` (view | maintain | Read,Update …) to add that grant too."),
+        new(["add-entity-permission"],
+            "Grant data entity `dataEntity` in security privilege `name`, or replace the permissions of its grant "
+            + "(its method and field grants are kept). `access` view | maintain | one level, cumulative (Update = "
+            + "Read, Update) | a list of permissions (Read,Update: the smallest grant an OData action that changes data needs)."),
         new(["add-menu-element"],
             "Element `member` on menu `name` (`kind` menu) of a custom model: `type` SubMenu | MenuItem (default) "
             + "| Tile | MenuReference, `target` the object it opens (defaults to `member`), `menuItemType` Display "

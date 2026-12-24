@@ -71,12 +71,16 @@ public class ClassFormBriefTests : IDisposable
         Assert.DoesNotContain("_source", text);
         Assert.DoesNotContain("Visibility", text);   // the bridge says Private for public methods
 
+        // Read from each method's source: the declaration, access, static and return type, also
+        // for a method the index does not hold.
         var methods = brief["methods"]!.AsArray();
         Assert.Equal("public void run()", (string?)methods[0]!["signature"]);
-        Assert.Null(methods[0]!["returnType"]);       // the signature says it
-        // Not in the index: return type and flags from the payload stand in.
-        Assert.Null(methods[1]!["signature"]);
-        Assert.Equal("Integer", (string?)methods[1]!["returnType"]);
+        Assert.Equal("public", (string?)methods[0]!["access"]);
+        Assert.Equal("void", (string?)methods[0]!["returnType"]);
+        Assert.Null(methods[0]!["static"]);
+        Assert.Equal("private static int helper()", (string?)methods[1]!["signature"]);
+        Assert.Equal("private", (string?)methods[1]!["access"]);
+        Assert.Equal("int", (string?)methods[1]!["returnType"]);
         Assert.True((bool)methods[1]!["static"]!);
     }
 

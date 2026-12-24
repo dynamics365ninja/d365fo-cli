@@ -137,8 +137,12 @@ public sealed class GenerateTableRelationCommand : Command<GenerateTableRelation
         public string[]? Fields { get; init; }
 
         [CommandOption("--apply-to <PATH>")]
-        [System.ComponentModel.Description("Merge the relations into this existing AxTable XML (atomic write; the previous file is journaled for `d365fo undo`, no .bak is left beside it; a relation the table already declares is skipped). Omit to print the fragments only.")]
+        [System.ComponentModel.Description("Add the relations to this existing AxTable XML. Only the new lines are written: the rest of the file keeps its layout. The previous file is journaled for `d365fo undo`. A field that already has a relation to the same table is not related again. Omit to print the relations only.")]
         public string? ApplyTo { get; init; }
+
+        [CommandOption("--migrate")]
+        [System.ComponentModel.Description("With --apply-to: also mark a field's existing relation as a migrated EDT relation (EDTRelation=Yes, and the field's EDT as SourceEDT), which is what BPErrorEDTNotMigrated asks for. Without it, such relations are only reported.")]
+        public bool Migrate { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -147,51 +151,111 @@ public sealed class GenerateTableRelationCommand : Command<GenerateTableRelation
         if (string.IsNullOrWhiteSpace(settings.Table))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "Table name required."));
         if (TableAugment.RejectScaffoldOutputOptions(kind, settings) is int rejected) return rejected;
+        if (settings.Migrate && string.IsNullOrWhiteSpace(settings.ApplyTo))
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "--migrate changes the table file, so it needs --apply-to <path-to-AxTable-xml>."));
 
         var (table, failure) = TableAugment.ResolveTable(kind, settings.Table, out var repo);
         if (failure.HasValue) return failure.Value;
 
-        var relations = TableAugmentScaffolder.DeriveRelations(
-            table!, repo.GetEdt, settings.Fields, out var skipped);
+        // The relations the table has now, with their fields: from the file being changed, else
+        // from the table's own file. The index holds relation names only.
+        var file = !string.IsNullOrWhiteSpace(settings.ApplyTo) ? settings.ApplyTo! : table!.Table.SourcePath;
+        string? text = null;
+        IReadOnlyList<ExistingRelation>? current = null;
+        IReadOnlySet<string>? ignored = null;
+        if (!string.IsNullOrWhiteSpace(file) && File.Exists(file))
+        {
+            try
+            {
+                text = File.ReadAllText(file);
+                current = RelationTextSplicer.Read(text);
+                ignored = RelationTextSplicer.FieldsIgnoringEdtRelation(text);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+            {
+                if (!string.IsNullOrWhiteSpace(settings.ApplyTo))
+                    return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.WriteFailed,
+                        $"Could not read the table file {file}: {ex.Message}"));
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(settings.ApplyTo))
+        {
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.WriteFailed, $"Table file not found: {file}"));
+        }
 
-        if (relations.Count == 0)
+        var relations = TableAugmentScaffolder.DeriveRelations(
+            table!, repo.GetEdt, settings.Fields, out var skipped, out var existing,
+            name => repo.GetTableDetails(name), current, ignored);
+        var marked = (current ?? []).Where(r => r.EdtRelation).Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var alreadyMigrated = existing.Where(r => marked.Contains(r.RelationName)).ToList();
+        var notMigrated = existing.Where(r => !marked.Contains(r.RelationName)).ToList();
+
+        if (relations.Count == 0 && existing.Count == 0)
         {
             return RenderHelpers.Render(kind, ToolResult<object>.Fail("NO_RELATIONS",
                 $"No EDT-backed table relations found for '{settings.Table}'." +
                 (skipped.Count > 0 ? " " + string.Join("; ", skipped) : ""),
-                "Only fields whose EDT declares a reference table produce a relation. " +
+                "Only a field whose EDT, or an EDT it extends, references a table has an EDT relation. " +
                 "Use `d365fo get edt <Name>` to check an EDT's ReferenceTable."));
         }
 
-        // The EDT name is the conventional PK field on the target table — verify it when
-        // the index knows the target, and say so when it does not hold.
         var warnings = new List<string>();
-        foreach (var rel in relations)
-        {
-            var related = repo.GetTableDetails(rel.RelatedTable);
-            if (related is null)
-            {
-                warnings.Add($"{rel.Field}: related table '{rel.RelatedTable}' is not in the index — the constraint's RelatedField '{rel.RelatedField}' could not be verified.");
-            }
-            else if (!related.Fields.Any(f => string.Equals(f.Name, rel.RelatedField, StringComparison.OrdinalIgnoreCase)))
-            {
-                warnings.Add($"{rel.Field}: '{rel.RelatedTable}' declares no field '{rel.RelatedField}' — fix the RelatedField before building.");
-            }
-        }
+        foreach (var rel in relations.Where(r => repo.GetTableDetails(r.RelatedTable) is null))
+            warnings.Add($"{rel.Field}: related table '{rel.RelatedTable}' is not in the index, so the related field '{rel.RelatedField}' could not be checked.");
         warnings.AddRange(skipped);
+        if (notMigrated.Count > 0 && !settings.Migrate)
+            warnings.Add($"{notMigrated.Count} field(s) already have a relation that is not marked as a migrated EDT relation "
+                + $"({string.Join(", ", notMigrated.Select(r => $"{r.Field} → {r.RelationName}"))}), so BPErrorEDTNotMigrated stays. "
+                + "Re-run with --apply-to <path> --migrate to mark them, or set IgnoreEDTRelation=Yes on a field that needs no relation "
+                + $"(`d365fo modify field-property {table!.Table.Name} <Field> IgnoreEDTRelation --value Yes`).");
 
         // The relations are claims about OTHER tables — that is exactly what the gate proves.
         var gate = GenerateInstaller.Gate(settings, table!.Table.Name, doc: null,
-            requiredSymbols: relations.Select(r => r.RelatedTable).Distinct(StringComparer.OrdinalIgnoreCase));
+            requiredSymbols: relations.Concat(existing).Select(r => r.RelatedTable).Distinct(StringComparer.OrdinalIgnoreCase));
         if (gate.Failure is not null) return RenderHelpers.Render(kind, gate.Failure);
         warnings.AddRange(gate.Warnings);
 
         object? applied = null;
         if (!string.IsNullOrWhiteSpace(settings.ApplyTo))
         {
-            (applied, var applyFailure) = TableAugment.Apply(kind, gate, settings.ApplyTo!,
-                doc => TableAugmentScaffolder.MergeRelations(doc, relations));
-            if (applyFailure.HasValue) return applyFailure.Value;
+            List<string> migrated = [];
+            string updated;
+            try
+            {
+                updated = RelationTextSplicer.Add(text!, relations);
+                if (settings.Migrate) updated = RelationTextSplicer.Migrate(updated, notMigrated, out migrated);
+                System.Xml.Linq.XDocument.Parse(updated);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.Xml.XmlException)
+            {
+                return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.WriteFailed,
+                    $"Could not add the relations to {settings.ApplyTo}: {ex.Message}. Nothing was written."));
+            }
+
+            if (updated == text)
+            {
+                applied = new { path = settings.ApplyTo, added = Array.Empty<string>(), note = "Every relation already exists on the table: nothing written." };
+            }
+            else
+            {
+                try
+                {
+                    var hadBom = File.ReadAllBytes(settings.ApplyTo!) is [0xEF, 0xBB, 0xBF, ..];
+                    var res = GenerateInstaller.Write(gate, (hadBom ? "\uFEFF" : "") + updated, settings.ApplyTo!, overwrite: true);
+                    applied = new
+                    {
+                        path = res.Path,
+                        added = relations.Select(r => r.RelationName).ToList(),
+                        migrated,
+                        undo = "The previous file is journaled: `d365fo undo` restores it.",
+                    };
+                }
+                catch (Exception ex)
+                {
+                    return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.WriteFailed, ex.Message));
+                }
+            }
         }
 
         return GenerateInstaller.Done(kind, gate, settings, new
@@ -201,14 +265,21 @@ public sealed class GenerateTableRelationCommand : Command<GenerateTableRelation
             count = relations.Count,
             relations = relations.Select(r => new
             {
-                name = r.Field,
+                name = r.RelationName,
+                field = r.Field,
+                sourceEdt = r.Edt,
                 relatedTable = r.RelatedTable,
+                relatedField = r.RelatedField,
+                index = r.Index,
                 constraint = $"{r.Field} == {r.RelatedTable}.{r.RelatedField}",
                 xml = TableAugmentScaffolder.RelationElement(r).ToString(),
             }),
+            alreadyMigrated = alreadyMigrated.Count > 0 ? alreadyMigrated.Select(r => $"{r.Field} → {r.RelationName}") : null,
+            notMigrated = notMigrated.Count > 0 ? notMigrated.Select(r => $"{r.Field} → {r.RelationName}") : null,
             applied,
-            hint = applied is null
-                ? "Re-run with --apply-to <path-to-AxTable-xml> to merge these into the table, or paste each fragment into its <Relations> block."
+            hint = applied is not null ? null
+                : relations.Count > 0 ? "Re-run with --apply-to <path-to-AxTable-xml> to add these to the table."
+                : notMigrated.Count > 0 ? "Re-run with --apply-to <path-to-AxTable-xml> --migrate to mark the relations in notMigrated."
                 : null,
         }, warnings);
     }
