@@ -15,9 +15,8 @@ public sealed partial class MetadataRepository
 {
     /// <summary>Current schema version tracked in PRAGMA user_version.</summary>
     /// <remarks>
-    /// v29: Relations.OnDelete and the ExtensionDeleteActions table (delete actions a table
-    /// extension adds), for <c>missing-delete-action</c>. Both are only in the files, so the
-    /// migration clears the SourceFingerprint of every model with tables or table extensions.
+    /// v29: Relations.OnDelete, for <c>missing-delete-action</c>. It is only in the files, so the
+    /// migration clears the SourceFingerprint of every model with tables.
     /// &lt;para&gt;v28: LabelUseFiles and LabelUses, the label tokens each XML file of a source-indexed model
     /// uses with the file's size and write time, so <c>labels audit</c> reads only the files changed
     /// since. They are only in the files, so the migration clears the SourceFingerprint of every
@@ -391,7 +390,7 @@ public sealed partial class MetadataRepository
         if (current < 29)
         {
             // v29: a relation's OnDelete. Schema.sql creates the column on a new database; an
-            // older one gets it here. ExtensionDeleteActions comes from Schema.sql either way.
+            // older one gets it here.
             var relCols = conn.Query<string>("SELECT name FROM pragma_table_info('Relations')", transaction: tx)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (relCols.Count > 0 && !relCols.Contains("OnDelete"))
@@ -424,11 +423,10 @@ public sealed partial class MetadataRepository
 
         if (current > 0 && current < 29)
         {
-            // v29: OnDelete and the delete actions of table extensions are only in the files. A
-            // model with tables or table extensions is read again on the next `index refresh`.
+            // v29: OnDelete is only in the files. A model with tables is read again on the next
+            // `index refresh`.
             conn.Execute(@"UPDATE Models SET SourceFingerprint = NULL
-                           WHERE ModelId IN (SELECT ModelId FROM Tables)
-                              OR ModelId IN (SELECT ModelId FROM ObjectExtensions WHERE Kind = 'Table')",
+                           WHERE ModelId IN (SELECT ModelId FROM Tables)",
                 transaction: tx);
         }
 
@@ -1945,15 +1943,15 @@ public sealed partial class MetadataRepository
 
     /// <summary>
     /// Relations from a child table to a parent table that nothing guards on delete: the
-    /// relation sets no <c>OnDelete</c>, and the parent declares no delete action for the child,
-    /// neither on the table nor in a table extension.
+    /// relation sets no <c>OnDelete</c>, and the parent declares no delete action for the child.
     /// </summary>
     /// <remarks>
     /// A delete action belongs to the parent: <c>CustTable</c> lists the tables to cascade to
     /// or restrict on. The query used to look for it on the child, the table that declares the
     /// relation, so nearly every relation was reported, and the relation's own <c>OnDelete</c>
     /// (set on 3,652 shipped relations) was never read. A relation whose target is not a table
-    /// (a staging table's relation to its data entity, for example) is not reported.
+    /// (a staging table's relation to its data entity, for example) is not reported. An
+    /// <c>AxTableExtension</c> has no delete actions, so only the parent table itself can hold one.
     /// </remarks>
     public IReadOnlyList<LintHit> FindMissingDeleteActions(bool onlyCustom = true)
     {
@@ -1971,10 +1969,6 @@ public sealed partial class MetadataRepository
                   JOIN Tables p ON p.TableId = da.TableId
                   WHERE p.Name = r.ToTable COLLATE NOCASE
                     AND da.RelatedTable = r.FromTable COLLATE NOCASE)
-              AND NOT EXISTS (
-                  SELECT 1 FROM ExtensionDeleteActions xda
-                  WHERE xda.TargetTable = r.ToTable COLLATE NOCASE
-                    AND xda.RelatedTable = r.FromTable COLLATE NOCASE)
             GROUP BY t.Name, m.Name, r.ToTable
             ORDER BY t.Name, r.ToTable", new { only = onlyCustom ? 1 : 0 })
             .Select(r => new LintHit((string)r.TargetName, (string)r.Model, (string?)r.Detail)).ToList();
@@ -3175,7 +3169,6 @@ public sealed partial class MetadataRepository
         conn.Execute("DELETE FROM ObjectExtensions WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM ExtensionFields WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM ExtensionRelations WHERE ModelId=@m", new { m = modelId }, tx);
-        conn.Execute("DELETE FROM ExtensionDeleteActions WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM EventSubscribers WHERE ModelId=@m", new { m = modelId }, tx);
         // Security: clear by model; link tables are global but only refer to
         // names we are about to re-insert.
@@ -3563,12 +3556,6 @@ public sealed partial class MetadataRepository
                 conn.Execute(@"INSERT INTO ExtensionRelations(TargetTable, ToTable, Cardinality, RelationName, ExtensionName, ModelId)
                                VALUES(@t, @to, @c, @n, @x, @m)",
                              new { t = ext.TargetName, to = r.RelatedTable, c = r.Cardinality, n = r.Name, x = ext.ExtensionName, m = modelId }, tx);
-            }
-            foreach (var da in ext.AddedDeleteActions)
-            {
-                conn.Execute(@"INSERT INTO ExtensionDeleteActions(TargetTable, Name, RelatedTable, DeleteAction, ExtensionName, ModelId)
-                               VALUES(@t, @n, @r, @a, @x, @m)",
-                             new { t = ext.TargetName, n = da.Name, r = da.RelatedTable, a = da.DeleteAction, x = ext.ExtensionName, m = modelId }, tx);
             }
         }
 

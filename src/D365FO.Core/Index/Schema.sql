@@ -777,21 +777,6 @@ CREATE TABLE IF NOT EXISTS ExtensionRelations (
 );
 CREATE INDEX IF NOT EXISTS IX_ExtRelations_ModelId ON ExtensionRelations(ModelId);
 
--- v29: delete actions a table extension adds to its target table, so missing-delete-action
--- sees a parent's delete action wherever it is declared.
-CREATE TABLE IF NOT EXISTS ExtensionDeleteActions (
-    Id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    TargetTable     TEXT NOT NULL,
-    Name            TEXT,
-    RelatedTable    TEXT NOT NULL,
-    DeleteAction    TEXT,
-    ExtensionName   TEXT NOT NULL,
-    ModelId         INTEGER NOT NULL,
-    FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
-);
-CREATE INDEX IF NOT EXISTS IX_ExtDeleteActions_ModelId ON ExtensionDeleteActions(ModelId);
-CREATE INDEX IF NOT EXISTS IX_ExtDeleteActions_Target ON ExtensionDeleteActions(TargetTable COLLATE NOCASE);
-
 -- v14: Property statistics mined from STANDARD (non-custom) models during
 -- extract. Answers "what does the standard platform set on this node type"
 -- so validate-xpp property rules and scaffolder defaults are data-driven

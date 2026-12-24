@@ -442,33 +442,6 @@ public sealed class MetadataExtractor
             }
         }
 
-        var deleteActions = ParseDeleteActions(root);
-
-        var methods = ExtractMethods(root);
-
-        return new ExtractedTable(name, label, file, fields)
-        {
-            Relations = relations,
-            Indexes = indexes,
-            DeleteActions = deleteActions,
-            Methods = methods,
-            SaveDataPerCompany      = Local(root, "SaveDataPerCompany"),
-            CacheLookup             = Local(root, "CacheLookup"),
-            OccEnabled              = string.Equals(Local(root, "OccEnabled"), "Yes", StringComparison.OrdinalIgnoreCase),
-            ValidTimeStateFieldType = Local(root, "ValidTimeStateFieldType"),
-            TableExtends            = Local(root, "Extends"),
-            AOSAuthorization        = Local(root, "AOSAuthorization"),
-            FormRef                 = Local(root, "FormRef"),
-            ListPageRef             = Local(root, "ListPageRef"),
-            SystemTable             = string.Equals(Local(root, "SystemTable"), "Yes", StringComparison.OrdinalIgnoreCase),
-            TableGroup              = Local(root, "TableGroup"),
-            ClusteredIndex          = Local(root, "ClusteredIndex"),
-        };
-    }
-
-    /// <summary>The <c>&lt;DeleteActions&gt;</c> of an AxTable or an AxTableExtension, which share the shape.</summary>
-    private static List<ExtractedTableDeleteAction> ParseDeleteActions(XElement root)
-    {
         var deleteActions = new List<ExtractedTableDeleteAction>();
         var daContainer = root.Elements().FirstOrDefault(x => x.Name.LocalName == "DeleteActions");
         if (daContainer is not null)
@@ -490,7 +463,27 @@ public sealed class MetadataExtractor
                     Local(de, "DeleteAction")));
             }
         }
-        return deleteActions;
+
+        var methods = ExtractMethods(root);
+
+        return new ExtractedTable(name, label, file, fields)
+        {
+            Relations = relations,
+            Indexes = indexes,
+            DeleteActions = deleteActions,
+            Methods = methods,
+            SaveDataPerCompany      = Local(root, "SaveDataPerCompany"),
+            CacheLookup             = Local(root, "CacheLookup"),
+            OccEnabled              = string.Equals(Local(root, "OccEnabled"), "Yes", StringComparison.OrdinalIgnoreCase),
+            ValidTimeStateFieldType = Local(root, "ValidTimeStateFieldType"),
+            TableExtends            = Local(root, "Extends"),
+            AOSAuthorization        = Local(root, "AOSAuthorization"),
+            FormRef                 = Local(root, "FormRef"),
+            ListPageRef             = Local(root, "ListPageRef"),
+            SystemTable             = string.Equals(Local(root, "SystemTable"), "Yes", StringComparison.OrdinalIgnoreCase),
+            TableGroup              = Local(root, "TableGroup"),
+            ClusteredIndex          = Local(root, "ClusteredIndex"),
+        };
     }
 
     /// <summary>The <c>&lt;Relations&gt;</c> of an AxTable or an AxTableExtension, which share the shape.</summary>
@@ -1313,7 +1306,6 @@ public sealed class MetadataExtractor
         {
             AddedFields = addedFields,
             AddedRelations = kind == "Table" ? ParseRelations(root) : Array.Empty<ExtractedTableRelation>(),
-            AddedDeleteActions = kind == "Table" ? ParseDeleteActions(root) : Array.Empty<ExtractedTableDeleteAction>(),
         };
     }
 

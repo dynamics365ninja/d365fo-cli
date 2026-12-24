@@ -113,7 +113,7 @@ public static class LintRules
         ["cache-lookup-mismatch"] = ("note", "CacheLookupSet",
             "CacheLookup does not fit the table's TableGroup (EntireTable on a table that is written often). Use Found, or NotInTTS for transaction tables."),
         ["missing-delete-action"] = ("warning", "MissingDeleteAction",
-            "Nothing guards this relation on delete, so deleting the parent may leave orphaned child records. Set OnDelete on the relation, or add a delete action for the child on the parent table or a table extension of it (Cascade/Restricted/Cascade+Restricted)."),
+            "Nothing guards this relation on delete, so deleting the parent may leave orphaned child records. Set OnDelete on the relation, or add a delete action for the child on the parent table (Cascade/Restricted/Cascade+Restricted)."),
         ["no-alternate-key"] = ("note", "UniqueIndexWithoutAlternateKey",
             "Table has a unique index but no AlternateKey index. AlternateKey enables the framework to use the index as a surrogate key."),
         ["interface-method-no-body"] = ("error", "InterfaceMethodWithoutBody",
