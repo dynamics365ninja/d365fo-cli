@@ -2379,6 +2379,7 @@ public sealed partial class MetadataRepository
             .Select(k => k.Trim().ToLowerInvariant())
             .Where(k => KindSqlFragments.ContainsKey(k))
             .Select(k => KindSqlFragments[k])
+            .Distinct() // two names of one kind (duty, securityduty) read its table once
             .ToList();
 
         // If all requested kinds are unknown fall back to broad search so we

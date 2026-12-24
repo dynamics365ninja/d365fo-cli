@@ -79,6 +79,21 @@ public sealed class SearchAnySecurityExtensionTests : IDisposable
     }
 
     [Fact]
+    public void An_empty_answer_of_a_filtered_search_does_not_deny_the_other_kinds()
+    {
+        Assert.Contains("No indexed object name contains 'X'", ToolHandlers.SearchAnyEmptyHint("X"), StringComparison.Ordinal);
+
+        var filtered = ToolHandlers.SearchAnyEmptyHint("X", "role,duty");
+        Assert.DoesNotContain("No indexed object name contains", filtered, StringComparison.Ordinal);
+        Assert.Contains("role,duty", filtered, StringComparison.Ordinal);
+        Assert.Contains("--kind", filtered, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Two_names_of_one_kind_do_not_list_an_object_twice()
+        => Assert.Single(_repo.FindUsagesFiltered("ContosoFleetMaintain", ["duty", "securityduty"]));
+
+    [Fact]
     public void An_answer_with_hits_carries_no_hint()
     {
         Assert.Null(new ToolHandlers(_repo).SearchAny("ContosoFleetMaintain").Warnings);

@@ -490,8 +490,13 @@ public sealed partial class ToolHandlers
     /// What to try when <c>search any</c> finds no object by that name. A bare zero read as "no
     /// such thing", while the name may be a member, a label or a security chain.
     /// </summary>
-    public static string SearchAnyEmptyHint(string query) =>
-        $"No indexed object name contains '{query.Trim()}'. Object names only: `d365fo security {query.Trim()}` traces a "
+    /// <param name="query">What was searched for.</param>
+    /// <param name="kinds">The kind filter of the search, if any: a miss then says nothing about the other kinds.</param>
+    public static string SearchAnyEmptyHint(string query, string? kinds = null) =>
+        (string.IsNullOrWhiteSpace(kinds)
+            ? $"No indexed object name contains '{query.Trim()}'."
+            : $"No indexed object name of kind '{kinds.Trim()}' contains '{query.Trim()}': drop --kind to search every kind.")
+        + $" Object names only: `d365fo security {query.Trim()}` traces a "
         + "role, duty or privilege chain, `d365fo find extensions <Target>` lists the extensions of an object, "
         + "`d365fo find refs <Name>` searches method bodies, and `d365fo labels search` searches label texts. "
         + "Check the model is indexed with `d365fo index status`.";

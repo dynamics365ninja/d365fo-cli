@@ -314,7 +314,7 @@ public sealed class SearchAnyCommand : Command<SearchAnyCommand.Settings>
             count = rows.Count,
             byKind,
             items = rows,
-        }, rows.Count == 0 ? [D365FO.Mcp.ToolHandlers.SearchAnyEmptyHint(settings.Query)] : null));
+        }, rows.Count == 0 ? [D365FO.Mcp.ToolHandlers.SearchAnyEmptyHint(settings.Query, settings.Kind)] : null));
     }
 }
 
