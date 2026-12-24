@@ -85,7 +85,7 @@ public static class LintRules
         new Dictionary<string, (string Level, string Name, string Help)>
     {
         ["table-no-index"] = ("warning", "TableWithoutIndex",
-            "Tables should have at least one cluster/alternate index for predictable query plans."),
+            "Tables the database holds should have at least one cluster/alternate index for predictable query plans. InMemory tables are not reported."),
         ["ext-named-not-attributed"] = ("error", "ExtensionClassMissingAttribute",
             "Classes named '*_Extension' must carry [ExtensionOf(...)] or CoC / event-handler attributes."),
         ["string-without-edt"] = ("warning", "StringFieldWithoutEdt",
@@ -101,7 +101,7 @@ public static class LintRules
         ["insert-in-loop"] = ("warning", "InsertInLoop",
             ".insert() called inside a loop can cause excessive database round-trips. Use RecordInsertList/set-based operations instead."),
         ["tts-try-catch"] = ("error", "TryCatchInsideTts",
-            "try/catch inside a ttsbegin/ttscommit block can silently swallow transaction errors. Handle exceptions outside the transaction scope."),
+            "Inside ttsbegin/ttscommit a catch runs only for an explicit Exception::UpdateConflict or Exception::DuplicateKeyException. Any other catch there never gets control: put the try around the transaction."),
         ["empty-table-method"] = ("note", "EmptyTableMethodOverride",
             "Table method override has an empty body. Either implement the override or remove it to avoid confusion."),
         ["batch-no-cango"] = ("warning", "RunBaseBatchMissingCanGoBatch",
@@ -113,7 +113,7 @@ public static class LintRules
         ["cache-lookup-mismatch"] = ("note", "CacheLookupSet",
             "CacheLookup does not fit the table's TableGroup (EntireTable on a table that is written often). Use Found, or NotInTTS for transaction tables."),
         ["missing-delete-action"] = ("warning", "MissingDeleteAction",
-            "Table relation without a delete action may leave orphaned records. Add a delete action (Cascade/Restricted/Cascade+Restricted)."),
+            "Nothing guards this relation on delete, so deleting the parent may leave orphaned child records. Set OnDelete on the relation, or add a delete action for the child on the parent table (Cascade/Restricted/Cascade+Restricted)."),
         ["no-alternate-key"] = ("note", "UniqueIndexWithoutAlternateKey",
             "Table has a unique index but no AlternateKey index. AlternateKey enables the framework to use the index as a surrogate key."),
         ["interface-method-no-body"] = ("error", "InterfaceMethodWithoutBody",
