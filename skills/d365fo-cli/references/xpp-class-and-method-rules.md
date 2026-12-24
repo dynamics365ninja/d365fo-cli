@@ -120,8 +120,8 @@ public void post(boolean _print)
 - No parameters → the parentheses are optional when applied (`[MyMarker]`).
 - **Naming:** end the class name with `Attribute`. When applying it, the suffix may be omitted: `[MyRetention(30)]` means `[MyRetentionAttribute(30)]`. The suffix is a convention, not a requirement.
 - Expose what the constructor stored through `parmX()` accessors. Each attribute defines its own accessor names (`SysEntryPointAttribute` has `parmChecked()`), there is no common getter on `SysAttribute`.
-- **Reading it back is reflection:** `DictClass` (classes and interfaces) and `DictMethod` (methods on classes, interfaces and tables) offer `getAttribute`, `getAttributes`, `getAllAttributes` and `getAttributedClasses`. `getAttribute` returns an `Object`: test it with `is` before the `as`.
-- **Classes carrying an attribute:** `DictClass::getAttributedClasses(classStr(MyAttribute))` lists them (Microsoft's `BusinessEventsCatalogHelper` uses it). The reference says X++ cannot do this. For **methods** there is no such call: use the cross-reference (`d365fo find references <Attribute>`).
+- **Reading it back is reflection:** `DictClass` (classes and interfaces) and `DictMethod` (methods on classes, interfaces and tables) offer `getAttribute`, `getAttributes` and `getAllAttributes`. `getAttribute` returns an `Object`: test it with `is` before the `as`.
+- **Classes carrying an attribute:** `DictClass::getAttributedClasses(classStr(MyAttribute))` returns an `Array` of their class ids (Microsoft's `BusinessEventsCatalogHelper` uses it). The reference says X++ cannot do this. For **methods** there is no such call (`DictMethod` has no `getAttributedClasses`): use the cross-reference (`d365fo find references <Attribute>`).
 
 ```xpp
 /// <summary>
