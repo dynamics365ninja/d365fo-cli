@@ -91,7 +91,7 @@ public sealed class ReadOnlyRootsTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(labels)!);
         File.WriteAllText(labels, "Hello=Hello\r\n");
         var project = Foundation("Contoso.rnrproj");
-        File.WriteAllText(project, "<Project><PropertyGroup><Model>ContosoFoundation</Model></PropertyGroup></Project>");
+        File.WriteAllText(project, "<Project><PropertyGroup><Model>ContosoFoundation</Model></PropertyGroup><ItemGroup><Content Include=\"AxClass\\ContosoBase\" /></ItemGroup></Project>");
         var before = Snapshot(_foundation);
 
         var doc = XDocument.Parse("<AxClass><Name>ContosoNew</Name></AxClass>");
@@ -104,6 +104,7 @@ public sealed class ReadOnlyRootsTests : IDisposable
             () => LabelFileWriter.Delete(labels, "Hello"),
             () => ModelDescriptor.Edit(Foundation("Descriptor", "ContosoFoundation.xml"), addReferences: ["ContosoLocal"]),
             () => Journal.RnrProjRegistry.RegisterInProject(project, "AxClass", "ContosoNew"),
+            () => Journal.RnrProjRegistry.RemoveFromProject(project, "AxClass", "ContosoBase"),
         ];
 
         Assert.All(writes, write => Assert.Contains(D365FoSettings.ReadOnlyPackagesKey, Assert.Throws<ReadOnlyRootException>(write).Message));
@@ -202,5 +203,58 @@ public sealed class ReadOnlyRootsTests : IDisposable
         Directory.CreateDirectory(Foundation("bin"));
         File.WriteAllText(Foundation("bin", "Dynamics.AX.ContosoFoundation.dll"), "");
         Assert.Empty(XppModelBuild.UncompiledReferences(target, _platform, [_foundation]));
+    }
+
+    [Fact]
+    public void Undo_leaves_a_project_in_a_read_only_root_alone()
+    {
+        var project = Foundation("Contoso.rnrproj");
+        File.WriteAllText(project, "<Project><ItemGroup><Content Include=\"AxClass\\ContosoBase\" /></ItemGroup></Project>");
+        var before = File.ReadAllText(project);
+
+        Assert.False(Journal.RnrProjRegistry.Invert(new Journal.RnrProjDelta(project, "Content", "AxClass\\ContosoBase", WasAdded: true)));
+        Assert.Equal(before, File.ReadAllText(project));
+    }
+
+    [Theory]
+    [InlineData("upper")]
+    [InlineData("relative")]
+    [InlineData("slashes")]
+    [InlineData("device")]
+    [InlineData("filelink")]
+    public void Another_spelling_of_the_path_is_still_read_only(string spelling)
+    {
+        var file = Foundation("ContosoFoundation", "AxClass", "ContosoBase.xml");
+        File.WriteAllText(file, "<AxClass/>");
+        var link = Path.Combine(_local, "Linked.xml");
+        if (spelling == "filelink")
+        {
+            try { File.CreateSymbolicLink(link, file); }
+            catch (IOException) { return; } // no right to make symbolic links here
+        }
+        var path = spelling switch
+        {
+            "upper" => file.ToUpperInvariant(),
+            "relative" => Path.Combine(_local, "..", "..", "foundation", "Metadata", "ContosoFoundation", "ContosoFoundation", "AxClass", "ContosoBase.xml"),
+            "slashes" => file.Replace('\\', '/'),
+            "device" => OperatingSystem.IsWindows() ? @"\\?\" + file : file,
+            _ => link,
+        };
+        if (spelling == "upper" && !OperatingSystem.IsWindows()) return;
+
+        Assert.Throws<ReadOnlyRootException>(() => PathGuard.EnsureNotReadOnly(path));
+    }
+
+    [Fact]
+    public void MSBuild_is_not_started_on_a_project_of_a_read_only_root()
+    {
+        var project = Foundation("Contoso.rnrproj");
+        File.WriteAllText(project, "<Project><PropertyGroup><Model>ContosoFoundation</Model></PropertyGroup></Project>");
+        Assert.Equal(D365FoErrorCodes.ModelReadOnly, SdlcRunner.Build(null, project, engine: "msbuild").Error!.Code);
+
+        // The project file is elsewhere, the model it builds is not.
+        var outside = Path.Combine(_dir, "Contoso.rnrproj");
+        File.Copy(project, outside);
+        Assert.Equal(D365FoErrorCodes.ModelReadOnly, SdlcRunner.Build(null, outside, engine: "msbuild").Error!.Code);
     }
 }

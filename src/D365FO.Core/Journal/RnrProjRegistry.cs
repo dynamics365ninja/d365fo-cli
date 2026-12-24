@@ -115,6 +115,7 @@ public static class RnrProjRegistry
             // Only ever a project file: a delta read back from a hand-edited journal must not
             // let undo edit some other file.
             if (!IsProjectFile(delta.RnrProjPath)) return false;
+            Guardrails.PathGuard.EnsureNotReadOnly(delta.RnrProjPath);
             if (delta.WasAdded && TryRemoveItemText(delta)) return true;
 
             var doc = XDocument.Load(delta.RnrProjPath, LoadOptions.PreserveWhitespace);
@@ -333,6 +334,7 @@ public static class RnrProjRegistry
         if (!IsProjectFile(rnrprojPath))
             throw new ArgumentException($"'{rnrprojPath}' is not an existing .rnrproj file.", nameof(rnrprojPath));
 
+        Guardrails.PathGuard.EnsureNotReadOnly(rnrprojPath);
         var doc = XDocument.Load(rnrprojPath, LoadOptions.PreserveWhitespace);
         var itemGroups = doc.Root?.Elements(doc.Root.Name.Namespace + "ItemGroup").ToList() ?? new List<XElement>();
         var match = FindInclude(itemGroups, axSubfolder + "\\" + objectName);
