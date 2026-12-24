@@ -270,13 +270,12 @@ public sealed class SecurityCoverageCheckTests : IDisposable
     }
 
     [Fact]
-    public void Upgrading_a_v24_index_clears_the_fingerprint_of_models_with_security_objects_only()
+    public void Upgrading_a_v24_index_clears_the_fingerprint_of_models_with_security_objects()
     {
         _repo.ApplyExtract(ExtractBatch.Empty("Secured") with
         {
             Duties = new[] { new ExtractedSecurityDuty("SomeDuty", null, Array.Empty<string>()) },
         }, sourceFingerprint: "fp-Secured");
-        _repo.ApplyExtract(ExtractBatch.Empty("Plain"), sourceFingerprint: "fp-Plain");
         using (var conn = new SqliteConnection(_repo.ConnectionString))
         {
             conn.Open();
@@ -288,9 +287,7 @@ public sealed class SecurityCoverageCheckTests : IDisposable
         var upgraded = new MetadataRepository(_db);
         Assert.True(upgraded.EnsureSchema());
 
-        var fingerprints = upgraded.GetModelFingerprints();
-        Assert.Null(fingerprints["Secured"]);
-        Assert.Equal("fp-Plain", fingerprints["Plain"]);
+        Assert.Null(upgraded.GetModelFingerprints()["Secured"]);
         Assert.Equal(0, upgraded.LoadSecurityGrantGraph().ExtensionGrantRows);
     }
 

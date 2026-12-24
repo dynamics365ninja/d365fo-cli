@@ -94,9 +94,12 @@ CREATE INDEX IF NOT EXISTS IX_Methods_ClassId_Name ON Methods(ClassId, Name);
 CREATE TABLE IF NOT EXISTS CocExtensions (
     CocId           INTEGER PRIMARY KEY AUTOINCREMENT,
     TargetClass     TEXT NOT NULL,
-    TargetMethod    TEXT NOT NULL,
+    TargetMethod    TEXT,           -- v30: null on the one row of an extension class with no method
     ExtensionClass  TEXT NOT NULL,
     ModelId         INTEGER NOT NULL,
+    TargetKind      TEXT,           -- v29: class, table, form, formdatasource, formcontrol, ...
+    TargetElement   TEXT,           -- v29: the data source / control the extension targets
+    Wraps           INTEGER,        -- v30: 1 = calls next (wrapper), 0 = added method or no method
     FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
 );
 CREATE INDEX IF NOT EXISTS IX_Coc_Target ON CocExtensions(TargetClass, TargetMethod);
@@ -207,7 +210,8 @@ CREATE TABLE IF NOT EXISTS Relations (
     FromTable       TEXT NOT NULL,
     ToTable         TEXT NOT NULL,
     Cardinality     TEXT,
-    RelationName    TEXT
+    RelationName    TEXT,
+    OnDelete        TEXT         -- v32: None, Cascade, Restricted, CascadeRestricted
 );
 CREATE INDEX IF NOT EXISTS IX_Relations_From ON Relations(FromTable);
 CREATE INDEX IF NOT EXISTS IX_Relations_To   ON Relations(ToTable);
@@ -300,7 +304,7 @@ CREATE INDEX IF NOT EXISTS IX_FormDs_Table ON FormDataSources(TableName);
 -- "which extensions touch CustTable?" regardless of artifact kind.
 CREATE TABLE IF NOT EXISTS ObjectExtensions (
     Id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    Kind            TEXT NOT NULL,    -- Table/Form/Edt/Enum/View/Map
+    Kind            TEXT NOT NULL,    -- Table/Form/Edt/Enum/View/Map/Menu/Query/DataEntityView/MenuItemDisplay|Action|Output/WorkflowTemplate|Approval|Task
     TargetName      TEXT NOT NULL,
     ExtensionName   TEXT NOT NULL,
     ModelId         INTEGER NOT NULL,
@@ -723,6 +727,22 @@ CREATE TABLE IF NOT EXISTS Tiles (
     FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
 );
 CREATE INDEX IF NOT EXISTS IX_Tiles_Name ON Tiles(Name);
+
+-- v31: objects the index keeps by name only (Kind: Kpi, AggregateMeasurement,
+-- AggregateDimension, LicenseCode, MacroDictionary, Resource). Detail holds the one
+-- property a list shows (a KPI's measurement, the tables a measurement reads, …).
+CREATE TABLE IF NOT EXISTS AotObjects (
+    Id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    Kind        TEXT NOT NULL,
+    Name        TEXT NOT NULL,
+    Label       TEXT,
+    Detail      TEXT,
+    ModelId     INTEGER NOT NULL,
+    SourcePath  TEXT,
+    FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
+);
+CREATE INDEX IF NOT EXISTS IX_AotObjects_Name ON AotObjects(Name COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS IX_AotObjects_Model ON AotObjects(ModelId, Kind);
 
 -- AxWorkspace descriptors (navigation workspace declarations, not AxForm).
 CREATE TABLE IF NOT EXISTS Workspaces (
