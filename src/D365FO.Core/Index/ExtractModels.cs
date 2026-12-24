@@ -85,7 +85,7 @@ public sealed record ExtractedTable(string Name, string? Label, string? SourcePa
 public sealed record ExtractedTableField(string Name, string? Type, string? EdtName, string? Label, bool Mandatory, string? EnumType = null);
 public sealed record ExtractedTableRelation(string? Name, string RelatedTable, string? Cardinality, string? RelationshipType)
 {
-    /// <summary>v29: the relation's <c>OnDelete</c> (None, Cascade, Restricted, CascadeRestricted), or null when unset.</summary>
+    /// <summary>v32: the relation's <c>OnDelete</c> (None, Cascade, Restricted, CascadeRestricted), or null when unset.</summary>
     public string? OnDelete { get; init; }
 }
 public sealed record ExtractedTableIndex(string Name, bool AllowDuplicates, bool AlternateKey, IReadOnlyList<string> Fields);

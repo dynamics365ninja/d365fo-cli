@@ -210,7 +210,7 @@ CREATE TABLE IF NOT EXISTS Relations (
     ToTable         TEXT NOT NULL,
     Cardinality     TEXT,
     RelationName    TEXT,
-    OnDelete        TEXT         -- v29: None, Cascade, Restricted, CascadeRestricted
+    OnDelete        TEXT         -- v32: None, Cascade, Restricted, CascadeRestricted
 );
 CREATE INDEX IF NOT EXISTS IX_Relations_From ON Relations(FromTable);
 CREATE INDEX IF NOT EXISTS IX_Relations_To   ON Relations(ToTable);

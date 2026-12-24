@@ -27,7 +27,7 @@ was ported from.
   never extracted before, though 3,652 shipped relations set it. A
   relation whose target is not a table (a staging table's relation to its data entity, for
   example) is not reported, and two relations to the same parent give one finding.
-- **Index schema v29** (`Relations.OnDelete`). The migration clears the fingerprint of every model
+- **Index schema v32** (`Relations.OnDelete`). The migration clears the fingerprint of every model
   with tables, so the next `d365fo index refresh` re-extracts them. Until then the rule sees no
   `OnDelete`.
 

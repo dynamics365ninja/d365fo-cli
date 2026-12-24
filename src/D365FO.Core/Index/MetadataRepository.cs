@@ -15,7 +15,7 @@ public sealed partial class MetadataRepository
 {
     /// <summary>Current schema version tracked in PRAGMA user_version.</summary>
     /// <remarks>
-    /// v29: Relations.OnDelete, for <c>missing-delete-action</c>. It is only in the files, so the
+    /// v32: Relations.OnDelete, for <c>missing-delete-action</c>. It is only in the files, so the
     /// migration clears the SourceFingerprint of every model with tables.
     /// &lt;para&gt;v28: LabelUseFiles and LabelUses, the label tokens each XML file of a source-indexed model
     /// uses with the file's size and write time, so <c>labels audit</c> reads only the files changed
@@ -51,7 +51,7 @@ public sealed partial class MetadataRepository
     /// EnsureSchema, with no re-extract.&lt;/para&gt;
     /// &lt;para&gt;v17: LabelFiles table (per-label-file source paths for the disk check).&lt;/para&gt;
     /// </remarks>
-    public const int CurrentSchemaVersion = 29;
+    public const int CurrentSchemaVersion = 32;
 
     private static readonly Lazy<string> SchemaSql = new(LoadEmbeddedSchema);
 
@@ -387,9 +387,9 @@ public sealed partial class MetadataRepository
                 transaction: tx);
         }
 
-        if (current < 29)
+        if (current < 32)
         {
-            // v29: a relation's OnDelete. Schema.sql creates the column on a new database; an
+            // v32: a relation's OnDelete. Schema.sql creates the column on a new database; an
             // older one gets it here.
             var relCols = conn.Query<string>("SELECT name FROM pragma_table_info('Relations')", transaction: tx)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -421,9 +421,9 @@ public sealed partial class MetadataRepository
             conn.Execute(string.Format(fix, "TableMethods"), transaction: tx);
         }
 
-        if (current > 0 && current < 29)
+        if (current > 0 && current < 32)
         {
-            // v29: OnDelete is only in the files. A model with tables is read again on the next
+            // v32: OnDelete is only in the files. A model with tables is read again on the next
             // `index refresh`.
             conn.Execute(@"UPDATE Models SET SourceFingerprint = NULL
                            WHERE ModelId IN (SELECT ModelId FROM Tables)",
