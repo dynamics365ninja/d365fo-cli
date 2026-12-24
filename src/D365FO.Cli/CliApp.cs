@@ -86,6 +86,7 @@ public static class CliApp
                 b.SetDescription("Fetch full metadata for a named object.");
                 b.AddCommand<GetTableCommand>("table").WithDescription("Table shape: fields + relations.");
                 b.AddCommand<GetEdtCommand>("edt").WithDescription("Extended Data Type definition.");
+                b.AddCommand<GetMapCommand>("map").WithDescription("Table map (AxMap): fields with base types, mapped tables and methods.");
                 b.AddCommand<GetClassCommand>("class").WithDescription("Class methods and signatures.");
                 b.AddCommand<GetEnumCommand>("enum").WithDescription("Enum values.");
                 b.AddCommand<GetMenuItemCommand>("menu-item").WithDescription("Menu item -> object mapping.");
@@ -120,7 +121,7 @@ public static class CliApp
                 b.AddCommand<FindRelationsCommand>("relations").WithDescription("Find table relations.");
                 b.AddCommand<FindUsagesCommand>("usages").WithDescription("Find index entities whose name contains a substring.");
                 b.AddCommand<FindFieldsCommand>("fields").WithDescription("Find tables that declare a field name or EDT (exact match) — precise field-level lookup, not a relation/FK or source-code search.");
-                b.AddCommand<FindExtensionsCommand>("extensions").WithDescription("Find Table/Form/Edt/Enum extensions targeting an object.");
+                b.AddCommand<FindExtensionsCommand>("extensions").WithDescription("Find the extensions targeting an object: table, form, EDT, enum, view, map, menu, query, data entity, menu item and workflow.");
                 b.AddCommand<FindHandlersCommand>("handlers").WithDescription("Find event handlers subscribed to a form/table/delegate.");
                 b.AddCommand<FindRefsCommand>("refs").WithDescription("Regex scan of indexed X++ source for reverse references to a symbol.");
                 b.AddCommand<FindFormPatternsCommand>("form-patterns").WithDescription("Analyse indexed forms by Microsoft pattern / primary table / similarity to a reference form.");
