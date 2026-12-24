@@ -49,10 +49,11 @@ was ported from.
 - The extractor took `internal`, `display` and `edit` for a method's return type. On a full AOT,
   about 45,000 class methods were indexed with return type `internal` and about 8,800 table
   methods with `display` or `edit`. Modifiers are now skipped in any casing. Run
-  `d365fo index refresh` to correct an existing index.
+  `d365fo index refresh --force` to correct an existing index: a plain refresh skips the models
+  whose files did not change.
 - A map field was indexed by its element name, `AxMapBaseField`, which is the same for every
   field. It is now indexed by its concrete type (`AxMapFieldEnum`, …). `get map` reads the type
-  from the XML until the index is refreshed.
+  from the XML until the model is extracted again.
 
 ### Added — a recorded source for each validator rule
 
