@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleNoteAddedContract</Name>
   <SourceCode>
-    <Declaration><![CDATA[[DataContractAttribute]
+    <Declaration><![CDATA[/// <summary>
+/// The payload sent to the subscribers of the business event.
+/// </summary>
+[DataContractAttribute]
 public class ConFmVehicleNoteAddedContract extends BusinessEventsContract
 {
     Name noteId;

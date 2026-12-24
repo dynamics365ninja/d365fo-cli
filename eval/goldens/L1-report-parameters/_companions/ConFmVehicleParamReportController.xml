@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleParamReportController</Name>
   <SourceCode>
-    <Declaration><![CDATA[public class ConFmVehicleParamReportController extends SrsReportRunController
+    <Declaration><![CDATA[/// <summary>
+/// Runs the <c>ConFmVehicleParamReport</c> report.
+/// </summary>
+public class ConFmVehicleParamReportController extends SrsReportRunController
 {
 }
 ]]></Declaration>

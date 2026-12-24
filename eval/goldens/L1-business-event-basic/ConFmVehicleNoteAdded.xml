@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleNoteAdded</Name>
   <SourceCode>
-    <Declaration><![CDATA[[BusinessEvents(classStr(ConFmVehicleNoteAddedContract), 'ConFmVehicleNoteAdded', 'ConFmVehicleNoteAdded', ModuleAxapta::NotApplicable)]
+    <Declaration><![CDATA[/// <summary>
+/// Business event whose payload is carried by <c>ConFmVehicleNoteAddedContract</c>.
+/// </summary>
+[BusinessEvents(classStr(ConFmVehicleNoteAddedContract), 'ConFmVehicleNoteAdded', 'ConFmVehicleNoteAdded', ModuleAxapta::NotApplicable)]
 public final class ConFmVehicleNoteAdded extends BusinessEventsBase
 {
     private Common common;

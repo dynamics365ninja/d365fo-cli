@@ -21,6 +21,7 @@ public static class SysOperationScaffolder
             : "";
 
         var declaration =
+            XppDocComment.Class("The parameters of the operation, shown to the user as dialog fields.") +
             "[DataContractAttribute]\n" +
             $"class {contractName}\n" +
             "{\n" +
@@ -63,6 +64,7 @@ public static class SysOperationScaffolder
         var parms = (parameters ?? Enumerable.Empty<SysOperationParamSpec>()).ToList();
 
         var declaration =
+            XppDocComment.Class($"Runs the operation with the parameters supplied in <c>{contractName}</c>.") +
             $"class {serviceName} extends SysOperationServiceBase\n" +
             "{\n" +
             "}\n";
@@ -106,6 +108,7 @@ public static class SysOperationScaffolder
         };
 
         var declaration =
+            XppDocComment.Class($"Starts the <c>{serviceName}.{serviceMethod}</c> operation.") +
             $"class {controllerName} extends SysOperationServiceController\n" +
             "{\n" +
             "}\n";

@@ -23,6 +23,7 @@ public static class CustomServiceScaffolder
             ops.Add(new OperationSpec("process", "void"));
 
         var declaration =
+            XppDocComment.Class("Implements the operations that the service exposes to external callers.") +
             $"public class {className}\n" +
             "{\n" +
             "}\n";

@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — generated X++ classes say what they are for
+
+- Many classes `d365fo generate` wrote had no `/// <summary>` on the class declaration, so xppbp
+  reported `BPXmlDocNoDocumentationComments` on fresh output. Business events and their contracts,
+  custom services, event handlers, number sequence classes, RunBase jobs, SysOperation contracts,
+  services and controllers, test classes, workflow documents and submit checks, and report data
+  providers, contracts and controllers now carry one, above the attributes.
+- `generate class` without `--summary` (MCP: `summary`) still writes no comment, because only the
+  caller knows the purpose, but it now warns instead of staying silent.
+- Forms, tables, views, maps, queries and data entities keep a bare class declaration: that is how
+  Microsoft ships nearly all of them.
+
 ### Fixed — generated X++ methods document their parameters and return value
 
 - `d365fo generate` wrote methods with a `/// <summary>` at most, and most of them with no comment

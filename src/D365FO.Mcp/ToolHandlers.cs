@@ -1745,7 +1745,11 @@ public sealed partial class ToolHandlers
             name, extends, !nonFinal, summary, attributes, members, isInternal, isAbstract);
         return WriteScaffold(doc, name, "AxClass", "AxClass", installTo, outPath, overwrite, new { extends },
             groundingToken,
-            warnings: D365FO.Core.Scaffolding.ClassBaseRules.Check(_repo, name, extends, isInternal, installTo));
+            warnings:
+            [
+                .. D365FO.Core.Scaffolding.ClassBaseRules.Check(_repo, name, extends, isInternal, installTo),
+                .. D365FO.Core.Scaffolding.ClassBaseRules.MissingSummary(summary) is { } noSummary ? new[] { noSummary } : [],
+            ]);
     }
 
     public ToolResult<object> GenerateCoc(

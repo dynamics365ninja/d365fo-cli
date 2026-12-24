@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleParamReportDP</Name>
   <SourceCode>
-    <Declaration><![CDATA[[SRSReportParameterAttribute(classStr(ConFmVehicleParamReportDPContract))]
+    <Declaration><![CDATA[/// <summary>
+/// Supplies the data of the <c>ConFmVehicleParamReport</c> report.
+/// </summary>
+[SRSReportParameterAttribute(classStr(ConFmVehicleParamReportDPContract))]
 class ConFmVehicleParamReportDP extends SrsReportDataProviderBase
 {
     ConFmVehicleParamReportDPTmp conFmVehicleParamReportDPTmp;

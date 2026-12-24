@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleParamReportDPContract</Name>
   <SourceCode>
-    <Declaration><![CDATA[[DataContractAttribute]
+    <Declaration><![CDATA[/// <summary>
+/// The parameters of the <c>ConFmVehicleParamReport</c> report.
+/// </summary>
+[DataContractAttribute]
 public class ConFmVehicleParamReportDPContract
 {
     utcDateTime fromDate;

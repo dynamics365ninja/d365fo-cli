@@ -1126,7 +1126,8 @@ public static class XppScaffolder
                 new XElement("Name", className),
                 new XElement("SourceCode",
                     new XElement("Declaration",
-                        new XCData($"public static class {className}\n{{\n}}\n")),
+                        new XCData(XppDocComment.Class($"Event handlers for <c>{sourceObject}</c>.") +
+                                   $"public static class {className}\n{{\n}}\n")),
                     new XElement("Methods",
                         new XElement("Method",
                             new XElement("Name", handlerMethod),
@@ -1622,6 +1623,7 @@ public static class XppScaffolder
         var controller = spec.EffectiveController;
         var baseClass = spec.PrintMgmtController ? "SrsPrintMgmtController" : "SrsReportRunController";
         var declaration =
+            XppDocComment.Class($"Runs the <c>{spec.Name}</c> report.") +
             $"public class {controller} extends {baseClass}\n" +
             "{\n" +
             "}\n";
@@ -1797,6 +1799,7 @@ public static class XppScaffolder
             ? $"[SRSReportParameterAttribute(classStr({spec.ContractClass}))]\n"
             : string.Empty;
         var declaration =
+            XppDocComment.Class($"Supplies the data of the <c>{spec.Name}</c> report.") +
             contractAttribute +
             $"class {dp} extends {dpBase}\n" +
             "{\n" +
@@ -1894,6 +1897,7 @@ public static class XppScaffolder
             ? "[\n    DataContractAttribute,\n    SysOperationContractProcessing(classStr(" + spec.UiBuilderClass + "))\n]\n"
             : "[DataContractAttribute]\n";
         var declaration =
+            XppDocComment.Class($"The parameters of the <c>{spec.Name}</c> report.") +
             contractAttributes +
             // Shipped report contracts (AgreementConfirmationRDPContract,
             // JmgWorkPlannerEmployeeRDPContract, …) extend nothing — the DataContract

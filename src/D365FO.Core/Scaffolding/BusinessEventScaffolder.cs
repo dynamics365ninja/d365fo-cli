@@ -112,6 +112,9 @@ public static class BusinessEventScaffolder
             "}\n";
 
         var declaration =
+            XppDocComment.Class(hasTable
+                ? $"Business event raised for a <c>{tableType}</c> record; <c>{contractName}</c> carries its payload."
+                : $"Business event whose payload is carried by <c>{contractName}</c>.") +
             $"[BusinessEvents(classStr({contractName}), '{className}', '{className}', ModuleAxapta::{resolvedModule})]\n" +
             $"public final class {className} extends BusinessEventsBase\n" +
             "{\n" +
@@ -149,6 +152,7 @@ public static class BusinessEventScaffolder
             : "";
 
         var declaration =
+            XppDocComment.Class("The payload sent to the subscribers of the business event.") +
             "[DataContractAttribute]\n" +
             // extends, not implements: BusinessEventsContract is a class. Declaring it
             // in an implements list fails with "must designate an interface", and the

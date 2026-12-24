@@ -1034,6 +1034,7 @@ public sealed class GenerateClassCommand : Command<GenerateClassCommand.Settings
         if (gate.Failure is not null) return RenderHelpers.Render(kind, gate.Failure);
         gate.Warnings.AddRange(ClassBaseRules.Check(
             GenerateInstaller.TryRepo(), settings.Name, settings.Extends, isInternal, settings.InstallTo));
+        if (ClassBaseRules.MissingSummary(settings.Summary) is { } noSummary) gate.Warnings.Add(noSummary);
 
         return GenerateInstaller.Emit(
             kind, gate, settings, "class", Folders.Class, settings.Name,

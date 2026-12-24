@@ -9,6 +9,14 @@ namespace D365FO.Core.Scaffolding;
 /// </summary>
 public static class ClassBaseRules
 {
+    /// <summary>
+    /// The warning for a plain class written without a doc comment, or null when it has one. Only the
+    /// caller knows what such a class is for, so the text is asked for rather than made up.
+    /// </summary>
+    public static string? MissingSummary(string? summary) => string.IsNullOrWhiteSpace(summary)
+        ? "The class has no doc comment (BPXmlDocNoDocumentationComments). Pass a summary that says what the class is for."
+        : null;
+
     /// <param name="repo">Index; the base class's AOT file is read through the path it holds. Null: no checks.</param>
     /// <param name="name">The new class.</param>
     /// <param name="extends">Its base class, or null.</param>

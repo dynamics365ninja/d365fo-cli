@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleImportContract</Name>
   <SourceCode>
-    <Declaration><![CDATA[[DataContractAttribute]
+    <Declaration><![CDATA[/// <summary>
+/// The parameters of the operation, shown to the user as dialog fields.
+/// </summary>
+[DataContractAttribute]
 class ConFmVehicleImportContract
 {
     Name vehicleNote;

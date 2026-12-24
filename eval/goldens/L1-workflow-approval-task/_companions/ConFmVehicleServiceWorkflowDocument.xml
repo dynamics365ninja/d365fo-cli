@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleServiceWorkflowDocument</Name>
   <SourceCode>
-    <Declaration><![CDATA[class ConFmVehicleServiceWorkflowDocument extends WorkflowDocument
+    <Declaration><![CDATA[/// <summary>
+/// Supplies the workflow with its documents, through the <c>ConFmVehicleServiceWorkflowQuery</c> query.
+/// </summary>
+class ConFmVehicleServiceWorkflowDocument extends WorkflowDocument
 {
 }
 ]]></Declaration>

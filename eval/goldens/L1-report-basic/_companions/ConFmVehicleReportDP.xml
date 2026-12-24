@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleReportDP</Name>
   <SourceCode>
-    <Declaration><![CDATA[class ConFmVehicleReportDP extends SrsReportDataProviderBase
+    <Declaration><![CDATA[/// <summary>
+/// Supplies the data of the <c>ConFmVehicleReport</c> report.
+/// </summary>
+class ConFmVehicleReportDP extends SrsReportDataProviderBase
 {
     ConFmVehicleReportDPTmp conFmVehicleReportDPTmp;
 }

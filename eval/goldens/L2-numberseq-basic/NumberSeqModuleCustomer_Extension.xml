@@ -2,7 +2,10 @@
 <AxClass>
   <Name>NumberSeqModuleCustomer_Extension</Name>
   <SourceCode>
-    <Declaration><![CDATA[[ExtensionOf(classStr(NumberSeqModuleCustomer))]
+    <Declaration><![CDATA[/// <summary>
+/// Adds the <c>ConDemoNum</c> number sequence reference to <c>NumberSeqModuleCustomer</c>.
+/// </summary>
+[ExtensionOf(classStr(NumberSeqModuleCustomer))]
 final class NumberSeqModuleCustomer_Extension
 {
 }

@@ -28,6 +28,9 @@ public static class RunBaseScaffolder
             : "    ";
 
         var declaration =
+            XppDocComment.Class(isBatch
+                ? "Job that asks for its parameters in a dialog and runs directly or in batch."
+                : "Job that asks for its parameters in a dialog and runs directly.") +
             $"public class {className} extends {baseClass}\n" +
             "{\n" +
             $"    {dialogFieldDecls}// Packing version constant\n" +

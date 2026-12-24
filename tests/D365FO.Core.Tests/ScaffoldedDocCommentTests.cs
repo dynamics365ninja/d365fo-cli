@@ -93,6 +93,35 @@ public class ScaffoldedDocCommentTests
         Assert.Equal([], gaps);
     }
 
+    /// <summary>
+    /// Classes only: Microsoft ships forms, tables, views, maps, queries and entities without a
+    /// comment on their class declaration, so the scaffolds leave it out there too.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ScaffoldNames))]
+    public void A_scaffolded_class_says_what_it_is_for(string scaffold)
+        => Assert.Equal([], UndocumentedClasses(Scaffolds[scaffold]()));
+
+    [Fact]
+    public void No_golden_carries_an_undocumented_class()
+    {
+        // `generate class` without --summary: only the caller knows the purpose, so it warns instead.
+        const string plainClass = "L1-class-basic";
+        var gaps = Directory.EnumerateFiles(Path.Combine(RepoRoot, "eval", "goldens"), "*.xml", SearchOption.AllDirectories)
+            .Where(f => !f.Contains(plainClass))
+            .SelectMany(f => UndocumentedClasses(XDocument.Load(f)));
+        Assert.Equal([], gaps);
+    }
+
+    [Fact]
+    public void A_plain_class_without_a_summary_is_reported_not_given_a_made_up_one()
+    {
+        Assert.Contains("BPXmlDocNoDocumentationComments", ClassBaseRules.MissingSummary(" "));
+        Assert.Null(ClassBaseRules.MissingSummary("Posts the journals."));
+        Assert.Equal(["ConHelper"], UndocumentedClasses(XppScaffolder.Class("ConHelper")));
+        Assert.Empty(UndocumentedClasses(XppScaffolder.Class("ConHelper", null, true, "Posts the journals.", null, null)));
+    }
+
     [Fact]
     public void An_uncatalogued_form_method_is_documented_too()
     {
@@ -140,6 +169,17 @@ public class ScaffoldedDocCommentTests
         .Where(m => m.Name != "classDeclaration")
         .ToList();
 
+    private static IEnumerable<string> UndocumentedClasses(XDocument doc) => doc.Descendants("Declaration")
+        .Where(_ => doc.Root!.Name.LocalName == "AxClass")
+        .Where(d => string.IsNullOrWhiteSpace(DocComment(d.Value.Replace("\r\n", "\n")).Element("summary")?.Value))
+        .Select(_ => doc.Root!.Element("Name")!.Value);
+
+    /// <summary>The leading <c>///</c> block. Throws on a malformed one, which xppbp reports as BPXmlDocMalformed.</summary>
+    private static XElement DocComment(string source) => XElement.Parse("<doc>" + string.Join("\n", source.Split('\n')
+        .Select(l => l.Trim())
+        .TakeWhile(l => l.Length == 0 || l.StartsWith("///"))
+        .Where(l => l.Length > 0).Select(l => l[3..])) + "</doc>");
+
     private static IEnumerable<string> Gaps(XDocument doc) => Methods(doc).SelectMany(m => Gaps(m.Name, m.Source));
 
     private static IEnumerable<string> Gaps(string name, string source)
@@ -151,11 +191,7 @@ public class ScaffoldedDocCommentTests
             yield break;
         }
 
-        var comment = string.Join("\n", source.Split('\n').Select(l => l.Trim())
-            .TakeWhile(l => l.Length == 0 || l.StartsWith("///"))
-            .Where(l => l.Length > 0).Select(l => l[3..]));
-        // Throws on a malformed comment, which xppbp reports as BPXmlDocMalformed.
-        var tags = XElement.Parse($"<doc>{comment}</doc>");
+        var tags = DocComment(source);
 
         if (string.IsNullOrWhiteSpace(tags.Element("summary")?.Value)) yield return $"{name}: no summary";
         var described = tags.Elements("param").Where(p => !string.IsNullOrWhiteSpace(p.Value))

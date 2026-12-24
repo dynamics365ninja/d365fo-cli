@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleImportController</Name>
   <SourceCode>
-    <Declaration><![CDATA[class ConFmVehicleImportController extends SysOperationServiceController
+    <Declaration><![CDATA[/// <summary>
+/// Starts the <c>ConFmVehicleImportService.process</c> operation.
+/// </summary>
+class ConFmVehicleImportController extends SysOperationServiceController
 {
 }
 ]]></Declaration>

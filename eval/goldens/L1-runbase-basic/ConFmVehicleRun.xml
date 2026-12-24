@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleRun</Name>
   <SourceCode>
-    <Declaration><![CDATA[public class ConFmVehicleRun extends RunBase
+    <Declaration><![CDATA[/// <summary>
+/// Job that asks for its parameters in a dialog and runs directly.
+/// </summary>
+public class ConFmVehicleRun extends RunBase
 {
         // Packing version constant
     private static int currentVersion = 1;

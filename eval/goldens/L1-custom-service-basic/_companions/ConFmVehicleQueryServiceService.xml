@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleQueryServiceService</Name>
   <SourceCode>
-    <Declaration><![CDATA[public class ConFmVehicleQueryServiceService
+    <Declaration><![CDATA[/// <summary>
+/// Implements the operations that the service exposes to external callers.
+/// </summary>
+public class ConFmVehicleQueryServiceService
 {
 }
 ]]></Declaration>

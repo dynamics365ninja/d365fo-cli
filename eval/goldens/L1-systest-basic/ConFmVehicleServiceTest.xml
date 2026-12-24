@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleServiceTest</Name>
   <SourceCode>
-    <Declaration><![CDATA[[SysTestTarget(classStr(FmVehicleService), UtilElementType::Class)]
+    <Declaration><![CDATA[/// <summary>
+/// Unit tests of <c>FmVehicleService</c>.
+/// </summary>
+[SysTestTarget(classStr(FmVehicleService), UtilElementType::Class)]
 public class ConFmVehicleServiceTest extends SysTestCase
 {
 }

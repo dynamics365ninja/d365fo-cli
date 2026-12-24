@@ -37,6 +37,7 @@ public static class WorkflowScaffolder
         var effectiveQuery = queryName ?? documentClassName.Replace("Document", "") + "Query";
 
         var declaration =
+            XppDocComment.Class($"Supplies the workflow with its documents, through the <c>{effectiveQuery}</c> query.") +
             $"class {documentClassName} extends WorkflowDocument\n" +
             "{\n" +
             "}\n";
@@ -189,6 +190,7 @@ public static class WorkflowScaffolder
         var extensionName = tableName + "_Workflow_Extension";
 
         var declaration =
+            XppDocComment.Class($"Extends <c>{tableName}</c> with the check that a record can be submitted to the workflow.") +
             $"[ExtensionOf(tableStr({tableName}))]\n" +
             $"final class {extensionName}\n" +
             "{\n" +

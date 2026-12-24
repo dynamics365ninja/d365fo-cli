@@ -3,7 +3,7 @@ using System.Text;
 namespace D365FO.Core.Scaffolding;
 
 /// <summary>
-/// The <c>///</c> comment a scaffolder writes over a generated method: a summary, one
+/// The <c>///</c> comment a scaffolder writes over a generated class (a summary) or method: a summary, one
 /// <c>&lt;param&gt;</c> per parameter and, unless the method is void, a <c>&lt;returns&gt;</c>.
 /// </summary>
 /// <remarks>
@@ -32,6 +32,10 @@ internal static class XppDocComment
         if (returns is not null) Line($"<returns>{returns}</returns>");
         return text.ToString();
     }
+
+    /// <summary>The comment over a class declaration; it goes above the attributes, as Visual Studio stores it.</summary>
+    /// <param name="summary">What the class is for.</param>
+    public static string Class(string summary) => Method(summary);
 
     /// <summary>The comment of a <c>parmXxx</c> accessor over the member <paramref name="member"/>.</summary>
     public static string Parm(string member) => Method(

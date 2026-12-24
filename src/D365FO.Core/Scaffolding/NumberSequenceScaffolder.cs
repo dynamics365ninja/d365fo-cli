@@ -45,6 +45,7 @@ public static class NumberSequenceScaffolder
         var extensionName = targetClass + "_Extension";
 
         var declaration =
+            XppDocComment.Class($"Adds the <c>{edtName}</c> number sequence reference to <c>{targetClass}</c>.") +
             $"[ExtensionOf(classStr({targetClass}))]\n" +
             $"final class {extensionName}\n" +
             "{\n" +
@@ -144,6 +145,7 @@ public static class NumberSequenceScaffolder
         var formName = tableName + "Form";
 
         var declaration =
+            XppDocComment.Class($"Numbers the <c>{edtName}</c> field of <c>{tableName}</c> records created on the <c>{formName}</c> form.") +
             $"public static class {className}\n" +
             "{\n" +
             "    // One NumberSeqFormHandler per open form instance, keyed by the FormRun\n" +

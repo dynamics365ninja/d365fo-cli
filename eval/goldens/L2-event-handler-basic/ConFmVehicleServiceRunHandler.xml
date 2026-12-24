@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleServiceRunHandler</Name>
   <SourceCode>
-    <Declaration><![CDATA[public static class ConFmVehicleServiceRunHandler
+    <Declaration><![CDATA[/// <summary>
+/// Event handlers for <c>FmVehicleService</c>.
+/// </summary>
+public static class ConFmVehicleServiceRunHandler
 {
 }
 ]]></Declaration>

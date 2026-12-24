@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleImportService</Name>
   <SourceCode>
-    <Declaration><![CDATA[class ConFmVehicleImportService extends SysOperationServiceBase
+    <Declaration><![CDATA[/// <summary>
+/// Runs the operation with the parameters supplied in <c>ConFmVehicleImportContract</c>.
+/// </summary>
+class ConFmVehicleImportService extends SysOperationServiceBase
 {
 }
 ]]></Declaration>
