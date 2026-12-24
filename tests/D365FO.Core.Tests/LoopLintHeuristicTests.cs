@@ -67,6 +67,27 @@ public class LoopLintHeuristicTests
     }
 
     [Fact]
+    public void An_insert_with_a_string_argument_is_not_a_record_insert()
+    {
+        // InventCostItemDim.updateModelAdjustment: settlementIssue.insert('') in a loop.
+        Assert.False(InsertInLoop("while (mi.more())\n{\n    settlementIssue.insert('');\n}"));
+    }
+
+    [Fact]
+    public void A_method_named_do_is_not_a_loop()
+    {
+        // BatchRun.do and SysUtilScanSource.do are shipped methods.
+        Assert.False(InsertInLoop("protected void do()\n{\n    contosoLog.insert();\n}"));
+        Assert.False(NestedSelect("protected void do()\n{\n    while select custTable { count++; }\n}"));
+    }
+
+    [Fact]
+    public void Text_after_a_multi_line_verbatim_string_is_still_read()
+    {
+        Assert.True(InsertInLoop("while select custTable\n{\n    sql = @'\n  WHERE x }\n';\n    contosoLine.insert();\n}"));
+    }
+
+    [Fact]
     public void Two_while_selects_one_after_the_other_are_not_nested()
     {
         Assert.False(NestedSelect("""
