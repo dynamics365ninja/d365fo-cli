@@ -18,6 +18,66 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `find coc` tells wrappers from added methods, and lists a class with no methods
+
+- Every method of an `[ExtensionOf]` class was a CoC row, so a method the extension adds read as a
+  wrapper. Each row now carries `wraps`: true when the method calls `next`, false when the
+  extension adds it.
+- An `[ExtensionOf]` class with no method had no row, so `find coc` left it out while
+  `find extensions` listed it. It now has one row with no method (`targetMethod: null`).
+- **Index schema v30** (`CocExtensions.Wraps`, `TargetMethod` nullable). The upgrade rebuilds the
+  table and keeps its rows with `wraps` unknown, and clears the source fingerprint of every model
+  with CoC rows, so the next `d365fo index refresh` re-extracts them. Builds on v29 (#427).
+
+### Fixed — CoC rows keep the target kind and element (schema v29)
+
+- A CoC row kept only the first identifier of `[ExtensionOf(…Str(…))]`. A wrapper of the form
+  data source `formDataSourceStr(VendTrans, VendTrans)` and a wrapper of the table
+  `tableStr(VendTrans)` were the same row: `find coc VendTrans` mixed them with nothing to tell
+  them apart, and `validate references` accepted a method the form wrapper adds when it was
+  called on a `VendTrans` table buffer. `CocExtensions` now stores `TargetKind` (`class`,
+  `table`, `form`, `formdatasource`, `formdatafield`, `formcontrol`, …) and `TargetElement` (the
+  data source or control, or `DataSource.Field`). `find coc` and the MCP `find` tool (`coc`) return both.
+- Method lookup for a class or a table buffer counts only CoC rows of the matching kind. A row
+  inferred from the class name (no `[ExtensionOf]`), or not yet re-extracted, has no kind and
+  still counts.
+- Schema v29. The upgrade adds the columns and clears the fingerprint of every model with CoC
+  rows, so the next `index refresh` re-extracts those models. Until then their rows have no kind.
+
+### Added — KPIs, aggregates, license codes, macros and resources in the index
+
+- The extractor reads `AxKPI`, `AxAggregateMeasurement`, `AxAggregateDimension`, `AxLicenseCode`,
+  `AxMacroDictionary` and `AxResource` into a new `AotObjects` table. `get` by name (`find object`),
+  `models objects --kind Kpi|AggregateMeasurement|AggregateDimension|LicenseCode|MacroDictionary|Resource`
+  and `search any` (also with `--kind kpi`, `licensecode`, `macro` and the rest) now find them. Until
+  now an agent that looked for an existing KPI or macro dictionary got no answer and wrote a duplicate.
+- A model with only these folders is now recognised as a model.
+- **Reindex needed.** Schema v31 clears the fingerprint of every model whose folder holds one of
+  these kinds, so the next `index refresh` reads it again. A model with no class or table has no
+  path to check: run `index extract --force` for it.
+
+### Fixed — `search any` finds security objects and extensions, and an empty answer says where else to look
+
+- `search any` (and the MCP `search` without a type) also reads security roles, duties and
+  privileges (`SecurityRole`, `SecurityDuty`, `SecurityPrivilege`) and object extensions by the
+  extension's name (`TableExtension`, `FormExtension`, …). The exact name of a duty or a table
+  extension used to answer 0.
+- `--kind` takes `role`, `duty`, `privilege` (also `securityrole`, …) and `extension`.
+- An answer with no hit carries a warning that names `security <name>`, `find extensions`,
+  `find refs` and `labels search`. No reindex is needed.
+
+### Fixed — name search ranks exact and prefix matches first, and `*` and `?` are wildcards
+
+- `search class|table|edt|enum|query|view|entity|report|service|…` sorted by custom model first
+  and then by name, so a short exact name lost the page to every longer name containing it:
+  `search class SalesLineType --limit 3` did not return `SalesLineType`. A name equal to the query
+  (case-insensitive) now comes first. After it custom models still come first, and within each
+  a name that starts with the query comes before one that merely contains it. `search any` and
+  `find usages` (no model order) rank exact, then prefix, then the rest.
+- `*` and `?` in a per-kind name search are wildcards (any run of characters, one character).
+  They were literal before, so `search class Sales*Type` matched nothing. `%` and `_` stay
+  literal.
+
 ### Fixed — the last case-sensitive name lookups
 
 - A table's methods, indexes and delete actions (`find related tablemethods`,

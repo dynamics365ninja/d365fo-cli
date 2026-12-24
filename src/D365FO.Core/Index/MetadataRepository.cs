@@ -15,7 +15,17 @@ public sealed partial class MetadataRepository
 {
     /// <summary>Current schema version tracked in PRAGMA user_version.</summary>
     /// <remarks>
-    /// v28: LabelUseFiles and LabelUses, the label tokens each XML file of a source-indexed model
+    /// v30: CocExtensions.Wraps (the method calls <c>next</c>) and a nullable TargetMethod, so an
+    /// <c>[ExtensionOf]</c> class with no method has a row. Every method used to be a row and read
+    /// as a wrapper, and a class with no method had none. The table is rebuilt with its rows kept
+    /// (Wraps null), and the SourceFingerprint of every model with CoC rows is cleared.
+    /// &lt;para&gt;v29: CocExtensions.TargetKind and TargetElement — what an <c>[ExtensionOf]</c> class
+    /// extends (<c>tableStr</c>, <c>formDataSourceStr</c>, …) and the data source or control
+    /// inside it. Before, a form-data-source wrapper on form VendTrans and a table wrapper on
+    /// table VendTrans were the same row, so a method added to the form resolved on the table
+    /// buffer. Only in the files, so the migration clears the SourceFingerprint of every model
+    /// with CoC rows.
+    /// &lt;para&gt;v28: LabelUseFiles and LabelUses, the label tokens each XML file of a source-indexed model
     /// uses with the file's size and write time, so <c>labels audit</c> reads only the files changed
     /// since. They are only in the files, so the migration clears the SourceFingerprint of every
     /// source-indexed model and the next <c>index refresh</c> records them.
@@ -42,6 +52,8 @@ public sealed partial class MetadataRepository
     /// &lt;para&gt;v20: Models.SourceIndexed — whether the model's method bodies are in MethodSourceFts, so a
     /// re-extract that names neither --index-source nor --no-index-source keeps them. Backfilled
     /// from the FTS rows already there.&lt;/para&gt;
+    /// &lt;para&gt;v31: AotObjects — KPIs, aggregate measurements and dimensions, license codes, macro
+    /// dictionaries and resources, by name. Every model is read again on the next refresh.&lt;/para&gt;
     /// &lt;para&gt;v19: index on FormDataSources(FormId) — the one foreign key whose child column was
     /// unindexed, so enforcing it rescanned the child table once per deleted form.&lt;/para&gt;
     /// &lt;para&gt;v18: indexes on every ModelId and on the parent keys the per-model re-extract
@@ -49,7 +61,7 @@ public sealed partial class MetadataRepository
     /// EnsureSchema, with no re-extract.&lt;/para&gt;
     /// &lt;para&gt;v17: LabelFiles table (per-label-file source paths for the disk check).&lt;/para&gt;
     /// </remarks>
-    public const int CurrentSchemaVersion = 28;
+    public const int CurrentSchemaVersion = 31;
 
     private static readonly Lazy<string> SchemaSql = new(LoadEmbeddedSchema);
 
@@ -155,6 +167,32 @@ public sealed partial class MetadataRepository
                 addedSourceIndexed = true;
             }
         }
+        if (current < 29)
+        {
+            // v29: what a CoC row's target is. Filled by the re-extract the fingerprint reset
+            // further down asks for; until then the columns are null and read as "unknown".
+            var cocCols = conn.Query<string>("SELECT name FROM pragma_table_info('CocExtensions')", transaction: tx)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (cocCols.Count > 0 && !cocCols.Contains("TargetKind"))
+                conn.Execute("ALTER TABLE CocExtensions ADD COLUMN TargetKind TEXT", transaction: tx);
+            if (cocCols.Count > 0 && !cocCols.Contains("TargetElement"))
+                conn.Execute("ALTER TABLE CocExtensions ADD COLUMN TargetElement TEXT", transaction: tx);
+        }
+        // v30: TargetMethod becomes nullable, which SQLite can only do by rebuilding the table.
+        // Moved aside here, before Schema.sql creates the new shape, and copied back after it.
+        var rebuildCoc = false;
+        if (current > 0 && current < 30
+            && conn.ExecuteScalar<long>("SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name='CocExtensions'", transaction: tx) > 0)
+        {
+            // Every index of the table, by name: a rename takes them along, CREATE INDEX IF NOT
+            // EXISTS would then skip them on the new table, and DROP TABLE below removes them.
+            var cocIndexes = conn.Query<string>(
+                "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='CocExtensions' AND sql IS NOT NULL", transaction: tx).ToList();
+            foreach (var index in cocIndexes)
+                conn.Execute($"DROP INDEX \"{index}\"", transaction: tx);
+            conn.Execute("ALTER TABLE CocExtensions RENAME TO CocExtensions_v29", transaction: tx);
+            rebuildCoc = true;
+        }
         if (current < 8)
         {
             // v8: Form pattern columns. Backfilled lazily — extractor will
@@ -212,6 +250,14 @@ public sealed partial class MetadataRepository
         // Run the full schema SQL after all ADD COLUMN migrations so that
         // CREATE INDEX statements referencing new columns succeed.
         conn.Execute(SchemaSql.Value, transaction: tx);
+        if (rebuildCoc)
+        {
+            // Wraps stays null ("unknown") until the re-extract the fingerprint reset asks for.
+            conn.Execute(@"INSERT INTO CocExtensions(CocId, TargetClass, TargetMethod, ExtensionClass, ModelId, TargetKind, TargetElement)
+                           SELECT CocId, TargetClass, TargetMethod, ExtensionClass, ModelId, TargetKind, TargetElement
+                           FROM CocExtensions_v29", transaction: tx);
+            conn.Execute("DROP TABLE CocExtensions_v29", transaction: tx);
+        }
 
         if (current < 10)
         {
@@ -417,6 +463,36 @@ public sealed partial class MetadataRepository
             conn.Execute("UPDATE Models SET SourceFingerprint = NULL WHERE SourceIndexed > 0", transaction: tx);
         }
 
+        if (current > 0 && current < 30)
+        {
+            // v29: the target kind, and v30: whether a method calls next, are only in the
+            // extension class's file. A model with CoC rows is read again on the next `index refresh`.
+            conn.Execute("UPDATE Models SET SourceFingerprint = NULL WHERE ModelId IN (SELECT ModelId FROM CocExtensions)",
+                transaction: tx);
+        }
+
+        if (current > 0 && current < 31)
+        {
+            // v31: KPIs, aggregates, license codes, macro dictionaries and resources are only in the
+            // files. A model whose folder holds any of them is read again on the next `index refresh`.
+            // The folder comes from one class or table path (<Package>/<Model>/AxClass/X.xml); a model
+            // with neither keeps its fingerprint and needs `index extract --force`.
+            var samples = conn.Query<(long ModelId, string Path)>(@"
+                SELECT s.ModelId, MIN(s.SourcePath)
+                  FROM (SELECT ModelId, SourcePath FROM Classes WHERE SourcePath IS NOT NULL AND SourcePath <> ''
+                        UNION ALL
+                        SELECT ModelId, SourcePath FROM Tables  WHERE SourcePath IS NOT NULL AND SourcePath <> '') s
+                 GROUP BY s.ModelId", transaction: tx).ToList();
+            foreach (var (modelId, path) in samples)
+            {
+                var modelDir = Path.GetDirectoryName(Path.GetDirectoryName(path));
+                if (modelDir is null) continue;
+                if (AotObjectFolders.Any(f => Directory.Exists(Path.Combine(modelDir, f))))
+                    conn.Execute("UPDATE Models SET SourceFingerprint = NULL WHERE ModelId = @m",
+                        new { m = modelId }, transaction: tx);
+            }
+        }
+
         conn.Execute($"PRAGMA user_version = {CurrentSchemaVersion}", transaction: tx);
         conn.Execute(
             "INSERT OR IGNORE INTO SchemaVersion(Version, AppliedUtc) VALUES(@v, @t)",
@@ -459,15 +535,18 @@ public sealed partial class MetadataRepository
     /// the customer/ISV actually authored — and because the ordering happens
     /// before <c>LIMIT</c>, those are the rows that get truncated away entirely.
     /// <c>Models.IsCustom</c> is <c>NOT NULL DEFAULT 0</c>, so <c>DESC</c> means
-    /// exactly "custom first, then Microsoft, each alphabetical". Label and
-    /// method-source search are excluded: they rank by FTS5 relevance and have no
-    /// model join to order on.
+    /// exactly "custom first, then Microsoft". Label and method-source search are
+    /// excluded: they rank by FTS5 relevance and have no model join to order on.
+    /// One thing sorts before the model: a name that IS the query. Without it,
+    /// <c>search class SalesLineType --limit 3</c> filled the page with longer custom
+    /// names and left out the class asked for. Within each model group a name that
+    /// starts with the query sorts before one that merely contains it.
     /// </remarks>
     public IReadOnlyList<ClassInfo> SearchClasses(string query, string? model = null, int limit = 50)
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { model, limit }, "c.Name");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { model, limit }, "c.Name");
         var sql = $@"
             SELECT c.ClassId, c.Name, m.Name AS Model, c.ExtendsName AS Extends,
                    c.IsAbstract, c.IsFinal, c.SourcePath
@@ -475,7 +554,7 @@ public sealed partial class MetadataRepository
             JOIN Models m ON m.ModelId = c.ModelId
             WHERE {nameWhere}
               AND (@model IS NULL OR m.Name = @model)
-            ORDER BY " + ExactFirstOn("c.Name") + @"m.IsCustom DESC, c.Name
+            ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, c.Name
             LIMIT @limit";
         return conn.Query<ClassInfo>(sql, p).ToList();
     }
@@ -741,11 +820,12 @@ public sealed partial class MetadataRepository
         targetClass = BaseExtensionTarget(targetClass);
         using var conn = OpenReadOnly();
         var sql = @"
-            SELECT c.TargetClass, c.TargetMethod, c.ExtensionClass, m.Name AS Model
+            SELECT c.TargetClass, c.TargetMethod, c.ExtensionClass, m.Name AS Model,
+                   c.TargetKind, c.TargetElement, c.Wraps
             FROM CocExtensions c JOIN Models m ON m.ModelId = c.ModelId
             WHERE c.TargetClass = @cls COLLATE NOCASE
               AND (@method IS NULL OR c.TargetMethod = @method COLLATE NOCASE)
-            ORDER BY c.TargetMethod, c.ExtensionClass";
+            ORDER BY c.TargetKind, c.TargetElement, c.TargetMethod, c.ExtensionClass";
         return conn.Query<CocExtensionInfo>(sql, new { cls = targetClass, method = targetMethod }).ToList();
     }
 
@@ -1976,11 +2056,11 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "q.Name");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { limit }, "q.Name");
         return conn.Query<QueryInfo>($@"
             SELECT q.QueryId, q.Name, m.Name AS Model, q.SourcePath
             FROM Queries q JOIN Models m ON m.ModelId = q.ModelId
-            WHERE {nameWhere} ORDER BY " + ExactFirstOn("q.Name") + @"m.IsCustom DESC, q.Name LIMIT @limit",
+            WHERE {nameWhere} ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, q.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2003,11 +2083,11 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "v.Name");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { limit }, "v.Name");
         return conn.Query<ViewInfo>($@"
             SELECT v.ViewId, v.Name, m.Name AS Model, v.Label, v.QueryName, v.SourcePath
             FROM Views v JOIN Models m ON m.ModelId = v.ModelId
-            WHERE {nameWhere} ORDER BY " + ExactFirstOn("v.Name") + @"m.IsCustom DESC, v.Name LIMIT @limit",
+            WHERE {nameWhere} ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, v.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2030,13 +2110,13 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "e.Name", "e.PublicEntityName", "e.PublicCollectionName");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { limit }, "e.Name", "e.PublicEntityName", "e.PublicCollectionName");
         return conn.Query<DataEntityInfo>($@"
             SELECT e.EntityId, e.Name, m.Name AS Model, e.PublicEntityName, e.PublicCollectionName,
                    e.StagingTable, e.QueryName, e.Label, e.SourcePath
             FROM DataEntities e JOIN Models m ON m.ModelId = e.ModelId
             WHERE {nameWhere}
-            ORDER BY " + ExactFirstOn("e.Name") + @"m.IsCustom DESC, e.Name LIMIT @limit",
+            ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, e.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2076,11 +2156,11 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "r.Name");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { limit }, "r.Name");
         return conn.Query<ReportInfo>($@"
             SELECT r.ReportId, r.Name, r.Kind, m.Name AS Model, r.SourcePath
             FROM Reports r JOIN Models m ON m.ModelId = r.ModelId
-            WHERE {nameWhere} ORDER BY " + ExactFirstOn("r.Name") + @"m.IsCustom DESC, r.Name LIMIT @limit",
+            WHERE {nameWhere} ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, r.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2103,11 +2183,11 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "s.Name");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { limit }, "s.Name");
         return conn.Query<ServiceInfo>($@"
             SELECT s.ServiceId, s.Name, s.Class, m.Name AS Model, s.SourcePath
             FROM Services s JOIN Models m ON m.ModelId = s.ModelId
-            WHERE {nameWhere} ORDER BY " + ExactFirstOn("s.Name") + @"m.IsCustom DESC, s.Name LIMIT @limit",
+            WHERE {nameWhere} ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, s.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2145,12 +2225,12 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "w.Name", "w.DocumentClass");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { limit }, "w.Name", "w.DocumentClass");
         return conn.Query<WorkflowTypeInfo>($@"
             SELECT w.Name, w.Category, w.DocumentClass, m.Name AS Model, w.SourcePath
             FROM WorkflowTypes w JOIN Models m ON m.ModelId = w.ModelId
             WHERE {nameWhere}
-            ORDER BY " + ExactFirstOn("w.Name") + @"m.IsCustom DESC, w.Name LIMIT @limit",
+            ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, w.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2161,12 +2241,12 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "mp.Name");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { limit }, "mp.Name");
         return conn.Query<MapInfo>($@"
             SELECT mp.MapId, mp.Name, m.Name AS Model, mp.Label, mp.SourcePath
             FROM Maps mp JOIN Models m ON m.ModelId = mp.ModelId
             WHERE {nameWhere}
-            ORDER BY " + ExactFirstOn("mp.Name") + @"m.IsCustom DESC, mp.Name LIMIT @limit",
+            ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, mp.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2198,7 +2278,7 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query,
+        var (nameWhere, p, nameRank) = NameFilter(query,
             new { category, catLike = category is not null ? $"%{EscapeLike(category)}%" : null, limit },
             "be.Name", "be.ContractClass");
         return conn.Query<BusinessEventInfo>($@"
@@ -2206,7 +2286,7 @@ public sealed partial class MetadataRepository
             FROM BusinessEvents be JOIN Models m ON m.ModelId = be.ModelId
             WHERE {nameWhere}
               AND (@category IS NULL OR be.Category LIKE @catLike ESCAPE '!')
-            ORDER BY " + ExactFirstOn("be.Name") + @"m.IsCustom DESC, be.Name LIMIT @limit",
+            ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, be.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2224,11 +2304,11 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "sp.Name", "sp.PrimaryTable");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { limit }, "sp.Name", "sp.PrimaryTable");
         return conn.Query<SecurityPolicyInfo>($@"
             {SecurityPolicySelect}
             WHERE {nameWhere}
-            ORDER BY " + ExactFirstOn("sp.Name") + @"m.IsCustom DESC, sp.Name LIMIT @limit",
+            ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, sp.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2274,12 +2354,12 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "ck.Name");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { limit }, "ck.Name");
         return conn.Query<ConfigurationKeyInfo>($@"
             SELECT ck.Id, ck.Name, ck.Label, ck.IsEnabled, ck.ParentKey, ck.LicenseCode, m.Name AS Model
             FROM ConfigurationKeys ck JOIN Models m ON m.ModelId = ck.ModelId
             WHERE {nameWhere}
-            ORDER BY " + ExactFirstOn("ck.Name") + @"m.IsCustom DESC, ck.Name LIMIT @limit",
+            ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, ck.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2296,12 +2376,12 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "t.Name", "t.MenuItemName");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { limit }, "t.Name", "t.MenuItemName");
         return conn.Query<TileInfo>($@"
             SELECT t.Id, t.Name, t.MenuItemName, t.MenuItemType, t.Label, t.TileType, m.Name AS Model, t.SourcePath
             FROM Tiles t JOIN Models m ON m.ModelId = t.ModelId
             WHERE {nameWhere}
-            ORDER BY " + ExactFirstOn("t.Name") + @"m.IsCustom DESC, t.Name LIMIT @limit",
+            ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, t.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2309,12 +2389,12 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "ws.Name");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { limit }, "ws.Name");
         return conn.Query<WorkspaceInfo>($@"
             SELECT ws.Id, ws.Name, ws.Label, m.Name AS Model, ws.SourcePath
             FROM Workspaces ws JOIN Models m ON m.ModelId = ws.ModelId
             WHERE {nameWhere}
-            ORDER BY " + ExactFirstOn("ws.Name") + @"m.IsCustom DESC, ws.Name LIMIT @limit",
+            ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, ws.Name LIMIT @limit",
             p).ToList();
     }
 
@@ -2359,7 +2439,44 @@ public sealed partial class MetadataRepository
             ["service"]    = "SELECT 'Service' AS Kind, s.Name AS Name, m.Name AS Model FROM Services s JOIN Models m ON m.ModelId=s.ModelId WHERE s.Name LIKE @like ESCAPE '!'",
             ["workflow"]   = "SELECT 'Workflow' AS Kind, w.Name AS Name, m.Name AS Model FROM WorkflowTypes w JOIN Models m ON m.ModelId=w.ModelId WHERE w.Name LIKE @like ESCAPE '!'",
             ["map"]        = "SELECT 'Map' AS Kind, mp.Name AS Name, m.Name AS Model FROM Maps mp JOIN Models m ON m.ModelId=mp.ModelId WHERE mp.Name LIKE @like ESCAPE '!'",
+            ["kpi"]                  = AotObjectUsageSql("Kpi"),
+            ["aggregatemeasurement"] = AotObjectUsageSql("AggregateMeasurement"),
+            ["aggregatedimension"]   = AotObjectUsageSql("AggregateDimension"),
+            ["licensecode"]          = AotObjectUsageSql("LicenseCode"),
+            ["macrodictionary"]      = AotObjectUsageSql("MacroDictionary"),
+            ["macro"]                = AotObjectUsageSql("MacroDictionary"),
+            ["resource"]             = AotObjectUsageSql("Resource"),
+            ["role"]       = RoleUsageSql,
+            ["securityrole"] = RoleUsageSql,
+            ["duty"]       = DutyUsageSql,
+            ["securityduty"] = DutyUsageSql,
+            ["privilege"]  = PrivilegeUsageSql,
+            ["securityprivilege"] = PrivilegeUsageSql,
+            ["extension"]  = ExtensionUsageSql,
         };
+
+    /// <summary>v31: the AOT folders whose objects go to <c>AotObjects</c>.</summary>
+    private static readonly string[] AotObjectFolders =
+        ["AxKPI", "AxAggregateMeasurement", "AxAggregateDimension", "AxLicenseCode", "AxMacroDictionary", "AxResource"];
+
+    /// <summary>v31: one kind of <c>AotObjects</c> for <c>search any --kind</c>; null for every kind.</summary>
+    private static string AotObjectUsageSql(string? kind) =>
+        "SELECT ao.Kind AS Kind, ao.Name AS Name, m.Name AS Model FROM AotObjects ao JOIN Models m ON m.ModelId=ao.ModelId WHERE "
+        + (kind is null ? "" : $"ao.Kind = '{kind}' AND ")
+        + "ao.Name LIKE @like ESCAPE '!'";
+
+    // Security objects and extensions are found by their own name: an exact duty or table
+    // extension name answered 0 although `security` and `find extensions` knew it.
+    private const string RoleUsageSql =
+        "SELECT 'SecurityRole' AS Kind, sr.Name AS Name, m.Name AS Model FROM SecurityRoles sr JOIN Models m ON m.ModelId=sr.ModelId WHERE sr.Name LIKE @like ESCAPE '!'";
+    private const string DutyUsageSql =
+        "SELECT 'SecurityDuty' AS Kind, sd.Name AS Name, m.Name AS Model FROM SecurityDuties sd JOIN Models m ON m.ModelId=sd.ModelId WHERE sd.Name LIKE @like ESCAPE '!'";
+    private const string PrivilegeUsageSql =
+        "SELECT 'SecurityPrivilege' AS Kind, sp.Name AS Name, m.Name AS Model FROM SecurityPrivileges sp JOIN Models m ON m.ModelId=sp.ModelId WHERE sp.Name LIKE @like ESCAPE '!'";
+    // TableExtension, FormExtension, … by the extension's name (Target.Suffix), not the target's:
+    // matched on the target, SalesTable would list every extension of it.
+    private const string ExtensionUsageSql =
+        "SELECT ox.Kind || 'Extension' AS Kind, ox.ExtensionName AS Name, m.Name AS Model FROM ObjectExtensions ox JOIN Models m ON m.ModelId=ox.ModelId WHERE ox.ExtensionName LIKE @like ESCAPE '!'";
 
     /// <summary>
     /// Variant of <see cref="FindUsages"/> that filters to specific object kinds.
@@ -2379,6 +2496,7 @@ public sealed partial class MetadataRepository
             .Select(k => k.Trim().ToLowerInvariant())
             .Where(k => KindSqlFragments.ContainsKey(k))
             .Select(k => KindSqlFragments[k])
+            .Distinct() // two names of one kind (duty, securityduty) read its table once
             .ToList();
 
         // If all requested kinds are unknown fall back to broad search so we
@@ -2390,9 +2508,8 @@ public sealed partial class MetadataRepository
         var tokens = QueryTokens(needle);
         var like = $"%{EscapeLike(tokens.Length > 0 ? tokens[0] : needle)}%";
         var sqlLimit = tokens.Length > 1 ? Math.Min(limit * 20, 5000) : limit;
-        var sql = "SELECT Kind, Name, Model FROM (\n" + string.Join("\nUNION ALL\n", fragments)
-            + "\n)\nORDER BY " + ExactFirst + "Name\nLIMIT @limit";
-        var rows = conn.Query<UsageRow>(sql, new { like, exact = needle.Trim(), limit = sqlLimit });
+        var sql = "SELECT Kind, Name, Model FROM (\n" + string.Join("\nUNION ALL\n", fragments) + "\n)\nORDER BY " + UsageRank + ", Name\nLIMIT @limit";
+        var rows = conn.Query<UsageRow>(sql, new { like, exact = EscapeLike(tokens.Length > 0 ? tokens[0] : needle), limit = sqlLimit });
         return KeepRowsCarryingEveryToken(rows, tokens, limit);
     }
 
@@ -2713,7 +2830,7 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { model, limit }, "t.Name");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { model, limit }, "t.Name");
         return conn.Query<TableInfo>($@"
             SELECT t.TableId, t.Name, m.Name AS Model, t.Label, t.SourcePath,
                    t.SaveDataPerCompany, t.CacheLookup, t.OccEnabled, t.ValidTimeStateFieldType,
@@ -2721,7 +2838,7 @@ public sealed partial class MetadataRepository
             FROM Tables t JOIN Models m ON m.ModelId = t.ModelId
             WHERE {nameWhere}
               AND (@model IS NULL OR m.Name = @model)
-            ORDER BY " + ExactFirstOn("t.Name") + @"m.IsCustom DESC, t.Name
+            ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, t.Name
             LIMIT @limit", p).ToList();
     }
 
@@ -2729,14 +2846,14 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "e.Name");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { limit }, "e.Name");
         return conn.Query<EdtInfo>($@"
             SELECT e.Name, m.Name AS Model, e.ExtendsName AS Extends,
                    e.BaseType, e.Label, e.StringSize,
                    e.ReferenceTable, e.FormHelp, e.AnalysisUsage, e.EnumType, e.ReferenceField
             FROM Edts e JOIN Models m ON m.ModelId = e.ModelId
             WHERE {nameWhere}
-            ORDER BY " + ExactFirstOn("e.Name") + @"m.IsCustom DESC, e.Name
+            ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, e.Name
             LIMIT @limit", p).ToList();
     }
 
@@ -2744,12 +2861,12 @@ public sealed partial class MetadataRepository
     {
         limit = ClampLimit(limit, 50);
         using var conn = OpenReadOnly();
-        var (nameWhere, p) = NameFilter(query, new { limit }, "e.Name");
+        var (nameWhere, p, nameRank) = NameFilter(query, new { limit }, "e.Name");
         return conn.Query<EnumInfo>($@"
             SELECT e.Name, m.Name AS Model, e.Label
             FROM Enums e JOIN Models m ON m.ModelId = e.ModelId
             WHERE {nameWhere}
-            ORDER BY " + ExactFirstOn("e.Name") + @"m.IsCustom DESC, e.Name
+            ORDER BY {nameRank} > 0, m.IsCustom DESC, {nameRank}, e.Name
             LIMIT @limit", p).ToList();
     }
 
@@ -2908,6 +3025,14 @@ public sealed partial class MetadataRepository
         return result;
     }
 
+    /// <summary>
+    /// ORDER BY key for the usage searches: a name equal to the first token, then names that
+    /// start with it, then the rest. Sorted by name alone, the exact object could fall past the
+    /// limit behind every longer name that contains it.
+    /// </summary>
+    private const string UsageRank =
+        "CASE WHEN Name LIKE @exact ESCAPE '!' THEN 0 WHEN Name LIKE @exact || '%' ESCAPE '!' THEN 1 ELSE 2 END";
+
     public IReadOnlyList<(string Kind, string Name, string Model)> FindUsages(string needle, int limit = 100)
     {
         limit = ClampLimit(limit, 100);
@@ -2917,8 +3042,7 @@ public sealed partial class MetadataRepository
         // Widened only when there is a second token to filter on; a single-token query keeps
         // exactly the cap the caller asked for.
         var sqlLimit = tokens.Length > 1 ? Math.Min(limit * 20, 5000) : limit;
-        // Wrapped in a sub-select: SQLite allows only result columns in the ORDER BY of a UNION,
-        // and the exact-match term is an expression.
+        // A compound SELECT sorts only on result columns, so the rank needs the outer query.
         var rows = conn.Query<UsageRow>(@"
             SELECT Kind, Name, Model FROM (
             SELECT 'Table' AS Kind, t.Name AS Name, m.Name AS Model FROM Tables t JOIN Models m ON m.ModelId=t.ModelId WHERE t.Name LIKE @like ESCAPE '!'
@@ -2946,9 +3070,19 @@ public sealed partial class MetadataRepository
             SELECT 'Workflow', w.Name, m.Name FROM WorkflowTypes w JOIN Models m ON m.ModelId=w.ModelId WHERE w.Name LIKE @like ESCAPE '!'
             UNION ALL
             SELECT 'Map', mp.Name, m.Name FROM Maps mp JOIN Models m ON m.ModelId=mp.ModelId WHERE mp.Name LIKE @like ESCAPE '!'
+            UNION ALL
+            " + AotObjectUsageSql(null) + @"
+            UNION ALL
+            " + RoleUsageSql + @"
+            UNION ALL
+            " + DutyUsageSql + @"
+            UNION ALL
+            " + PrivilegeUsageSql + @"
+            UNION ALL
+            " + ExtensionUsageSql + @"
             )
-            ORDER BY " + ExactFirst + @"Name
-            LIMIT @limit", new { like, exact = needle.Trim(), limit = sqlLimit });
+            ORDER BY " + UsageRank + @", Name
+            LIMIT @limit", new { like, exact = EscapeLike(tokens.Length > 0 ? tokens[0] : needle), limit = sqlLimit });
         return KeepRowsCarryingEveryToken(rows, tokens, limit);
     }
 
@@ -3199,6 +3333,7 @@ public sealed partial class MetadataRepository
         conn.Execute("DELETE FROM ConfigurationKeys WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM Tiles WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM Workspaces WHERE ModelId=@m", new { m = modelId }, tx);
+        conn.Execute("DELETE FROM AotObjects WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM ModelDependencies WHERE ModelId=@m", new { m = modelId }, tx);
         // Method-body FTS (v15) is keyed by Model name. Always clear this model's
         // rows up front so that re-extracting it — with or without --index-source —
@@ -3486,9 +3621,10 @@ public sealed partial class MetadataRepository
 
         foreach (var coc in batch.CocExtensions)
         {
-            conn.Execute(@"INSERT INTO CocExtensions(TargetClass, TargetMethod, ExtensionClass, ModelId)
-                           VALUES(@tc, @tm, @ec, @m)",
-                         new { tc = coc.TargetClass, tm = coc.TargetMethod, ec = coc.ExtensionClass, m = modelId }, tx);
+            conn.Execute(@"INSERT INTO CocExtensions(TargetClass, TargetMethod, ExtensionClass, ModelId, TargetKind, TargetElement, Wraps)
+                           VALUES(@tc, @tm, @ec, @m, @tk, @te, @w)",
+                         new { tc = coc.TargetClass, tm = coc.TargetMethod, ec = coc.ExtensionClass, m = modelId,
+                               tk = coc.TargetKind, te = coc.TargetElement, w = coc.Wraps ? 1 : 0 }, tx);
         }
 
         // Labels are the highest-volume insert (100k+ for large models).
@@ -3713,6 +3849,12 @@ public sealed partial class MetadataRepository
                            VALUES(@n, @mn, @mt, @l, @tt, @m, @p)",
                          new { n = tile.Name, mn = tile.MenuItemName, mt = tile.MenuItemType, l = tile.Label,
                                tt = tile.TileType, m = modelId, p = tile.SourcePath }, tx);
+        }
+        foreach (var o in batch.AotObjects)
+        {
+            conn.Execute(@"INSERT INTO AotObjects(Kind, Name, Label, Detail, ModelId, SourcePath)
+                           VALUES(@k, @n, @l, @d, @m, @p)",
+                         new { k = o.Kind, n = o.Name, l = o.Label, d = o.Detail, m = modelId, p = o.SourcePath }, tx);
         }
         foreach (var ws in batch.Workspaces)
         {
@@ -3975,12 +4117,27 @@ public sealed partial class MetadataRepository
     /// tile's menu item), every token must land in the same column, so <c>Cust Entity</c> does
     /// not match a row whose name has one word and whose public name has the other.
     /// </remarks>
-    private static (string Where, DynamicParameters Params) NameFilter(string query, object? extra, params string[] columns)
+    /// <para>
+    /// <c>*</c> and <c>?</c> in a token are wildcards (any run of characters, one character), as
+    /// an agent and a developer both expect from a name search. They used to be literal, so
+    /// <c>Sales*Type</c> matched nothing.
+    /// </para>
+    /// <para>
+    /// The third value is a rank: 0 for a name that IS the query, 1 for a name that starts
+    /// with it, 2 for the rest. Callers sort on <c>rank &gt; 0</c> (exact names first), then
+    /// custom model first, then on the rank (prefix before contains), then by name.
+    /// </para>
+    private static (string Where, DynamicParameters Params, string Rank) NameFilter(string query, object? extra, params string[] columns)
     {
         var p = new DynamicParameters(extra);
-        p.Add("exact", (query ?? "").Trim());
         var tokens = (query ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (tokens.Length == 0) tokens = new[] { query ?? "" };
+        var first = LikeGlob(tokens[0]);
+        p.Add("nameExact", tokens.Length == 1 ? first : "\u0001");
+        p.Add("namePrefix", first + "%");
+        var ranks = columns.Select(c =>
+            $"CASE WHEN {c} LIKE @nameExact ESCAPE '!' THEN 0 WHEN {c} LIKE @namePrefix ESCAPE '!' THEN 1 ELSE 2 END").ToList();
+        var rank = ranks.Count == 1 ? ranks[0] : $"MIN({string.Join(", ", ranks)})";
 
         var perColumn = new List<string>(columns.Length);
         foreach (var column in columns)
@@ -3989,24 +4146,20 @@ public sealed partial class MetadataRepository
             for (var i = 0; i < tokens.Length; i++)
             {
                 var key = i == 0 ? "like" : $"like{i}";
-                if (perColumn.Count == 0) p.Add(key, $"%{EscapeLike(tokens[i])}%");
+                if (perColumn.Count == 0) p.Add(key, $"%{LikeGlob(tokens[i])}%");
                 perToken.Add($"{column} LIKE @{key} ESCAPE '!'");
             }
             perColumn.Add(perToken.Count == 1 ? perToken[0] : "(" + string.Join(" AND ", perToken) + ")");
         }
-        return (perColumn.Count == 1 ? perColumn[0] : "(" + string.Join(" OR ", perColumn) + ")", p);
+        return (perColumn.Count == 1 ? perColumn[0] : "(" + string.Join(" OR ", perColumn) + ")", p, rank);
     }
 
     /// <summary>
-    /// The leading <c>ORDER BY</c> term that puts a row whose <c>Name</c> is the whole query
-    /// (in any casing) before the substring hits, so a common name such as <c>NoYes</c> is not
-    /// pushed past the row limit by the names that merely contain it. Needs an <c>@exact</c>
-    /// parameter; <see cref="NameFilter"/> adds one.
+    /// A name-search token as a LIKE pattern body (for <c>ESCAPE '!'</c>): LIKE's own
+    /// wildcards are escaped, then <c>*</c> becomes <c>%</c> and <c>?</c> becomes <c>_</c>.
     /// </summary>
-    private const string ExactFirst = "CASE WHEN Name = @exact COLLATE NOCASE THEN 0 ELSE 1 END, ";
-
-    /// <summary>The same term for a query whose name column is <paramref name="column"/>.</summary>
-    private static string ExactFirstOn(string column) => $"CASE WHEN {column} = @exact COLLATE NOCASE THEN 0 ELSE 1 END, ";
+    private static string LikeGlob(string token) =>
+        EscapeLike(token).Replace('*', '%').Replace('?', '_');
 
     /// <summary>
     /// <paramref name="name"/> in the casing the index stores it in <paramref name="table"/>, or
