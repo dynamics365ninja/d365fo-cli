@@ -15,7 +15,17 @@ public sealed partial class MetadataRepository
 {
     /// <summary>Current schema version tracked in PRAGMA user_version.</summary>
     /// <remarks>
-    /// v28: LabelUseFiles and LabelUses, the label tokens each XML file of a source-indexed model
+    /// v30: CocExtensions.Wraps (the method calls <c>next</c>) and a nullable TargetMethod, so an
+    /// <c>[ExtensionOf]</c> class with no method has a row. Every method used to be a row and read
+    /// as a wrapper, and a class with no method had none. The table is rebuilt with its rows kept
+    /// (Wraps null), and the SourceFingerprint of every model with CoC rows is cleared.
+    /// &lt;para&gt;v29: CocExtensions.TargetKind and TargetElement — what an <c>[ExtensionOf]</c> class
+    /// extends (<c>tableStr</c>, <c>formDataSourceStr</c>, …) and the data source or control
+    /// inside it. Before, a form-data-source wrapper on form VendTrans and a table wrapper on
+    /// table VendTrans were the same row, so a method added to the form resolved on the table
+    /// buffer. Only in the files, so the migration clears the SourceFingerprint of every model
+    /// with CoC rows.
+    /// &lt;para&gt;v28: LabelUseFiles and LabelUses, the label tokens each XML file of a source-indexed model
     /// uses with the file's size and write time, so <c>labels audit</c> reads only the files changed
     /// since. They are only in the files, so the migration clears the SourceFingerprint of every
     /// source-indexed model and the next <c>index refresh</c> records them.
@@ -42,6 +52,8 @@ public sealed partial class MetadataRepository
     /// &lt;para&gt;v20: Models.SourceIndexed — whether the model's method bodies are in MethodSourceFts, so a
     /// re-extract that names neither --index-source nor --no-index-source keeps them. Backfilled
     /// from the FTS rows already there.&lt;/para&gt;
+    /// &lt;para&gt;v31: AotObjects — KPIs, aggregate measurements and dimensions, license codes, macro
+    /// dictionaries and resources, by name. Every model is read again on the next refresh.&lt;/para&gt;
     /// &lt;para&gt;v19: index on FormDataSources(FormId) — the one foreign key whose child column was
     /// unindexed, so enforcing it rescanned the child table once per deleted form.&lt;/para&gt;
     /// &lt;para&gt;v18: indexes on every ModelId and on the parent keys the per-model re-extract
@@ -49,7 +61,7 @@ public sealed partial class MetadataRepository
     /// EnsureSchema, with no re-extract.&lt;/para&gt;
     /// &lt;para&gt;v17: LabelFiles table (per-label-file source paths for the disk check).&lt;/para&gt;
     /// </remarks>
-    public const int CurrentSchemaVersion = 28;
+    public const int CurrentSchemaVersion = 31;
 
     private static readonly Lazy<string> SchemaSql = new(LoadEmbeddedSchema);
 
@@ -155,6 +167,32 @@ public sealed partial class MetadataRepository
                 addedSourceIndexed = true;
             }
         }
+        if (current < 29)
+        {
+            // v29: what a CoC row's target is. Filled by the re-extract the fingerprint reset
+            // further down asks for; until then the columns are null and read as "unknown".
+            var cocCols = conn.Query<string>("SELECT name FROM pragma_table_info('CocExtensions')", transaction: tx)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (cocCols.Count > 0 && !cocCols.Contains("TargetKind"))
+                conn.Execute("ALTER TABLE CocExtensions ADD COLUMN TargetKind TEXT", transaction: tx);
+            if (cocCols.Count > 0 && !cocCols.Contains("TargetElement"))
+                conn.Execute("ALTER TABLE CocExtensions ADD COLUMN TargetElement TEXT", transaction: tx);
+        }
+        // v30: TargetMethod becomes nullable, which SQLite can only do by rebuilding the table.
+        // Moved aside here, before Schema.sql creates the new shape, and copied back after it.
+        var rebuildCoc = false;
+        if (current > 0 && current < 30
+            && conn.ExecuteScalar<long>("SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name='CocExtensions'", transaction: tx) > 0)
+        {
+            // Every index of the table, by name: a rename takes them along, CREATE INDEX IF NOT
+            // EXISTS would then skip them on the new table, and DROP TABLE below removes them.
+            var cocIndexes = conn.Query<string>(
+                "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='CocExtensions' AND sql IS NOT NULL", transaction: tx).ToList();
+            foreach (var index in cocIndexes)
+                conn.Execute($"DROP INDEX \"{index}\"", transaction: tx);
+            conn.Execute("ALTER TABLE CocExtensions RENAME TO CocExtensions_v29", transaction: tx);
+            rebuildCoc = true;
+        }
         if (current < 8)
         {
             // v8: Form pattern columns. Backfilled lazily — extractor will
@@ -212,6 +250,14 @@ public sealed partial class MetadataRepository
         // Run the full schema SQL after all ADD COLUMN migrations so that
         // CREATE INDEX statements referencing new columns succeed.
         conn.Execute(SchemaSql.Value, transaction: tx);
+        if (rebuildCoc)
+        {
+            // Wraps stays null ("unknown") until the re-extract the fingerprint reset asks for.
+            conn.Execute(@"INSERT INTO CocExtensions(CocId, TargetClass, TargetMethod, ExtensionClass, ModelId, TargetKind, TargetElement)
+                           SELECT CocId, TargetClass, TargetMethod, ExtensionClass, ModelId, TargetKind, TargetElement
+                           FROM CocExtensions_v29", transaction: tx);
+            conn.Execute("DROP TABLE CocExtensions_v29", transaction: tx);
+        }
 
         if (current < 10)
         {
@@ -415,6 +461,36 @@ public sealed partial class MetadataRepository
             // is read again on the next `index refresh`, which records them; until then
             // `labels audit` reads its files from disk, as before.
             conn.Execute("UPDATE Models SET SourceFingerprint = NULL WHERE SourceIndexed > 0", transaction: tx);
+        }
+
+        if (current > 0 && current < 30)
+        {
+            // v29: the target kind, and v30: whether a method calls next, are only in the
+            // extension class's file. A model with CoC rows is read again on the next `index refresh`.
+            conn.Execute("UPDATE Models SET SourceFingerprint = NULL WHERE ModelId IN (SELECT ModelId FROM CocExtensions)",
+                transaction: tx);
+        }
+
+        if (current > 0 && current < 31)
+        {
+            // v31: KPIs, aggregates, license codes, macro dictionaries and resources are only in the
+            // files. A model whose folder holds any of them is read again on the next `index refresh`.
+            // The folder comes from one class or table path (<Package>/<Model>/AxClass/X.xml); a model
+            // with neither keeps its fingerprint and needs `index extract --force`.
+            var samples = conn.Query<(long ModelId, string Path)>(@"
+                SELECT s.ModelId, MIN(s.SourcePath)
+                  FROM (SELECT ModelId, SourcePath FROM Classes WHERE SourcePath IS NOT NULL AND SourcePath <> ''
+                        UNION ALL
+                        SELECT ModelId, SourcePath FROM Tables  WHERE SourcePath IS NOT NULL AND SourcePath <> '') s
+                 GROUP BY s.ModelId", transaction: tx).ToList();
+            foreach (var (modelId, path) in samples)
+            {
+                var modelDir = Path.GetDirectoryName(Path.GetDirectoryName(path));
+                if (modelDir is null) continue;
+                if (AotObjectFolders.Any(f => Directory.Exists(Path.Combine(modelDir, f))))
+                    conn.Execute("UPDATE Models SET SourceFingerprint = NULL WHERE ModelId = @m",
+                        new { m = modelId }, transaction: tx);
+            }
         }
 
         conn.Execute($"PRAGMA user_version = {CurrentSchemaVersion}", transaction: tx);
@@ -742,11 +818,12 @@ public sealed partial class MetadataRepository
         targetClass = BaseExtensionTarget(targetClass);
         using var conn = OpenReadOnly();
         var sql = @"
-            SELECT c.TargetClass, c.TargetMethod, c.ExtensionClass, m.Name AS Model
+            SELECT c.TargetClass, c.TargetMethod, c.ExtensionClass, m.Name AS Model,
+                   c.TargetKind, c.TargetElement, c.Wraps
             FROM CocExtensions c JOIN Models m ON m.ModelId = c.ModelId
             WHERE c.TargetClass = @cls
               AND (@method IS NULL OR c.TargetMethod = @method)
-            ORDER BY c.TargetMethod, c.ExtensionClass";
+            ORDER BY c.TargetKind, c.TargetElement, c.TargetMethod, c.ExtensionClass";
         return conn.Query<CocExtensionInfo>(sql, new { cls = targetClass, method = targetMethod }).ToList();
     }
 
@@ -2339,7 +2416,24 @@ public sealed partial class MetadataRepository
             ["service"]    = "SELECT 'Service' AS Kind, s.Name AS Name, m.Name AS Model FROM Services s JOIN Models m ON m.ModelId=s.ModelId WHERE s.Name LIKE @like ESCAPE '!'",
             ["workflow"]   = "SELECT 'Workflow' AS Kind, w.Name AS Name, m.Name AS Model FROM WorkflowTypes w JOIN Models m ON m.ModelId=w.ModelId WHERE w.Name LIKE @like ESCAPE '!'",
             ["map"]        = "SELECT 'Map' AS Kind, mp.Name AS Name, m.Name AS Model FROM Maps mp JOIN Models m ON m.ModelId=mp.ModelId WHERE mp.Name LIKE @like ESCAPE '!'",
+            ["kpi"]                  = AotObjectUsageSql("Kpi"),
+            ["aggregatemeasurement"] = AotObjectUsageSql("AggregateMeasurement"),
+            ["aggregatedimension"]   = AotObjectUsageSql("AggregateDimension"),
+            ["licensecode"]          = AotObjectUsageSql("LicenseCode"),
+            ["macrodictionary"]      = AotObjectUsageSql("MacroDictionary"),
+            ["macro"]                = AotObjectUsageSql("MacroDictionary"),
+            ["resource"]             = AotObjectUsageSql("Resource"),
         };
+
+    /// <summary>v31: the AOT folders whose objects go to <c>AotObjects</c>.</summary>
+    private static readonly string[] AotObjectFolders =
+        ["AxKPI", "AxAggregateMeasurement", "AxAggregateDimension", "AxLicenseCode", "AxMacroDictionary", "AxResource"];
+
+    /// <summary>v31: one kind of <c>AotObjects</c> for <c>search any --kind</c>; null for every kind.</summary>
+    private static string AotObjectUsageSql(string? kind) =>
+        "SELECT ao.Kind AS Kind, ao.Name AS Name, m.Name AS Model FROM AotObjects ao JOIN Models m ON m.ModelId=ao.ModelId WHERE "
+        + (kind is null ? "" : $"ao.Kind = '{kind}' AND ")
+        + "ao.Name LIKE @like ESCAPE '!'";
 
     /// <summary>
     /// Variant of <see cref="FindUsages"/> that filters to specific object kinds.
@@ -2931,6 +3025,8 @@ public sealed partial class MetadataRepository
             SELECT 'Workflow', w.Name, m.Name FROM WorkflowTypes w JOIN Models m ON m.ModelId=w.ModelId WHERE w.Name LIKE @like ESCAPE '!'
             UNION ALL
             SELECT 'Map', mp.Name, m.Name FROM Maps mp JOIN Models m ON m.ModelId=mp.ModelId WHERE mp.Name LIKE @like ESCAPE '!'
+            UNION ALL
+            " + AotObjectUsageSql(null) + @"
             )
             ORDER BY " + UsageRank + @", Name
             LIMIT @limit", new { like, exact = EscapeLike(tokens.Length > 0 ? tokens[0] : needle), limit = sqlLimit });
@@ -3184,6 +3280,7 @@ public sealed partial class MetadataRepository
         conn.Execute("DELETE FROM ConfigurationKeys WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM Tiles WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM Workspaces WHERE ModelId=@m", new { m = modelId }, tx);
+        conn.Execute("DELETE FROM AotObjects WHERE ModelId=@m", new { m = modelId }, tx);
         conn.Execute("DELETE FROM ModelDependencies WHERE ModelId=@m", new { m = modelId }, tx);
         // Method-body FTS (v15) is keyed by Model name. Always clear this model's
         // rows up front so that re-extracting it — with or without --index-source —
@@ -3471,9 +3568,10 @@ public sealed partial class MetadataRepository
 
         foreach (var coc in batch.CocExtensions)
         {
-            conn.Execute(@"INSERT INTO CocExtensions(TargetClass, TargetMethod, ExtensionClass, ModelId)
-                           VALUES(@tc, @tm, @ec, @m)",
-                         new { tc = coc.TargetClass, tm = coc.TargetMethod, ec = coc.ExtensionClass, m = modelId }, tx);
+            conn.Execute(@"INSERT INTO CocExtensions(TargetClass, TargetMethod, ExtensionClass, ModelId, TargetKind, TargetElement, Wraps)
+                           VALUES(@tc, @tm, @ec, @m, @tk, @te, @w)",
+                         new { tc = coc.TargetClass, tm = coc.TargetMethod, ec = coc.ExtensionClass, m = modelId,
+                               tk = coc.TargetKind, te = coc.TargetElement, w = coc.Wraps ? 1 : 0 }, tx);
         }
 
         // Labels are the highest-volume insert (100k+ for large models).
@@ -3698,6 +3796,12 @@ public sealed partial class MetadataRepository
                            VALUES(@n, @mn, @mt, @l, @tt, @m, @p)",
                          new { n = tile.Name, mn = tile.MenuItemName, mt = tile.MenuItemType, l = tile.Label,
                                tt = tile.TileType, m = modelId, p = tile.SourcePath }, tx);
+        }
+        foreach (var o in batch.AotObjects)
+        {
+            conn.Execute(@"INSERT INTO AotObjects(Kind, Name, Label, Detail, ModelId, SourcePath)
+                           VALUES(@k, @n, @l, @d, @m, @p)",
+                         new { k = o.Kind, n = o.Name, l = o.Label, d = o.Detail, m = modelId, p = o.SourcePath }, tx);
         }
         foreach (var ws in batch.Workspaces)
         {
