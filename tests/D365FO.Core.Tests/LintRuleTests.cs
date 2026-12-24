@@ -121,13 +121,14 @@ public class LintRuleTests : IDisposable
                 M("helper", "private void helper()"),
                 M("staticHelper", "private static void staticHelper(str _internalName)"),
                 M("assemblyOnly", "internal void assemblyOnly()"),
+                M("subclassToo", "protected internal void subclassToo()"),
                 M("documented", "public void documented()") with { HasDocComment = true },
             }) }));
 
         var hits = _repo.FindMissingDocCommentMethods().Select(h => h.TargetName).ToList();
 
         Assert.Equal(
-            new[] { "ContosoDocClass::create", "ContosoDocClass::guarded", "ContosoDocClass::implicitPublic", "ContosoDocClass::run" },
+            new[] { "ContosoDocClass::create", "ContosoDocClass::guarded", "ContosoDocClass::implicitPublic", "ContosoDocClass::run", "ContosoDocClass::subclassToo" },
             hits.OrderBy(h => h, StringComparer.Ordinal).ToArray());
     }
 

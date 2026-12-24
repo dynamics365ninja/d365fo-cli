@@ -1678,7 +1678,8 @@ public sealed partial class MetadataRepository
     /// <remarks>
     /// The query used to return every method without a comment, private ones included. The
     /// access modifier is read from the stored declaration: <c>private</c> and <c>internal</c>
-    /// methods are left out, and a method without a modifier is public, as X++ makes it.
+    /// methods are left out (<c>protected internal</c> is protected: a subclass in any model can
+    /// call it), and a method without a modifier is public, as X++ makes it.
     /// </remarks>
     public IReadOnlyList<LintHit> FindMissingDocCommentMethods(bool onlyCustomModels = true)
     {
@@ -1707,16 +1708,22 @@ public sealed partial class MetadataRepository
         @"\b(?:private|internal)\b",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
+    private static readonly System.Text.RegularExpressions.Regex ProtectedRx = new(
+        @"\bprotected\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
     /// <summary>
     /// Whether the method declared by <paramref name="signature"/> is public or protected: no
-    /// <c>private</c> or <c>internal</c> modifier before its parameter list. X++ makes a method
+    /// <c>private</c> or <c>internal</c> modifier before its parameter list, or an
+    /// <c>internal</c> that is also <c>protected</c>. X++ makes a method
     /// without a modifier public. An unknown declaration counts as public.
     /// </summary>
     internal static bool IsPublicOrProtected(string? signature)
     {
         if (string.IsNullOrWhiteSpace(signature)) return true;
         var paren = signature.IndexOf('(');
-        return !PrivateOrInternalRx.IsMatch(paren < 0 ? signature : signature[..paren]);
+        var modifiers = paren < 0 ? signature : signature[..paren];
+        return !PrivateOrInternalRx.IsMatch(modifiers) || ProtectedRx.IsMatch(modifiers);
     }
 
     // ---- v12 lint methods ----
