@@ -172,15 +172,26 @@ is already on disk. An empty cross-reference database for a custom model is fill
 
 Fuzzy substring search across every indexed type.
 
+A name equal to the query (case-insensitive) comes first, so `search class SalesLineType --limit 3`
+starts with `SalesLineType`. Then custom models before Microsoft's, as before, and within each a
+name that starts with the query before one that merely contains it. In the per-kind searches (`search class`, `search table` and the others above
+`search any`) `*` matches any run of characters and `?` one character (`search class Sales*Type`).
+
 ```
 search table|class|edt|enum|query|view|entity|report|service|workflow|label
 search business-event|security-policy|configuration-key|tile|workspace
-search any <query> [--kind k,k,…]   — UNIONs all types, returns byKind counts
+search any <query> [--kind k,k,…]   — UNIONs all types, returns byKind counts and a hint when empty
+                                      (security roles, duties, privileges and extensions, KPIs,
+                                      aggregate measurements and dimensions, license codes, macro
+                                      dictionaries and resources included)
 search <query>                      — the same: a first word that is not a sub-command runs `search any`
 search form|menu-item|map <query>   — runs `search any <query> --kind form|menuitem|map`
 ```
 
 `form`, `menu-item` and `map` have no sub-command of their own, but agents type them anyway.
+
+A name that equals the whole query, in any casing, comes first, so `search any CustTable --limit 5`
+returns the exact match before the names that only contain it. `get map <NAME>` reads one map.
 `search form CustTable` used to become `search any form CustTable` and fail on the stray second
 word. It now runs `search any CustTable --kind form`, with every other option passed on. Adding
 `--kind` as well is not rewritten, so two filters fail rather than one being dropped.
@@ -211,7 +222,7 @@ get method <Owner> <method>   — one method's source; also `get method <Owner>.
 
 An unknown sub-command (`get metod`, `find field`) answers with the sub-commands that do exist, inline in `error.hint`, and the closest one by edit distance when one is close. An unknown top-level command lists the commands the same way.
 
-`get table <T> --brief` returns a summary: the table's properties, each field's name, type and EDT, index names with their fields, and the relations the table declares with their related table. It is a fraction of the full answer (no field labels or property bags, no field groups, relation constraints or method signatures, just `methodCount`), so read it first and ask for parts with `--include` when you need them. It does not combine with `--include` or `--merged`. MCP: `get_object_info(objectType=table, detail=brief)`.
+`get table <T> --brief` returns a summary: the table's properties, each field's name, type and EDT, index names with their fields, and the relations the table declares with their related table. It is a fraction of the full answer (no field labels or property bags, no field groups, relation constraints or method signatures, just `methodCount`), so read it first and ask for parts with `--include` when you need them. `--brief --include methods` adds each method's name, `static`, return type, the return type's kind (`primitive`, `edt`, `enum`, `table`, `class`, …) and its base type, so one call types both the fields and the methods. It does not combine with other parts or `--merged`. MCP: `get_object_info(objectType=table, detail=brief)`, with `methods=true` for the methods.
 
 `get class <C> --brief` returns the class's properties and each method's name and signature, without bodies. Through the bridge the full answer carries every method's source, so the brief is a small fraction of it. Read one body with `get method`. From the index, inherited methods are counted (`inheritedMethodCount`), not listed. MCP: `get_object_info(objectType=class, detail=brief)`.
 
@@ -243,6 +254,18 @@ access and XML parse failures remain errors.
 accepts both flags and applies each only to its matching kind. The MCP
 `get_object_info` and `batch_get_info` routes expose the same options and rich
 payloads. Batch warnings and errors belong to individual items.
+
+Names are matched case-insensitively (`class:dirparty` finds `DirParty`); the answer has
+the AOT casing. Each table field in a `get batch` / `get object` answer carries `baseType`
+(`String`, `Real`, `Enum`, …) next to its EDT, and `get edt` gives `BaseType` from the bridge
+too. `get map <NAME>` (kind `map` in `get object` / `get batch`, MCP `objectType=map`) returns a
+table map's fields with their base types, the tables it is mapped onto, and its methods, read
+from the map's XML.
+
+A kernel type, defined by the X++ runtime with no AOT element (`RecId`, `CreatedDateTime`,
+`DataAreaId`, `NoYes`, `DialogButton`, `Common`, `xSession`, `DateTimeUtil`), is answered with
+`kernel: true` and its base type where known, not with `*_NOT_FOUND`. So a name that does not
+exist and a kernel name are told apart. The kernel lists are the ones `validate` uses.
 
 ### `security`
 
@@ -301,10 +324,10 @@ outside it — Design properties included — as it was.
 Cross-reference queries.
 
 ```
-find coc <Class>[::<method>] [--limit N] — Chain-of-Command wrappers (first 100 by default, `total` when cut)
+find coc <Class>[::<method>] [--limit N] — Chain-of-Command wrappers (first 100 by default, `total` when cut). Each row has `targetKind` (`class`, `table`, `form`, `formdatasource`, `formdatafield`, `formcontrol`, …) and `targetElement` (the data source or control), so a form wrapper and a table wrapper of the same name are told apart. `wraps` is true for a method that calls `next` and false for one the extension adds, and an extension class with no method has one row with `targetMethod: null`
 find usages <needle> [--kind k,k,…]  — All references by kind
-find extensions <target>              — All object extensions
-find handlers <object> [--limit N]    — Event subscribers (first 100 by default, `total` when cut)
+find extensions <target> [--kind K]   — All object extensions: table, form, EDT, enum, view, map, menu, query, data entity, menu item (display, action, output) and workflow (type, approval, task). `--kind` takes the base object's kind, case ignored
+find handlers <object> [--limit N]    — Event subscribers: SubscribesTo, DataEventHandler, Form*EventHandler, Pre/PostHandlerFor (first 100 by default, `total` when cut)
 find relations <table>                — FK relations
 find fields <name|EDT>                — Tables that declare a field name or EDT (exact). `find tables-by-field` is the same command, named like the MCP tool
 find refs <needle>                    — Who uses it: one row per object + matching methods (FTS5 when `--index-source` was used, else on-demand source scan); --lines N for sample lines. A form hit names its member: `init`, `CustTable.init`, `CustTable.AccountNum.modified`, `OkButton.clicked`. Each model is answered from the index when it has source indexed, else from disk. Without `--model` the scope is the source-indexed models plus the custom models (`D365FO_CUSTOM_MODELS`); `--all-models` scans every other model from disk too. The answer carries `scope` and a `coverage` block (models from the index, from disk, not searched). `Owner.member` (or `Owner::member`) without `--xref` searches the member and keeps methods that also mention Owner, flagged `match.kind: member-text`. A method's own declaration is not a reference to it. A needle the index does not know gets a `hint`, and so does a table, whose metadata uses a code scan cannot see
@@ -390,12 +413,12 @@ files changed against HEAD plus the untracked ones.
 
 | Rule | Finds | Severity |
 |------|-------|---------|
-| `table-no-index` | Tables without cluster or alternate-key index | warning |
+| `table-no-index` | Tables without any index. InMemory tables are skipped, `TableType` is read from the table's file | warning |
 | `ext-named-not-attributed` | `*_Extension` classes missing `[ExtensionOf]` | warning |
 | `string-without-edt` | String fields without an EDT | warning |
 | `today-usage` | `today()` calls (`BPUpgradeCodeToday`) | warning |
 | `do-insert-update` | `doInsert()` / `doUpdate()` / `doDelete()` in non-migration code | warning |
-| `doc-comment-missing` | Public/protected methods without `/// <summary>` | warning |
+| `doc-comment-missing` | Public/protected methods without `/// <summary>` (a method without a modifier is public, `private` and `internal` ones are skipped) | note |
 | `nested-select` | `while select` nested inside another loop | warning |
 | `insert-in-loop` | `.insert()` inside a loop body — suggest `RecordInsertList` | warning |
 | `tts-try-catch` | `try` opened inside `ttsbegin`/`ttscommit` with a `catch` other than `Exception::UpdateConflict` or `Exception::DuplicateKeyException`, which never runs there | error |
@@ -404,7 +427,7 @@ files changed against HEAD plus the untracked ones.
 | `force-literals` | `forceLiterals` in a select — SQL injection risk | error |
 | `public-instance-field` | Public instance fields on a class — violates encapsulation | warning |
 | `cache-lookup-mismatch` | `CacheLookup` inconsistent with `TableGroup`: `EntireTable` on a table that is not a parameter, group, reference or framework table. `TableGroup` is read from the table's file | note |
-| `missing-delete-action` | Table relation without `DeleteAction` or `OnDelete` | warning |
+| `missing-delete-action` | A relation from a child table that sets no `OnDelete`, while the parent table declares no delete action for the child. Relations to a data entity or view are skipped | warning |
 | `no-alternate-key` | Tables with unique indexes but no `AlternateKey` | warning |
 | `interface-method-no-body` | Interface method declared with `;` instead of `{ }` | error |
 | `table-no-declaration` | Table (not a staging table) without `<Declaration>`: it builds and syncs, but its methods misbehave at run time | warning |

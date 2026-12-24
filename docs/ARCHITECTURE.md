@@ -129,12 +129,12 @@ Commands:
 
 | Category | What it finds | Severity |
 |----------|--------------|---------|
-| `table-no-index` | Tables without cluster or alternate-key index | warning |
+| `table-no-index` | Tables without any index. InMemory tables are skipped, `TableType` is read from the table's file | warning |
 | `ext-named-not-attributed` | `*_Extension` classes missing `[ExtensionOf]` | warning |
 | `string-without-edt` | String fields without an EDT | warning |
 | `today-usage` | `today()` calls (`BPUpgradeCodeToday`) | warning |
 | `do-insert-update` | `doInsert()` / `doUpdate()` / `doDelete()` calls in non-migration code | warning |
-| `doc-comment-missing` | Public/protected methods without `/// <summary>` | warning |
+| `doc-comment-missing` | Public/protected methods without `/// <summary>` (a method without a modifier is public, `private` and `internal` ones are skipped) | note |
 | `nested-select` | `while select` nested inside another loop (`BPCheckNestedLoopInCode`) | warning |
 | `insert-in-loop` | `.insert()` call inside a loop body — suggest `RecordInsertList` (`BPCheckInsertMethodInLoop`) | warning |
 | `tts-try-catch` | `try` opened inside `ttsbegin`/`ttscommit` with a `catch` other than `Exception::UpdateConflict` or `Exception::DuplicateKeyException`, which never runs there (`BPCheckNoTTSTryBlock`) | error |
@@ -143,7 +143,7 @@ Commands:
 | `force-literals` | `forceLiterals` in a select — SQL injection risk | error |
 | `public-instance-field` | Public instance fields on a class — violates encapsulation | warning |
 | `cache-lookup-mismatch` | `CacheLookup` value inconsistent with `TableGroup` (`BPCheckTablePropertyMismatch`) | warning |
-| `missing-delete-action` | Table relations without `DeleteAction` or `OnDelete` configured (`BPCheckMissingDeleteActions`) | warning |
+| `missing-delete-action` | A relation from a child table that sets no `OnDelete`, while the parent table declares no delete action for the child. Relations to a data entity or view are skipped (`BPCheckMissingDeleteActions`) | warning |
 | `no-alternate-key` | Tables with unique indexes but no `AlternateKey = Yes` index (`BPCheckAlternateKeyAbsent`) | warning |
 | `interface-method-no-body` | Interface method declared with `;` instead of an empty `{ }` body. Read from the model's `AxClass` files, not the index | error |
 | `table-no-declaration` | `AxTable`, not a staging table, without a `<Declaration>` (TBL001). Read from the model's `AxTable` files | warning |
