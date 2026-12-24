@@ -25,6 +25,9 @@ was ported from.
   `[SysObsolete]` in any model: grouped by member, with the attribute's message, `error` when the
   use is a compile error, the use count and the lines. `declared` lists what the model retires
   itself. On a current platform, ApplicationFoundation still makes 190 uses of 70 obsolete members.
+- A method is resolved up the extends chain, so a call through a subclass counts and an override
+  that is not obsolete hides the obsolete base method. Methods of data entities, views, maps and
+  queries are read too. A warning names the referenced models the index does not hold.
 - `x.method()` is pinned exactly when `x` is `this`, an X++ global or a variable whose type the code
   declares. `--include-name-only` adds unknown receivers when every indexed method of that name is
   obsolete, off by default because kernel classes are not indexed.

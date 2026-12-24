@@ -13,7 +13,8 @@ namespace D365FO.Core.Analysis;
 /// The obsolete set comes from the index (<c>ClassAttributes</c>), the uses from the model's
 /// method bodies read from disk with comments and strings blanked. Three shapes are matched:
 /// a reference to an obsolete class by name, <c>Class::method(</c> on an obsolete method, and
-/// <c>x.method(</c>. The last is pinned exactly when the receiver is <c>this</c> or a variable
+/// <c>x.method(</c>. A method is looked up as the compiler does, from the named class up its extends
+/// chain to the first class that declares it. <c>x.method(</c> is pinned exactly when the receiver is <c>this</c> or a variable
 /// whose declared type the method body names; otherwise it is reported as a name-only match,
 /// and only when every declaration of that method name in the index is obsolete — so a call to
 /// a common name such as <c>init</c> is never blamed on the one class that retired its own.
@@ -76,7 +77,30 @@ public static partial class ObsoleteAnalysis
             .Where(kv => declared.TryGetValue(kv.Key, out var n) && n == kv.Value.Count)
             .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
 
+        // The class that answers type.method(): the type itself or its nearest ancestor that declares it,
+        // so an override that is not obsolete hides the obsolete method it overrides.
+        var parents = repo.ListClassParents();
+        var declaring = repo.ListClassesDeclaring(obsoleteByName.Keys).ToHashSet(ClassMethodComparer.Instance);
+        Target? Answering(string type, string method)
+        {
+            if (!obsoleteByName.ContainsKey(method)) return null;
+            var walked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (var c = type; c is not null && walked.Add(c); c = parents.GetValueOrDefault(c))
+            {
+                if (methods.TryGetValue((c, method), out var target)) return target;
+                if (declaring.Contains((c, method))) return null;
+            }
+            return null;
+        }
+
         var corpus = ModelCodeCorpus.Read(repo, [model!]);
+        // In an extension class, `this` is the class it extends.
+        var extended = corpus.Methods
+            .Where(m => m.OwnerKind == "class" && m.Method == "classDeclaration")
+            .Select(m => (m.Owner, Of: ExtensionOfClass().Match(m.Code)))
+            .Where(e => e.Of.Success)
+            .GroupBy(e => e.Owner, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().Of.Groups["cls"].Value, StringComparer.OrdinalIgnoreCase);
         // Member variables are declared once in the class declaration and typed for every method.
         var memberTypes = corpus.Methods
             .Where(m => m.Method == "classDeclaration")
@@ -113,7 +137,7 @@ public static partial class ObsoleteAnalysis
                         Add(cls.Key, t.Index, "exact");
 
             foreach (Match s in StaticCall().Matches(code))
-                if (methods.TryGetValue((s.Groups["cls"].Value, s.Groups["m"].Value), out var hit))
+                if (Answering(s.Groups["cls"].Value, s.Groups["m"].Value) is { } hit)
                     Add(hit.Key, s.Groups["m"].Index, "exact");
 
             foreach (Match c in InstanceCall().Matches(code))
@@ -122,13 +146,14 @@ public static partial class ObsoleteAnalysis
                 var receiver = c.Groups["recv"].Success ? c.Groups["recv"].Value : null;
                 var name = c.Groups["m"].Value;
                 string? type = receiver is null ? null
-                    : string.Equals(receiver, "this", StringComparison.OrdinalIgnoreCase) ? m.Owner
+                    : string.Equals(receiver, "this", StringComparison.OrdinalIgnoreCase)
+                        ? extended.GetValueOrDefault(m.Owner, m.Owner)
                     : types.TryGetValue(receiver, out var t) ? t
                     : GlobalVariables.TryGetValue(receiver, out var g) ? g : null;
                 // The line of the method name: a chained call spans lines, and its receiver's
                 // closing parenthesis is on the line before.
                 var at = c.Groups["m"].Index;
-                if (type is not null && methods.TryGetValue((type, name), out var hit))
+                if (type is not null && Answering(type, name) is { } hit)
                     Add(hit.Key, at, "exact");
                 else if (type is null && includeNameOnly && nameOnly.TryGetValue(name, out var owners))
                     foreach (var owner in owners)
@@ -176,6 +201,14 @@ public static partial class ObsoleteAnalysis
 
         var warnings = new List<string>();
         if (corpus.Caveat is { } caveat) warnings.Add(caveat);
+        // The obsolete set holds indexed models only: without the models the code calls, no finding is not a clean bill.
+        var references = ModelReferenceMap.Read(repo);
+        if (!references.Known(model!))
+            warnings.Add($"What {model} references is not known (no descriptor could be read). Obsolete classes and methods of a model "
+                         + "the index does not hold are not reported.");
+        else if (references.NotIndexed(model!) is { Count: > 0 } missing)
+            warnings.Add($"{model} references {string.Join(", ", missing)}, which the index does not hold. Uses of their obsolete classes "
+                         + "and methods are not reported: index them for a full answer.");
         return ToolResult<object>.Success(new
         {
             model,
@@ -197,7 +230,8 @@ public static partial class ObsoleteAnalysis
                      ? "nameOnly = the receiver's type is unknown and the call is pinned on this member only because every "
                        + "indexed method of that name is obsolete; kernel classes are not indexed, so check these. "
                      : "Calls whose receiver type is unknown are left out; pass --include-name-only to pin them by method name. ")
-                 + "Table and form methods are not in the obsolete set: the index records attributes for classes only.",
+                 + "Table and form methods are not in the obsolete set: the index records attributes for classes only. "
+                 + "Neither is a member whose SysObsolete shares its brackets with another attribute, such as [DataMember, SysObsolete(...)].",
         }, warnings.Count == 0 ? null : warnings);
     }
 
@@ -272,11 +306,14 @@ public static partial class ObsoleteAnalysis
     [GeneratedRegex(@"(?<![.#\w])[A-Za-z_]\w*\b")]
     private static partial Regex Identifier();
 
-    [GeneratedRegex(@"\b(?:class|interface)\s+[A-Za-z_]\w*")]
+    [GeneratedRegex(@"\b(?:class|interface)\s+[A-Za-z_]\w*", RegexOptions.IgnoreCase)]
     private static partial Regex ClassKeyword();
 
-    [GeneratedRegex(@"\[\s*SysObsolete(?:Attribute)?\b")]
+    [GeneratedRegex(@"\[\s*SysObsolete(?:Attribute)?\b", RegexOptions.IgnoreCase)]
     private static partial Regex SysObsoleteWord();
+
+    [GeneratedRegex(@"\bExtensionOf(?:Attribute)?\s*\(\s*classStr\s*\(\s*(?<cls>[A-Za-z_]\w*)", RegexOptions.IgnoreCase)]
+    private static partial Regex ExtensionOfClass();
 
     [GeneratedRegex(@"(?<![.#\w])(?<cls>[A-Za-z_]\w*)\s*::\s*(?<m>[A-Za-z_]\w*)\s*\(")]
     private static partial Regex StaticCall();

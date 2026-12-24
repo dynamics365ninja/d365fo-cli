@@ -19,7 +19,7 @@ namespace D365FO.Core.Analysis;
 public static partial class ModelCodeCorpus
 {
     /// <summary>One method body.</summary>
-    /// <param name="OwnerKind">class | table | form.</param>
+    /// <param name="OwnerKind">class | table | form | data-entity | view | map | query.</param>
     /// <param name="Owner">The object that declares the method.</param>
     /// <param name="Model">The owner's model.</param>
     /// <param name="Method">Method name; <c>classDeclaration</c> for the declaration block.</param>
@@ -67,7 +67,7 @@ public static partial class ModelCodeCorpus
     /// <summary>Read the method bodies of <paramref name="models"/>.</summary>
     /// <param name="repo">Index that names the objects and their files.</param>
     /// <param name="models">Models to read.</param>
-    /// <param name="kinds">class, table and/or form; null for all three.</param>
+    /// <param name="kinds">Owner kinds to read; null for every kind that carries X++.</param>
     public static Corpus Read(MetadataRepository repo, IReadOnlyList<string> models, IEnumerable<string>? kinds = null)
     {
         ArgumentNullException.ThrowIfNull(repo);

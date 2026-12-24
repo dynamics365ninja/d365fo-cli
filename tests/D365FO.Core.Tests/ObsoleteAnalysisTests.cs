@@ -31,6 +31,7 @@ public sealed class ObsoleteAnalysisTests : IDisposable
             ("oldRate", "[SysObsolete('Use rate() instead', false)]\npublic static real oldRate()\n{\n    return 1;\n}"),
             ("rate", "public static real rate()\n{\n    return 1;\n}"),
             ("legacyTotal", "[SysObsolete(\"Use total()\")]\npublic real legacyTotal()\n{\n    return 1;\n}"),
+            ("legacyWeight", "[SysObsolete('Use weight()')]\npublic real legacyWeight()\n{\n    return 1;\n}"),
             ("init", "[SysObsolete('Use initFleet()')]\npublic void init()\n{\n}"));
         // The attribute is on a constant of the declaration block, which the index records against the class.
         Class("ContosoCore", "ContosoSettings",
@@ -59,6 +60,23 @@ public sealed class ObsoleteAnalysisTests : IDisposable
         Class("ContosoExt", "ContosoRetired",
             "[SysObsolete('Gone', false)]\npublic class ContosoRetired\n{\n}",
             ("go", "public void go()\n{\n    ContosoFleetHelper::oldRate();\n}"));
+
+        // Inheritance, extension classes, another case, a data entity's method.
+        Class("ContosoCore", "ContosoTruckHelper", "public class ContosoTruckHelper extends ContosoFleetHelper\n{\n}");
+        Class("ContosoCore", "ContosoVanHelper", "public class ContosoVanHelper extends ContosoFleetHelper\n{\n}",
+            ("legacyWeight", "public real legacyWeight()\n{\n    return 2;\n}"));
+        Class("ContosoCore", "ContosoCased", "[Sysobsolete('Use ContosoOther')]\npublic class ContosoCased\n{\n}");
+        Class("ContosoExt", "ContosoInheritedCalls", "public class ContosoInheritedCalls\n{\n}",
+            ("truck", "public void truck()\n{\n    ContosoTruckHelper truck;\n    truck.legacyWeight();\n    ContosoTruckHelper::oldRate();\n}"),
+            ("van", "public void van()\n{\n    ContosoVanHelper van;\n    van.legacyWeight();\n}"),
+            ("others", "public void others()\n{\n    ContosoCased cased;\n}"));
+        Class("ContosoExt", "ContosoFleetHelper_Extension", "[ExtensionOf(classStr(ContosoFleetHelper))]\nfinal class ContosoFleetHelper_Extension\n{\n}",
+            ("contosoSum", "public real contosoSum()\n{\n    return this.legacyTotal();\n}"));
+        var entities = Directory.CreateDirectory(Path.Combine(_root, "ContosoExt", "ContosoExt", "AxDataEntityView")).FullName;
+        File.WriteAllText(Path.Combine(entities, "ContosoEntity.xml"),
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><AxDataEntityView xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoEntity</Name>"
+            + "<SourceCode><Declaration><![CDATA[\npublic class ContosoEntity extends common\n{\n}\n]]></Declaration><Methods><Method><Name>postLoad</Name>"
+            + "<Source><![CDATA[\npublic void postLoad()\n{\n    ContosoFleetHelper::oldRate();\n}\n]]></Source></Method></Methods></SourceCode></AxDataEntityView>");
 
         var repo = new MetadataRepository(DbPath);
         repo.EnsureSchema();
@@ -102,7 +120,7 @@ public sealed class ObsoleteAnalysisTests : IDisposable
         var t = Target(Run("ContosoExt"), "ContosoFleetHelper::oldRate");
         Assert.Equal("Use rate() instead", t.GetProperty("message").GetString());
         Assert.False(t.GetProperty("error").GetBoolean());
-        var site = Assert.Single(t.GetProperty("sites").EnumerateArray());
+        var site = Assert.Single(t.GetProperty("sites").EnumerateArray(), s => s.GetProperty("owner").GetString() == "ContosoVehicleService");
         Assert.Equal("run", site.GetProperty("method").GetString());
         Assert.Equal("real r = ContosoFleetHelper::oldRate();", site.GetProperty("text").GetString());
         Assert.True(site.GetProperty("line").GetInt32() > 1);
@@ -115,6 +133,56 @@ public sealed class ObsoleteAnalysisTests : IDisposable
         var t = Target(Run("ContosoExt"), "ContosoLegacyHelper");
         Assert.True(t.GetProperty("error").GetBoolean());
         Assert.Equal(1, t.GetProperty("uses").GetInt32());
+    }
+
+    private static string[] Callers(JsonElement data, string target) =>
+        Target(data, target).GetProperty("sites").EnumerateArray()
+            .Select(s => s.GetProperty("owner").GetString() + "." + s.GetProperty("method").GetString()).ToArray();
+
+    [Fact]
+    public void An_inherited_obsolete_method_is_reported_and_one_hidden_by_an_override_is_not()
+    {
+        var data = Run("ContosoExt", nameOnly: false);
+        Assert.Contains("ContosoInheritedCalls.truck", Callers(data, "ContosoFleetHelper::legacyWeight"));
+        Assert.Contains("ContosoInheritedCalls.truck", Callers(data, "ContosoFleetHelper::oldRate"));
+        Assert.DoesNotContain("ContosoInheritedCalls.van", Callers(data, "ContosoFleetHelper::legacyWeight"));
+    }
+
+    [Fact]
+    public void This_in_an_extension_class_is_the_extended_class()
+    {
+        Assert.Contains("ContosoFleetHelper_Extension.contosoSum",
+            Callers(Run("ContosoExt", nameOnly: false), "ContosoFleetHelper::legacyTotal"));
+    }
+
+    [Fact]
+    public void The_attribute_counts_in_any_case()
+    {
+        Assert.Equal("Use ContosoOther", Target(Run("ContosoExt"), "ContosoCased").GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public void A_data_entity_method_is_searched()
+    {
+        Assert.Contains("ContosoEntity.postLoad", Callers(Run("ContosoExt"), "ContosoFleetHelper::oldRate"));
+    }
+
+    [Fact]
+    public void A_referenced_model_the_index_does_not_hold_is_named()
+    {
+        Assert.Contains(ObsoleteAnalysis.Run(new MetadataRepository(DbPath), "ContosoExt").Warnings!,
+            w => w.Contains("is not known", StringComparison.Ordinal));
+
+        var folder = Directory.CreateDirectory(Path.Combine(_root, "ContosoExt", "Descriptor")).FullName;
+        void Describe(params string[] modules) => File.WriteAllText(Path.Combine(folder, "ContosoExt.xml"),
+            "<AxModelInfo><ModelModule>ContosoExt</ModelModule><ModuleReferences xmlns:d2p1=\"http://schemas.microsoft.com/2003/10/Serialization/Arrays\">"
+            + string.Concat(modules.Select(m => $"<d2p1:string>{m}</d2p1:string>")) + "</ModuleReferences><Name>ContosoExt</Name></AxModelInfo>");
+        Describe("ContosoCore", "ContosoElsewhere");
+        Assert.Contains(ObsoleteAnalysis.Run(new MetadataRepository(DbPath), "ContosoExt").Warnings!,
+            w => w.Contains("references ContosoElsewhere,", StringComparison.Ordinal));
+
+        Describe("ContosoCore");
+        Assert.Null(ObsoleteAnalysis.Run(new MetadataRepository(DbPath), "ContosoExt").Warnings);
     }
 
     [Fact]
@@ -162,7 +230,7 @@ public sealed class ObsoleteAnalysisTests : IDisposable
     {
         var data = Run("ContosoExt");
         Assert.False(HasTarget(data, "ContosoSettings"));
-        Assert.Equal(2, data.GetProperty("obsoleteIndexed").GetProperty("classes").GetInt32());
+        Assert.Equal(3, data.GetProperty("obsoleteIndexed").GetProperty("classes").GetInt32());
     }
 
     [Fact]

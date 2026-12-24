@@ -21,8 +21,31 @@ public sealed partial class MetadataRepository
               FROM ClassAttributes a
               JOIN Classes c ON c.ClassId = a.ClassId
               JOIN Models m  ON m.ModelId = c.ModelId
-             WHERE a.AttributeName IN ('SysObsolete', 'SysObsoleteAttribute')
+             WHERE a.AttributeName COLLATE NOCASE IN ('SysObsolete', 'SysObsoleteAttribute')
              ORDER BY c.Name, a.MethodName").ToList();
+    }
+
+    /// <summary>The class each indexed class extends; classes that extend nothing are left out.</summary>
+    public IReadOnlyDictionary<string, string> ListClassParents()
+    {
+        using var conn = OpenReadOnly();
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, parent) in conn.Query<(string, string)>(
+                     "SELECT Name, ExtendsName FROM Classes WHERE COALESCE(ExtendsName, '') <> ''"))
+            map.TryAdd(name, parent);
+        return map;
+    }
+
+    /// <summary>Every class that declares a method of one of <paramref name="names"/> (case ignored), with that name.</summary>
+    public IReadOnlyList<(string Class, string Method)> ListClassesDeclaring(IEnumerable<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        using var conn = OpenReadOnly();
+        var rows = new List<(string, string)>();
+        foreach (var chunk in names.Select(n => n.ToLowerInvariant()).Distinct().Chunk(500))
+            rows.AddRange(conn.Query<(string, string)>(
+                "SELECT c.Name, mt.Name FROM Methods mt JOIN Classes c ON c.ClassId = mt.ClassId WHERE lower(mt.Name) IN @chunk", new { chunk }));
+        return rows;
     }
 
     /// <summary>

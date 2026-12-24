@@ -777,11 +777,14 @@ sort first. `declared` lists what the model retires itself, with its own uses. T
 matched in method bodies with comments and strings blanked: a reference to an obsolete class
 (in its declared case, so a variable named after its type is not counted again),
 `Class::method(`, and `x.method(` when `x` is `this`, an X++ global (`infolog`) or a variable or
-member whose declared type the code names. `--include-name-only` also pins calls on an unknown
+member whose declared type the code names, looked up its extends chain. A warning names the
+referenced models the index does not hold, whose obsolete members are not reported.
+`--include-name-only` also pins calls on an unknown
 receiver when every indexed method of that name is obsolete. Kernel classes are not indexed, so a
 form control's `setFocus()` would be blamed on `WinAPI`: these are off by default. Code that is
 itself obsolete is skipped. The obsolete set covers classes and class methods: the index records
-attributes for classes only.
+attributes for classes only, and not when `SysObsolete` shares its brackets with another attribute
+(`[DataMember, SysObsolete(...)]`).
 
 ### `analyze impact`
 
