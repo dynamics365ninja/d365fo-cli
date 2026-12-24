@@ -342,7 +342,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("VehicleId", relation.Element("Field")!.Value);
         Assert.Equal("FmVehicle", relation.Element("JoinDataSource")!.Value);
         Assert.Equal("VehicleId", relation.Element("RelatedField")!.Value);
-        Assert.Null(relation.Element("Name"));
+        Assert.Equal("VehicleId", relation.Element("Name")!.Value);
     }
 
     [Fact]
@@ -425,8 +425,69 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("No", ds.Element("DynamicFields")!.Value);
         var field = ds.Element("Fields")!.Element("AxQuerySimpleDataSourceField")!;
         Assert.Equal("VehicleId", field.Element("Field")!.Value);
-        Assert.Null(field.Element("Name"));
+        Assert.Equal("VehicleId", field.Element("Name")!.Value);
         Assert.Contains(result.Warnings ?? [], w => w.StartsWith("DYNAMIC_FIELDS_OFF", StringComparison.Ordinal));
+    }
+
+    // The metadata model keys fields and relations by Name: with two that have none, the provider
+    // refuses the query ("Element named: '' of type 'AxQuerySimpleDataSourceField' already exists").
+    [Fact]
+    public void Query_fields_and_links_each_have_a_name_of_their_own()
+    {
+        var links = new BridgeCapture(RentalQueryXml);
+        var joined = ModifyQuery(links, ObjectModifyEngine.Operation.AddQueryDataSource, "FmTruck",
+            table: "FmTruck", links: ["VehicleId=VehicleId", "VehicleId=TruckId", "Plate=Plate"]);
+        Assert.True(joined.Ok, joined.Error?.Message);
+        Assert.Equal(["VehicleId", "VehicleId_1", "Plate"],
+            QueryDataSource(links, "FmTruck").Element("Relations")!.Elements().Select(e => e.Element("Name")?.Value));
+
+        var fields = new BridgeCapture(RentalQueryXml);
+        using var harness = FakeBridge.Create(fields.Respond);
+        ObjectModifyEngine.ModifyRequest Step(string field) => new()
+        {
+            Operation = ObjectModifyEngine.Operation.AddQueryField, Kind = "query", ObjectName = "FmRentalQuery",
+            Member = field, DataSourceName = "FmVehicle",
+        };
+        var listed = ObjectModifyEngine.ModifyCore(Step("batch") with
+        {
+            Model = "FleetCustom", Batch = [Step("VehicleId"), Step("Plate")],
+        }, _repo, harness.Client, _journalDb);
+        Assert.True(listed.Ok, listed.Error?.Message);
+        Assert.Equal(["VehicleId", "Plate"],
+            QueryDataSource(fields, "FmVehicle").Element("Fields")!.Elements().Select(e => e.Element("Name")?.Value));
+    }
+
+    [Fact]
+    public void Removing_a_query_data_source_names_what_still_uses_it()
+    {
+        var capture = new BridgeCapture(RentalQueryXml.Replace("</AxQuerySimpleRootDataSource>",
+            "<OrderBy><AxQuerySimpleOrderByField><Name>Plate</Name><DataSource>FmVehicle</DataSource><Field>Plate</Field>"
+            + "</AxQuerySimpleOrderByField></OrderBy></AxQuerySimpleRootDataSource>", StringComparison.Ordinal));
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.RemoveQueryDataSource, "FmVehicle");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Contains(result.Warnings ?? [], w =>
+            w.StartsWith("DATA_SOURCE_STILL_USED", StringComparison.Ordinal) && w.Contains("OrderBy 'Plate' (FmVehicle)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_query_field_the_table_inherits_is_not_reported_as_unknown()
+    {
+        _repo.ApplyExtract(ExtractBatch.Empty("FleetCustom") with
+        {
+            IsCustom = true,
+            Tables = new[]
+            {
+                new ExtractedTable("FmAsset", null, "x", new[] { new ExtractedTableField("Owner", "String", null, null, false) }),
+                new ExtractedTable("FmVehicle", null, "x", new[] { new ExtractedTableField("Plate", "String", null, null, false) }) { TableExtends = "FmAsset" },
+            },
+        });
+        string[] Unknown(string field) => (ModifyQuery(new BridgeCapture(RentalQueryXml), ObjectModifyEngine.Operation.AddQueryField,
+            field, dataSource: "FmVehicle").Warnings ?? []).Where(w => w.StartsWith("FIELD_NOT_INDEXED", StringComparison.Ordinal)).ToArray();
+
+        Assert.Empty(Unknown("Owner"));
+        Assert.Single(Unknown("Nonsense"));
     }
 
     [Fact]

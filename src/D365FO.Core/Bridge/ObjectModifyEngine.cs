@@ -1413,7 +1413,7 @@ public static partial class ObjectModifyEngine
             Operation.RemoveEntityMethodGrant => RemoveEntityMethodGrant(doc, request),
             Operation.RemoveFieldGroup => RemoveFieldGroup(doc, request),
             Operation.AddQueryDataSource => AddQueryDataSource(doc, request, target, repo, warnings),
-            Operation.RemoveQueryDataSource => RemoveQueryDataSource(doc, request, target),
+            Operation.RemoveQueryDataSource => RemoveQueryDataSource(doc, request, target, warnings),
             Operation.AddQueryField => AddQueryField(doc, request, target, repo, warnings),
             Operation.RemoveQueryField => RemoveQueryField(doc, request, target, warnings),
             _ when Removals.TryGetValue(request.Operation, out var shape) => RemoveMember(doc, request, shape),

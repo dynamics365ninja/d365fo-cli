@@ -20,7 +20,10 @@ namespace D365FO.Core.Bridge;
 /// explicit link is an <c>AxQuerySimpleDataSourceRelation</c> on the joined data source whose
 /// <c>Field</c> is the field of the parent (<c>JoinDataSource</c>) and whose
 /// <c>RelatedField</c> is the field of the joined data source. A field is an
-/// <c>AxQuerySimpleDataSourceField</c> that names only its <c>Field</c>.
+/// <c>AxQuerySimpleDataSourceField</c>. Both carry a <c>Name</c>, usually their <c>Field</c>:
+/// the metadata model keys the two collections by it, so a second entry without one is refused
+/// (<c>Element named: '' … already exists</c>). All 40,420 shipped fields and 9,904 shipped
+/// relations have one.
 /// </remarks>
 public static partial class ObjectModifyEngine
 {
@@ -165,11 +168,16 @@ public static partial class ObjectModifyEngine
         }
         else
         {
-            joined.Add(new XElement(ns + "Relations", links.Select(l =>
-                new XElement(ns + "AxQuerySimpleDataSourceRelation",
-                    new XElement(ns + "Field", l[0]),
+            var relations = new XElement(ns + "Relations");
+            foreach (var link in links)
+            {
+                relations.Add(new XElement(ns + "AxQuerySimpleDataSourceRelation",
+                    new XElement(ns + "Name", FreeName(relations, link[0])),
+                    new XElement(ns + "Field", link[0]),
                     new XElement(ns + "JoinDataSource", parentName),
-                    new XElement(ns + "RelatedField", l[1])))));
+                    new XElement(ns + "RelatedField", link[1])));
+            }
+            joined.Add(relations);
         }
 
         // A parent's own DataSources is the one directly under it, never a nested one.
@@ -192,7 +200,16 @@ public static partial class ObjectModifyEngine
         }, null);
     }
 
-    private static (object?, ToolResult<object>?) RemoveQueryDataSource(XDocument doc, ModifyRequest request, WriteTarget target)
+    /// <summary><paramref name="name"/>, numbered when an entry of <paramref name="collection"/> has it.</summary>
+    private static string FreeName(XElement collection, string name)
+    {
+        var free = name;
+        for (var n = 1; HasNamed(collection, "Name", free); n++) free = $"{name}_{n}";
+        return free;
+    }
+
+    private static (object?, ToolResult<object>?) RemoveQueryDataSource(
+        XDocument doc, ModifyRequest request, WriteTarget target, List<string> warnings)
     {
         if (RefuseQueryExtension(request, target) is { } refused) return (null, refused);
 
@@ -211,6 +228,21 @@ public static partial class ObjectModifyEngine
         var container = found.DataSource.Parent!;
         found.DataSource.Remove();
         if (!container.HasElements) container.Remove();
+
+        // GroupBy, OrderBy and Having sit on the root and name the data source they read, and a
+        // relation can join a data source other than its parent. What they should say instead is
+        // the caller's to decide, so they stay and are named.
+        var gone = new HashSet<string?>(nested.Append(name), StringComparer.OrdinalIgnoreCase);
+        var still = doc.Root!.Descendants()
+            .Where(e => e.Name.LocalName is "DataSource" or "JoinDataSource" && !e.HasElements && gone.Contains(e.Value.Trim()))
+            .Select(e => $"{e.Parent!.Parent?.Name.LocalName} '{LocalValue(e.Parent, "Name")}' ({e.Value.Trim()})")
+            .Distinct()
+            .ToList();
+        if (still.Count > 0)
+        {
+            warnings.Add($"DATA_SOURCE_STILL_USED: the query still names a removed data source in {string.Join(", ", still)}. " +
+                         "Change or remove each before building.");
+        }
 
         return (new { removedDataSource = name, alsoRemoved = nested, parent = found.Parent is null ? null : LocalValue(found.Parent, "Name") }, null);
     }
@@ -266,7 +298,9 @@ public static partial class ObjectModifyEngine
             fields = new XElement(ns + "Fields");
             dataSource.Add(fields);
         }
-        fields.Add(new XElement(ns + "AxQuerySimpleDataSourceField", new XElement(ns + "Field", field)));
+        fields.Add(new XElement(ns + "AxQuerySimpleDataSourceField",
+            new XElement(ns + "Name", FreeName(fields, field)),
+            new XElement(ns + "Field", field)));
 
         // With DynamicFields on, the data source takes every field and a field list means
         // nothing. A listed field means the author wants that list, so it is turned off.
@@ -333,17 +367,10 @@ public static partial class ObjectModifyEngine
     private static void CheckQueryField(string? table, string field, MetadataRepository? repo, List<string> warnings)
     {
         if (repo is null || string.IsNullOrWhiteSpace(table)) return;
-        try
-        {
-            var details = repo.GetTableDetails(table);
-            if (details is null || details.Fields.Count == 0) return;
-            if (!details.Fields.Any(f => string.Equals(f.Name, field, StringComparison.OrdinalIgnoreCase))
-                && !SystemFields.Contains(field))
-            {
-                warnings.Add($"FIELD_NOT_INDEXED: table {table} has no field '{field}' in the index. The field was written as given.");
-            }
-        }
-        catch { /* as above */ }
+        // Inherited fields and those of the table's extensions are fields of the data source too.
+        var known = FieldsThroughInheritance(table!, repo);
+        if (known is not null && !known.Contains(field) && !SystemFields.Contains(field))
+            warnings.Add($"FIELD_NOT_INDEXED: table {table} has no field '{field}' in the index. The field was written as given.");
     }
 
     /// <summary>The kernel fields every table has, which the index does not list.</summary>
