@@ -322,8 +322,9 @@ namespace D365FO.Core.ObjectTypes
         }
 
         /// <summary>
-        /// The CLI's own names for the entity kinds (<c>generate entity</c>, <c>--kind data-entity</c>)
-        /// mapped to their registry kind; nothing else spells them out.
+        /// The CLI's own names for a kind (<c>generate entity</c>, <c>--kind data-entity</c>,
+        /// <c>generate privilege</c>) mapped to their registry kind, so every command that takes a
+        /// kind takes the same names; nothing else spells them out.
         /// </summary>
         private static readonly Dictionary<string, string> Aliases = new Dictionary<string, string>
         {
@@ -331,6 +332,13 @@ namespace D365FO.Core.ObjectTypes
             { "dataentity", "dataentityview" },
             { "compositeentity", "compositedataentityview" },
             { "aggregateentity", "aggregatedataentity" },
+            { "entityextension", "dataentityviewextension" },
+            { "dataentityextension", "dataentityviewextension" },
+            { "privilege", "securityprivilege" },
+            { "duty", "securityduty" },
+            { "dutyextension", "securitydutyextension" },
+            { "role", "securityrole" },
+            { "roleextension", "securityroleextension" },
         };
 
         /// <summary>Look up by kind id, root element, AOT folder name or CLI alias (<c>data-entity</c>). Null when unknown.</summary>

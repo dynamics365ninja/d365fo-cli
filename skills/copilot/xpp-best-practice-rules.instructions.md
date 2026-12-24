@@ -56,7 +56,7 @@ For *filter-only* joins use `exists join` / `notExists join`. For complex correl
 
 ### `BPCheckAlternateKeyAbsent` — every table needs an alternate key
 
-A unique index on the natural key, marked `AlternateKey = Yes`. The CLI's `d365fo generate table` template emits a `PrimaryIdx` index with `<AlternateKey>Yes</AlternateKey>` — don't strip it.
+A unique index on the natural key, marked `AlternateKey = Yes`. The CLI's `d365fo generate table` emits a `PrimaryIdx` index with `<AlternateKey>Yes</AlternateKey>` when `--primary-key` names the key or `--pattern` implies it — don't strip it. With neither, it writes no key and warns.
 
 ### `BPErrorUnknownLabel` — labels referenced must exist
 

@@ -200,7 +200,8 @@ public static class ToolReference
             + "group a field of the group, for a new group another group."),
         new(["add-delete-action", "remove-delete-action"],
             "`relatedTable` governed with `deleteAction` (Cascade | Restricted | CascadeRestricted | None); the "
-            + "remove form is addressed by that table."),
+            + "remove form is addressed by that table. Only on a table of your own model: a table extension has "
+            + "no delete actions, so one is refused."),
         new(["add-enum-value", "remove-enum-value"],
             "A value `member` on base enum `name`; numbered after the highest value, or left unnumbered where the "
             + "platform numbers it (UseEnumValue=No, an enum extension)."),

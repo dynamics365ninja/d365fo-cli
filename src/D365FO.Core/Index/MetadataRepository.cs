@@ -2336,7 +2336,23 @@ public sealed partial class MetadataRepository
             ["service"]    = "SELECT 'Service' AS Kind, s.Name AS Name, m.Name AS Model FROM Services s JOIN Models m ON m.ModelId=s.ModelId WHERE s.Name LIKE @like ESCAPE '!'",
             ["workflow"]   = "SELECT 'Workflow' AS Kind, w.Name AS Name, m.Name AS Model FROM WorkflowTypes w JOIN Models m ON m.ModelId=w.ModelId WHERE w.Name LIKE @like ESCAPE '!'",
             ["map"]        = "SELECT 'Map' AS Kind, mp.Name AS Name, m.Name AS Model FROM Maps mp JOIN Models m ON m.ModelId=mp.ModelId WHERE mp.Name LIKE @like ESCAPE '!'",
+            // Only on request: a bare search that also matched every getX() would bury the objects.
+            ["method"]     = "SELECT 'Method' AS Kind, c.Name || '.' || mt.Name AS Name, m.Name AS Model FROM Methods mt JOIN Classes c ON c.ClassId=mt.ClassId JOIN Models m ON m.ModelId=c.ModelId WHERE mt.Name LIKE @like ESCAPE '!'" +
+                             " UNION ALL SELECT 'Method', t.Name || '.' || tm.Name, m.Name FROM TableMethods tm JOIN Tables t ON t.TableId=tm.TableId JOIN Models m ON m.ModelId=t.ModelId WHERE tm.Name LIKE @like ESCAPE '!'",
         };
+
+    /// <summary>
+    /// What to say when a search over every object kind found nothing but a method carries the name.
+    /// Null when no method does either.
+    /// </summary>
+    public string? MethodSearchHint(string needle)
+    {
+        var first = FindUsagesFiltered(needle, ["method"], 1);
+        return first.Count == 0
+            ? null
+            : $"No object is named like '{needle}', but methods are ({first[0].Name}, …). This search covers objects only: " +
+              $"run `d365fo search method {needle}` (MCP: search(type=method)).";
+    }
 
     /// <summary>
     /// Variant of <see cref="FindUsages"/> that filters to specific object kinds.

@@ -482,7 +482,19 @@ public sealed partial class ToolHandlers
             .Select(t => new { kind = t.Kind, name = t.Name, model = t.Model })
             .ToList();
         var byKind = rows.GroupBy(r => r.kind).ToDictionary(g => g.Key, g => g.Count());
-        return ToolResult<object>.Success(new { count = rows.Count, byKind, items = rows });
+        return ToolResult<object>.Success(new { count = rows.Count, byKind, items = rows },
+            rows.Count == 0 && _repo.MethodSearchHint(query) is { } hint ? [hint] : null);
+    }
+
+    /// <summary>`search` type=method: class and table methods by name, as <c>Owner.method</c>.</summary>
+    public ToolResult<object> SearchMethods(string query, int limit = 50)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return ToolResult<object>.Fail("BAD_INPUT", "Query required.");
+        var rows = _repo.FindUsagesFiltered(query, ["method"], limit)
+            .Select(t => new { kind = t.Kind, name = t.Name, model = t.Model })
+            .ToList();
+        return ToolResult<object>.Success(new { count = rows.Count, items = rows });
     }
 
     public ToolResult<object> SuggestEdt(string fieldName, int limit = 5)
@@ -1651,6 +1663,9 @@ public sealed partial class ToolHandlers
             D365FO.Core.Scaffolding.TableStorage.RegularTable, null, edtBaseTypeResolver: edtResolver.Resolve,
             edtEnumTypeResolver: edtResolver.EnumType);
         if (edtResolver.Warning() is { } typeWarning) warnings.Add(typeWarning);
+        if (D365FO.Core.Scaffolding.TableAugmentScaffolder.MissingKeyWarning(
+                doc, name, D365FO.Core.Scaffolding.TableStorage.RegularTable) is { } keyWarning)
+            warnings.Add(keyWarning);
         // find() and exist(), as `generate table` writes them.
         var (findMethods, findWarning) = D365FO.Core.Scaffolding.TableAugmentScaffolder.AddFindMethods(
             doc, name, pat, D365FO.Core.Scaffolding.TableStorage.RegularTable);

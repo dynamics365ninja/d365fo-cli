@@ -33,7 +33,9 @@ public static class XppScaffolder
     /// <param name="storage">Storage kind; anything other than a regular table stamps <c>&lt;TableType&gt;</c>.</param>
     /// <param name="primaryKeyFields">
     /// Optional field names for the primary/alternate-key index. Names that don't match
-    /// an effective field are ignored; falls back to mandatory fields, then the first field.
+    /// an effective field are ignored. With a <paramref name="pattern"/> the key falls back to the
+    /// mandatory fields, then the first field; without one no key is written, because nothing says
+    /// what makes a row unique.
     /// </param>
     /// <param name="configurationKey">
     /// Optional <c>AxConfigurationKey</c> name gating the whole table. Emitted as
@@ -125,17 +127,19 @@ public static class XppScaffolder
 
         // Pick the primary-key / alternate-key index. Order of preference:
         //   1. caller-supplied --primary-key list (must reference real fields).
-        //   2. all mandatory fields from the pattern preset (typical D365FO shape).
-        //   3. first field as a fallback so BPCheckAlternateKeyAbsent never trips.
+        //   2. with a pattern, all mandatory fields (typical D365FO shape).
+        //   3. with a pattern, the first field, so BPCheckAlternateKeyAbsent never trips.
+        // Without a pattern the table may as well be the lines of something: keyed on its one
+        // mandatory field (the header id) it takes one line per header and fails on the second.
         var pkNames = (primaryKeyFields ?? Enumerable.Empty<string>())
             .Where(n => !string.IsNullOrWhiteSpace(n) &&
                         effectiveFields.Any(f => string.Equals(f.Name, n, StringComparison.OrdinalIgnoreCase)))
             .ToList();
-        if (pkNames.Count == 0)
+        if (pkNames.Count == 0 && pattern != TablePattern.None)
         {
             pkNames = effectiveFields.Where(f => f.Mandatory).Select(f => f.Name).ToList();
         }
-        if (pkNames.Count == 0 && effectiveFields.Count > 0)
+        if (pkNames.Count == 0 && effectiveFields.Count > 0 && pattern != TablePattern.None)
         {
             pkNames = new List<string> { effectiveFields[0].Name };
         }
@@ -303,10 +307,17 @@ public static class XppScaffolder
         if (spec.Mandatory) el.Add(new XElement("Mandatory", "Yes"));
         if (isBaseEnum) el.Add(new XElement("EnumType", edtName));
         // An enum EDT names its enum too, as Visual Studio writes it (BPErrorTableFieldNotDefinedUsingType).
-        else if (suffix == "Enum" && (edtEnumTypeResolver?.Invoke(edtName) ?? InferEnumTypeFromExtends(edtName)) is { } enumType)
+        else if (EnumTypeBehind(edtName, suffix, edtEnumTypeResolver) is { } enumType)
             el.Add(new XElement("EnumType", enumType));
         return el;
     }
+
+    /// <summary>
+    /// The base enum to write as <c>EnumType</c> next to an enum EDT, or null when the field is not
+    /// an enum (<paramref name="suffix"/>) or nothing names the enum.
+    /// </summary>
+    internal static string? EnumTypeBehind(string edt, string suffix, Func<string, string?>? edtEnumTypeResolver)
+        => suffix == "Enum" ? edtEnumTypeResolver?.Invoke(edt) ?? InferEnumTypeFromExtends(edt) : null;
 
     /// <summary>
     /// Builds one of the five default, initially-empty <c>AxTableFieldGroup</c>
@@ -1104,21 +1115,44 @@ public static class XppScaffolder
     /// the source code, 'run', does not match the name in the XML file, ''"</c>.
     /// Found by <c>eval verify-build</c> (the L3 oracle), case
     /// <c>L2-event-handler-basic</c>.
+    /// <para>
+    /// The parameters follow the event source: the platform calls a data event handler with
+    /// <c>(Common, DataEventArgs)</c> for every <c>DataEventType</c>, the validating ones included.
+    /// <c>XppPrePostArgs</c> belongs to <c>[PreHandlerFor]</c> / <c>[PostHandlerFor]</c> only.
+    /// </para>
     /// </remarks>
+    /// <param name="className">The handler class.</param>
+    /// <param name="sourceKind">One of <see cref="EventSourceKinds"/>.</param>
+    /// <param name="sourceObject">The object that raises the event.</param>
+    /// <param name="eventName">The event type's member, or the delegate.</param>
+    /// <param name="handlerMethod">The handler method.</param>
+    /// <param name="delegateParameters">
+    /// For a class delegate, the delegate's own parameter list, which the handler must repeat
+    /// (<see cref="DelegateParameters"/>). Null writes a placeholder the caller has to warn about.
+    /// </param>
     public static XDocument EventHandler(
         string className,
         string sourceKind,
         string sourceObject,
         string eventName,
-        string handlerMethod = "OnEvent")
+        string handlerMethod = "OnEvent",
+        string? delegateParameters = null)
     {
+        sourceKind = NormalizeEventSourceKind(sourceKind)
+            ?? throw new ArgumentException($"Unknown event source kind '{sourceKind}'.", nameof(sourceKind));
+        var parameters = sourceKind switch
+        {
+            "Form" => "xFormRun _sender, FormEventArgs _e",
+            "FormDataSource" => "FormDataSource _sender, FormDataSourceEventArgs _e",
+            "Table" => "Common _sender, DataEventArgs _e",
+            _ => delegateParameters ?? "XppPrePostArgs args",
+        };
         var attr = sourceKind switch
         {
             "Form" => $"FormEventHandler(formStr({sourceObject}), FormEventType::{eventName})",
             "FormDataSource" => $"FormDataSourceEventHandler(formDataSourceStr({sourceObject}), FormDataSourceEventType::{eventName})",
             "Table" => $"DataEventHandler(tableStr({sourceObject}), DataEventType::{eventName})",
-            "Class" => $"SubscribesTo(classStr({sourceObject}), delegateStr({sourceObject}, {eventName}))",
-            _ => $"SubscribesTo({sourceKind}, {sourceObject}, {eventName})",
+            _ => $"SubscribesTo(classStr({sourceObject}), delegateStr({sourceObject}, {eventName}))",
         };
 
         return new XDocument(
@@ -1132,9 +1166,40 @@ public static class XppScaffolder
                             new XElement("Name", handlerMethod),
                             new XElement("Source",
                                 new XCData($"    [{attr}]\n" +
-                                $"    public static void {handlerMethod}(XppPrePostArgs args)\n" +
+                                $"    public static void {handlerMethod}({parameters})\n" +
                                 "    {\n        // handler logic here\n    }\n")))))));
     }
+
+    /// <summary>What an event handler can subscribe to.</summary>
+    public static IReadOnlyList<string> EventSourceKinds { get; } = new[] { "Form", "FormDataSource", "Table", "Class" };
+
+    /// <summary>The <see cref="EventSourceKinds"/> spelling of a caller's kind (case ignored), or null.</summary>
+    public static string? NormalizeEventSourceKind(string? kind)
+        => EventSourceKinds.FirstOrDefault(k => string.Equals(k, kind?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The parameter list of delegate <paramref name="delegateName"/> of a class, from its source or
+    /// its indexed signature. Null when neither shows such a delegate.
+    /// </summary>
+    public static string? DelegateParameters(D365FO.Core.Index.MetadataRepository? repo, string className, string delegateName)
+    {
+        try
+        {
+            var details = repo?.GetClassDetails(className);
+            if (details is null) return null;
+            var source = D365FO.Core.Extract.XppSourceReader.Read(details.Class.SourcePath ?? string.Empty)?.Methods
+                .FirstOrDefault(m => string.Equals(m.Name, delegateName, StringComparison.OrdinalIgnoreCase))?.Body;
+            if (source is null || D365FO.Core.Validation.XppDeclaration.Parse(source, delegateName) is not { IsDelegate: true } declaration)
+                return null;
+            return string.Join(", ", declaration.Parameters.Select(p => $"{p.Type} {p.Name}"));
+        }
+        catch { return null; } // no usable index or file: the caller warns instead
+    }
+
+    /// <summary>The warning for a delegate handler whose parameters could not be read.</summary>
+    public static string DelegateSignatureWarning(string className, string delegateName)
+        => $"DELEGATE_SIGNATURE_UNKNOWN: {className} has no readable delegate '{delegateName}', so the handler's parameter list is a " +
+           $"placeholder. Replace it with the delegate's own parameters (`d365fo get class {className}`), or the class does not compile.";
 
     /// <summary>
     /// Scaffolds an <c>AxSecurityPrivilege</c> with an optional entry point and
@@ -1591,7 +1656,9 @@ public static class XppScaffolder
             label,
             fields,
             TablePattern.None,
-            TableStorage.TempDB);
+            TableStorage.TempDB,
+            // Named here: without a pattern the scaffold no longer derives a key by itself.
+            primaryKeyFields: fields.Take(1).Select(f => f.Name));
     }
 
     /// <summary>An EDT that carries the X++ type a report field was declared with.</summary>

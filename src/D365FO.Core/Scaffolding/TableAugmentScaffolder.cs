@@ -195,6 +195,22 @@ public static class TableAugmentScaffolder
     }
 
     /// <summary>
+    /// The warning for a regular table scaffolded with fields but no alternate key, or null. That is
+    /// a table without a pattern whose key the caller did not name: one derived from the first
+    /// mandatory field was wrong for every line table, and only failed on the second insert.
+    /// </summary>
+    public static string? MissingKeyWarning(XDocument tableDoc, string tableName, TableStorage storage)
+    {
+        if (storage != TableStorage.RegularTable) return null;
+        var root = tableDoc.Root;
+        if (root?.Element("Fields")?.HasElements != true) return null;
+        if (root.Element("Indexes")?.Elements().Any(i => (string?)i.Element("AlternateKey") == "Yes") == true) return null;
+        return "NO_ALTERNATE_KEY: no field list names the table's key and no pattern implies one, so no unique index was written " +
+               "(BPCheckAlternateKeyAbsent reports that). Name the key with `--primary-key <FIELD>` (repeatable), or add it later: " +
+               $"`d365fo modify add-index {tableName} <INDEX> --field <FIELD> --alternate-key`.";
+    }
+
+    /// <summary>
     /// The key of a table document that has just been scaffolded: the fields of its alternate-key
     /// index (else its first unique index), typed by each field's EDT, else its enum, else its base
     /// type. Empty when the document has no such index.

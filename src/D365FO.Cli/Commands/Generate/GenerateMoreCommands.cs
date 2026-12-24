@@ -744,7 +744,7 @@ public sealed class GenerateEventHandlerCommand : Command<GenerateEventHandlerCo
         public string? SourceObject { get; init; }
 
         [CommandOption("--event <NAME>")]
-        [System.ComponentModel.Description("E.g. OnInitialized / OnValidatingWrite / PostActivate.")]
+        [System.ComponentModel.Description("The event type's member (Form: Initialized, Closing; FormDataSource: Activated, Written; Table: Inserted, Deleting, ValidatedWrite), or the class delegate's name.")]
         public string Event { get; init; } = "OnInitialized";
 
         [CommandOption("--method <NAME>")]
@@ -759,13 +759,24 @@ public sealed class GenerateEventHandlerCommand : Command<GenerateEventHandlerCo
         if (string.IsNullOrWhiteSpace(settings.SourceObject))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--source-object required."));
 
-        var doc = XppScaffolder.EventHandler(settings.ClassName, settings.SourceKind, settings.SourceObject!, settings.Event, settings.HandlerMethod);
+        if (XppScaffolder.NormalizeEventSourceKind(settings.SourceKind) is not { } sourceKind)
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"--source-kind '{settings.SourceKind}' is not an event source.", $"Use {string.Join(", ", XppScaffolder.EventSourceKinds)}."));
+
+        // A delegate's handler repeats the delegate's parameters, which only its declaration knows.
+        var delegateParameters = sourceKind == "Class"
+            ? XppScaffolder.DelegateParameters(GenerateInstaller.TryRepo(), settings.SourceObject!, settings.Event)
+            : null;
+        var doc = XppScaffolder.EventHandler(settings.ClassName, sourceKind, settings.SourceObject!, settings.Event,
+            settings.HandlerMethod, delegateParameters);
 
         // Grounding gate: the event source object must exist in the index;
         // fail closed under D365FO_GROUNDING_ENFORCE=true.
         var gate = GenerateInstaller.Gate(settings, settings.SourceObject!, doc,
             requiredSymbols: new[] { settings.SourceObject! });
         if (gate.Failure is not null) return RenderHelpers.Render(kind, gate.Failure);
+        if (sourceKind == "Class" && delegateParameters is null)
+            gate.Warnings.Add(XppScaffolder.DelegateSignatureWarning(settings.SourceObject!, settings.Event));
 
         return GenerateInstaller.Emit(
             kind, gate, settings, "class", Folders.Class, settings.ClassName,
@@ -775,7 +786,7 @@ public sealed class GenerateEventHandlerCommand : Command<GenerateEventHandlerCo
                 kind = "AxClass",
                 role = "EventHandler",
                 name = settings.ClassName,
-                sourceKind = settings.SourceKind,
+                sourceKind,
                 sourceObject = settings.SourceObject,
                 @event = settings.Event,
                 method = settings.HandlerMethod,

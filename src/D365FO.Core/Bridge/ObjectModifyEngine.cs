@@ -411,14 +411,7 @@ public static partial class ObjectModifyEngine
     internal static string NormalizeKind(string? kind)
     {
         var k = (kind ?? string.Empty).Trim().ToLowerInvariant().Replace("-", "");
-        return k switch
-        {
-            "entity" or "dataentity" => "dataentityview",
-            "privilege" => "securityprivilege",
-            "duty" => "securityduty",
-            "role" => "securityrole",
-            _ => k,
-        };
+        return ObjectTypeRegistry.Find(k)?.Kind ?? k;
     }
 
     /// <summary>
@@ -496,7 +489,7 @@ public static partial class ObjectModifyEngine
         if (planFailure is not null) return planFailure;
 
         // ---- 2. Read the live object (or start a new extension) ----
-        var (doc, preImage, readFailure) = ReadOrCreate(client, target!, kind);
+        (var doc, var preImage, target, var readFailure) = ReadOrCreate(client, target!, kind, repo);
         if (readFailure is not null) return readFailure;
 
         // What the document looks like before any edit, to tell what the edit lost from what the
@@ -1149,6 +1142,22 @@ public static partial class ObjectModifyEngine
             return (new WriteTarget(kind, request.ObjectName, baseModel, IsExtension: false, Exists: true), null);
         }
 
+        // AxTableExtension has no DeleteActions member, so the write could only be refused later:
+        // as "extension not found", or as CHANGE_NOT_APPLIED once an extension had been made for it.
+        var steps = request.Batch is { Count: > 0 } ? request.Batch : new[] { request };
+        if (steps.Any(s => s.Operation is Operation.AddDeleteAction or Operation.RemoveDeleteAction))
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"Delete actions cannot be changed through a table extension, and '{request.ObjectName}' " +
+                (forced
+                    ? "was asked to be changed through one (--extension / --require-extension)."
+                    : $"belongs to model '{baseModel}', which is not a configured custom model.") +
+                " The platform's table extension has no delete actions. Nothing was written.",
+                $"Handle the delete in code instead: a Deleted or Deleting data event handler (`d365fo generate event-handler <CLASS> --source-kind Table --source-object {request.ObjectName} --event Deleted`), " +
+                $"or Chain of Command on delete() (`d365fo generate coc {request.ObjectName} --method delete`). " +
+                "A table of your own model takes the action directly, without --extension."));
+        }
+
         // Catch a type the AOT models but the provider exposes no channel for here,
         // rather than letting the bridge answer INVALID_KIND from three layers down.
         if (extensionType.ProviderCollection is null)
@@ -1300,11 +1309,40 @@ public static partial class ObjectModifyEngine
         }
     }
 
-    private static (XDocument? Doc, string? PreImage, ToolResult<object>? Failure) ReadOrCreate(
-        BridgeClient client, WriteTarget target, string kind)
+    /// <summary>
+    /// The live document to edit, or a fresh one for an extension that does not exist yet.
+    /// </summary>
+    /// <remarks>
+    /// The index alone must not decide that an extension is new. It does not read every extension
+    /// kind (data entity and query extensions are not in it) and lags other writers, and a wrong
+    /// "new" replaced the whole file with the one added field. So the provider is asked, and then
+    /// the model folders: a file the provider cannot return is refused, never written over.
+    /// </remarks>
+    private static (XDocument? Doc, string? PreImage, WriteTarget Target, ToolResult<object>? Failure) ReadOrCreate(
+        BridgeClient client, WriteTarget target, string kind, MetadataRepository? repo)
     {
         if (!target.Exists)
         {
+            var (live, liveXml, failure) = ReadObjectDocument(client, target.Kind, target.Name, kind);
+            if (failure is not null && failure.Error!.Code != NotFoundCodeFor(kind)) return (null, null, target, failure);
+            var holder = ModelOnDisk(target.Kind, target.Name);
+            // Someone else's extension of the same name: its content must not be copied into ours.
+            if (holder is not null && !string.Equals(holder, target.Model, StringComparison.OrdinalIgnoreCase)
+                && !IsCustomModel(holder, repo))
+            {
+                return (null, null, target, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                    $"{target.Kind} '{target.Name}' already exists in model '{holder}', which is not a configured custom model. Nothing was written.",
+                    "Pass --extension <SUFFIX> with a suffix of your own model."));
+            }
+            if (failure is null) return (live, liveXml, target with { Exists = true }, null);
+            if (holder is not null)
+            {
+                return (null, null, target, ToolResult<object>.Fail(D365FoErrorCodes.ExtensionUnreadable,
+                    $"{target.Kind} '{target.Name}' has a file in model '{holder}', but the metadata provider does not return it. " +
+                    "Nothing was written: the write would have replaced that file and lost what it holds.",
+                    "Check that the file is valid (`d365fo validate xpp <FILE>`) and that the bridge reads the packages folder it is in (`d365fo doctor`)."));
+            }
+
             // A brand-new extension object: start from the minimal shape the scaffolder
             // emits, so the document the bridge deserializes is the same one
             // `generate extension` would have produced. The registry owns the root
@@ -1313,10 +1351,11 @@ public static partial class ObjectModifyEngine
                        ?? ObjectTypeRegistry.Find(target.Kind)?.RootElement
                        ?? throw new InvalidOperationException($"No registered AOT type for '{target.Kind}'.");
             var fresh = new XDocument(new XElement(root, new XElement("Name", target.Name)));
-            return (fresh, null, null);
+            return (fresh, null, target, null);
         }
 
-        return ReadObjectDocument(client, target.Kind, target.Name, target.IsExtension ? kind : null);
+        var (doc, preImage, readFailure) = ReadObjectDocument(client, target.Kind, target.Name, target.IsExtension ? kind : null);
+        return (doc, preImage, target, readFailure);
     }
 
     private static (XDocument? Doc, string? PreImage, ToolResult<object>? Failure) ReadObjectDocument(
@@ -2846,7 +2885,8 @@ public static partial class ObjectModifyEngine
             isBaseEnum ? null : new XElement(ns + "ExtendedDataType", request.Type!));
         if (!string.IsNullOrWhiteSpace(request.Label)) field.Add(new XElement(ns + "Label", request.Label));
         if (request.Mandatory) field.Add(new XElement(ns + "Mandatory", "Yes"));
-        if (isBaseEnum) field.Add(new XElement(ns + "EnumType", request.Type!));
+        var enumType = isBaseEnum ? request.Type : XppScaffolder.EnumTypeBehind(request.Type!, suffix, resolver.EnumType);
+        if (enumType is not null) field.Add(new XElement(ns + "EnumType", enumType));
         if (request.NoEdit) field.Add(new XElement(ns + "AllowEdit", "No"));
         if (request.NoEditOnCreate) field.Add(new XElement(ns + "AllowEditOnCreate", "No"));
 
@@ -2859,7 +2899,7 @@ public static partial class ObjectModifyEngine
         {
             field = request.Member,
             edt = isBaseEnum ? null : request.Type,
-            enumType = isBaseEnum ? request.Type : null,
+            enumType,
             axType = $"AxTableField{suffix}",
             mandatory = request.Mandatory,
             allowEdit = request.NoEdit ? "No" : null,
@@ -2916,11 +2956,12 @@ public static partial class ObjectModifyEngine
             var axType = $"AxDataEntityViewUnmappedField{suffix}";
             if (MetadataContracts.Find(axType) is null) axType = "AxDataEntityViewUnmappedField";
 
+            var enumType = isBaseEnum ? request.Type : XppScaffolder.EnumTypeBehind(request.Type!, suffix, resolver.EnumType);
             field = new XElement(ns + "AxDataEntityViewField",
                 new XAttribute(xsi + "type", axType),
                 new XElement(ns + "Name", request.Member),
                 isBaseEnum ? null : new XElement(ns + "ExtendedDataType", request.Type!),
-                isBaseEnum ? new XElement(ns + "EnumType", request.Type!) : null,
+                enumType is null ? null : new XElement(ns + "EnumType", enumType),
                 new XElement(ns + "IsComputedField", "No"));
             warnings.Add($"VIRTUAL_FIELD_UNSET: '{request.Member}' is empty until the entity sets it — in postLoad() " +
                          "for reads, and in mapEntityToDataSource() if a write should use it.");
@@ -2929,7 +2970,7 @@ public static partial class ObjectModifyEngine
                 field = request.Member,
                 kind = "virtual",
                 edt = isBaseEnum ? null : request.Type,
-                enumType = isBaseEnum ? request.Type : null,
+                enumType,
                 axType,
             };
         }

@@ -977,7 +977,7 @@ d365fo undo --steps 3 --output json
 
 # Delete an AOT object (journaled — undo-able like any other write)
 d365fo delete --kind table --name OldTable --path C:\pkg\MyModel\MyModel\AxTable\OldTable.xml
-d365fo delete --kind class --name OldClass --install-to MyModel   # via the metadata bridge
+d365fo delete OldClass --kind class --install-to MyModel   # via the metadata bridge
 ```
 
 Every `generate *`, `labels create\|rename\|delete`, and `delete` write appends an entry to a

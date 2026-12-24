@@ -32,12 +32,16 @@ public sealed class ObjectModifyEngineTests : IDisposable
     private readonly string _journalDb;
     private readonly MetadataRepository _repo;
     private readonly string? _prevCustomModels;
+    private readonly string? _prevPackages;
 
     public ObjectModifyEngineTests()
     {
         _journalDb = Path.Combine(_journalRoot, "index.sqlite");
         _prevCustomModels = Environment.GetEnvironmentVariable("D365FO_CUSTOM_MODELS");
         Environment.SetEnvironmentVariable("D365FO_CUSTOM_MODELS", "FleetCustom");
+        // A real installation on the machine has extensions of the same names as these.
+        _prevPackages = Environment.GetEnvironmentVariable("D365FO_PACKAGES_PATH");
+        Environment.SetEnvironmentVariable("D365FO_PACKAGES_PATH", null);
         Directory.CreateDirectory(_journalRoot);
 
         _repo = new MetadataRepository(_dbPath);
@@ -76,6 +80,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("D365FO_CUSTOM_MODELS", _prevCustomModels);
+        Environment.SetEnvironmentVariable("D365FO_PACKAGES_PATH", _prevPackages);
         SqlitePool.ReleaseFor(_dbPath);
         foreach (var ext in new[] { "", "-wal", "-shm" })
         {

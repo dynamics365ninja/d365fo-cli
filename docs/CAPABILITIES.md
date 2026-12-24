@@ -177,13 +177,17 @@ search table|class|edt|enum|query|view|entity|report|service|workflow|label
 search business-event|security-policy|configuration-key|tile|workspace
 search any <query> [--kind k,k,…]   — UNIONs all types, returns byKind counts
 search <query>                      — the same: a first word that is not a sub-command runs `search any`
-search form|menu-item|map <query>   — runs `search any <query> --kind form|menuitem|map`
+search form|menu-item|map|method <query> — runs `search any <query> --kind form|menuitem|map|method`
 ```
 
 `form`, `menu-item` and `map` have no sub-command of their own, but agents type them anyway.
 `search form CustTable` used to become `search any form CustTable` and fail on the stray second
 word. It now runs `search any CustTable --kind form`, with every other option passed on. Adding
 `--kind` as well is not rewritten, so two filters fail rather than one being dropped.
+
+`search method <query>` finds class and table methods by name and answers `Owner.method`. Methods are
+not part of the search over every kind: when that finds nothing and a method has the name, a warning
+says so.
 
 **Relative paths.** `--relative-paths` (MCP `relativePaths: true`, or `D365FO_RELATIVE_PATHS=1` for
 every call) shortens the file of each hit to `<Package>\<Model>\<AxFolder>\<Name>.xml` and lists the
@@ -976,7 +980,7 @@ d365fo undo --steps 3 --output json                 # revert the last 3 writes
 
 # Delete an AOT object (journaled, so it can be undone)
 d365fo delete --kind table --name OldTable --path C:\pkg\MyModel\MyModel\AxTable\OldTable.xml
-d365fo delete --kind class --name OldClass --install-to MyModel   # via the metadata bridge
+d365fo delete OldClass --kind class --install-to MyModel   # via the metadata bridge
 d365fo delete --kind data-entity --name OldEntity --install-to MyModel   # + its own staging table (--keep-staging keeps it)
 ```
 

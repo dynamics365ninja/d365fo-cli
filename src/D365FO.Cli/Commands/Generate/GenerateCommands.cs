@@ -774,7 +774,7 @@ public sealed class GenerateTableCommand : Command<GenerateTableCommand.Settings
         public string? TableType { get; init; }
 
         [CommandOption("--primary-key <FIELD>")]
-        [System.ComponentModel.Description("Repeatable: field name(s) to compose the alternate-key index. Defaults to all mandatory fields, or the first field if none mandatory.")]
+        [System.ComponentModel.Description("Repeatable: field name(s) to compose the alternate-key index. With --pattern it defaults to all mandatory fields, or the first field if none is mandatory; without --pattern no unique index is written unless you name the key.")]
         public string[] PrimaryKey { get; init; } = Array.Empty<string>();
 
         [CommandOption("--configuration-key <NAME>")]
@@ -828,7 +828,9 @@ public sealed class GenerateTableCommand : Command<GenerateTableCommand.Settings
         if (clustered is not null && !indexChoices.Indexes.Contains(clustered, StringComparer.OrdinalIgnoreCase))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail("BAD_INPUT",
                 $"--clustered-index '{clustered}' is not an index of the table.",
-                $"Its indexes: {string.Join(", ", indexChoices.Indexes)}. Add one with --index <Name>:<F1>,<F2>."));
+                (indexChoices.Indexes.Count == 0
+                    ? "It has none: PrimaryIdx is written when --primary-key names its fields or --pattern implies them."
+                    : $"Its indexes: {string.Join(", ", indexChoices.Indexes)}.") + " Add one with --index <Name>:<F1>,<F2>."));
 
         var fieldCount = fields2.Count > 0 ? fields2.Count : TablePatternPresets.DefaultFieldsFor(pattern).Count;
         var patternStr = pattern == TablePattern.None ? null : pattern.ToString();
@@ -849,6 +851,7 @@ public sealed class GenerateTableCommand : Command<GenerateTableCommand.Settings
                 "worksheet-header|worksheet-line|reference|framework|miscellaneous) to stamp the table's business role.");
         }
         if (edtResolver.Warning() is { } typeWarning) warnings.Add(typeWarning);
+        if (TableAugmentScaffolder.MissingKeyWarning(doc, settings.Name, storage) is { } keyWarning) warnings.Add(keyWarning);
 
         // find() and exist() are what every other table of a model has, and the separate
         // `generate find-methods` step was skipped more often than not. A temporary table is

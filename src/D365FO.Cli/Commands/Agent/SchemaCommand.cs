@@ -115,7 +115,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
     // between the shell surface and the MCP surface. CLI-only commands carry [].
     internal static CommandSpec[] Commands() =>
     [
-        C("search any", "Scope-agnostic search across every indexed kind. Bare `search <QUERY>` runs this.", ["<QUERY>"], ["--limit", "--output"], ["search (type=any)"], true),
+        C("search any", "Scope-agnostic search across every indexed kind. Bare `search <QUERY>` runs this; methods are found with --kind method (`search method <QUERY>`).", ["<QUERY>"], ["--kind", "--limit", "--output"], ["search (type=any)"], true),
         C("search batch", "Run several scope-agnostic searches in one process.", ["<QUERY>..."], ["--limit", "--output"], ["search (queries[])"], true),
         C("get object", "Generic get by kind/name; --design for forms, --merged for menus.", ["<KIND>", "<NAME>"], ["--design", "--merged", "--output", "--resolve-labels"], ["get_object_info"], true),
         C("get batch", "Fetch up to 10 objects; --design enriches forms, --merged enriches menus.", ["<SPEC>..."], ["--design", "--merged", "--output"], ["batch_get_info"], true),
@@ -240,7 +240,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("generate report", "Scaffold AxReport and RDP skeleton.", ["<NAME>"], ["--dp", "--tmp", "--dataset", "--caption", "--field", "--parameter", "--extra-dataset", "--out-dp", "--out-contract", "--out", "--overwrite", "--install-to", "--project", "--output"], ["generate_object (objectType=report)"]),
 
         C("move", "Move an object's file to another custom model, keeping its version-control history; --rename gives a class a new name.", ["<KIND>", "<NAME>"], ["--to-model", "--from-model", "--rename", "--vcs", "--dry-run", "--output"], []),
-        C("delete", "Delete an AOT object (bridge or on-disk), journaled for `undo`.", [], ["--kind", "--name", "--install-to", "--path", "--model", "--project", "--output"], ["delete_object"]),
+        C("delete", "Delete an AOT object (bridge or on-disk), journaled for `undo`.", ["[NAME]"], ["--kind", "--name", "--install-to", "--path", "--model", "--project", "--output"], ["delete_object"]),
 
         C("analyze completeness", "Cross-check a workspace folder's AOT XML against the index: broken EDT, label and security-role references.", ["<PATH>"], ["--skip-labels", "--skip-edts", "--skip-security", "--output"], ["analyze (mode=completeness)"]),
         C("analyze integration", "Cross-check data entities for OData/DMF readiness.", [], ["--model", "--output"], ["analyze (mode=integration)"]),

@@ -18,6 +18,45 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — a modify no longer replaces an extension the index does not know
+
+- `modify … --extension` decided from the index alone whether the extension exists. The index does not
+  read data entity or query extensions, so `modify add-field --kind entity --extension` took an existing
+  one for new and wrote an object holding only the added field over it. The provider is now asked first,
+  and the change is added to what it returns.
+- `EXTENSION_UNREADABLE`: the extension's file is in a model folder but the provider does not return it.
+  Nothing is written, since the write would replace that file.
+- `ALREADY_EXISTS`: an extension of that name belongs to a model that is not yours. Its content is not
+  copied into your model.
+
+### Fixed — scaffolds that compiled wrong or not at all
+
+- `generate event-handler` wrote `XppPrePostArgs` for every source. A handler now takes what its event
+  passes: `(Common, DataEventArgs)` for a table, `(xFormRun, FormEventArgs)` for a form,
+  `(FormDataSource, FormDataSourceEventArgs)` for a form data source, and the delegate's own parameters
+  for a class. `DELEGATE_SIGNATURE_UNKNOWN` warns when the delegate cannot be read. An unknown
+  `--source-kind` is refused; it used to produce an attribute that does not exist.
+- `modify add-field` writes `EnumType` next to an enum EDT, as Visual Studio and `generate table` do.
+  Without it the next save in the designer changed the file.
+
+### Changed — `generate table` does not guess a unique key without a pattern
+
+- Without `--pattern` and `--primary-key` the mandatory fields, or the first field, became the unique
+  alternate key. For the lines of something that is the header's id, and the second line failed with a
+  duplicate key. No unique index and no `find()`/`exist()` are written now, and `NO_ALTERNATE_KEY` says
+  how to name the key. With `--pattern` nothing changes.
+
+### Changed — clearer refusals, one set of kind names, methods in search
+
+- `modify add-delete-action` and `remove-delete-action` refuse a table extension at once and name the
+  alternatives. The platform's table extension has no delete actions, so the command failed later, with
+  "table not found" or after an empty extension had been made for it.
+- `data-entity-extension`, `privilege`, `duty`, `role` and their `-extension` forms are accepted wherever
+  a kind is, in `delete`, `project add`/`remove` and `modify` alike.
+- `d365fo delete <NAME> --kind …` works; only `--name` did, and the error did not say so.
+- `search method <NAME>` (`search any --kind method`, MCP `type=method`) finds class and table methods. A
+  search over every kind that finds nothing says when a method has the name.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an
