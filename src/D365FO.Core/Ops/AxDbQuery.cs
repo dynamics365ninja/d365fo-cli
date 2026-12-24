@@ -51,10 +51,13 @@ public static class AxDbQuery
         "BACKUP", "RESTORE", "DBCC", "SHUTDOWN", "KILL", "RECONFIGURE", "CHECKPOINT", "WAITFOR",
         "USE", "SET", "DECLARE",
         "BEGIN", "COMMIT", "ROLLBACK", "SAVE", "TRAN", "TRANSACTION", "GO",
+        // A second statement needs no ';' before it, so whatever else can start one.
+        "RAISERROR", "PRINT", "IF", "WHILE", "GOTO", "RETURN", "TRIGGER", "REVERT", "SETUSER", "ADD",
+        "OPEN", "CLOSE", "DEALLOCATE", "READTEXT", "DUMP", "LOAD", "RECEIVE", "CONVERSATION",
     };
 
-    private static readonly Regex Word = new(@"[A-Za-z_@#][A-Za-z0-9_@#$]*", RegexOptions.CultureInvariant);
-    private static readonly Regex NextValueFor = new(@"\bNEXT\s+VALUE\s+FOR\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    private static readonly Regex Word = new(@"[0-9$][A-Za-z0-9_@#$.]*|[A-Za-z_@#][A-Za-z0-9_@#$]*", RegexOptions.CultureInvariant);
+    private static readonly Regex NextValueFor = new(@"NEXT\s+VALUE\s+FOR\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     /// <summary>Whether <paramref name="sql"/> is one read-only statement, and why not.</summary>
     public static (bool Ok, string? Reason) Check(string? sql)
@@ -74,12 +77,23 @@ public static class AxDbQuery
         if (!words[0].Equals("SELECT", StringComparison.OrdinalIgnoreCase) && !words[0].Equals("WITH", StringComparison.OrdinalIgnoreCase))
             return (false, $"Only SELECT (or WITH … SELECT) is run, and this starts with {words[0].ToUpperInvariant()}.");
 
-        var bad = words.FirstOrDefault(w => Forbidden.Contains(w) || w.StartsWith("xp_", StringComparison.OrdinalIgnoreCase));
+        var bad = words.Select(ForbiddenIn).FirstOrDefault(w => w is not null);
         if (bad is not null)
             return (false, $"{bad.ToUpperInvariant()} is not allowed in a read-only query. A column with that name is written [{bad.ToUpperInvariant()}].");
         if (NextValueFor.IsMatch(body)) return (false, "NEXT VALUE FOR advances a sequence, so it is not read-only.");
         return (true, null);
     }
+
+    /// <summary>The forbidden word <paramref name="word"/> is, or null.</summary>
+    /// <remarks>
+    /// SQL Server ends a number where no more of it can follow and reads on, so <c>1eDELETE</c> is
+    /// <c>1e</c> and <c>DELETE</c>, and <c>0xINSERT</c> is <c>0x</c> and <c>INSERT</c>. In a word that
+    /// starts with a digit or a currency sign, a forbidden word therefore counts anywhere.
+    /// </remarks>
+    private static string? ForbiddenIn(string word) =>
+        char.IsAsciiDigit(word[0]) || word[0] == '$'
+            ? Forbidden.FirstOrDefault(f => word.Contains(f, StringComparison.OrdinalIgnoreCase))
+            : Forbidden.Contains(word) || word.StartsWith("xp_", StringComparison.OrdinalIgnoreCase) ? word : null;
 
     /// <summary>
     /// The statement with string literals, comments and quoted names blanked out, so only its
@@ -95,7 +109,8 @@ public static class AxDbQuery
             var next = i + 1 < sql.Length ? sql[i + 1] : '\0';
             if (c == '-' && next == '-')
             {
-                while (i < sql.Length && sql[i] != '\n') i++;
+                // A lone carriage return ends it too: SQL Server runs what follows.
+                while (i < sql.Length && sql[i] is not ('\n' or '\r')) i++;
                 sb.Append(' ');
             }
             else if (c == '/' && next == '*')
@@ -264,9 +279,15 @@ public static class AxDbQuery
                     columns.Add(new Column(reader.GetName(i), reader.GetDataTypeName(i)));
                 while (reader.Read())
                 {
-                    if (rows.Count == maxRows) { truncated = true; break; }
+                    if (rows.Count == maxRows)
+                    {
+                        // Closing the reader alone would first receive every row that is left.
+                        truncated = true;
+                        command.Cancel();
+                        break;
+                    }
                     var row = new object?[reader.FieldCount];
-                    for (var i = 0; i < reader.FieldCount; i++) row[i] = Value(reader.IsDBNull(i) ? null : reader.GetValue(i));
+                    for (var i = 0; i < reader.FieldCount; i++) row[i] = Value(Read(reader, i));
                     rows.Add(row);
                 }
             }
@@ -276,6 +297,14 @@ public static class AxDbQuery
         {
             transaction.Rollback();
         }
+    }
+
+    /// <summary>A column's value; as text when it is a decimal .NET cannot hold (more than 28 digits).</summary>
+    private static object? Read(DbDataReader reader, int i)
+    {
+        if (reader.IsDBNull(i)) return null;
+        try { return reader.GetValue(i); }
+        catch (OverflowException) { return reader.GetProviderSpecificValue(i).ToString(); }
     }
 
     /// <summary>A value as JSON can carry it: binary as base64, times as ISO 8601, the rest as is or as text.</summary>

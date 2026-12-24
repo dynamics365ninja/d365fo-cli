@@ -1193,7 +1193,8 @@ Read-only three ways:
   `SELECT` or `WITH`, and none of the words that write, change the schema or the session, run code
   or end a transaction (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `INTO`, `CREATE`, `ALTER`, `DROP`,
   `EXEC`, `OPENROWSET`, `SET`, `DECLARE`, `BEGIN`, `COMMIT`, `WAITFOR`, `NEXT VALUE FOR`, `xp_…`,
-  and the rest). String literals, comments (nested ones too) and quoted names are not checked, so
+  and the rest). Statements need no `;` between them, so a word that could start a second one
+  (`PRINT`, `WHILE`, `RAISERROR`, `TRIGGER`) is refused as well. String literals, comments (nested ones too) and quoted names are not checked, so
   `'DELETE'` in a literal is fine. A column with a refused name is written in brackets: `[KEY]`.
   A refusal is `NOT_READ_ONLY`, and no connection is opened.
 - **The connection**: `ApplicationIntent=ReadOnly`, no pooling, application name `d365fo-cli axdb`.

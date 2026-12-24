@@ -171,4 +171,37 @@ public sealed class AxDbQueryTests : IDisposable
         Assert.Contains("nosuchserver", result.Error!.Message);
         Assert.Contains("--server", result.Error.Hint);
     }
+
+    // SQL Server reads a number up to the last character that can belong to it, so a statement may
+    // start right behind one, and it ends a -- comment at a lone carriage return as well.
+    [Theory]
+    [InlineData("SELECT 1eDELETE FROM CUSTTABLE", "DELETE")]
+    [InlineData("SELECT 1.eDELETE CUSTTABLE", "DELETE")]
+    [InlineData("SELECT .5e+DELETE CUSTTABLE", "DELETE")]
+    [InlineData("SELECT 0xINSERT CUSTTABLE SELECT 1", "INSERT")]
+    [InlineData("SELECT 0xabcSHUTDOWN", "SHUTDOWN")]
+    [InlineData("SELECT $1eCOMMIT", "COMMIT")]
+    [InlineData("SELECT 1 --\rDELETE CUSTTABLE COMMIT", "DELETE")]
+    [InlineData("SELECT 1 RAISERROR('x', 16, 1) WITH LOG", "RAISERROR")]
+    [InlineData("SELECT 1 DISABLE TRIGGER t ON CUSTTABLE", "TRIGGER")]
+    [InlineData("SELECT 1 WHILE 1 = 1 SELECT 2", "WHILE")]
+    [InlineData("SELECT 1 REVERT", "REVERT")]
+    [InlineData("SELECT 1 END CONVERSATION @h WITH CLEANUP", "CONVERSATION")]
+    public void A_statement_hidden_behind_a_number_a_comment_or_no_separator_is_refused(string sql, string word)
+    {
+        var (ok, why) = AxDbQuery.Check(sql);
+        Assert.False(ok);
+        Assert.Contains(word, why);
+    }
+
+    [Theory]
+    [InlineData("SELECT 1e5, 0xDEADBEEF, 1.5e-3, $12.50, RECID FROM CUSTTABLE WHERE RECID = 5637144576")]
+    [InlineData("SELECT 1 -- a comment\r\n, 2 AS B")]
+    [InlineData("SELECT T1.OPENBALANCE, T1.CLOSED, IIF(T1.BLOCKED = 1, 'y', 'n') FROM CUSTTABLE T1")]
+    public void Numbers_and_ordinary_names_still_pass(string sql)
+    {
+        var (ok, reason) = AxDbQuery.Check(sql);
+        Assert.True(ok, reason);
+    }
+
 }
