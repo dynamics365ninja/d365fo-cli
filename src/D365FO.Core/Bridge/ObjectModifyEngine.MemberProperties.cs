@@ -14,8 +14,9 @@ namespace D365FO.Core.Bridge;
 /// </summary>
 /// <remarks>
 /// In an extension only the indexes and values the extension adds are there to change. An
-/// enum extension also has <c>ValueModifications</c>, but no shipped object writes one, so
-/// a value of the base enum is not changed through it.
+/// enum extension can also change a value of the base enum through <c>ValueModifications</c>
+/// (<c>InventAccountTypeSales.LTM</c> sets its <c>CountryRegionCodes</c>), which these
+/// commands do not write.
 /// </remarks>
 public static partial class ObjectModifyEngine
 {
