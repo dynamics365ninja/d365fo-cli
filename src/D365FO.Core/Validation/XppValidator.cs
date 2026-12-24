@@ -50,7 +50,7 @@ public interface IPropertyStatsProvider
 ///   SEL011  buf.update() / buf.delete() on a buffer selected without forupdate (runtime error)
 ///   SEL012  next on a buffer fetched with select firstOnly (the loop runs once)
 ///   SEL016  while select whose where tests no field of a selected buffer (evaluated once)
-///   SEL017  forUpdate select and update()/delete() in different tts blocks (ttsLevel check)
+///   SEL017  forUpdate select and update()/delete() in different tts blocks (UpdateConflict, or rejected under a pessimistic lock)
 ///   SET001  update_recordset / delete_from with no where (touches every row)
 ///   OP001   a || b &amp;&amp; c unparenthesised — equal precedence in X++, unlike C#
 ///   INT001  An interface method ending in ';' instead of an empty body (xppc: '{' expected)
@@ -371,7 +371,7 @@ public static class XppValidator
         @"\bforceLiterals\b", "SEL002", "warning",
         "Avoid forceLiterals: it reveals the where-clause values to the query optimiser and, " +
         "with values that come from user input, exposes the statement to SQL injection. " +
-        "Use forcePlaceholders (the default for non-join selects) or omit the hint. " +
+        "Use forcePlaceholders (the default, joins included) or omit the hint. " +
         "Standard code uses it only where the plan measurably needs the literal.", v);
 
     private static void CheckCrossCompanyPlacement(string code, List<XppViolation> v) => MatchAll(code,
@@ -2432,9 +2432,10 @@ public static class XppValidator
 
     /// <summary>
     /// SEL017 — a buffer selected forUpdate in one ttsBegin/ttsCommit block and updated or
-    /// deleted in another block of the same method. The ttsLevel check rejects it at run time: a
-    /// record may only be updated in the transaction that selected it for update (Learn shows
-    /// this exact shape).
+    /// deleted in another block of the same method. Learn (xpp-transaction) says the ttsLevel check
+    /// rejects this shape. A run in a UDE on platform 10.0.2919.42 says otherwise: with
+    /// <c>forUpdate</c> or <c>optimisticLock</c> the update was accepted, and threw UpdateConflict when
+    /// the record had changed in between. Only <c>pessimisticLock</c> was rejected.
     /// </summary>
     /// <remarks>
     /// Only selects made inside a transaction count. A reselect, a <c>reread()</c>, a
@@ -2469,8 +2470,9 @@ public static class XppValidator
                     {
                         v.Add(new XppViolation("SEL017", "warning", LineNumber(code, block.Offset + e.Index), $"{buf}.{op}()",
                             $"{buf} was selected forUpdate in an earlier ttsBegin/ttsCommit block, and {buf}.{op}() runs " +
-                            "in a later one. The ttsLevel check rejects that at run time: a record can be updated only in the " +
-                            "transaction that selected it for update. Select it again (forUpdate) inside this transaction, or " +
+                            "in a later one. Under optimistic concurrency the write is accepted, but throws UpdateConflict when the " +
+                            "record changed in between. A record selected with pessimisticLock is always rejected " +
+                            "there. Select it again (forUpdate) inside this transaction, or " +
                             $"do the select and the {op} in one block. See {LearnXppDevRef}xpp-data/xpp-transaction."));
                     }
                     selected.Remove(buf);
