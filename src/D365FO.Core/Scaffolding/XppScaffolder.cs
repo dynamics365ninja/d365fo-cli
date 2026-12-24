@@ -1173,8 +1173,10 @@ public static class XppScaffolder
         XElement? dataEntityPermissions = null;
         if (!string.IsNullOrEmpty(dataEntity))
         {
-            var grant = SecurityGrant(
-                string.Equals(dataEntityAccess, "maintain", StringComparison.OrdinalIgnoreCase) ? "Delete" : "Read");
+            // view, maintain, a level or a list (Read,Update). The callers check it first; an
+            // access that does not parse falls back to Read, the smallest grant.
+            var grant = EntityAccess.Grant(
+                EntityAccess.TryParse(dataEntityAccess ?? "view", out var permissions, out _) ? permissions : ["Read"]);
             dataEntityPermissions = new XElement("DataEntityPermissions",
                 new XElement("AxSecurityDataEntityPermission",
                     grant,
@@ -2111,6 +2113,12 @@ public static class XppScaffolder
         if (e.EndsWith("date")) return "Date";
         return "String";
     }
+
+    /// <summary>
+    /// The one enum value xppc refuses: "Value '255' is reserved and cannot be used". 254 and 256
+    /// and higher compile.
+    /// </summary>
+    public const int ReservedEnumValue = 255;
 
     /// <summary>Scaffolds an <c>AxEnum</c> with optional values.</summary>
     public static XDocument Enum(
