@@ -96,7 +96,7 @@ public sealed class CaseInsensitiveLookupRestTests : IDisposable
     public void Security_coverage_ignores_case()
     {
         // An empty route list reads as "nobody has access".
-        static string[] Privileges(SecurityCoverage c) => c.Routes.Select(r => r.Privilege).ToArray();
+        static string?[] Privileges(SecurityCoverage c) => c.Routes.Select(r => r.Privilege).ToArray();
         var exact = Privileges(_repo.GetSecurityCoverage("ContosoFleetTable", "MenuItemDisplay"));
 
         Assert.NotEmpty(exact);
