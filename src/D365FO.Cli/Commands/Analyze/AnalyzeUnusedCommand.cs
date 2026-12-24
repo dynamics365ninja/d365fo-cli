@@ -13,7 +13,7 @@ public sealed class AnalyzeUnusedCommand : Command<AnalyzeUnusedCommand.Settings
         public string? Model { get; init; }
 
         [CommandOption("--include-low")]
-        [System.ComponentModel.Description("Also list low-confidence candidates: classes that extend another model's class or carry an attribute (reflection may construct them), and methods of a class with an ancestor the index does not know.")]
+        [System.ComponentModel.Description("Also list low-confidence candidates: classes that extend or implement another model's type, carry an attribute or declare a static main (they may be reached by name), and methods of a class with an ancestor or interface the index does not know.")]
         public bool IncludeLow { get; init; }
 
         [CommandOption("-l|--limit <N>")]

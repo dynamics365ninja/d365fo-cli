@@ -52,6 +52,27 @@ public sealed class UnusedAnalysisTests : IDisposable
             ("call", "public static void call()\n{\n}"));
         Class("ContosoExt", "ContosoExportAttribute", "public class ContosoExportAttribute extends SysAttribute\n{\n}");
         Class("ContosoExt", "ContosoExported", "[ContosoExport]\npublic class ContosoExported\n{\n}");
+        // Reached without X++ in a class, table or form naming them, or by an interface.
+        Class("ContosoCore", "ContosoWorkflowHandler", "public interface ContosoWorkflowHandler\n{\n}", ("started", "public void started()\n{\n}"));
+        Class("ContosoCore", "ContosoLoadable", "public interface ContosoLoadable\n{\n}", ("loadIt", "public void loadIt()\n{\n}"));
+        Class("ContosoCore", "ContosoStore", "public interface ContosoStore extends ContosoLoadable\n{\n}", ("saveIt", "public void saveIt()\n{\n}"));
+        Class("ContosoExt", "ContosoStartedHandler", "public class ContosoStartedHandler implements ContosoWorkflowHandler\n{\n}",
+            ("started", "public void started()\n{\n}"));
+        Class("ContosoExt", "ContosoFixJob", "internal final class ContosoFixJob\n{\n}",
+            ("main", "public static void main(Args _args)\n{\n    new ContosoStoreImpl();\n    new ContosoResource();\n}"));
+        Class("ContosoExt", "ContosoStoreImpl", "public class ContosoStoreImpl implements ContosoStore\n{\n}",
+            ("saveIt", "public void saveIt()\n{\n}"), ("loadIt", "public void loadIt()\n{\n}"));
+        Class("ContosoExt", "ContosoResource", "public class ContosoResource implements System.IDisposable\n{\n}",
+            ("Dispose", "public void Dispose()\n{\n}"));
+        Class("ContosoExt", "ContosoEntityHelper", "public class ContosoEntityHelper\n{\n}",
+            ("rate", "public static real rate()\n{\n    return 1;\n}"));
+        Class("ContosoExt", "ContosoCased_Extension", "[Extensionof(classStr(ContosoCoreBase))]\nfinal class ContosoCased_Extension\n{\n}",
+            ("casedThing", "public void casedThing()\n{\n}"));
+        Write("ContosoExt", "AxDataEntityView", "ContosoEntity",
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><AxDataEntityView xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoEntity</Name>"
+            + "<SourceCode><Declaration><![CDATA[\npublic class ContosoEntity extends common\n{\n}\n]]></Declaration><Methods><Method><Name>postLoad</Name>"
+            + "<Source><![CDATA[\npublic void postLoad()\n{\n    this.Rate = ContosoEntityHelper::rate();\n}\n]]></Source></Method></Methods></SourceCode></AxDataEntityView>");
+        Class("ContosoExt", "ContosoDescribedApi", "public class ContosoDescribedApi\n{\n}", ("ping", "public static void ping()\n{\n}"));
         Write("ContosoExt", "AxMenuItemAction", "ContosoMenuTarget",
             "<AxMenuItemAction xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"Microsoft.Dynamics.AX.Metadata.V1\">"
             + "<Name>ContosoMenuTarget</Name><Object>ContosoMenuTarget</Object><ObjectType>Class</ObjectType></AxMenuItemAction>");
@@ -64,6 +85,16 @@ public sealed class UnusedAnalysisTests : IDisposable
         Apply(repo, "ContosoCore", []);
         Apply(repo, "ContosoExt", ["ContosoCore"]);
         Apply(repo, "ContosoApp", ["ContosoExt"]);
+
+        // As `index extract` leaves it: no dependency rows. Only the descriptor says what it references.
+        Class("ContosoDescribed", "ContosoDescribedRunner", "public class ContosoDescribedRunner\n{\n}",
+            ("go", "public void go()\n{\n    ContosoDescribedApi::ping();\n}"));
+        var descriptors = Directory.CreateDirectory(Path.Combine(_root, "ContosoDescribed", "Descriptor")).FullName;
+        File.WriteAllText(Path.Combine(descriptors, "ContosoDescribed.xml"),
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><AxModelInfo xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><ModelModule>ContosoDescribed</ModelModule>"
+            + "<ModuleReferences xmlns:d2p1=\"http://schemas.microsoft.com/2003/10/Serialization/Arrays\"><d2p1:string>ContosoExt</d2p1:string></ModuleReferences>"
+            + "<Name>ContosoDescribed</Name></AxModelInfo>");
+        Apply(repo, "ContosoDescribed", []);
     }
 
     private void Apply(MetadataRepository repo, string model, string[] dependsOn)
@@ -187,6 +218,50 @@ public sealed class UnusedAnalysisTests : IDisposable
     }
 
     [Fact]
+    public void A_dependent_known_only_from_its_descriptor_is_searched()
+    {
+        var data = Run();
+        Assert.Contains("ContosoDescribed", data.GetProperty("searched").GetProperty("models").EnumerateArray().Select(m => m.GetString()));
+        Assert.DoesNotContain("ContosoDescribedApi", Classes(data));
+        Assert.DoesNotContain("ContosoDescribedApi.ping", Methods(data));
+    }
+
+    [Fact]
+    public void A_class_only_a_data_entity_calls_is_not_reported()
+    {
+        var data = Run(includeLow: true);
+        Assert.DoesNotContain("ContosoEntityHelper", Classes(data));
+        Assert.DoesNotContain("ContosoEntityHelper.rate", Methods(data));
+    }
+
+    [Theory]
+    [InlineData("ContosoStartedHandler", "ContosoWorkflowHandler")]
+    [InlineData("ContosoFixJob", "SysClassRunner")]
+    public void A_class_reached_by_name_only_is_low_confidence(string cls, string why)
+    {
+        Assert.DoesNotContain(cls, Classes(Run()));
+        var c = Run(includeLow: true).GetProperty("classes").EnumerateArray().Single(x => x.GetProperty("name").GetString() == cls);
+        Assert.Equal("low", c.GetProperty("confidence").GetString());
+        Assert.Contains(why, c.GetProperty("why")[0].GetString());
+    }
+
+    [Fact]
+    public void Methods_of_an_extended_or_unknown_interface_are_not_high_confidence()
+    {
+        Assert.DoesNotContain("ContosoStoreImpl.loadIt", Methods(Run(includeLow: true)));
+        Assert.DoesNotContain("ContosoResource.Dispose", Methods(Run()));
+        var m = Run(includeLow: true).GetProperty("methods").EnumerateArray().Single(x => x.GetProperty("method").GetString() == "Dispose");
+        Assert.Equal("low", m.GetProperty("confidence").GetString());
+        Assert.Contains("System.IDisposable", m.GetProperty("why").GetString());
+    }
+
+    [Fact]
+    public void An_attribute_written_in_another_case_still_marks_an_extension_class()
+    {
+        Assert.DoesNotContain("ContosoCased_Extension", Classes(Run(includeLow: true)));
+    }
+
+    [Fact]
     public void A_missing_model_is_refused_with_a_hint()
     {
         var result = UnusedAnalysis.Run(new MetadataRepository(DbPath), " ");
@@ -199,6 +274,7 @@ public sealed class UnusedAnalysisTests : IDisposable
     {
         Directory.Delete(Path.Combine(_root, "ContosoExt"), recursive: true);
         Directory.Delete(Path.Combine(_root, "ContosoApp"), recursive: true);
+        Directory.Delete(Path.Combine(_root, "ContosoDescribed", "ContosoDescribed"), recursive: true);
         var result = UnusedAnalysis.Run(new MetadataRepository(DbPath), "ContosoExt");
         Assert.True(result.Ok);
         Assert.Contains(result.Warnings!, w => w.Contains("evidence of absence", StringComparison.Ordinal));

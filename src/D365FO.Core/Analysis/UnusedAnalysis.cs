@@ -22,9 +22,10 @@ namespace D365FO.Core.Analysis;
 /// implemented interface declares, framework entry points (<c>main</c>, <c>new</c>, <c>run</c>,
 /// <c>pack</c>, …), SysTest classes, and classes any metadata references (menu items, extends,
 /// security, services, …).</item>
-/// <item>Low confidence: a class that extends a class from another model or carries an attribute,
-/// since plug-in factories and attribute-driven discovery construct classes by reflection; and a
-/// method whose class has an ancestor the index does not know.</item>
+/// <item>Low confidence: a class that extends a class or implements an interface from another model,
+/// or carries an attribute, since plug-in factories, workflow templates and attribute-driven discovery
+/// construct classes by name; a class with a static <c>main</c>, which <c>SysClassRunner</c> runs from
+/// the URL; and a method whose class has an ancestor or interface the index does not know.</item>
 /// </list>
 /// </remarks>
 public static partial class UnusedAnalysis
@@ -56,10 +57,14 @@ public static partial class UnusedAnalysis
 
         // The corpus: the model and the models that depend on it, which are the only code that can call it.
         var dependencies = repo.GetModelDependencies(model!);
-        var dependents = dependencies?.DependedBy ?? [];
-        var known = repo.ListModels().Select(m => m.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var readable = dependents.Where(known.Contains).ToList();
+        var references = ModelReferenceMap.Read(repo);
+        var readable = references.DependentsOf(model!);
         var warnings = new List<string>();
+        // A model the checked one references cannot reference it back, so its own references do not matter here.
+        var unread = references.Unread.Where(m => !references.References(m, model!) && !references.References(model!, m)
+                                                  && !string.Equals(m, model, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (unread.Count > 0)
+            warnings.Add($"What these models reference is not known (no descriptor could be read), so their code was not searched: {string.Join(", ", unread)}.");
         var skipped = 0;
         if (readable.Count > DependentModelCap)
         {
@@ -75,7 +80,7 @@ public static partial class UnusedAnalysis
                          + "so a candidate may be used there. This command is meant for your own models.");
         else if (readable.Count == 0)
             warnings.Add($"No indexed model depends on {model}, so only its own X++ was searched. If other models call it, "
-                         + "index them (and their descriptors) first.");
+                         + "index them first.");
         var corpus = ModelCodeCorpus.Read(repo, [model!, .. readable]);
         if (corpus.Caveat is { } caveat) warnings.Add(caveat);
         // Blind, every class would look unused. Say nothing rather than list them all.
@@ -131,14 +136,53 @@ public static partial class UnusedAnalysis
 
         // Ancestors and interfaces, and the method names they declare: an override is called by its base.
         var ancestry = modelClasses.ToDictionary(c => c, c => Ancestors(c, bases), StringComparer.OrdinalIgnoreCase);
+        // The class's own interfaces, those its searched ancestors implement, and what each of them extends.
+        // The index records no base for an interface, so that is read from its declaration.
+        var extendedInterfaces = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+        IEnumerable<string> WithBases(string contract)
+        {
+            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var queue = new Queue<string>([contract]);
+            while (queue.TryDequeue(out var i))
+            {
+                if (!found.Add(i)) continue;
+                if (!extendedInterfaces.TryGetValue(i, out var up))
+                {
+                    var text = declarations.GetValueOrDefault(i)
+                        ?? (repo.GetClassSourcePath(i) is { } path && Extract.XppSourceReader.Read(path)?.Declaration is { } d ? ModelCodeCorpus.Mask(d) : "");
+                    extendedInterfaces[i] = up = NamesOf(InterfaceExtendsClause().Match(text));
+                }
+                foreach (var next in up) queue.Enqueue(next);
+            }
+            return found;
+        }
         var interfaces = modelClasses.ToDictionary(
             c => c,
-            c => declarations.TryGetValue(c, out var d) ? Implements(d) : [],
+            c => ancestry[c].Known.Prepend(c)
+                .SelectMany(a => declarations.TryGetValue(a, out var d) ? Implements(d) : [])
+                .SelectMany(WithBases)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList(),
             StringComparer.OrdinalIgnoreCase);
         var inherited = repo.ListMethodNamesOf(ancestry.Values.SelectMany(a => a.Known).Concat(interfaces.Values.SelectMany(i => i)));
+        var ownClasses = modelClasses.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var runnable = methods.Where(m => m.IsStatic && string.Equals(m.MethodName, "main", StringComparison.OrdinalIgnoreCase))
+            .Select(m => m.ClassName).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var excluded = new Dictionary<string, int>(StringComparer.Ordinal);
         void Exclude(string reason) => excluded[reason] = excluded.GetValueOrDefault(reason) + 1;
+
+        // One query for every class no code names, not one full pass over the metadata per class.
+        var unnamed = modelClasses.Where(c => OutsideUses(c) == 0).ToList();
+        var inMetadata = repo.FindStructuralReferences(unnamed).Select(r => r.Of).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int OutsideUses(string cls)
+        {
+            var outside = total.GetValueOrDefault(cls) - (byOwner.TryGetValue(cls, out var self) ? self.GetValueOrDefault(cls) : 0);
+            // An attribute class is written without its suffix: [ContosoExport] for ContosoExportAttribute.
+            if (cls.EndsWith("Attribute", StringComparison.OrdinalIgnoreCase) && cls.Length > "Attribute".Length)
+                outside += total.GetValueOrDefault(cls[..^"Attribute".Length]);
+            return outside;
+        }
 
         var classHits = new List<object>();
         var deadClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -146,21 +190,21 @@ public static partial class UnusedAnalysis
         {
             var anc = ancestry[cls];
             var attrs = classAttrs[cls].ToList();
-            if (attrs.Any(a => a is "ExtensionOf" or "ExtensionOfAttribute")) { Exclude("chain-of-command class"); continue; }
+            if (attrs.Any(IsExtensionOf)) { Exclude("chain-of-command class"); continue; }
             if (anc.Known.Contains("SysTestCase", StringComparer.OrdinalIgnoreCase)) { Exclude("test class"); continue; }
             if (IsHandlerClass(cls, attributes)) { Exclude("event handler class"); continue; }
 
-            var outside = total.GetValueOrDefault(cls) - (byOwner.TryGetValue(cls, out var self) ? self.GetValueOrDefault(cls) : 0);
-            // An attribute class is written without its suffix: [ContosoExport] for ContosoExportAttribute.
-            if (cls.EndsWith("Attribute", StringComparison.OrdinalIgnoreCase) && cls.Length > "Attribute".Length)
-                outside += total.GetValueOrDefault(cls[..^"Attribute".Length]);
-            if (outside > 0) continue;
-            if (repo.FindStructuralReferences(cls).Count > 0) { Exclude("referenced by metadata"); continue; }
+            if (OutsideUses(cls) > 0) continue;
+            if (inMetadata.Contains(cls)) { Exclude("referenced by metadata"); continue; }
 
             var reasons = new List<string>();
-            if (bases.TryGetValue(cls, out var b) && b is not null && !modelClasses.Contains(b, StringComparer.OrdinalIgnoreCase))
+            if (bases.TryGetValue(cls, out var b) && b is not null && !ownClasses.Contains(b))
                 reasons.Add($"extends {b} from another model: a factory or plug-in may construct it by reflection");
-            if (attrs.Any(a => a is not ("SysObsolete" or "SysObsoleteAttribute")))
+            if (interfaces[cls].FirstOrDefault(i => !ownClasses.Contains(i)) is { } contract)
+                reasons.Add($"implements {contract} from another model: a framework (a workflow template, a plug-in factory) may construct it by name");
+            if (runnable.Contains(cls))
+                reasons.Add("declares a static main: SysClassRunner can run it from the URL");
+            if (attrs.Any(a => !IsAttribute(a, "SysObsolete")))
                 reasons.Add($"carries [{string.Join(", ", attrs)}]: attribute-driven discovery may construct it");
             var confidence = reasons.Count == 0 ? "high" : "low";
             deadClasses.Add(cls);
@@ -174,7 +218,7 @@ public static partial class UnusedAnalysis
             // A dead class's methods are dead with it; listing them again is noise.
             if (deadClasses.Contains(m.ClassName)) continue;
             if (EntryPoints.Contains(m.MethodName)) { Exclude("framework entry point"); continue; }
-            if (classAttrs[m.ClassName].Any(a => a is "ExtensionOf" or "ExtensionOfAttribute")) { Exclude("chain-of-command class"); continue; }
+            if (classAttrs[m.ClassName].Any(IsExtensionOf)) { Exclude("chain-of-command class"); continue; }
             if (methodAttrs.Contains((m.ClassName.ToLowerInvariant(), m.MethodName.ToLowerInvariant()))) { Exclude("has an attribute"); continue; }
             var anc = ancestry.TryGetValue(m.ClassName, out var ownAncestry) ? ownAncestry : Ancestors(m.ClassName, bases);
             if (anc.Known.Concat(interfaces.GetValueOrDefault(m.ClassName) ?? [])
@@ -186,7 +230,9 @@ public static partial class UnusedAnalysis
                 ? c.GetValueOrDefault(m.MethodName) : 0;
             if (total.GetValueOrDefault(m.MethodName) - own > 0) continue;
 
-            var confidence = anc.Unknown is null ? "high" : "low";
+            var unknown = anc.Unknown is not null ? $"extends {anc.Unknown}"
+                : interfaces.GetValueOrDefault(m.ClassName)?.FirstOrDefault(i => !bases.ContainsKey(i)) is { } contract ? $"implements {contract}" : null;
+            var confidence = unknown is null ? "high" : "low";
             if (confidence == "low" && !includeLow) { Exclude("low confidence (pass --include-low)"); continue; }
             methodHits.Add(new
             {
@@ -194,8 +240,8 @@ public static partial class UnusedAnalysis
                 method = m.MethodName,
                 signature = m.Signature,
                 confidence,
-                why = anc.Unknown is null ? null
-                    : $"{m.ClassName} extends {anc.Unknown}, which the index does not know: the method may override one of its methods",
+                why = unknown is null ? null
+                    : $"{m.ClassName} {unknown}, which the index does not know: the method may override or implement one of its methods",
             });
         }
 
@@ -231,26 +277,34 @@ public static partial class UnusedAnalysis
     }
 
     /// <summary>The interfaces a class declaration implements.</summary>
-    internal static IReadOnlyList<string> Implements(string declaration)
-    {
-        var m = ImplementsClause().Match(declaration);
-        return m.Success
-            ? m.Groups["list"].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            : [];
-    }
+    internal static IReadOnlyList<string> Implements(string declaration) => NamesOf(ImplementsClause().Match(declaration));
+
+    private static string[] NamesOf(Match clause) => clause.Success
+        ? clause.Groups["list"].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        : [];
 
     private static bool IsHandlerClass(string cls, IReadOnlyList<MetadataRepository.ClassAttributeRow> attributes) =>
         attributes.Any(a => a.MethodName is not null
                             && string.Equals(a.ClassName, cls, StringComparison.OrdinalIgnoreCase)
-                            && (a.AttributeName.EndsWith("Handler", StringComparison.Ordinal)
-                                || a.AttributeName.EndsWith("HandlerAttribute", StringComparison.Ordinal)
-                                || a.AttributeName is "SubscribesTo" or "SubscribesToAttribute"
-                                || a.AttributeName.StartsWith("PostHandlerFor", StringComparison.Ordinal)
-                                || a.AttributeName.StartsWith("PreHandlerFor", StringComparison.Ordinal)));
+                            && (a.AttributeName.EndsWith("Handler", StringComparison.OrdinalIgnoreCase)
+                                || a.AttributeName.EndsWith("HandlerAttribute", StringComparison.OrdinalIgnoreCase)
+                                || IsAttribute(a.AttributeName, "SubscribesTo")
+                                || a.AttributeName.StartsWith("PostHandlerFor", StringComparison.OrdinalIgnoreCase)
+                                || a.AttributeName.StartsWith("PreHandlerFor", StringComparison.OrdinalIgnoreCase)));
+
+    private static bool IsExtensionOf(string attribute) => IsAttribute(attribute, "ExtensionOf");
+
+    // X++ ignores case: the platform itself writes [Extensionof(...)] and [PostHandlerfor(...)].
+    private static bool IsAttribute(string attribute, string name) =>
+        string.Equals(attribute, name, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(attribute, name + "Attribute", StringComparison.OrdinalIgnoreCase);
 
     [GeneratedRegex(@"\b[A-Za-z_]\w*\b")]
     private static partial Regex Identifier();
 
-    [GeneratedRegex(@"\bimplements\s+(?<list>[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)")]
+    [GeneratedRegex(@"\binterface\s+\w+\s+extends\s+(?<list>[A-Za-z_][\w.]*(?:\s*,\s*[A-Za-z_][\w.]*)*)", RegexOptions.IgnoreCase)]
+    private static partial Regex InterfaceExtendsClause();
+
+    [GeneratedRegex(@"\bimplements\s+(?<list>[A-Za-z_][\w.]*(?:\s*,\s*[A-Za-z_][\w.]*)*)", RegexOptions.IgnoreCase)]
     private static partial Regex ImplementsClause();
 }

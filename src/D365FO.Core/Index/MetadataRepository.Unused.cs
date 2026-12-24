@@ -20,6 +20,14 @@ public sealed partial class MetadataRepository
         return map;
     }
 
+    /// <summary>The file <paramref name="className"/> was read from (case ignored); null when it is not indexed.</summary>
+    public string? GetClassSourcePath(string className)
+    {
+        using var conn = OpenReadOnly();
+        return conn.QueryFirstOrDefault<string?>(
+            "SELECT SourcePath FROM Classes WHERE Name = @className COLLATE NOCASE LIMIT 1", new { className });
+    }
+
     /// <summary>The methods of every class in <paramref name="model"/>.</summary>
     public IReadOnlyList<ClassMethodRow> ListClassMethods(string model)
     {

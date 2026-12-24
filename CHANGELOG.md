@@ -27,9 +27,11 @@ was ported from.
   event-handler and test classes, attribute classes named without the suffix, framework entry
   points, methods with an attribute, and overrides or implementations of an ancestor's or
   interface's method. A dead class's methods are not listed again.
-- `confidence: low` marks candidates reflection may reach (a class extending another model's class
-  or carrying an attribute, a method of a class with an unknown ancestor), shown only with
-  `--include-low`. Warnings say when the searched code is short.
+- `confidence: low` marks candidates reached by name (a class extending or implementing another
+  model's type, carrying an attribute or declaring a static `main`, a method of a class with an
+  unknown ancestor or interface), shown only with `--include-low`. Methods of data entities, views,
+  maps and queries count as uses. Dependent models are read from the packages' descriptors, since
+  `index extract` records no model dependencies. Warnings say when the searched code is short.
 - `ModelCodeCorpus` reads a model's method bodies from the files the index names and reports the
   files it could not read, so an empty answer from an unread corpus says so.
 

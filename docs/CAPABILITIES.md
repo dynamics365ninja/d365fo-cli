@@ -779,8 +779,10 @@ event-handler or test class, or when an attribute class is named without its `At
 A method is kept when it is a framework entry point (`main`, `run`, `classDeclaration`, `new`,
 `construct` and the like), carries an attribute, or overrides or implements a method of an ancestor
 or interface. A dead class's methods are not listed again. Candidates are `high` confidence unless
-reflection may reach them: a class that extends another model's class or carries an attribute, or
-a method of a class with an ancestor the index does not know. Those are `low` and appear only with
+something may reach them by name: a class that extends a class or implements an interface of
+another model (a workflow template names its handler classes), carries an attribute or declares a
+static `main` (`SysClassRunner` runs it from the URL), or a method of a class with an ancestor or
+interface the index does not know. Those are `low` and appear only with
 `--include-low`. `summary.excluded` counts each reason a name was kept. A warning says when the
 searched code is short: a standard model, a model nothing depends on, or more than 25 dependents.
 Dynamic calls (a method name built in a string, `DictClass.callObject`) are not seen.
