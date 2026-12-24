@@ -91,6 +91,13 @@ public interface IReferenceIndex
     /// names, so a name missing from that list is unverified, not wrong.
     /// </summary>
     bool EnumMembersAreClrNames(string enumName) => false;
+
+    /// <summary>
+    /// The model of the class or table <paramref name="typeName"/> when that model is a standard
+    /// (not custom) one; null when the type is custom, not indexed, or the index cannot say.
+    /// The resolver asks it before it reports a call to an <c>internal</c> member.
+    /// </summary>
+    string? StandardModelOf(string typeName) => null;
 }
 
 /// <summary>
@@ -240,6 +247,12 @@ public static partial class ReferenceResolver
         _extraKernelTypes = (raw, set);
         return set;
     }
+
+    /// <summary>True for a kernel class the runtime defines with no AOT element (<c>xSession</c>, <c>DateTimeUtil</c>, …).</summary>
+    public static bool IsKernelClass(string name) => KernelTypes.Contains(name);
+
+    /// <summary>True for a kernel enum the runtime defines with no AOT element (<c>NoYes</c>, <c>DialogButton</c>, …).</summary>
+    public static bool IsKernelEnum(string name) => KernelEnums.Contains(name);
 
     /// <summary>
     /// True when <paramref name="name"/> is a kernel (binary) type or kernel enum. Those are
@@ -395,6 +408,14 @@ public static partial class ReferenceResolver
             }
         }
         return (new string(chars), strings);
+    }
+
+    /// <summary>True when the name at <paramref name="index"/> follows a dot, as the last part of a namespace path.</summary>
+    private static bool IsNamespaceQualified(string code, int index)
+    {
+        var i = index - 1;
+        while (i >= 0 && char.IsWhiteSpace(code[i])) i--;
+        return i >= 0 && code[i] == '.';
     }
 
     private static int LineOf(string code, int index)
@@ -646,10 +667,14 @@ public static partial class ReferenceResolver
         var callerObsolete = Regex.IsMatch(cleaned, @"\bSysObsolete(?:Attribute)?\b", RegexOptions.IgnoreCase);
         var obsoleteChecked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var definedHere = TypesDefinedOrExtended(cleaned);
+        var classesHere = Regex.Matches(cleaned, @"\bclass\s+(\w+)", RegexOptions.IgnoreCase)
+            .Select(c => c.Groups[1].Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
         void CheckObsolete(string owner, string member, DeclaringKind kind, int line)
         {
             if (!obsoleteChecked.Add($"{owner}.{member}")) return;
             if (ObsoleteCall(index, owner, member, kind, line, callerObsolete) is { } obsolete) violations.Add(obsolete);
+            // A class may call its own internal members; an extension class in another model may not.
+            if (!classesHere.Contains(owner) && InternalCall(index, owner, member, kind, line) is { } hidden) violations.Add(hidden);
         }
 
         // ── 2. Intrinsic functions ───────────────────────────────────────────
@@ -744,6 +769,12 @@ public static partial class ReferenceResolver
             int line = LineOf(cleaned, m.Index);
 
             if (locals.DeclaredNames.Contains(typeName)) continue;
+            if (IsNamespaceQualified(cleaned, m.Index))
+            {
+                // System.Text.RegularExpressions.Regex::Escape: a .NET type named by its namespace.
+                // .NET assemblies are not in the index, so there is nothing to check it against.
+                continue;
+            }
             if (KernelTypes.Contains(typeName) || Knowledge.KernelEdts.Contains(typeName)
                 || (extraKernelTypes.Contains(typeName) && !KernelEnums.Contains(typeName)))
             {
