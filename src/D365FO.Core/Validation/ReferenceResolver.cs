@@ -97,6 +97,13 @@ public interface IReferenceIndex
     /// names, so a name missing from that list is unverified, not wrong.
     /// </summary>
     bool EnumMembersAreClrNames(string enumName) => false;
+
+    /// <summary>
+    /// The model of the class or table <paramref name="typeName"/> when that model is a standard
+    /// (not custom) one; null when the type is custom, not indexed, or the index cannot say.
+    /// The resolver asks it before it reports a call to an <c>internal</c> member.
+    /// </summary>
+    string? StandardModelOf(string typeName) => null;
 }
 
 /// <summary>
@@ -203,6 +210,25 @@ public static partial class ReferenceResolver
         "isolationlevel", "utilelementtype", "tablegroup", "accessright", "accesstype",
         "sortorder", "joinmode", "menuitemtype", "messageseverity", "openmode", "units",
         "rangestatus", "dialogbutton", "timezone",
+        // Query aggregates (QueryBuildDataSource.addSelectionField), table types, dialog box
+        // types and layers: compiled X++ uses them, and no AxEnum file holds them.
+        "selectionfield", "tabletype", "dialogboxtype", "utilentrylevel",
+        // The rest a run over shipped classes and tables reported as unknown types: none has an
+        // AxEnum file, and enum2int(<Name>::<Value>) compiles for each with xppc.
+        "aggregatefunction", "autocompletedatamode", "automode", "comdispcontext",
+        "comvariantinout", "comvarianttype", "clienttype", "configtype",
+        "dataentitydatabaseoperation", "databaseid", "databaselogtype", "dateflags",
+        "dateformat", "dateseparator", "dbbackend", "decimalseparator", "dialogsize",
+        "directorytype", "displayfunctiontype", "exttypes", "fieldnamegenerationmode",
+        "fieldstate", "formcontroltype", "formlistformat", "formlistnext", "formnotify",
+        "formstyle", "formtreeadd", "formtreecheckedstate", "formtreeexpand", "formviewoption",
+        "interopkind", "intvscale", "menuitemobjecttype", "ordermode", "queryfieldlistdynamic",
+        "querytype", "refreshfrequency", "relationshiptype", "reportblocktype",
+        "roleassignmentmode", "roleassignmentstatus", "securabletype", "tablerelation",
+        "thousandseparator", "timeformat", "timeseparator", "uncheck", "uniontype",
+        "useraccounttype", "utilfiletype", "validtimestateautoquery", "validtimestatequerytype",
+        "validtimestateupdate", "vieweditmode", "workflowassociationtype",
+        "workflowelementtype", "xppeventhandlercalledwhen",
     };
 
     /// <summary>
@@ -228,6 +254,12 @@ public static partial class ReferenceResolver
         return set;
     }
 
+    /// <summary>True for a kernel class the runtime defines with no AOT element (<c>xSession</c>, <c>DateTimeUtil</c>, …).</summary>
+    public static bool IsKernelClass(string name) => KernelTypes.Contains(name);
+
+    /// <summary>True for a kernel enum the runtime defines with no AOT element (<c>NoYes</c>, <c>DialogButton</c>, …).</summary>
+    public static bool IsKernelEnum(string name) => KernelEnums.Contains(name);
+
     /// <summary>
     /// True when <paramref name="name"/> is a kernel (binary) type or kernel enum. Those are
     /// NOT present in PackagesLocalDirectory metadata XML, so an index-only existence check is
@@ -252,6 +284,10 @@ public static partial class ReferenceResolver
         "tablename", "fieldbuffercount", "dispose", "getfieldvalue", "setfieldvalue",
         "existsalready", "renameprimarykey", "aosvalidatedelete", "aosvalidateinsert",
         "aosvalidateread", "aosvalidateupdate", "joinchildren", "rowcount", "queryrun",
+        // Temp tables, caching, locking and the rest of xRecord, each used in the standard application.
+        "linkphysicaltableinstance", "takeownershipoftempdbtable", "getphysicaltablename",
+        "company", "concurrencymodel", "readpast", "disablecache", "datasource", "isformdatasource",
+        "checkinvalidfieldaccess", "overwritesystemfields", "validtimestateupdatemode",
     };
 
     /// <summary>System fields present on every table (kernel-managed, not in metadata XML).</summary>
@@ -668,11 +704,15 @@ public static partial class ReferenceResolver
         var callerObsolete = Regex.IsMatch(cleaned, @"\bSysObsolete(?:Attribute)?\b", RegexOptions.IgnoreCase);
         var obsoleteChecked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var definedHere = TypesDefinedOrExtended(cleaned);
+        var classesHere = Regex.Matches(cleaned, @"\bclass\s+(\w+)", RegexOptions.IgnoreCase)
+            .Select(c => c.Groups[1].Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var declaredTypes = TypesDefinedOrExtended(maskedDeclaration);
         void CheckObsolete(string owner, string member, DeclaringKind kind, int line)
         {
             if (!obsoleteChecked.Add($"{owner}.{member}")) return;
             if (ObsoleteCall(index, owner, member, kind, line, callerObsolete) is { } obsolete) violations.Add(obsolete);
+            // A class may call its own internal members; an extension class in another model may not.
+            if (!classesHere.Contains(owner) && InternalCall(index, owner, member, kind, line) is { } hidden) violations.Add(hidden);
         }
 
         // ── 2. Intrinsic functions ───────────────────────────────────────────
