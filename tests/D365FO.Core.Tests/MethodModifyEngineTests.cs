@@ -440,6 +440,14 @@ public sealed class MethodModifyEngineTests : IDisposable
         Assert.Contains(message, failure.Error.Message);
     }
 
+    [Fact]
+    public void OData_record_collection_asks_for_the_AOT_name()
+    {
+        // SysODataCollectionAttribute looks the name up with tableName2Id and throws on a public name.
+        var (_, failure) = PlanAction("public List doIt()\n{\n}", ["return=Record"]);
+        Assert.Contains("AOT name of the entity", failure!.Error!.Hint);
+    }
+
     [Theory]
     [InlineData("ContosoTableEntity.Extension")]
     [InlineData("ContosoHelper")]   // a class, as an extension class of an entity is

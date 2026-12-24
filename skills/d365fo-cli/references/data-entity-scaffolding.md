@@ -143,7 +143,8 @@ If the singular ends in `s`, set the plural explicitly (`FleetStatus` →
   the entity collection. The command takes this from the signature.
 - The method must be `public`.
 - A `List`, `Set` or `Array` parameter or return value needs its element type:
-  `--collection return=String --collection _lines=Record:FmVehicle`.
+  `--collection return=String --collection _lines=Record:FmVehicleEntity`.
+  `Record` takes the AOT name of the entity, not its public name; `Enum` takes the enum name.
 - An entity extension is refused: the platform does not support actions there. Put the action on
   an entity in your own model.
 

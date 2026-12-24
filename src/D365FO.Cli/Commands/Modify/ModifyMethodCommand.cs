@@ -202,7 +202,7 @@ public sealed class ModifyAddODataActionCommand : Command<ModifyAddODataActionCo
         public string? SourceFile { get; init; }
 
         [CommandOption("--collection <SPEC>")]
-        [System.ComponentModel.Description("Repeatable. Element type of a List, Set or Array: <PARAMETER>=<TYPE>[[:<NAME>]], with `return` for the return value. For example return=String, _status=Enum:NoYes, return=Record:FmVehicle (the entity's public name). Required for each collection in the signature.")]
+        [System.ComponentModel.Description("Repeatable. Element type of a List, Set or Array: <PARAMETER>=<TYPE>[[:<NAME>]], with `return` for the return value. For example return=String, _status=Enum:NoYes, return=Record:FmVehicleEntity (the entity's AOT name). Required for each collection in the signature.")]
         public string[] Collections { get; init; } = [];
 
         [CommandOption("--model <MODEL>")]

@@ -109,8 +109,8 @@ public static partial class MethodModifyEngine
     private static (List<string> Attributes, ToolResult<object>? Failure) CollectionAttributes(
         IReadOnlyList<string> specs, XppDeclaration declaration)
     {
-        const string hint = "Use --collection <PARAMETER|return>=<TYPE>[:<NAME>], for example return=String or _lines=Record:FmVehicle. " +
-                            "Record takes the public name of the entity and Enum the name of the enum.";
+        const string hint = "Use --collection <PARAMETER|return>=<TYPE>[:<NAME>], for example return=String or _lines=Record:FmVehicleEntity. " +
+                            "Record takes the AOT name of the entity, not its public name, and Enum the name of the enum.";
         (List<string>, ToolResult<object>?) Refuse(string message) => ([], ToolResult<object>.Fail(D365FoErrorCodes.BadInput, message, hint));
 
         var open = declaration.Parameters.Append(new XppParameter(declaration.ReturnType, "return"))
