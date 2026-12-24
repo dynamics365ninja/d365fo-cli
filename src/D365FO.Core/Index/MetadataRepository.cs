@@ -182,7 +182,12 @@ public sealed partial class MetadataRepository
         if (current > 0 && current < 30
             && conn.ExecuteScalar<long>("SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name='CocExtensions'", transaction: tx) > 0)
         {
-            conn.Execute("DROP INDEX IF EXISTS IX_Coc_Target", transaction: tx);
+            // Every index of the table, by name: a rename takes them along, CREATE INDEX IF NOT
+            // EXISTS would then skip them on the new table, and DROP TABLE below removes them.
+            var cocIndexes = conn.Query<string>(
+                "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='CocExtensions' AND sql IS NOT NULL", transaction: tx).ToList();
+            foreach (var index in cocIndexes)
+                conn.Execute($"DROP INDEX \"{index}\"", transaction: tx);
             conn.Execute("ALTER TABLE CocExtensions RENAME TO CocExtensions_v29", transaction: tx);
             rebuildCoc = true;
         }

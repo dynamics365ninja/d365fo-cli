@@ -136,4 +136,37 @@ public sealed class CocWrapsTests : IDisposable
         upgraded.ApplyExtract(new MetadataExtractor().ExtractAll(Path.Combine(_root, "Packages")).Single(), sourceFingerprint: "fp2");
         Assert.Null(Assert.Single(upgraded.FindCocExtensions("SalesTable")).TargetMethod);
     }
+
+    [Fact]
+    public void Upgrading_a_v29_index_keeps_every_index_of_the_rebuilt_table()
+    {
+        // Renaming the table takes its indexes along under their names, so CREATE INDEX IF NOT
+        // EXISTS skips them on the new table, and dropping the old table drops them for good.
+        string[] Indexes()
+        {
+            using var conn = new SqliteConnection(_repo.ConnectionString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='CocExtensions' ORDER BY name";
+            using var reader = cmd.ExecuteReader();
+            var names = new List<string>();
+            while (reader.Read()) names.Add(reader.GetString(0));
+            return names.ToArray();
+        }
+
+        var fresh = Indexes();
+        Assert.Contains("IX_Coc_Target_NoCase", fresh);
+        Assert.Contains("IX_CocExtensions_ModelId", fresh);
+        using (var conn = new SqliteConnection(_repo.ConnectionString))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "PRAGMA user_version = 29;";
+            cmd.ExecuteNonQuery();
+        }
+
+        Assert.True(new MetadataRepository(_dbPath).EnsureSchema());
+
+        Assert.Equal(fresh, Indexes());
+    }
 }
