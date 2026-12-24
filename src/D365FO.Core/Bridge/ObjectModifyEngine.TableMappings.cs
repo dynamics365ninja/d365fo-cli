@@ -160,7 +160,7 @@ public static partial class ObjectModifyEngine
                 {
                     return (null, ToolResult<object>.Fail(D365FoErrorCodes.FieldNotFound,
                         $"Map {map} has no field named {string.Join(", ", unknown.Select(m => $"'{m}'"))}.",
-                        $"See its fields with `d365fo get map {map}`."));
+                        $"Its fields: {string.Join(", ", mapDetails.Fields.Select(f => f.Name))}."));
                 }
             }
         }
