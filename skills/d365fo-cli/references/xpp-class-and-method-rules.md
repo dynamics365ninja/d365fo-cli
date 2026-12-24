@@ -193,7 +193,7 @@ public final class MySessionSettings
 
 - **Never** make instance fields `public`.
 - **Never** call `[SysObsolete]` methods — read the attribute message for the replacement.
-- **Never** skip `/// <summary>` doc comments on public/protected members (BP `BPXmlDocNoDocumentationComments`).
+- **Never** skip the doc comment on a class or method, private ones included: `/// <summary>`, a `/// <param>` per parameter, `/// <returns>` when not `void` (BP `BPXmlDocNoDocumentationComments`, `BPXmlDocParameterNotDescribed`, `BPXmlDocNoReturns`).
 - **Never** override a method without `d365fo get class <Base>` to confirm the exact signature.
 
 ## Pre-flight commands

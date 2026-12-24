@@ -152,6 +152,7 @@ public class FmErInvoiceProvider
     /// <summary>
     /// Every string a format reads is a label, never a literal.
     /// </summary>
+    /// <returns>The label of the totals caption.</returns>
     public Description parmTotalsCaption()
     {
         return "@Fleet:ErInvoiceTotals";

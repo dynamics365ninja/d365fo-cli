@@ -148,6 +148,7 @@ using DocumentFormat.OpenXml.Spreadsheet;
 /// <summary>
 /// Reads the first worksheet of an uploaded workbook, row by row, from its stream.
 /// </summary>
+/// <param name="_stream">The uploaded workbook.</param>
 public void readExcel(System.IO.Stream _stream)
 {
     SpreadsheetDocument doc = SpreadsheetDocument::Open(_stream, false);
@@ -177,6 +178,7 @@ public void readExcel(System.IO.Stream _stream)
 /// <summary>
 /// Reads a semicolon-separated upload from its stream — no file path anywhere.
 /// </summary>
+/// <param name="_stream">The uploaded file.</param>
 public void readCsv(System.IO.Stream _stream)
 {
     CommaTextStreamIo io = CommaTextStreamIo::constructForRead(_stream);

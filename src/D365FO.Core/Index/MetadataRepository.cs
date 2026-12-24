@@ -1672,7 +1672,7 @@ public sealed partial class MetadataRepository
     }
 
     /// <summary>
-    /// Returns public/protected methods that lack a <c>/// &lt;summary&gt;</c> doc comment
+    /// Returns the methods, whatever their visibility, that lack a <c>/// &lt;summary&gt;</c> doc comment
     /// (BP: BPXmlDocNoDocumentationComments).
     /// </summary>
     public IReadOnlyList<LintHit> FindMissingDocCommentMethods(bool onlyCustomModels = true)

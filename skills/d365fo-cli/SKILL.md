@@ -204,7 +204,9 @@ from the `d365fo agent-prompt` / MCP server instructions.
 5. NEVER nest `while select` — use `join` / `exists join` / `notExists join`.
 6. EDT-label exception: when adding a field whose EDT carries a label, do NOT
    set `--label` on the field — it inherits.
-7. ALWAYS write meaningful `/// <summary>` on public/protected members.
+7. ALWAYS document every class and method, including private ones, with a meaningful
+   `/// <summary>`, a `/// <param>` for every parameter and a `/// <returns>` for every
+   non-void method. Match the layout of the surrounding code.
 8. NEVER call `[SysObsolete]` methods.
 9. NEVER make instance fields `public` — default `protected`; expose via `parmFoo`.
 10. NEVER `doInsert`/`doUpdate`/`doDelete` for normal logic — migration only.
@@ -264,6 +266,8 @@ method's defaults are already in effect when `next` runs.
 - `BPCheckAlternateKeyAbsent` — every table needs a unique alternate key.
 - `BPErrorUnknownLabel` — referenced labels must exist.
 - `BPXmlDocNoDocumentationComments` — meaningful `/// <summary>`.
+- `BPXmlDocParameterNotDescribed` — a `/// <param>` for every parameter.
+- `BPXmlDocNoReturns` — a `/// <returns>` on every non-void method.
 - `BPDuplicateMethod` — no duplicates on the inheritance chain.
 <!-- END canon -->
 

@@ -18,6 +18,16 @@ was ported from.
 
 ## [Unreleased]
 
+### Changed — the doc-comment rule covers every method and every tag
+
+- Rule 7 of the rule canon asked for a `/// <summary>` on public and protected members only, so agents
+  wrote methods without `<param>` and `<returns>`, and private methods without any comment. It now asks
+  for a `<summary>`, a `<param>` per parameter and a `<returns>` on every non-void method, private ones
+  included, in the layout of the surrounding code. `BPXmlDocParameterNotDescribed` and
+  `BPXmlDocNoReturns` are named next to it, and the documented methods in the skill examples follow it.
+- `lint --category doc-comment-missing` is described as what it does: it always reported private methods
+  too. It still checks for the `<summary>` only.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

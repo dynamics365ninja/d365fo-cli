@@ -95,7 +95,7 @@ public static class LintRules
         ["do-insert-update"] = ("error", "DoInsertOrUpdateBypass",
             "doInsert()/doUpdate()/doDelete() bypass overridden table methods and framework validation. Reserved for data-fix/migration scripts."),
         ["doc-comment-missing"] = ("note", "BPXmlDocNoDocumentationComments",
-            "Public/protected methods should carry a meaningful /// <summary> XML doc comment."),
+            "Every method, private ones included, should carry a meaningful /// <summary> XML doc comment."),
         ["nested-select"] = ("warning", "NestedSelectStatement",
             "Methods containing two or more 'while select' loops may indicate a nested query that should be replaced with a joined query."),
         ["insert-in-loop"] = ("warning", "InsertInLoop",

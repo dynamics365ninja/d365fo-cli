@@ -251,7 +251,7 @@ d365fo lint --model FAB --object ForecastShipDateParameters
 | `force-literals` | `forceLiterals` in a select — SQL injection risk |
 | `tts-try-catch` | `try` inside `ttsbegin`/`ttscommit` |
 | `batch-no-cango` | `RunBaseBatch` subclass without `canGoBatch()` |
-| `doc-comment-missing` | Public/protected methods without `/// <summary>` |
+| `doc-comment-missing` | Methods without `/// <summary>`, private ones included |
 | … | (and 9 more — see ARCHITECTURE.md) |
 
 Defaults to custom models only; `--all-models` includes ISV/MS content. `--format sarif` emits SARIF 2.1.0 for CI (GitHub code-scanning, Azure DevOps).

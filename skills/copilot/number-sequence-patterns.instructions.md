@@ -85,6 +85,7 @@ NumberSeqFormHandler numberSeqFormHandler;   // form member
 /// <summary>
 /// Lazily builds the handler that drives auto-numbering for this data source.
 /// </summary>
+/// <returns>The handler, one instance per form run.</returns>
 public NumberSeqFormHandler numberSeqFormHandler()
 {
     if (!numberSeqFormHandler)

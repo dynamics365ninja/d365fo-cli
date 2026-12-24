@@ -162,6 +162,8 @@ using System.Text;
 /// <summary>
 /// Joins the values into one CSV line on the server tier, where the assembly lives.
 /// </summary>
+/// <param name="_values">The values, in column order.</param>
+/// <returns>The CSV line.</returns>
 public static server str buildCsvLine(container _values)
 {
     str result;
@@ -264,6 +266,8 @@ intrinsics, which the compiler and the cross-reference can check.
 /// <summary>
 /// Guarded dynamic dispatch — a missing method is a handled case, not a crash.
 /// </summary>
+/// <param name="_classId">The class that may declare the method.</param>
+/// <param name="_methodName">The static method to call.</param>
 public static void runIfPresent(ClassId _classId, str _methodName)
 {
     // SysDictClass, not DictClass: hasStaticMethod() is application-layer only.

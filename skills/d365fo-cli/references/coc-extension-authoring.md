@@ -100,7 +100,7 @@ public void doStuff()
 - [ ] Default parameter values **omitted** from the wrapper signature.
 - [ ] `next <method>(...)` at first-level statement scope on every reachable path.
 - [ ] Return type preserved exactly.
-- [ ] `/// <summary>` doc comment (BP `BPXmlDocNoDocumentationComments`).
+- [ ] Doc comment on the class and on every method: `/// <summary>`, a `/// <param>` per parameter, `/// <returns>` when not `void` (BP `BPXmlDocNoDocumentationComments`, `BPXmlDocParameterNotDescribed`, `BPXmlDocNoReturns`).
 
 ## Scaffold
 

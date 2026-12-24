@@ -66,7 +66,8 @@ If the result is `ok:false` with `LABEL_NOT_FOUND`, **stop** and either pick an 
 
 ### `BPXmlDocNoDocumentationComments` — meaningful doc comments
 
-Public/protected classes and methods need a non-trivial `/// <summary>`:
+Every class and every method, private ones included, needs a non-trivial `/// <summary>`.
+A method also needs a `/// <param>` for each parameter and, unless it returns `void`, a `/// <returns>`:
 
 ```xpp
 /// <summary>Calculates the customer balance in the company currency.</summary>
@@ -76,6 +77,12 @@ public AmountMST balanceMST(boolean _includeOpen = true) { … }
 ```
 
 Auto-generated stubs ("This method does foo.") do **not** count. Restate the contract.
+
+- The tags are separate checks: `BPXmlDocParameterNotDescribed` (a parameter without `<param>`),
+  `BPXmlDocNoReturns` (a non-void method without `<returns>`), `BPXmlDocReturnsVoid` (`<returns>` on a
+  `void` method). A `<summary>` alone satisfies neither of the first two.
+- Match the layout of the surrounding code: tags on one line or on several, the same indentation.
+- Changing a signature changes its tags: add, rename or remove the `<param>` with the parameter.
 
 A `///` comment is parsed as XML: a bare `&` or `<` in its prose makes xppbp report
 `BPXmlDocMalformed` (`d365fo validate xpp` warns **DOC001**). Write the word ("and",
@@ -154,7 +161,9 @@ d365fo search batch FreeTextInvoice PrintFreeTxt FreeInv --output json
 5. NEVER nest `while select` — use `join` / `exists join` / `notExists join`.
 6. EDT-label exception: when adding a field whose EDT carries a label, do NOT
    set `--label` on the field — it inherits.
-7. ALWAYS write meaningful `/// <summary>` on public/protected members.
+7. ALWAYS document every class and method, including private ones, with a meaningful
+   `/// <summary>`, a `/// <param>` for every parameter and a `/// <returns>` for every
+   non-void method. Match the layout of the surrounding code.
 8. NEVER call `[SysObsolete]` methods.
 9. NEVER make instance fields `public` — default `protected`; expose via `parmFoo`.
 10. NEVER `doInsert`/`doUpdate`/`doDelete` for normal logic — migration only.
@@ -181,5 +190,7 @@ d365fo search batch FreeTextInvoice PrintFreeTxt FreeInv --output json
 - `BPCheckAlternateKeyAbsent` — every table needs a unique alternate key.
 - `BPErrorUnknownLabel` — referenced labels must exist.
 - `BPXmlDocNoDocumentationComments` — meaningful `/// <summary>`.
+- `BPXmlDocParameterNotDescribed` — a `/// <param>` for every parameter.
+- `BPXmlDocNoReturns` — a `/// <returns>` on every non-void method.
 - `BPDuplicateMethod` — no duplicates on the inheritance chain.
 <!-- /canon -->

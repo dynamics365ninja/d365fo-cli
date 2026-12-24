@@ -134,7 +134,7 @@ Commands:
 | `string-without-edt` | String fields without an EDT | warning |
 | `today-usage` | `today()` calls (`BPUpgradeCodeToday`) | warning |
 | `do-insert-update` | `doInsert()` / `doUpdate()` / `doDelete()` calls in non-migration code | warning |
-| `doc-comment-missing` | Public/protected methods without `/// <summary>` | warning |
+| `doc-comment-missing` | Methods without `/// <summary>`, private ones included | warning |
 | `nested-select` | `while select` nested inside another loop (`BPCheckNestedLoopInCode`) | warning |
 | `insert-in-loop` | `.insert()` call inside a loop body — suggest `RecordInsertList` (`BPCheckInsertMethodInLoop`) | warning |
 | `tts-try-catch` | `try` block inside `ttsbegin`/`ttscommit` without catching `UpdateConflict` (`BPCheckNoTTSTryBlock`) | warning |
