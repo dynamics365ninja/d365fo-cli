@@ -156,6 +156,25 @@ typically the same string as `Method`.
 `Service` references the `AxService` object's `Name`; `Name` on the
 `AxServiceGroupService` is conventionally the same value.
 
+## Changing an existing service or group
+
+Add an operation to a service that already exists, or a service to a group,
+with `modify` instead of editing the XML:
+
+```sh
+d365fo modify add-service-operation VendorLookup closeLookup --method closeLookup
+d365fo modify remove-service-operation VendorLookup closeLookup
+d365fo modify add-group-service VendorLookupServiceGroup VendorLookup
+d365fo modify remove-group-service VendorLookupServiceGroup VendorLookup
+```
+
+`--method` defaults to the operation name. When the service class is indexed
+and has no such method, the operation is written with a
+`SERVICE_METHOD_NOT_FOUND` warning, because the service does not build until
+the method exists. A service the index does not know is added to a group with a
+`SERVICE_NOT_INDEXED` warning. Services and groups have no extension type, so
+a service of another model is changed in place, and `modify` says so.
+
 ---
 
 ## REST endpoint format

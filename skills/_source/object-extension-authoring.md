@@ -74,7 +74,9 @@ extension such as `<Target>.<Feature>` or a class such as
 ticket, integration, customer name, or model name.
 
 Before scaffolding a new extension, inspect the existing result from
-`d365fo find extensions <Target> --output json`:
+`d365fo find extensions <Target> --output json`. It lists every extension kind the index
+reads, so a menu item, a query or a data entity named like the target shows up too: read the
+`kind` of each row, or pass `--kind <Kind>`.
 
 - If an extension already exists in the target model and suffix family, modify
   that existing extension.
