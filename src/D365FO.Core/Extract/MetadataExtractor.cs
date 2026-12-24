@@ -49,16 +49,15 @@ public sealed class MetadataExtractor
 
         foreach (var packageDir in EnumerateDirectories(packagesRoot))
         {
-            // Skip FormAdaptor companion packages (e.g. *_FormAdaptor, *FormAdaptor).
-            // These are generated shims containing no real AOT metadata and
-            // the upstream d365fo-mcp-server ignores them as well.
-            if (IsFormAdaptorPackage(Path.GetFileName(packageDir))) continue;
+            // Skip FormAdaptor companion packages (e.g. *_FormAdaptor, *FormAdaptor) unless
+            // D365FO_INDEX_FORM_ADAPTORS is set: see SkipFormAdaptorPackage.
+            if (SkipFormAdaptorPackage(Path.GetFileName(packageDir))) continue;
             var descriptors = LoadPackageDescriptors(packageDir);
             foreach (var modelDir in EnumerateDirectories(packageDir))
             {
                 // Skip anything that does not look like a model folder.
                 if (!HasAnyAotSubfolder(modelDir)) continue;
-                if (IsFormAdaptorPackage(Path.GetFileName(modelDir))) continue;
+                if (SkipFormAdaptorPackage(Path.GetFileName(modelDir))) continue;
                 var model = Path.GetFileName(modelDir)!;
                 ExtractBatch batch;
                 try
@@ -145,6 +144,7 @@ public sealed class MetadataExtractor
         List<ExtractedConfigurationKey>  configKeys       = null!;
         List<ExtractedTile>              tiles            = null!;
         List<ExtractedWorkspace>         workspaces       = null!;
+        List<ExtractedAotObject>         aotObjects       = null!;
         IReadOnlyList<LabelAudit.FileUses>? labelUses     = null;
 
         Parallel.Invoke(
@@ -173,6 +173,19 @@ public sealed class MetadataExtractor
                     (Folder("viewextension"),  "View"),
                     (Folder("mapextension"),   "Map"),
                     (Folder("menuextension"),  "Menu"),
+                    (Folder("queryextension"),          "Query"),
+                    (Folder("dataentityviewextension"), "DataEntityView"),
+                    // No registry rows (nothing generates or modifies them yet), so the folder
+                    // is named outright. Each one exists in every shipped package (census
+                    // 2026-12-21, 178 packages): the folder is the root element, as for every
+                    // other AOT type. The kind is the base object's registry kind, so
+                    // `lower(Kind) || 'extension'` stays the extension's own kind.
+                    ("AxMenuItemDisplayExtension",  "MenuItemDisplay"),
+                    ("AxMenuItemActionExtension",   "MenuItemAction"),
+                    ("AxMenuItemOutputExtension",   "MenuItemOutput"),
+                    ("AxWorkflowTemplateExtension", "WorkflowTemplate"),
+                    ("AxWorkflowApprovalExtension", "WorkflowApproval"),
+                    ("AxWorkflowTaskExtension",     "WorkflowTask"),
                 })
                 {
                     var extDir = Path.Combine(modelRoot, dir);
@@ -250,6 +263,9 @@ public sealed class MetadataExtractor
             // AxForm whose design Pattern is Workspace; indexing them properly means walking
             // forms, not a folder. Left empty rather than pretending to read something.
             () => workspaces       = new List<ExtractedWorkspace>(),
+            () => aotObjects       = AotObjectKinds
+                .SelectMany(k => ReadAll(Path.Combine(modelRoot, Folder(k.Kind)), (d, f) => ParseAotObject(d, f, k.Label, k.Detail)))
+                .ToList(),
             // v28: with the method bodies, the label tokens every XML file uses, so `labels audit`
             // reads only the files changed since this extract.
             () => labelUses        = CaptureMethodSource ? LabelAudit.ScanModel(modelRoot) : null
@@ -293,6 +309,7 @@ public sealed class MetadataExtractor
             ConfigurationKeys = configKeys,
             Tiles            = tiles,
             Workspaces       = workspaces,
+            AotObjects       = aotObjects,
             LabelUses        = labelUses,
         };
     }
@@ -307,9 +324,28 @@ public sealed class MetadataExtractor
     }
 
     /// <summary>
-    /// FormAdaptor packages are generated shims (e.g. <c>ApplicationSuiteFormAdaptor</c>,
-    /// <c>Dimensions_FormAdaptor</c>). They contain no real AOT metadata and are
-    /// excluded from the index — matching the upstream d365fo-mcp-server behavior.
+    /// Setting that puts the FormAdaptor packages in the index. Off by default.
+    /// </summary>
+    public const string IndexFormAdaptorsKey = "D365FO_INDEX_FORM_ADAPTORS";
+
+    /// <summary>
+    /// True when a FormAdaptor package or model is to be left out: it is one, and
+    /// <see cref="IndexFormAdaptorsKey"/> is not set. Every walk of the packages roots (extract,
+    /// sync, prune, staleness, the source reader) asks this, so they agree on what is indexed.
+    /// </summary>
+    public static bool SkipFormAdaptorPackage(string? name)
+    {
+        if (!IsFormAdaptorPackage(name)) return false;
+        try { return !D365FoSettings.ResolveFlag(IndexFormAdaptorsKey); }
+        catch { return true; }
+    }
+
+    /// <summary>
+    /// FormAdaptor packages (e.g. <c>ApplicationSuiteFormAdaptor</c>, <c>Dimensions_FormAdaptor</c>)
+    /// hold the generated form adaptor classes that UI tests drive forms with
+    /// (<c>SalesTableFormAdaptor</c>; about 5,700 classes in <c>ApplicationSuiteFormAdaptor</c>).
+    /// Production code never uses them, so they are left out of the index by default, as the
+    /// upstream d365fo-mcp-server does; <see cref="IndexFormAdaptorsKey"/> puts them in.
     /// </summary>
     public static bool IsFormAdaptorPackage(string? name) =>
         !string.IsNullOrEmpty(name) &&
@@ -501,7 +537,10 @@ public sealed class MetadataExtractor
                     Local(re, "Name"),
                     related!,
                     Local(re, "Cardinality"),
-                    Local(re, "RelationshipType")));
+                    Local(re, "RelationshipType"))
+                {
+                    OnDelete = Local(re, "OnDelete"),
+                });
             }
         }
         return relations;
@@ -550,17 +589,15 @@ public sealed class MetadataExtractor
 
         // v12: class-level lint flags
         var isRunBaseBatch = string.Equals(extends, "RunBaseBatch", StringComparison.OrdinalIgnoreCase);
-        // HasCanGoBatch: class has a canGoBatch method that returns true
-        var hasCanGoBatch = false;
+        // HasCanGoBatch: the class can be sent to batch. RunBaseBatch.canGoBatch() already
+        // returns true, so only an override that returns false takes that away.
+        var hasCanGoBatch = true;
         foreach (var (cbName, cbSrc) in methodSources)
         {
             if (string.Equals(cbName, "canGoBatch", StringComparison.OrdinalIgnoreCase))
             {
-                if (cbSrc.Contains("return true", StringComparison.OrdinalIgnoreCase))
-                {
-                    hasCanGoBatch = true;
-                    break;
-                }
+                hasCanGoBatch = !CanGoBatchReturnsFalse(cbSrc);
+                break;
             }
         }
         var hasPublicInstanceFields = !string.IsNullOrEmpty(decl) && PublicInstanceFieldRx.IsMatch(decl);
@@ -572,6 +609,32 @@ public sealed class MetadataExtractor
             HasCanGoBatch = hasCanGoBatch,
             HasPublicInstanceFields = hasPublicInstanceFields,
         };
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex ReturnOtherRx = new(
+        @"\breturn\b(?!\s+false\s*;)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex ReturnFalseRx = new(
+        @"\breturn\s+false\s*;",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Whether a <c>canGoBatch()</c> override switches batch off: it returns <c>false</c> and
+    /// nothing else. An override that also returns an expression or <c>super()</c> may allow
+    /// batch, so it is not judged. Comments and strings are ignored.
+    /// </summary>
+    /// <remarks>
+    /// <c>RunBaseBatch.canGoBatch()</c> returns true, so a subclass without the override can be
+    /// scheduled. The flag used to be set only by an override containing <c>return true</c>,
+    /// which reported 896 of the 993 shipped RunBaseBatch subclasses: every one that inherits
+    /// the method.
+    /// </remarks>
+    internal static bool CanGoBatchReturnsFalse(string source)
+    {
+        var code = StripCommentsAndStrings(System.Text.RegularExpressions.Regex.Replace(
+            source, @"/\*.*?\*/", " ", System.Text.RegularExpressions.RegexOptions.Singleline));
+        return ReturnFalseRx.IsMatch(code) && !ReturnOtherRx.IsMatch(code);
     }
 
     private IReadOnlyList<ExtractedMethod> ExtractMethods(XElement root)
@@ -612,13 +675,13 @@ public sealed class MetadataExtractor
             var paren = signature.IndexOf('(');
             var isStatic = D365FO.Core.Validation.AotMethodSourceRules.StaticModifier.IsMatch(
                 paren < 0 ? signature : signature[..paren]);
-            var hasDocComment     = source.Contains("/// <summary>", StringComparison.OrdinalIgnoreCase);
+            var hasDocComment     = DocSummaryRx.IsMatch(source);
             // Strip single-line comments and string literals before checking for
             // forbidden call patterns so that commented-out code (// today()) or
             // error messages (str s = "today() is deprecated") don't create false
             // lint positives.
             var codeOnly = StripCommentsAndStrings(source);
-            var hasTodayCall      = codeOnly.Contains("today()", StringComparison.OrdinalIgnoreCase);
+            var hasTodayCall      = CallsToday(XppSourceScan.Mask(source));
             var hasDoInsertUpdate = codeOnly.Contains("doInsert(", StringComparison.OrdinalIgnoreCase)
                                  || codeOnly.Contains("doUpdate(", StringComparison.OrdinalIgnoreCase)
                                  || codeOnly.Contains("doDelete(", StringComparison.OrdinalIgnoreCase);
@@ -629,17 +692,18 @@ public sealed class MetadataExtractor
             var hasInsertInLoop         = ContainsInsertInLoop(masked, loops);
             var hasNestedSelect         = ContainsNestedSelect(masked, loops);
             var hasForceLiterals        = codeOnly.Contains("forceLiterals", StringComparison.OrdinalIgnoreCase);
-            var hasForUpdateWithoutUpdate = HasForUpdateWithoutUpdateCall(codeOnly);
-            var hasTryCatchInTts        = HasTryCatchInsideTts(codeOnly);
-            var hasEmptyLoop            = HasEmptyLoopBody(codeOnly);
+            var hasTryCatchInTts        = HasTryCatchInsideTts(XppSourceScan.Mask(source));
             // IsEmptyOverride is only meaningful for table methods; always false here.
 
             methods.Add(new ExtractedMethod(mname!, signature, returnType, isStatic,
                 hasDocComment, hasTodayCall, hasDoInsertUpdate,
                 hasInsertInLoop, hasNestedSelect, hasForceLiterals,
-                hasForUpdateWithoutUpdate, hasTryCatchInTts, hasEmptyLoop,
+                hasTryCatchInTts,
                 IsEmptyOverride: false)
             {
+                CallsNext = System.Text.RegularExpressions.Regex.IsMatch(codeOnly,
+                    $@"\bnext\s+{System.Text.RegularExpressions.Regex.Escape(mname!)}\s*\(",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase),
                 // v15: keep the body only when source indexing is requested.
                 Body = CaptureMethodSource ? source : null,
             });
@@ -656,6 +720,24 @@ public sealed class MetadataExtractor
 
     private static readonly System.Text.RegularExpressions.Regex WhileSelectRx = new(
         @"\bwhile\s+select\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex TodayCallRx = new(
+        @"(?<![\w.]|::)today\s*\(\s*\)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Whether <paramref name="masked"/> (from <see cref="XppSourceScan.Mask"/>) calls the
+    /// global <c>today()</c> function: the name on its own, not the end of a longer name
+    /// (<c>userToday()</c>, <c>TrvExpRecurringDates.userToday</c>) and not a method of an object
+    /// or class (<c>this.today()</c>, <c>MyDates::today()</c>). A space before the parenthesis
+    /// is allowed, and comments and string literals are not code.
+    /// </summary>
+    internal static bool CallsToday(string masked) => TodayCallRx.IsMatch(masked);
+
+    /// <summary>A <c>/// &lt;summary&gt;</c> doc comment, with or without the space (<c>///&lt;summary&gt;</c>).</summary>
+    private static readonly System.Text.RegularExpressions.Regex DocSummaryRx = new(
+        @"///\s*<summary>",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>
@@ -693,37 +775,55 @@ public sealed class MetadataExtractor
         return false;
     }
 
-    /// <summary>
-    /// Heuristic: forUpdate in a select statement but no subsequent .update()/.delete()/.write().
-    /// Only fires when the method also contains a "select" keyword.
-    /// </summary>
-    private static bool HasForUpdateWithoutUpdateCall(string stripped)
-    {
-        if (!stripped.Contains("forUpdate", StringComparison.OrdinalIgnoreCase)) return false;
-        if (!stripped.Contains("select", StringComparison.OrdinalIgnoreCase)) return false;
-        var hasWrite = stripped.Contains(".update(", StringComparison.OrdinalIgnoreCase)
-                    || stripped.Contains(".delete(", StringComparison.OrdinalIgnoreCase)
-                    || stripped.Contains(".write(", StringComparison.OrdinalIgnoreCase);
-        return !hasWrite;
-    }
+    private static readonly System.Text.RegularExpressions.Regex TtsOrTryRx = new(
+        @"\b(?:ttsbegin|ttscommit|ttsabort|try)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
-    /// <summary>
-    /// Heuristic: a try block inside a ttsbegin…ttscommit scope.
-    /// </summary>
-    private static bool HasTryCatchInsideTts(string stripped)
-    {
-        return stripped.Contains("ttsbegin", StringComparison.OrdinalIgnoreCase)
-            && stripped.Contains("try", StringComparison.OrdinalIgnoreCase);
-    }
+    private static readonly System.Text.RegularExpressions.Regex CatchClauseRx = new(
+        @"\G\s*catch\b\s*(?:\((?<what>[^)]*)\))?",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
-    private static readonly System.Text.RegularExpressions.Regex EmptyLoopRx = new(
-        @"(while|for)\s*\([^)]*\)\s*\{\s*\}",
+    private static readonly System.Text.RegularExpressions.Regex CatchableInTtsRx = new(
+        @"^\s*Exception\s*::\s*(?:UpdateConflict|DuplicateKeyException)\s*$",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>
-    /// Heuristic: while/for loop with an immediately empty body `{ }`.
+    /// A <c>try</c> opened while a <c>ttsbegin</c> is still open, with a <c>catch</c> that can
+    /// never run there. Inside a transaction only an explicit
+    /// <c>catch (Exception::UpdateConflict)</c> or <c>catch (Exception::DuplicateKeyException)</c>
+    /// gets control; any other exception goes to the innermost catch outside the transaction.
     /// </summary>
-    private static bool HasEmptyLoopBody(string stripped) => EmptyLoopRx.IsMatch(stripped);
+    /// <remarks>
+    /// <paramref name="masked"/> is the source from <see cref="XppSourceScan.Mask"/>. The rule
+    /// used to fire on any method that contained both <c>ttsbegin</c> and the letters
+    /// <c>try</c> anywhere, so <c>Country</c>, <c>retry</c>, <c>entry</c> and the recommended
+    /// <c>try { ttsbegin; … ttscommit; } catch (Exception::UpdateConflict)</c> were all reported.
+    /// The transaction level is counted in text order, which is the method's own scope only.
+    /// </remarks>
+    internal static bool HasTryCatchInsideTts(string masked)
+    {
+        var ttsLevel = 0;
+        foreach (System.Text.RegularExpressions.Match m in TtsOrTryRx.Matches(masked))
+        {
+            var word = m.Value.ToLowerInvariant();
+            if (word == "ttsbegin") { ttsLevel++; continue; }
+            if (word is "ttscommit" or "ttsabort") { if (ttsLevel > 0) ttsLevel--; continue; }
+            if (ttsLevel == 0) continue;
+
+            // A try inside the transaction: read its catch list after the try block.
+            var (_, end) = XppSourceScan.BodyAfter(masked, m.Index + m.Length);
+            var at = end + 1;
+            while (at < masked.Length)
+            {
+                var clause = CatchClauseRx.Match(masked, at);
+                if (!clause.Success) break;
+                if (!clause.Groups["what"].Success || !CatchableInTtsRx.IsMatch(clause.Groups["what"].Value)) return true;
+                (_, end) = XppSourceScan.BodyAfter(masked, clause.Index + clause.Length);
+                at = end + 1;
+            }
+        }
+        return false;
+    }
 
     /// <summary>
     /// Checks whether a method body is effectively empty (only whitespace or
@@ -1035,6 +1135,33 @@ public sealed class MetadataExtractor
     /// <c>get table</c> present it as the exact declaration a CoC wrapper has to match, which is
     /// the one thing a green build cannot correct.
     /// </remarks>
+    /// <summary>
+    /// Name, signature, return type and static flag of each top-level method in an AOT XML
+    /// document, read the way the extractor reads class and table methods. <c>get map</c> uses
+    /// it: the index keeps a map's fields and mapped tables, not its methods.
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Signature, string? ReturnType, bool IsStatic)> MethodSummaries(string xml)
+    {
+        var root = XDocument.Parse(xml).Root;
+        if (root is null) return [];
+        var container = root.Elements().FirstOrDefault(x => x.Name.LocalName == "Methods")
+            ?? root.Descendants().FirstOrDefault(x =>
+                x.Name.LocalName == "Methods" && x.Parent is { } p && p.Name.LocalName == "SourceCode");
+        if (container is null) return [];
+        var methods = new List<(string, string, string?, bool)>();
+        foreach (var me in Children(container, "Method"))
+        {
+            var name = Local(me, "Name");
+            if (string.IsNullOrEmpty(name)) continue;
+            var signature = ExtractSignatureLine(Local(me, "Source") ?? string.Empty);
+            var paren = signature.IndexOf('(');
+            var isStatic = D365FO.Core.Validation.AotMethodSourceRules.StaticModifier.IsMatch(
+                paren < 0 ? signature : signature[..paren]);
+            methods.Add((name!, signature, InferReturnType(signature), isStatic));
+        }
+        return methods;
+    }
+
     private static string ExtractSignatureLine(string source)
     {
         // Find the first non-empty, non-attribute, non-comment line — that's the
@@ -1090,9 +1217,16 @@ public sealed class MetadataExtractor
 
     private static string? InferReturnType(string signature)
     {
-        // Heuristic: "public void foo(...)" -> "void"; skip access modifiers.
-        var tokens = signature.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var modifiers = new HashSet<string>(StringComparer.Ordinal) { "public", "protected", "private", "static", "final", "abstract", "client", "server" };
+        // Heuristic: "public void foo(...)" -> "void"; skip the modifiers. `internal`, `display`
+        // and `edit` were not skipped, so ~45k class methods on a full AOT were indexed with
+        // return type "internal" and every display/edit method with "display"/"edit". X++ is
+        // case-insensitive, so the modifiers are too.
+        var tokens = signature.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var modifiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "public", "protected", "private", "internal", "static", "final", "abstract",
+            "client", "server", "display", "edit", "extern",
+        };
         foreach (var tok in tokens)
         {
             if (modifiers.Contains(tok)) continue;
@@ -1121,18 +1255,32 @@ public sealed class MetadataExtractor
     // those class extensions from CoC indexing. The `[ExtensionOf(` prefix keeps
     // the looser match anchored — unlike the bare *Str( scan in StrArgRx, where
     // IgnoreCase would also swallow the X++ subStr() intrinsic.
+    // The further arguments of the data-source / control variants name the element inside
+    // the form (formDataSourceStr(Form, DS), formDataFieldStr(Form, DS, Field)).
     private static readonly System.Text.RegularExpressions.Regex ExtensionOfRx = new(
-        @"\[\s*ExtensionOf\s*\(\s*(?<kind>\w+)Str\s*\(\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)",
+        @"\[\s*ExtensionOf\s*\(\s*(?<kind>\w+)Str\s*\(\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)" +
+        @"(?:\s*,\s*(?<el1>[A-Za-z_][A-Za-z0-9_]*))?(?:\s*,\s*(?<el2>[A-Za-z_][A-Za-z0-9_]*))?",
         System.Text.RegularExpressions.RegexOptions.Compiled |
         System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     private static IEnumerable<ExtractedCoc> DetectCoc(ExtractedClass c)
     {
-        string? target = null;
+        string? target = null, kind = null, element = null;
         if (!string.IsNullOrEmpty(c.Declaration))
         {
             var m = ExtensionOfRx.Match(c.Declaration!);
-            if (m.Success) target = m.Groups["name"].Value;
+            if (m.Success)
+            {
+                target = m.Groups["name"].Value;
+                // The kind keeps a form-data-source wrapper on VendTrans apart from a table
+                // wrapper on VendTrans: both name the same target, and as one row a method
+                // added to the form resolved on the table buffer.
+                kind = m.Groups["kind"].Value.ToLowerInvariant();
+                if (m.Groups["el1"].Success)
+                    element = m.Groups["el2"].Success
+                        ? m.Groups["el1"].Value + "." + m.Groups["el2"].Value
+                        : m.Groups["el1"].Value;
+            }
         }
         // Fallback: naming convention + no base class.
         if (string.IsNullOrEmpty(target)
@@ -1142,8 +1290,16 @@ public sealed class MetadataExtractor
             target = InferTargetFromExtensionName(c.Name);
         }
         if (string.IsNullOrEmpty(target)) yield break;
+        // A class that declares no method still extends its target: one row with no method, so
+        // `find coc` lists it like `find extensions` does.
+        if (c.Methods.Count == 0)
+        {
+            yield return new ExtractedCoc(target!, null, c.Name, kind, element) { Wraps = false };
+            yield break;
+        }
+        // A method that calls next wraps the target's method. One that does not is added.
         foreach (var m in c.Methods)
-            yield return new ExtractedCoc(target!, m.Name, c.Name);
+            yield return new ExtractedCoc(target!, m.Name, c.Name, kind, element) { Wraps = m.CallsNext };
     }
 
     // -------- attributes & event subscribers --------
@@ -1155,36 +1311,106 @@ public sealed class MetadataExtractor
     private static IEnumerable<(string Name, string Args)> ParseAttributes(string source)
     {
         if (string.IsNullOrEmpty(source)) yield break;
-        foreach (System.Text.RegularExpressions.Match m in AttrRx.Matches(source))
+        foreach (System.Text.RegularExpressions.Match bracket in AttrRx.Matches(source))
+        foreach (var part in SplitAttributeList(bracket.Value[1..^1]))
         {
+            var m = OneAttrRx.Match(part);
+            if (!m.Success) continue;
             var n = m.Groups["name"].Value;
             // Filter out obvious non-attributes: X++ does not have `[Hint]`-style
             // annotations inside method bodies, but `[i]` array indexers do appear.
             // Accept only PascalCase identifiers and attribute names ending in
             // "Handler", "Of", "SubscribesTo", "Attribute". Keep it permissive —
             // we later filter again when turning attributes into subscribers.
-            if (n.Length < 2 || !char.IsUpper(n[0])) continue;
+            // A handler attribute is kept in any casing: X++ ignores case, and a lower-case
+            // [dataEventHandler(...)] subscribes like any other.
+            if (n.Length < 2 || (!char.IsUpper(n[0]) && !HandlerKinds.ContainsKey(HandlerName(n)))) continue;
             yield return (n, m.Groups["args"].Value);
         }
     }
 
-    // First two *Str(...) identifiers, e.g. formStr(CustTable) or
-    // formDataSourceStr(CustTable, CustTable).
-    private static readonly System.Text.RegularExpressions.Regex StrArgRx = new(
-        @"(?<kind>\w+)Str\s*\(\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)(?:\s*,\s*(?<extra>[A-Za-z_][A-Za-z0-9_]*))?",
-        System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static readonly System.Text.RegularExpressions.Regex OneAttrRx = new(
+        @"^\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*(?:\(\s*(?<args>.*)\))?\s*$",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.Singleline);
 
-    // FormEventType.Initialized, DataEventType.Inserting, etc.
+    /// <summary>
+    /// The attributes of one pair of brackets: <c>[Hookable(false), PostHandlerFor(...)]</c> is two.
+    /// Shipped code writes over a hundred handlers that way, and read as one attribute the list
+    /// was a <c>Hookable</c> with the handler inside its arguments.
+    /// </summary>
+    private static IEnumerable<string> SplitAttributeList(string text)
+    {
+        int depth = 0, start = 0;
+        char quote = '\0';
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (quote != '\0')
+            {
+                if (c == '\\') i++;
+                else if (c == quote) quote = '\0';
+            }
+            else if (c is '"' or '\'') quote = c;
+            else if (c == '(') depth++;
+            else if (c == ')') depth--;
+            else if (c == ',' && depth == 0)
+            {
+                yield return text[start..i];
+                start = i + 1;
+            }
+        }
+        yield return text[start..];
+    }
+
+    /// <summary>X++ takes an attribute class with or without its <c>Attribute</c> suffix (<c>DataEventHandlerAttribute</c>).</summary>
+    private static string HandlerName(string attributeName)
+    {
+        const string suffix = "Attribute";
+        return attributeName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
+            && HandlerKinds.ContainsKey(attributeName[..^suffix.Length])
+                ? attributeName[..^suffix.Length]
+                : attributeName;
+    }
+
+    // Up to three identifiers of each *Str(...) intrinsic, e.g. formStr(CustTable),
+    // formDataSourceStr(CustTable, CustTable) or formDataFieldStr(CustTable, CustTable, AccountNum).
+    // Case-insensitive like X++ (classstr, tablestr). Only attribute arguments are scanned, so the
+    // subStr() intrinsic cannot turn up here.
+    private static readonly System.Text.RegularExpressions.Regex StrArgRx = new(
+        @"(?<kind>\w+)Str\s*\(\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)(?:\s*,\s*(?<extra>[A-Za-z_][A-Za-z0-9_]*))?(?:\s*,\s*(?<extra2>[A-Za-z_][A-Za-z0-9_]*))?",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    // FormEventType::Initialized, DataEventType::Inserting, etc. X++ writes `::`; `.` is kept for
+    // older text that used it.
     private static readonly System.Text.RegularExpressions.Regex EventTypeRx = new(
-        @"(?<group>FormEventType|DataEventType|FormDataSourceEventType|FormControlEventType)\.(?<type>[A-Za-z_][A-Za-z0-9_]*)",
-        System.Text.RegularExpressions.RegexOptions.Compiled);
+        @"(?<group>FormEventType|DataEventType|FormDataSourceEventType|FormDataFieldEventType|FormControlEventType)\s*(?:::|\.)\s*(?<type>[A-Za-z_][A-Za-z0-9_]*)",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// The handler attributes, matched without case, and the <c>SourceKind</c> each one records.
+    /// The MCP server reads the same list, so both tools find the same handlers.
+    /// <c>PreHandlerFor</c> and <c>PostHandlerFor</c> are <c>Method</c> handlers: the member is
+    /// the method the <c>*MethodStr</c> names, and the event type is <c>Pre</c> or <c>Post</c>.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> HandlerKinds =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["SubscribesTo"] = "Delegate",
+            ["DataEventHandler"] = "Table",
+            ["FormEventHandler"] = "Form",
+            ["FormDataSourceEventHandler"] = "FormDataSource",
+            ["FormDataFieldEventHandler"] = "FormDataField",
+            ["FormControlEventHandler"] = "FormControl",
+            ["PreHandlerFor"] = "Method",
+            ["PostHandlerFor"] = "Method",
+        };
 
     private static IEnumerable<ExtractedEventSubscriber> DetectSubscribers(ExtractedClass c)
     {
         foreach (var attr in c.Attributes)
         {
             if (attr.MethodName is null) continue; // method-level only
-            var (kind, src, mem, et) = ClassifyHandler(attr.AttributeName, attr.RawArgs);
+            var (kind, src, mem, et) = ClassifyHandler(HandlerName(attr.AttributeName), attr.RawArgs);
             if (kind is null || src is null) continue;
             yield return new ExtractedEventSubscriber(c.Name, attr.MethodName, kind, src, mem, et);
         }
@@ -1192,35 +1418,49 @@ public sealed class MetadataExtractor
 
     private static (string? Kind, string? Source, string? Member, string? EventType) ClassifyHandler(string attrName, string args)
     {
-        string? kind = attrName switch
-        {
-            "FormEventHandler" => "Form",
-            "FormDataSourceEventHandler" => "FormDataSource",
-            "FormControlEventHandler" => "FormControl",
-            "DataEventHandler" => "Table",
-            "SubscribesTo" => "Delegate",
-            _ => null,
-        };
-        if (kind is null) return (null, null, null, null);
+        if (!HandlerKinds.TryGetValue(attrName, out var kind)) return (null, null, null, null);
 
-        var m = StrArgRx.Match(args ?? string.Empty);
-        if (!m.Success) return (null, null, null, null);
-        var source = m.Groups["name"].Value;
-        var member = m.Groups["extra"].Success && m.Groups["extra"].Length > 0
-            ? m.Groups["extra"].Value
-            : null;
+        var matches = StrArgRx.Matches(args ?? string.Empty);
+        if (matches.Count == 0) return (null, null, null, null);
+        var first = matches[0];
+        var source = first.Groups["name"].Value;
+        static string? Group(System.Text.RegularExpressions.Match m, string g) =>
+            m.Groups[g].Success && m.Groups[g].Length > 0 ? m.Groups[g].Value : null;
+        // The member a later argument names: delegateStr(X, d) → d, methodStr(X, m) → m. A
+        // one-argument form (delegateStr(d)) names it directly.
+        static string? MemberOf(System.Text.RegularExpressions.Match m) => Group(m, "extra") ?? Group(m, "name");
 
+        string? member;
         string? eventType = null;
-        var em = EventTypeRx.Match(args ?? string.Empty);
-        if (em.Success) eventType = em.Groups["type"].Value;
-
-        // [SubscribesTo(classStr(X), delegateStr(Y))] — Y arrives as a second
-        // *Str(...) match; StrArgRx only returns the first, so look again.
-        if (kind == "Delegate")
+        switch (kind)
         {
-            var matches = StrArgRx.Matches(args ?? string.Empty);
-            if (matches.Count >= 2)
-                member = matches[1].Groups["name"].Value;
+            case "Delegate":
+                // [SubscribesTo(classStr(X), delegateStr(X, d))]: the delegate is the second
+                // argument of the second intrinsic. Its first was recorded, which is X again.
+                member = matches.Count >= 2 ? MemberOf(matches[1]) : null;
+                break;
+            case "Method":
+                // [PostHandlerFor(classStr(X), methodStr(X, m))], tableMethodStr, staticMethodStr …
+                var method = matches.Cast<System.Text.RegularExpressions.Match>().Skip(1)
+                    .FirstOrDefault(m => m.Groups["kind"].Value.EndsWith("method", StringComparison.OrdinalIgnoreCase));
+                member = method is null ? null : MemberOf(method);
+                eventType = attrName.StartsWith("Pre", StringComparison.OrdinalIgnoreCase) ? "Pre" : "Post";
+                break;
+            case "FormDataField":
+                // formDataFieldStr(Form, DataSource, Field) → DataSource.Field
+                member = Group(first, "extra") is { } ds
+                    ? Group(first, "extra2") is { } field ? ds + "." + field : ds
+                    : null;
+                break;
+            default:
+                member = Group(first, "extra");
+                break;
+        }
+
+        if (eventType is null)
+        {
+            var em = EventTypeRx.Match(args ?? string.Empty);
+            if (em.Success) eventType = em.Groups["type"].Value;
         }
         return (kind, source, member, eventType);
     }
@@ -1675,7 +1915,10 @@ public sealed class MetadataExtractor
             {
                 var fn = Local(f, "Name");
                 if (string.IsNullOrEmpty(fn)) continue;
-                fields.Add(new ExtractedMapField(fn!, Local(f, "ExtendedDataType") ?? f.Name.LocalName, Local(f, "ExtendedDataType"), Local(f, "Label")));
+                // A map field is written <AxMapBaseField i:type="AxMapFieldEnum">: the concrete
+                // type is the i:type, not the element name, which is the same for every field.
+                var concrete = f.Attributes().FirstOrDefault(a => a.Name.LocalName == "type")?.Value ?? f.Name.LocalName;
+                fields.Add(new ExtractedMapField(fn!, Local(f, "ExtendedDataType") ?? concrete, Local(f, "ExtendedDataType"), Local(f, "Label")));
             }
         }
 
@@ -1778,6 +2021,40 @@ public sealed class MetadataExtractor
             Label:        Local(root, "Label"),
             TileType:     Local(root, "Type") ?? Local(root, "TileType"),
             SourcePath:   file);
+    }
+
+    // -------- v31: KPIs, aggregates, license codes, macros and resources --------
+
+    /// <summary>The kinds read into <c>AotObjects</c>: registry kind, the label the index shows, and the detail to keep.</summary>
+    private static readonly (string Kind, string Label, Func<XElement, string?> Detail)[] AotObjectKinds =
+    [
+        ("kpi", "Kpi", r => Local(r, "Measurement")),
+        ("aggregatemeasurement", "AggregateMeasurement", r => JoinDistinct(r.Descendants()
+            .Where(e => e.Name.LocalName == "AxMeasureGroup").Select(g => Local(g, "Table")))),
+        ("aggregatedimension", "AggregateDimension", r => Local(r, "Table")),
+        ("licensecode", "LicenseCode", r => Local(r, "Type")),
+        ("macrodictionary", "MacroDictionary", _ => null),
+        ("resource", "Resource", r => (Local(r, "TypeOfResource"), Local(r, "FileName")) switch
+        {
+            (null, null) => null,
+            (var t, null) => t,
+            (null, var f) => f,
+            var (t, f) => $"{t}: {f}",
+        }),
+    ];
+
+    private static string? JoinDistinct(IEnumerable<string?> values)
+    {
+        var list = values.Where(v => !string.IsNullOrWhiteSpace(v)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return list.Count == 0 ? null : string.Join(", ", list);
+    }
+
+    private static ExtractedAotObject? ParseAotObject(XDocument doc, string file, string kind, Func<XElement, string?> detail)
+    {
+        var root = doc.Root;
+        if (root is null) return null;
+        var name = Local(root, "Name") ?? Path.GetFileNameWithoutExtension(file);
+        return new ExtractedAotObject(kind, name, Local(root, "Label"), detail(root), file);
     }
 
     // -------- v11: workspaces --------
