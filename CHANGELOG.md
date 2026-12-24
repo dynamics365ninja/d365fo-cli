@@ -26,6 +26,8 @@ was ported from.
 - `[FormDataFieldEventHandler]` is indexed as `FormDataField`, with `DataSource.Field` as the member.
 - Handler attribute names and the `*Str` intrinsics in them match without case, as X++ does, and
   arguments spread over several lines are read.
+- A handler in an attribute list (`[Hookable(false), PostHandlerFor(...)]`) and one written with the
+  `Attribute` suffix (`[DataEventHandlerAttribute(...)]`) are read too. Shipped code uses both.
 - The event type is read from `FormEventType::Initialized`, the form X++ writes. Only
   `FormEventType.Initialized` was read, so most rows had no event type. `FormDataFieldEventType`
   joins the list.

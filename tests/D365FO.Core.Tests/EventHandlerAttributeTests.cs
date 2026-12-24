@@ -117,6 +117,21 @@ public sealed class EventHandlerAttributeTests : IDisposable
             (row.SourceKind, row.SourceObject, row.SourceMember));
     }
 
+    // All three shapes ship: [Hookable(false), PostHandlerFor(...)] in ApplicationSuite,
+    // [DataEventHandlerAttribute(...)] in ElectronicReporting.
+    [Theory]
+    [InlineData("[Hookable(false), PostHandlerFor(classStr(SalesTableInteraction), methodStr(SalesTableInteraction, enableHeaderActions))]", "Method", "SalesTableInteraction", "enableHeaderActions", "Post")]
+    [InlineData("[SuppressBPWarning('BPParameterNotUsed', 'a, (b'), DataEventHandler(tableStr(SalesLine), DataEventType::Inserted)]", "Table", "SalesLine", null, "Inserted")]
+    [InlineData("[DataEventHandlerAttribute(tableStr(SalesLine), DataEventType::Inserted)]", "Table", "SalesLine", null, "Inserted")]
+    public void A_handler_in_an_attribute_list_or_with_the_Attribute_suffix_is_read(
+        string attribute, string kind, string source, string? member, string eventType)
+    {
+        var row = Single(attribute);
+
+        Assert.Equal((kind, source, member, eventType),
+            (row.SourceKind, row.SourceObject, row.SourceMember, row.EventType));
+    }
+
     [Fact]
     public void A_form_control_handler_names_the_control()
     {

@@ -1139,8 +1139,11 @@ public sealed class MetadataExtractor
     private static IEnumerable<(string Name, string Args)> ParseAttributes(string source)
     {
         if (string.IsNullOrEmpty(source)) yield break;
-        foreach (System.Text.RegularExpressions.Match m in AttrRx.Matches(source))
+        foreach (System.Text.RegularExpressions.Match bracket in AttrRx.Matches(source))
+        foreach (var part in SplitAttributeList(bracket.Value[1..^1]))
         {
+            var m = OneAttrRx.Match(part);
+            if (!m.Success) continue;
             var n = m.Groups["name"].Value;
             // Filter out obvious non-attributes: X++ does not have `[Hint]`-style
             // annotations inside method bodies, but `[i]` array indexers do appear.
@@ -1149,9 +1152,52 @@ public sealed class MetadataExtractor
             // we later filter again when turning attributes into subscribers.
             // A handler attribute is kept in any casing: X++ ignores case, and a lower-case
             // [dataEventHandler(...)] subscribes like any other.
-            if (n.Length < 2 || (!char.IsUpper(n[0]) && !HandlerKinds.ContainsKey(n))) continue;
+            if (n.Length < 2 || (!char.IsUpper(n[0]) && !HandlerKinds.ContainsKey(HandlerName(n)))) continue;
             yield return (n, m.Groups["args"].Value);
         }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex OneAttrRx = new(
+        @"^\s*(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*(?:\(\s*(?<args>.*)\))?\s*$",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.Singleline);
+
+    /// <summary>
+    /// The attributes of one pair of brackets: <c>[Hookable(false), PostHandlerFor(...)]</c> is two.
+    /// Shipped code writes over a hundred handlers that way, and read as one attribute the list
+    /// was a <c>Hookable</c> with the handler inside its arguments.
+    /// </summary>
+    private static IEnumerable<string> SplitAttributeList(string text)
+    {
+        int depth = 0, start = 0;
+        char quote = '\0';
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (quote != '\0')
+            {
+                if (c == '\\') i++;
+                else if (c == quote) quote = '\0';
+            }
+            else if (c is '"' or '\'') quote = c;
+            else if (c == '(') depth++;
+            else if (c == ')') depth--;
+            else if (c == ',' && depth == 0)
+            {
+                yield return text[start..i];
+                start = i + 1;
+            }
+        }
+        yield return text[start..];
+    }
+
+    /// <summary>X++ takes an attribute class with or without its <c>Attribute</c> suffix (<c>DataEventHandlerAttribute</c>).</summary>
+    private static string HandlerName(string attributeName)
+    {
+        const string suffix = "Attribute";
+        return attributeName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
+            && HandlerKinds.ContainsKey(attributeName[..^suffix.Length])
+                ? attributeName[..^suffix.Length]
+                : attributeName;
     }
 
     // Up to three identifiers of each *Str(...) intrinsic, e.g. formStr(CustTable),
@@ -1192,7 +1238,7 @@ public sealed class MetadataExtractor
         foreach (var attr in c.Attributes)
         {
             if (attr.MethodName is null) continue; // method-level only
-            var (kind, src, mem, et) = ClassifyHandler(attr.AttributeName, attr.RawArgs);
+            var (kind, src, mem, et) = ClassifyHandler(HandlerName(attr.AttributeName), attr.RawArgs);
             if (kind is null || src is null) continue;
             yield return new ExtractedEventSubscriber(c.Name, attr.MethodName, kind, src, mem, et);
         }
