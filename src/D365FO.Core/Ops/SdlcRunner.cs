@@ -106,6 +106,23 @@ public static class SdlcRunner
             }
         }
 
+        // PlanXppBuild makes this check for xppc; an MSBuild build writes into the project's folder
+        // and its model's package just the same.
+        var cfg = D365FoSettings.FromEnvironment();
+        var buildPath = string.IsNullOrWhiteSpace(projectPath) ? Environment.CurrentDirectory : projectPath!;
+        foreach (var file in XppModelBuild.ProjectFiles(buildPath).Prepend(buildPath))
+        {
+            var held = Guardrails.PathGuard.ReadOnlyRootOf(file, cfg)
+                       ?? (file.EndsWith(".rnrproj", StringComparison.OrdinalIgnoreCase)
+                           ? Guardrails.PathGuard.ReadOnlyRootOfModel(XppModelBuild.ReadModel(file), cfg) : null);
+            if (held is not null)
+            {
+                return ToolResult<object>.Fail(D365FoErrorCodes.ModelReadOnly,
+                    $"'{file}' builds in '{held}', which {D365FoSettings.ReadOnlyPackagesKey} lists as read-only.",
+                    "Build it in that repo's own workspace.");
+            }
+        }
+
         var tool = BuildTooling.ResolveMsBuild(msbuildPath);
         if (tool.Path is null)
         {

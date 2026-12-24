@@ -89,6 +89,10 @@ public static class PathGuard
     public static string? ReadOnlyRootOf(string path, D365FoSettings settings)
     {
         if (settings.ReadOnlyPackagesPaths.Count == 0) return null;
+        // `\\?\C:\x` is C:\x to the file system, and GetFullPath leaves the prefix alone.
+        if (OperatingSystem.IsWindows() && path.Length > 6 && path[5] == ':'
+            && (path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal)))
+            path = path[4..];
         var full = Index.IndexSync.RealPath(path);
         int Depth(string root)
         {
