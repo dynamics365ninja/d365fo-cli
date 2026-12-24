@@ -894,6 +894,54 @@ public sealed class ObjectModifyEngineTests : IDisposable
     }
 
     [Fact]
+    public void Add_relation_writes_several_field_pairs_a_name_OnDelete_and_a_foreign_key_type()
+    {
+        var (result, capture) = AddRelation("MarkupCode", r => r with
+        {
+            RelatedTable = "FmHeader", RelatedField = "Code",
+            RelationConstraints = ["VIN=Vin", "Plate"], RelationName = "FmHeader", OnDelete = "cascade", ForeignKey = true,
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var xsi = XNamespace.Get("http://www.w3.org/2001/XMLSchema-instance");
+        var relation = WrittenRelation(capture, "FmHeader");
+        Assert.Equal("AxTableRelationForeignKey", (string?)relation.Attribute(xsi + "type"));
+        Assert.Equal("Cascade", relation.Element("OnDelete")!.Value);
+        Assert.Equal(new[] { "Name", "Cardinality", "OnDelete", "RelatedTable", "RelatedTableCardinality", "RelationshipType", "Constraints" },
+            relation.Elements().Select(e => e.Name.LocalName));
+        Assert.Equal(new[] { ("MarkupCode", "Code"), ("VIN", "Vin"), ("Plate", "Plate") },
+            relation.Element("Constraints")!.Elements()
+                .Select(c => (c.Element("Field")!.Value, c.Element("RelatedField")!.Value)));
+    }
+
+    [Theory]
+    [InlineData("MarkupCode=Code", null, null)]
+    [InlineData("=Code", null, null)]
+    [InlineData(null, "Sometimes", null)]
+    [InlineData(null, null, "VinLookup")]
+    public void Add_relation_refuses_a_repeated_field_a_bad_pair_a_bad_OnDelete_and_a_name_in_use(
+        string? constraint, string? onDelete, string? name)
+    {
+        var (result, capture) = AddRelation("MarkupCode", r => r with
+        {
+            RelationConstraints = constraint is null ? null : [constraint], OnDelete = onDelete, RelationName = name,
+        });
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void A_batch_step_carries_the_relation_options()
+    {
+        var step = Assert.Single(BatchStepParser.Parse(
+            """[{"operation":"add-relation","member":"ImportId","relatedTable":"FmHeader","constraints":["InvoiceId"],"relationName":"FmHeader","onDelete":"Cascade","foreignKey":true}]""",
+            "table", "FmLine", null));
+        Assert.Equal(new[] { "InvoiceId" }, step.RelationConstraints);
+        Assert.Equal(("FmHeader", "Cascade", true), (step.RelationName, step.OnDelete, step.ForeignKey));
+    }
+
+    [Fact]
     public void Add_relation_refuses_a_cardinality_outside_its_enum()
     {
         var (result, capture) = AddRelation("MarkupCode", r => r with { RelatedCardinality = "ZeroToOne" });
@@ -2809,6 +2857,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
     [Theory]
     [InlineData("", "<AxEnumValue><Name>None</Name></AxEnumValue><AxEnumValue><Name>Open</Name><Value>4</Value></AxEnumValue>", "5")]
     [InlineData("<UseEnumValue>Yes</UseEnumValue>", "<AxEnumValue><Name>None</Name></AxEnumValue>", "1")]
+    [InlineData("", "<AxEnumValue><Name>Open</Name><Value>254</Value></AxEnumValue>", "256")] // xppc reserves 255
     [InlineData("", "", null)] // the first member is 0, which is left out
     [InlineData("<UseEnumValue>No</UseEnumValue>", "<AxEnumValue><Name>None</Name></AxEnumValue><AxEnumValue><Name>Open</Name><Value>1</Value></AxEnumValue>", null)]
     public void A_new_member_is_numbered_when_the_enum_stores_values(string useEnumValue, string members, string? expected)
@@ -3250,5 +3299,188 @@ public sealed class ObjectModifyEngineTests : IDisposable
         }
 
         public override string? ReadLine() => _queued.Count == 0 ? null : _queued.Dequeue();
+    }
+
+    // ---- clearing member properties, delete-action and entity relation properties (gaps 55, 57, 58) ----
+
+    private const string MemberTableXml =
+        "<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicle</Name>" +
+        "<DeleteActions><AxTableDeleteAction><Name>FmTrip</Name><DeleteAction>Cascade</DeleteAction>" +
+        "<Relation></Relation><Table>FmTrip</Table></AxTableDeleteAction></DeleteActions>" +
+        "<FieldGroups><AxTableFieldGroup><Name>Overview</Name><Fields>" +
+        "<AxTableFieldGroupField><DataField>VIN</DataField></AxTableFieldGroupField></Fields></AxTableFieldGroup>" +
+        "<AxTableFieldGroup><Name>General</Name><Label>@Fleet:Old</Label><Fields /></AxTableFieldGroup></FieldGroups>" +
+        "<Fields><AxTableField i:type=\"AxTableFieldString\"><Name>VIN</Name><ExtendedDataType>VIN</ExtendedDataType>" +
+        "<Label>@Fleet:VIN</Label></AxTableField></Fields>" +
+        "<Relations><AxTableRelation i:type=\"AxTableRelationForeignKey\"><Name>FmVin</Name><OnDelete>Cascade</OnDelete>" +
+        "<RelatedTable>FmVin</RelatedTable><Constraints /></AxTableRelation></Relations></AxTable>";
+
+    private (ToolResult<object> Result, BridgeCapture Capture) ModifyMember(
+        ObjectModifyEngine.Operation operation, string member, string? property = null, string? value = null,
+        bool clear = false, string[]? fields = null, string? label = null) =>
+        Positioned(MemberTableXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation, Kind = "table", ObjectName = "FmVehicle", Member = member,
+            Property = property, Value = value, Clear = clear, Fields = fields, Label = label, Model = "FleetCustom",
+        });
+
+    private static XElement Written(BridgeCapture capture, string element, string name) =>
+        XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants(element)
+            .Single(e => e.Element("Name")?.Value == name);
+
+    [Fact]
+    public void Field_property_clear_removes_the_property()
+    {
+        var (result, capture) = ModifyMember(ObjectModifyEngine.Operation.SetFieldProperty, "VIN", "label", clear: true);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var field = Written(capture, "AxTableField", "VIN");
+        Assert.Null(field.Element("Label"));
+        Assert.Equal("VIN", field.Element("ExtendedDataType")!.Value);
+    }
+
+    [Fact]
+    public void Clear_of_a_property_that_is_not_set_changes_nothing_and_says_so()
+    {
+        var (result, capture) = ModifyMember(ObjectModifyEngine.Operation.SetFieldProperty, "VIN", "HelpText", clear: true);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Null(capture.WriteVerb);   // no write, so no journal entry for the next undo to spend itself on
+        Assert.Contains("\"cleared\":false", System.Text.Json.JsonSerializer.Serialize(result.Data), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(ObjectModifyEngine.Operation.SetFieldProperty, "VIN", "Label")]
+    [InlineData(ObjectModifyEngine.Operation.SetRelationProperty, "FmVin", "OnDelete")]
+    [InlineData(ObjectModifyEngine.Operation.SetDeleteActionProperty, "FmTrip", "Relation")]
+    public void Value_and_clear_together_are_refused(ObjectModifyEngine.Operation operation, string member, string property)
+    {
+        var (result, capture) = ModifyMember(operation, member, property, value: "X", clear: true);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Relation_property_clear_and_a_foreign_key_member_use_the_relations_own_contract()
+    {
+        var (result, capture) = ModifyMember(ObjectModifyEngine.Operation.SetRelationProperty, "FmVin", "onDelete", clear: true);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Null(Written(capture, "AxTableRelation", "FmVin").Element("OnDelete"));
+
+        (result, capture) = ModifyMember(ObjectModifyEngine.Operation.SetRelationProperty, "FmVin", "EDTRelation", "true");
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("Yes", Written(capture, "AxTableRelation", "FmVin").Element("EDTRelation")!.Value);
+    }
+
+    [Fact]
+    public void Delete_action_property_sets_the_relation_it_follows()
+    {
+        var (result, capture) = ModifyMember(ObjectModifyEngine.Operation.SetDeleteActionProperty, "fmtrip", "relation", "FmVehicle");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var action = Written(capture, "AxTableDeleteAction", "FmTrip");
+        Assert.Equal("FmVehicle", action.Element("Relation")!.Value);
+        Assert.Single(action.Elements("Relation"));
+    }
+
+    [Theory]
+    [InlineData("Name", null)]
+    [InlineData("Nonsense", null)]
+    [InlineData("DeleteAction", "Sometimes")]
+    public void Delete_action_property_refuses_a_name_an_unknown_property_and_a_bad_value(string property, string? value)
+    {
+        var (result, capture) = ModifyMember(ObjectModifyEngine.Operation.SetDeleteActionProperty, "FmTrip", property, value ?? "X");
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Delete_action_property_names_a_missing_delete_action()
+    {
+        var (result, _) = ModifyMember(ObjectModifyEngine.Operation.SetDeleteActionProperty, "FmDriver", "Relation", "X");
+
+        Assert.False(result.Ok);
+        Assert.Contains("delete action", result.Error!.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Add_field_group_with_only_a_label_labels_a_group_the_table_has()
+    {
+        var (result, capture) = ModifyMember(ObjectModifyEngine.Operation.AddFieldGroup, "Overview", label: "@Fleet:Overview");
+        Assert.True(result.Ok, result.Error?.Message);
+        var group = Written(capture, "AxTableFieldGroup", "Overview");
+        Assert.Equal("@Fleet:Overview", group.Element("Label")!.Value);
+        Assert.Equal("Label", group.Elements().ElementAt(1).Name.LocalName);
+        Assert.Single(group.Element("Fields")!.Elements());
+
+        (result, capture) = ModifyMember(ObjectModifyEngine.Operation.AddFieldGroup, "General", label: "@Fleet:General");
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("@Fleet:General", Written(capture, "AxTableFieldGroup", "General").Element("Label")!.Value);
+    }
+
+    [Fact]
+    public void Add_field_group_with_only_a_label_refuses_a_missing_group_and_an_unchanged_label()
+    {
+        var (missing, capture) = ModifyMember(ObjectModifyEngine.Operation.AddFieldGroup, "Details", label: "@Fleet:Details");
+        Assert.False(missing.Ok);
+        Assert.Null(capture.WriteVerb);
+
+        var (same, _) = ModifyMember(ObjectModifyEngine.Operation.AddFieldGroup, "General", label: "@Fleet:Old");
+        Assert.False(same.Ok);
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, same.Error!.Code);
+    }
+
+    // AxTableFieldGroupExtension has Name, Tags and Fields: a Label written there is dropped, and
+    // the provider check then refuses the fields that came with it.
+    [Fact]
+    public void A_label_is_not_written_on_a_base_group_the_extension_already_extends()
+    {
+        const string ext = "<AxTableExtension><Name>FmVehicle.Extension</Name><FieldGroupExtensions><AxTableFieldGroupExtension>"
+            + "<Name>Overview</Name><Fields /></AxTableFieldGroupExtension></FieldGroupExtensions></AxTableExtension>";
+        (XDocument Doc, string Error, IReadOnlyList<string> Warnings) Apply(string[]? fields)
+        {
+            var doc = XDocument.Parse(ext);
+            var warnings = new List<string>();
+            var request = new ObjectModifyEngine.ModifyRequest
+            {
+                Operation = ObjectModifyEngine.Operation.AddFieldGroup, Kind = "table", ObjectName = "FmVehicle",
+                Member = "Overview", Fields = fields, Label = "@Fleet:Overview",
+            };
+            using var harness = FakeBridge.Create(new BridgeCapture(ext).Respond);
+            var (_, failure) = ObjectModifyEngine.AddFieldGroup(doc, request,
+                new ObjectModifyEngine.WriteTarget("tableextension", "FmVehicle.Extension", "FleetCustom", true, true), warnings, harness.Client);
+            return (doc, failure?.Error?.Message ?? "", warnings);
+        }
+
+        var labelOnly = Apply(null);
+        Assert.Contains("cannot change the label", labelOnly.Error, StringComparison.Ordinal);
+
+        var withField = Apply(["Plate"]);
+        Assert.Equal("", withField.Error);
+        Assert.Empty(withField.Doc.Descendants("Label"));
+        Assert.Contains(withField.Warnings, w => w.Contains("The label was not written", StringComparison.Ordinal));
+    }
+
+    private const string EntityRelationXml =
+        "<AxDataEntityView xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicleEntity</Name>" +
+        "<Fields /><Relations><AxDataEntityViewRelation i:type=\"AxDataEntityViewRelationForeignKey\">" +
+        "<Name>Driver</Name><RelatedDataEntity>FmDriverEntity</RelatedDataEntity><Constraints /></AxDataEntityViewRelation>" +
+        "</Relations></AxDataEntityView>";
+
+    [Fact]
+    public void Relation_property_sets_a_role_on_a_data_entity_relation()
+    {
+        SeedEntity();
+        var (result, capture) = Positioned(EntityRelationXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetRelationProperty, Kind = "entity", ObjectName = "FmVehicleEntity",
+            Member = "driver", Property = "relatedDataEntityRole", Value = "Vehicles",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("Vehicles", Written(capture, "AxDataEntityViewRelation", "Driver").Element("RelatedDataEntityRole")!.Value);
     }
 }

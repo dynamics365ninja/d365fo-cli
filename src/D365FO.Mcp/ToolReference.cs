@@ -122,7 +122,9 @@ public static class ToolReference
             + "exist (default) or exists, `var` the local buffer variable name."),
         new(["table-relation"],
             "XML-only. `table` (or `name`), `fields` — AxTableRelation fragments derived from the EDTs the "
-            + "fields use."),
+            + "fields use (or the EDTs those extend), marked EDTRelation=Yes with the field's EDT as SourceEDT. "
+            + "`notMigrated` lists fields whose existing relation lacks those marks; fields with "
+            + "IgnoreEDTRelation=Yes are skipped."),
         new(["form-clone"],
             "XML-only. `name`, `from` an indexed form name or an XML path, `rebind` \"<OldTable>=<NewTable>\" "
             + "also drops datasource fields the new table lacks and reports controls bound to them, `caption` "
@@ -182,21 +184,27 @@ public static class ToolReference
             + "`type`), or `virtual: true` with `type` as the EDT. Position: `after` or `before` another field."),
         new(["field-property"],
             "Set `property` (AllowEdit, AllowEditOnCreate, Mandatory, Visible, HelpText, IgnoreEDTRelation, "
-            + "StringSize, …) of table or data entity (`kind` entity) field `member` to `value`; checked against "
-            + "the field's AOT contract, NoYes properties take Yes/No."),
+            + "StringSize, Label, …) of table or data entity (`kind` entity) field `member` to `value`, or remove "
+            + "it with `clear: true`; checked against the field's AOT contract, NoYes properties take Yes/No."),
         new(["add-index", "remove-index"],
             "An index `member` over `fields` (order is the key order); unique unless `allowDuplicates`, "
             + "`alternateKey` marks it an alternate key."),
         new(["add-relation", "remove-relation"],
             "A foreign key `member` to `relatedTable`.`relatedField`. Add takes `fixed` / `relatedFixed` arrays "
             + "of Field=Value constraints (value an integer or Enum::Value), `cardinality`, `relatedCardinality` "
-            + "(default ZeroOne for an optional field), `relationshipType`, `noValidate`."),
+            + "(default ZeroOne for an optional field), `relationshipType`, `noValidate`. More field pairs: "
+            + "`constraints` [\"Field=RelatedField\" or \"Field\"]; `relationName` (default `member`), `onDelete`, "
+            + "`foreignKey: true` for an AxTableRelationForeignKey."),
         new(["relation-property"],
-            "Set `property` (Validate, RelatedTableCardinality, Cardinality, RelationshipType, …) of relation "
-            + "`member` on table `name` to `value`; checked against the AxTableRelation contract."),
+            "Set `property` of relation `member` on table `name` (Validate, RelatedTableCardinality, OnDelete, "
+            + "EDTRelation, …) or data entity (`kind` entity: Role, RelatedDataEntityRole, …) to `value`, or "
+            + "remove it with `clear: true`; checked against the relation's contract."),
+        new(["delete-action-property"],
+            "Set `property` (Relation, DeleteAction, Table) of delete action `member` on table `name` to `value`, "
+            + "or remove it with `clear: true`; checked against the AxTableDeleteAction contract."),
         new(["add-field-group", "remove-field-group"],
-            "A field group `member` over `fields` (an existing group takes the missing ones; in a table "
-            + "extension a group of the base table is extended). Position: `after` or `before` — for an existing "
+            "A field group `member` over `fields` (an existing group takes the missing ones, and `label` sets "
+            + "its label: `fields` may then be left out; in a table extension a group of the base table is extended). Position: `after` or `before` — for an existing "
             + "group a field of the group, for a new group another group."),
         new(["add-delete-action", "remove-delete-action"],
             "`relatedTable` governed with `deleteAction` (Cascade | Restricted | CascadeRestricted | None); the "

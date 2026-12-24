@@ -2106,6 +2106,12 @@ public static class XppScaffolder
         return "String";
     }
 
+    /// <summary>
+    /// The one enum value xppc refuses: "Value '255' is reserved and cannot be used". 254 and 256
+    /// and higher compile.
+    /// </summary>
+    public const int ReservedEnumValue = 255;
+
     /// <summary>Scaffolds an <c>AxEnum</c> with optional values.</summary>
     public static XDocument Enum(
         string name,

@@ -73,17 +73,20 @@ index-only answer would say it does not exist.
 
 Every table inherits from `Common` unless it inherits from another table, and
 `Common` sits on `xRecord` in a way the `is` / `as` operators do not treat as
-ordinary class inheritance. The reference and a run-time probe disagree on what
-an invalid `as` between table types returns:
+ordinary class inheritance. The reference is wrong about what an invalid `as`
+between table types returns:
 
 - [learn:xpp-operators](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-operators#expression-operators):
   an invalid downcast among tables with `as` leaves the target referring to an
   **unusable non-null** buffer, and any use of it stops the program with an error.
 - A probe in a UDE (`as` between two unrelated table types, empty buffer) got
-  **null**.
+  **null**. A [published comparison with the compiler](https://www.linkedin.com/pulse/x-advanced-coding-beyond-documentation-denis-trunin-pok5c/)
+  found the same, and that using the buffer does not stop the program: its
+  fields read as empty.
 
-So neither `if (buffer)` nor a null check after `as` proves the cast worked.
-Test the type with `is` first and cast only when it is true:
+A null check after `as` still does not prove that the cast failed, because a
+table buffer is also null when its `RecId` is 0, for example a record that is
+not inserted yet. Test the type with `is` first and cast only when it is true:
 
 ```xpp
 public static void touch(Common _record)

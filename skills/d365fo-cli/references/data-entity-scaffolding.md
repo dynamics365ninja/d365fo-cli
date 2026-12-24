@@ -117,8 +117,10 @@ d365fo modify add-method entity FmVehicleEntity postLoad --source-file postLoad.
 - An entity in a model outside `D365FO_CUSTOM_MODELS` gets fields through an
   `AxDataEntityViewExtension`, which `modify add-field` creates. Methods cannot
   be added there; they go on an extension class of the entity.
-- OData actions added through an extension are not supported by the platform.
-  An action for a Microsoft entity needs an entity in your own model.
+- OData actions added through an extension are not supported by the platform
+  (Microsoft Learn, OData page). That includes a `SysODataActionAttribute` method
+  on an extension class of the entity. An action for a Microsoft entity needs an
+  entity in your own model: plan that before the design, not after.
 
 ## OData naming conventions (D365FO)
 
@@ -130,6 +132,51 @@ d365fo modify add-method entity FmVehicleEntity postLoad --source-file postLoad.
 
 If the singular ends in `s`, set the plural explicitly (`FleetStatus` →
 `FleetStatuses`).
+
+## OData actions
+
+An OData action is an entity method with `[SysODataActionAttribute("<ActionName>", <true|false>)]`.
+Add it with `d365fo modify add-method entity <Entity> <method> --source-file <file>.xpp`.
+The attribute's constructor names the second argument `_isInstanceMethod`:
+
+- `true`: the action is bound to one entity record. Use it on an instance method that works on
+  `this` (for example `StartCopyJob` on `BpstConfigurationEntity`).
+- `false`: the action is static and bound to the entity set. Use it on a `static` method (for
+  example `HoldAllJobs` on `BatchGroupEntity`).
+
+Learn describes the argument as "whether this action is always available"; the attribute's own
+source, and nearly all shipped actions, follow the meaning above.
+
+```xpp
+[SysODataActionAttribute("ResetCounter", true)]
+public str resetCounter(int _start)
+{
+    FmVehicle vehicle;
+
+    ttsbegin;
+    vehicle = FmVehicle::find(this.VehicleId, true);
+    vehicle.Counter = _start;
+    vehicle.update();
+    ttscommit;
+
+    return strFmt("%1", vehicle.Counter);
+}
+```
+
+- Learn: an action "can return any primitive type or another public updatable
+  view". Shipped actions return `str` (217), `void` (84), `boolean` (21) and
+  `List` (18) most often.
+- A `List` parameter or return value needs its element type:
+  `[SysODataCollectionAttribute("<parameter>", Types::String)]`, with `"return"` as
+  the name for the return value. For a list of records, the third argument is the
+  **AOT name** of the entity: `("return", Types::Record, "MssLeaveRequestDateEntity")`. Learn
+  calls it the public name, but the attribute's constructor looks it up with `tableName2Id()`
+  and throws when it finds nothing, and shipped entities pass the AOT name even where
+  `PublicEntityName` differs. For a list of enum values, the third argument is the name of the enum.
+- The action name in the attribute is the OData name, and the method name is the
+  X++ name. The Invoke grant below names the method.
+- Callers find the action and how it is bound in `/data/$metadata`. Check it
+  there after the build, before you write the client call.
 
 ## OData actions need an Invoke grant
 
