@@ -186,6 +186,13 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
         return rows;
     }
 
+    /// <summary>
+    /// SQL condition on a CocExtensions row: its target is not a form or something inside one.
+    /// A row without a kind (inferred from the class name, or extracted before v29) passes.
+    /// </summary>
+    private const string NotFormCoc =
+        "(TargetKind IS NULL OR TargetKind NOT IN ('form', 'formdatasource', 'formdatafield', 'formcontrol'))";
+
     /// <inheritdoc />
     public MethodLookup? FindMethod(string ownerName, string methodName)
     {
@@ -209,10 +216,13 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
                 LIMIT 1", new { owner, method = methodName });
             if (sig is not null) return new MethodLookup(sig.Value.Signature);
 
-            // CoC wrappers / extension-added methods targeting this object
+            // CoC wrappers / extension-added methods targeting this object. Not a form's: a
+            // formDataSourceStr(VendTrans, VendTrans) wrapper names the form VendTrans, and its
+            // methods are not on a VendTrans table buffer.
             var coc = conn.ExecuteScalar<long>(@"
                 SELECT COUNT(1) FROM CocExtensions
-                WHERE TargetClass = @owner COLLATE NOCASE AND TargetMethod = @method COLLATE NOCASE",
+                WHERE TargetClass = @owner COLLATE NOCASE AND TargetMethod = @method COLLATE NOCASE
+                  AND " + NotFormCoc,
                 new { owner, method = methodName });
             if (coc > 0) return new MethodLookup(null);
 
@@ -260,11 +270,15 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
                     ReadMethodSource(declared.SourcePath, declared.Name), chain);
             }
 
+            // Only an extension of this kind of type: a class wrapper for a class, a table
+            // wrapper for a table. A row extracted before v29 has no kind and still counts.
             var contributed = conn.ExecuteScalar<long>(@"
                 SELECT COUNT(1) FROM CocExtensions
                 WHERE TargetClass = @owner COLLATE NOCASE AND TargetMethod = @method COLLATE NOCASE
+                  AND (TargetKind IS NULL OR TargetKind = @targetKind)
                   AND (@ignore IS NULL OR ExtensionClass <> @ignore COLLATE NOCASE)",
-                new { owner = type.Name, method = memberName, ignore = ignoreExtensionClass });
+                new { owner = type.Name, method = memberName, ignore = ignoreExtensionClass,
+                      targetKind = kind == DeclaringKind.Class ? "class" : "table" });
             if (contributed > 0) return new MemberResolution(MemberState.Contributed, type.Name, null, chain);
 
             if (string.IsNullOrWhiteSpace(type.Parent) || type.Parent.Equals(type.Name, StringComparison.OrdinalIgnoreCase))

@@ -219,11 +219,25 @@ public sealed record MenuItemInfo(
 
 public sealed record RelationInfo(string FromTable, string ToTable, string? Cardinality, string? RelationName);
 
+/// <param name="TargetClass">The object the extension class extends (the form, for a data source or control wrapper).</param>
+/// <param name="TargetMethod">The method the extension class declares. Null on the one row of an
+/// extension class that declares no method (v30).</param>
+/// <param name="ExtensionClass">The extension class.</param>
+/// <param name="Model">The model the extension class is in.</param>
+/// <param name="TargetKind">What the extension class extends: <c>class</c>, <c>table</c>,
+/// <c>form</c>, <c>formdatasource</c>, <c>formdatafield</c>, <c>formcontrol</c>, … Null for a row
+/// inferred from the class name, or extracted before schema v29.</param>
+/// <param name="TargetElement">The data source or control inside the target, or null.</param>
+/// <param name="Wraps">v30: true when the method calls <c>next</c> (a CoC wrapper), false for a
+/// method the extension adds and for a class with no method. Null for a row extracted before v30.</param>
 public sealed record CocExtensionInfo(
     string TargetClass,
-    string TargetMethod,
+    string? TargetMethod,
     string ExtensionClass,
-    string Model);
+    string Model,
+    string? TargetKind = null,
+    string? TargetElement = null,
+    bool? Wraps = null);
 
 /// <param name="ObjectName">Secured AOT object the coverage was computed for.</param>
 /// <param name="ObjectType">Kind of that object (Table, Form, Menuitem, …).</param>
