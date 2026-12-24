@@ -20,8 +20,8 @@ was ported from.
 
 ### Added — knowledge: OData actions on data entities
 
-- The data-entity skill has a section on OData actions: the `SysODataActionAttribute` shape, how
-  shipped entities pair its second argument with static and instance methods, return types, and
+- The data-entity skill has a section on OData actions: the `SysODataActionAttribute` shape, what
+  its second argument means (instance or static method), return types, and
   `SysODataCollectionAttribute` for list parameters and return values. The extension rule now says
   that an action on an extension class of the entity is not supported either.
 
