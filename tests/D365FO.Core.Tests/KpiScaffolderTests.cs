@@ -96,4 +96,13 @@ public class KpiScaffolderTests
     {
         Assert.Throws<ArgumentException>(() => KpiScaffolder.ParseRange(raw));
     }
+
+    /// <summary>The value is a Double in the metadata: "4,000" and "1,5" make the KPI unreadable.</summary>
+    [Theory]
+    [InlineData("4,000", null)]
+    [InlineData("5-", null)]
+    [InlineData("10", "1,5")]
+    public void A_number_the_metadata_reader_cannot_parse_is_refused(string goal, string? goodThreshold)
+        => Assert.Throws<ArgumentException>(() => KpiScaffolder.Kpi(
+            new KpiSpec("K", "M", "G", "X", GoalValue: goal, GoodThreshold: goodThreshold)));
 }

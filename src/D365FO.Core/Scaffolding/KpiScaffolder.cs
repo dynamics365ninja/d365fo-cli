@@ -211,8 +211,10 @@ public static class KpiScaffolder
 
     private static void Number(string value, string what)
     {
-        if (!decimal.TryParse(value.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out _))
-            throw new ArgumentException($"{what} '{value}' is not a number.");
+        // The text is written as given into a Double member, so it has to be a form the metadata
+        // reader takes: with thousands separators or a decimal comma the whole KPI is unreadable.
+        if (!decimal.TryParse(value.Trim(), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _))
+            throw new ArgumentException($"{what} '{value}' is not a number. Write it with a decimal point and no thousands separator, for example 4000 or 1.5.");
     }
 
     private static void Require(string? value, string what)
