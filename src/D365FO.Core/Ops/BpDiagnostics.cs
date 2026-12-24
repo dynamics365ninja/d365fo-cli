@@ -20,12 +20,20 @@ public static class BpDiagnostics
         string ObjectType, string ObjectName, int? Line, int? Column);
 
     /// <summary>The findings in an xppbp XML log. Empty when the file is missing or not a log.</summary>
-    public static IReadOnlyList<Diagnostic> Read(string xmlLogPath)
+    public static IReadOnlyList<Diagnostic> Read(string xmlLogPath) => Read(xmlLogPath, out _);
+
+    /// <summary>
+    /// The findings in an xppbp XML log. <paramref name="readable"/> is false when the file is
+    /// missing or not a log: a run without findings still writes one, so that is not a clean model.
+    /// </summary>
+    public static IReadOnlyList<Diagnostic> Read(string xmlLogPath, out bool readable)
     {
+        readable = false;
         if (!File.Exists(xmlLogPath)) return [];
         XDocument doc;
         try { doc = XDocument.Load(xmlLogPath); }
         catch (System.Xml.XmlException) { return []; }
+        readable = true;
 
         var list = new List<Diagnostic>();
         foreach (var d in doc.Descendants("Diagnostic"))

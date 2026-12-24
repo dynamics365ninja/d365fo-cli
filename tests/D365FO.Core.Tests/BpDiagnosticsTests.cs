@@ -97,4 +97,34 @@ public sealed class BpDiagnosticsTests : IDisposable
         // AxEdt in the project, EdtString in the path.
         Assert.Equal(new[] { "FmVehicleService", "FmPlate" }, inProject.Select(d => d.ObjectName).ToArray());
     }
+
+    // A clean run writes a log with no items. A run that left no log said nothing about the model.
+    [Fact]
+    public void An_exit_0_without_an_xml_log_is_a_failure_and_not_a_clean_model()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"d365fo-bp-nolog-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string tool;
+            if (OperatingSystem.IsWindows())
+            {
+                tool = Path.Combine(dir, "xppbp.cmd");
+                File.WriteAllText(tool, "@echo Checked\r\n@exit /b 0\r\n");
+            }
+            else
+            {
+                tool = Path.Combine(dir, "xppbp.sh");
+                File.WriteAllText(tool, "#!/bin/sh\necho Checked\nexit 0\n");
+                File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            var result = SdlcRunner.BpCheck("FleetModel", tool, dir, dir);
+
+            Assert.False(result.Ok);
+            Assert.Equal("BP_FAILED", result.Error!.Code);
+            Assert.Contains("no readable XML log", result.Error.Message);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
 }
