@@ -15,8 +15,10 @@ public sealed partial class MetadataRepository
 {
     /// <summary>Current schema version tracked in PRAGMA user_version.</summary>
     /// <remarks>
-    /// v32: Relations.OnDelete, for <c>missing-delete-action</c>. It is only in the files, so the
-    /// migration clears the SourceFingerprint of every model with tables.
+    /// v32: Relations.OnDelete, for <c>missing-delete-action</c>. The migration clears the
+    /// SourceFingerprint of every model: OnDelete is only in the files, and since v28 the extractor
+    /// also reads signatures, lint flags, event handlers and extension kinds differently, changes
+    /// that came without a schema number of their own.
     /// &lt;para&gt;v28: LabelUseFiles and LabelUses, the label tokens each XML file of a source-indexed model
     /// uses with the file's size and write time, so <c>labels audit</c> reads only the files changed
     /// since. They are only in the files, so the migration clears the SourceFingerprint of every
@@ -423,11 +425,9 @@ public sealed partial class MetadataRepository
 
         if (current > 0 && current < 32)
         {
-            // v32: OnDelete is only in the files. A model with tables is read again on the next
-            // `index refresh`.
-            conn.Execute(@"UPDATE Models SET SourceFingerprint = NULL
-                           WHERE ModelId IN (SELECT ModelId FROM Tables)",
-                transaction: tx);
+            // v32: OnDelete is only in the files, and so is what other changes to the extractor
+            // since v28 read differently. Every model is read again on the next `index refresh`.
+            conn.Execute("UPDATE Models SET SourceFingerprint = NULL", transaction: tx);
         }
 
         if (current > 0 && current < 28)

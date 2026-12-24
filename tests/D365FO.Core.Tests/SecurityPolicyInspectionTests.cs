@@ -384,7 +384,7 @@ public class SecurityPolicyInspectionTests : IDisposable
 
         var fps = repo.GetModelFingerprints();
         Assert.Null(fps["FleetWithPolicy"]);
-        Assert.Equal("fp-2", fps["FleetWithoutPolicy"]);
+        Assert.Null(fps["FleetWithoutPolicy"]); // v32 reads every model again
 
         // The pre-existing row is kept but flagged legacy; it never claims a table name.
         var details = repo.GetSecurityPolicyDetails("FmOldPolicy")!;

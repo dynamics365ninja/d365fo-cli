@@ -110,11 +110,12 @@ public class MissingDeleteActionTests : IDisposable
     }
 
     [Fact]
-    public void A_v28_index_gets_the_column_and_its_table_models_are_re_extracted()
+    public void A_v28_index_gets_the_column_and_every_model_is_re_extracted()
     {
         var repo = new MetadataRepository(_dbPath);
         repo.EnsureSchema();
         repo.ApplyExtract(Batch("Contoso", custom: true, new[] { Table("ContosoOrder", relations: new[] { Rel("CustTable") }) }));
+        repo.ApplyExtract(Batch("ContosoNoTables", custom: true, []));
 
         using (var conn = new SqliteConnection(repo.ConnectionString))
         {
@@ -132,7 +133,7 @@ public class MissingDeleteActionTests : IDisposable
         using var q = check.CreateCommand();
         q.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Relations') WHERE name = 'OnDelete'";
         Assert.Equal(1L, (long)q.ExecuteScalar()!);
-        q.CommandText = "SELECT COUNT(*) FROM Models WHERE Name = 'Contoso' AND SourceFingerprint IS NULL";
-        Assert.Equal(1L, (long)q.ExecuteScalar()!);
+        q.CommandText = "SELECT COUNT(*) FROM Models WHERE SourceFingerprint IS NULL";
+        Assert.Equal(2L, (long)q.ExecuteScalar()!);
     }
 }
