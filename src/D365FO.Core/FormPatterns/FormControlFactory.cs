@@ -65,6 +65,9 @@ public static class FormControlFactory
             // A tile is a kernel menu-function button carrying the TileButtonControl
             // extension; left untyped, the provider resets its Type to None.
             ["TileButtonControl"] = "AxFormMenuFunctionButtonControl",
+            // A form part is a kernel container carrying the FormPartControl extension, in every
+            // shipped form that hosts one.
+            ["FormPartControl"] = "AxFormContainerControl",
             // A plain <AxFormControl> with no i:type is how extension controls
             // (QuickFilterControl, dimension controls, …) are represented.
             ["Control"] = "",

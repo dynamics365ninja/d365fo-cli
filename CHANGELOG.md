@@ -23,8 +23,10 @@ was ported from.
 - `modify add-control --type TileButtonControl` writes a tile as the platform does: an
   `AxFormMenuFunctionButtonControl` (`<Type>MenuFunctionButton</Type>`) carrying the
   `TileButtonControl` extension, instead of an untyped control whose type the metadata provider
-  resets to `None`. The pattern walker reads a populated extension name before `i:type`, so the
-  tile is still validated as a tile.
+  resets to `None`. `--type FormPartControl` is written as an `AxFormContainerControl` for the same
+  reason, the shape of every shipped form part. The pattern validator and `form-pattern repair` read
+  these two by their extension name, the name the patterns use; every other typed control keeps its
+  kernel type.
 - `modify control-property` writes `tile` (TileButtonControl) and `targetName` (FormPartControl)
   as entries of the control's extension properties, and refuses them on a control without that
   extension. Setting a previously unset binding preserves the existing entry's metadata.

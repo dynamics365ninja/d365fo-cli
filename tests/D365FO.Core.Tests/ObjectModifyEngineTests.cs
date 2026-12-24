@@ -2415,6 +2415,26 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("TileButtonControl", node.Type);
     }
 
+    [Fact]
+    public void Add_control_types_a_form_part_as_the_container_it_extends()
+    {
+        var capture = new BridgeCapture(FormXml);
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddControl, Kind = "form", ObjectName = "x",
+            Member = "NewPart", Type = "FormPartControl",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        // The shape of all 734 form parts of the shipped forms.
+        var part = Control(capture, "NewPart");
+        Assert.Equal("AxFormContainerControl", (string?)part.Attribute(D365FO.Core.FormPatterns.FormControlFactory.Xsi + "type"));
+        Assert.Equal("Container", part.Elements().Single(e => e.Name.LocalName == "Type").Value);
+        Assert.Equal("FormPartControl", part.Elements().Single(e => e.Name.LocalName == "FormControlExtension")
+            .Elements().Single(e => e.Name.LocalName == "Name").Value);
+    }
+
     [Theory]
     [InlineData("VehicleTile", "TILE", "tile", "FmVehicleTile", "TileButtonControl")]
     [InlineData("VehiclePart", "targetname", "targetName", "FmVehiclePart", "FormPartControl")]
