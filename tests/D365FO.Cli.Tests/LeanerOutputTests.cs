@@ -197,4 +197,80 @@ public sealed class LeanerOutputTests : IDisposable
             System.Text.Json.Nodes.JsonNode.Parse(D365Json.Serialize(viaMcp)),
             System.Text.Json.Nodes.JsonNode.Parse(viaCli.GetRawText())));
     }
+
+    [Theory]
+    [InlineData("methods")]
+    [InlineData("Methods")]
+    public void Brief_with_include_methods_lists_each_method_and_its_return_type(string include)
+    {
+        var (exit, envelope) = Run(new GetTableCommand.Settings { Name = "contosodealtable", Brief = true, Include = include, Output = "json" });
+
+        Assert.Equal(0, exit);
+        var method = Assert.Single(envelope.GetProperty("data").GetProperty("methods").EnumerateArray());
+        Assert.Equal("find", method.GetProperty("name").GetString());
+        Assert.True(method.GetProperty("static").GetBoolean());
+        Assert.Equal("ContosoDealTable", method.GetProperty("returnType").GetString());
+        Assert.Equal("table", method.GetProperty("returnKind").GetString());
+    }
+
+    [Fact]
+    public void Brief_with_methods_matches_the_mcp_detail_brief_methods_answer()
+    {
+        var (_, viaCli) = Run(new GetTableCommand.Settings { Name = "ContosoDealTable", Brief = true, Include = "methods", Output = "json" });
+
+        var handlers = new D365FO.Mcp.ToolHandlers(new MetadataRepository(Environment.GetEnvironmentVariable("D365FO_INDEX_DB")!));
+        var descriptor = D365FO.Mcp.ToolCatalog.All.Single(d => d.Name == "get_object_info");
+        var args = JsonDocument.Parse("""{"objectType":"table","name":"ContosoDealTable","detail":"brief","methods":true}""").RootElement;
+        var viaMcp = descriptor.Invoke(handlers, args);
+
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(
+            System.Text.Json.Nodes.JsonNode.Parse(D365Json.Serialize(viaMcp)),
+            System.Text.Json.Nodes.JsonNode.Parse(viaCli.GetRawText())));
+    }
+
+    [Theory]
+    [InlineData("edt", "RecId", "Int64")]
+    [InlineData("enum", "NoYes", "Enum")]
+    [InlineData("table", "Common", null)]
+    public void Mcp_get_object_info_answers_a_kernel_type_as_kernel(string kind, string name, string? baseType)
+    {
+        var handlers = new D365FO.Mcp.ToolHandlers(new MetadataRepository(Environment.GetEnvironmentVariable("D365FO_INDEX_DB")!));
+        var descriptor = D365FO.Mcp.ToolCatalog.All.Single(d => d.Name == "get_object_info");
+        var result = descriptor.Invoke(handlers, JsonDocument.Parse($$"""{"objectType":"{{kind}}","name":"{{name}}"}""").RootElement);
+
+        var data = JsonDocument.Parse(D365Json.Serialize(result)).RootElement.GetProperty("data");
+        Assert.True(data.GetProperty("kernel").GetBoolean());
+        Assert.Equal(baseType, data.TryGetProperty("baseType", out var b) ? b.GetString() : null);
+    }
+
+    [Fact]
+    public void Get_edt_answers_a_kernel_edt_with_its_base_type()
+    {
+        var (exit, envelope) = RunEdt("CreatedDateTime");
+
+        Assert.Equal(0, exit);
+        var data = envelope.GetProperty("data");
+        Assert.True(data.GetProperty("kernel").GetBoolean());
+        Assert.Equal("UtcDateTime", data.GetProperty("baseType").GetString());
+    }
+
+    [Fact]
+    public void Get_edt_still_says_not_found_for_a_name_that_is_not_kernel()
+    {
+        var (exit, envelope) = RunEdt("ContosoNoSuchEdt");
+
+        Assert.NotEqual(0, exit);
+        Assert.Equal("EDT_NOT_FOUND", envelope.GetProperty("error").GetProperty("code").GetString());
+    }
+
+    private static (int Exit, JsonElement Envelope) RunEdt(string name)
+    {
+        var console = new StringWriter();
+        var original = Console.Out;
+        Console.SetOut(console);
+        int exit;
+        try { exit = new GetEdtCommand().Execute(null!, new GetEdtCommand.Settings { Name = name, Output = "json" }); }
+        finally { Console.SetOut(original); }
+        return (exit, JsonDocument.Parse(console.ToString()).RootElement);
+    }
 }

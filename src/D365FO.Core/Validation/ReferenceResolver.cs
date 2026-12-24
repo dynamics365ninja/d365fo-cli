@@ -5,7 +5,7 @@ namespace D365FO.Core.Validation;
 
 /// <summary>
 /// One unresolved reference found by <see cref="ReferenceResolver"/>.
-/// Kind: unknown-type | unknown-static-member | unknown-method | unknown-field |
+/// Kind: unknown-type | unverified-type | unknown-static-member | unverified-static-member | unknown-method | unknown-field |
 /// unknown-label | unknown-intrinsic-target | arity-mismatch | wrong-member-kind |
 /// coc-target | handler-target | obsolete-method.
 /// </summary>
@@ -65,6 +65,12 @@ public interface IReferenceIndex
     /// </summary>
     MemberResolution LookupMember(string ownerName, string memberName, DeclaringKind kind, string? ignoreExtensionClass = null);
 
+    /// <summary>
+    /// Whether a class or table, a base of it or an extension class of those, declares the constant or static field. False
+    /// only when every declaration in the chain was read; null when that is not known.
+    /// </summary>
+    bool? DeclaresStaticField(string ownerName, string fieldName, DeclaringKind kind) => null;
+
     /// <summary>Field on a table/view/entity/map incl. extension-added fields (system fields handled by the resolver).</summary>
     bool FieldExists(string tableName, string fieldName);
 
@@ -97,6 +103,13 @@ public interface IReferenceIndex
     /// names, so a name missing from that list is unverified, not wrong.
     /// </summary>
     bool EnumMembersAreClrNames(string enumName) => false;
+
+    /// <summary>
+    /// The model of the class or table <paramref name="typeName"/> when that model is a standard
+    /// (not custom) one; null when the type is custom, not indexed, or the index cannot say.
+    /// The resolver asks it before it reports a call to an <c>internal</c> member.
+    /// </summary>
+    string? StandardModelOf(string typeName) => null;
 }
 
 /// <summary>
@@ -203,6 +216,25 @@ public static partial class ReferenceResolver
         "isolationlevel", "utilelementtype", "tablegroup", "accessright", "accesstype",
         "sortorder", "joinmode", "menuitemtype", "messageseverity", "openmode", "units",
         "rangestatus", "dialogbutton", "timezone",
+        // Query aggregates (QueryBuildDataSource.addSelectionField), table types, dialog box
+        // types and layers: compiled X++ uses them, and no AxEnum file holds them.
+        "selectionfield", "tabletype", "dialogboxtype", "utilentrylevel",
+        // The rest a run over shipped classes and tables reported as unknown types: none has an
+        // AxEnum file, and enum2int(<Name>::<Value>) compiles for each with xppc.
+        "aggregatefunction", "autocompletedatamode", "automode", "comdispcontext",
+        "comvariantinout", "comvarianttype", "clienttype", "configtype",
+        "dataentitydatabaseoperation", "databaseid", "databaselogtype", "dateflags",
+        "dateformat", "dateseparator", "dbbackend", "decimalseparator", "dialogsize",
+        "directorytype", "displayfunctiontype", "exttypes", "fieldnamegenerationmode",
+        "fieldstate", "formcontroltype", "formlistformat", "formlistnext", "formnotify",
+        "formstyle", "formtreeadd", "formtreecheckedstate", "formtreeexpand", "formviewoption",
+        "interopkind", "intvscale", "menuitemobjecttype", "ordermode", "queryfieldlistdynamic",
+        "querytype", "refreshfrequency", "relationshiptype", "reportblocktype",
+        "roleassignmentmode", "roleassignmentstatus", "securabletype", "tablerelation",
+        "thousandseparator", "timeformat", "timeseparator", "uncheck", "uniontype",
+        "useraccounttype", "utilfiletype", "validtimestateautoquery", "validtimestatequerytype",
+        "validtimestateupdate", "vieweditmode", "workflowassociationtype",
+        "workflowelementtype", "xppeventhandlercalledwhen",
     };
 
     /// <summary>
@@ -228,6 +260,12 @@ public static partial class ReferenceResolver
         return set;
     }
 
+    /// <summary>True for a kernel class the runtime defines with no AOT element (<c>xSession</c>, <c>DateTimeUtil</c>, …).</summary>
+    public static bool IsKernelClass(string name) => KernelTypes.Contains(name);
+
+    /// <summary>True for a kernel enum the runtime defines with no AOT element (<c>NoYes</c>, <c>DialogButton</c>, …).</summary>
+    public static bool IsKernelEnum(string name) => KernelEnums.Contains(name);
+
     /// <summary>
     /// True when <paramref name="name"/> is a kernel (binary) type or kernel enum. Those are
     /// NOT present in PackagesLocalDirectory metadata XML, so an index-only existence check is
@@ -252,6 +290,10 @@ public static partial class ReferenceResolver
         "tablename", "fieldbuffercount", "dispose", "getfieldvalue", "setfieldvalue",
         "existsalready", "renameprimarykey", "aosvalidatedelete", "aosvalidateinsert",
         "aosvalidateread", "aosvalidateupdate", "joinchildren", "rowcount", "queryrun",
+        // Temp tables, caching, locking and the rest of xRecord, each used in the standard application.
+        "linkphysicaltableinstance", "takeownershipoftempdbtable", "getphysicaltablename",
+        "company", "concurrencymodel", "readpast", "disablecache", "datasource", "isformdatasource",
+        "checkinvalidfieldaccess", "overwritesystemfields", "validtimestateupdatemode",
     };
 
     /// <summary>System fields present on every table (kernel-managed, not in metadata XML).</summary>
@@ -380,6 +422,14 @@ public static partial class ReferenceResolver
         return (new string(chars), strings);
     }
 
+    /// <summary>True when the name at <paramref name="index"/> follows a dot, as the last part of a namespace path.</summary>
+    private static bool IsNamespaceQualified(string code, int index)
+    {
+        var i = index - 1;
+        while (i >= 0 && char.IsWhiteSpace(code[i])) i--;
+        return i >= 0 && code[i] == '.';
+    }
+
     private static int LineOf(string code, int index)
     {
         int line = 1;
@@ -390,28 +440,33 @@ public static partial class ReferenceResolver
 
     // ── Signature arity ─────────────────────────────────────────────────────
 
-    private static (int Min, int Max)? ParseSignatureArity(string signature)
+    private static (int Min, int Max)? ParseSignatureArity(string signature, string methodName)
     {
-        int open = signature.IndexOf('(');
-        int close = signature.LastIndexOf(')');
-        if (open == -1 || close == -1 || close < open) return null;
-        var inner = signature.Substring(open + 1, close - open - 1).Trim();
-        if (inner.Length == 0) return (0, 0);
+        // Only the method's own, complete parameter list says how many arguments it takes. An
+        // index can hold a macro line (`#define.maxCol(256)`) or the first line of a longer
+        // declaration, and a comment after the declaration can hold parentheses.
+        var code = CleanCode(signature).Cleaned;
+        var name = Regex.Match(code, $@"(?<![\w.:#]){Regex.Escape(methodName)}\s*\(", RegexOptions.IgnoreCase);
+        if (!name.Success || ExtractCallArgs(code, name.Index + name.Length - 1) is not { } inner) return null;
+        if (inner.Trim().Length == 0) return (0, 0);
         var parameters = SplitTopLevel(inner);
         int optional = parameters.Count(p => p.Contains('='));
         return (parameters.Count - optional, parameters.Count);
     }
 
-    /// <summary>Split on top-level commas (ignores commas inside (), [], &lt;&gt;).</summary>
-    private static List<string> SplitTopLevel(string text)
+    /// <summary>
+    /// Split on top-level commas: ignores commas inside (), [] and, unless
+    /// <paramref name="angleBrackets"/> is false, &lt;&gt;.
+    /// </summary>
+    private static List<string> SplitTopLevel(string text, bool angleBrackets = true)
     {
         var parts = new List<string>();
         int depth = 0;
         var current = new StringBuilder();
         foreach (char ch in text)
         {
-            if (ch is '(' or '[' or '<') depth++;
-            else if (ch is ')' or ']' or '>') depth = Math.Max(0, depth - 1);
+            if (ch is '(' or '[' || (angleBrackets && ch == '<')) depth++;
+            else if (ch is ')' or ']' || (angleBrackets && ch == '>')) depth = Math.Max(0, depth - 1);
             if (ch == ',' && depth == 0)
             {
                 parts.Add(current.ToString());
@@ -442,8 +497,14 @@ public static partial class ReferenceResolver
         return null;
     }
 
-    private static int CountCallArgs(string argsText)
-        => argsText.Trim().Length == 0 ? 0 : SplitTopLevel(argsText).Count;
+    /// <summary>
+    /// The number of arguments in a call. <c>&lt;</c> is a comparison (<c>a &lt; b ? c : d, e</c>) or
+    /// opens a generic type (<c>Map&lt;str, int&gt;</c>), so with one in the text both readings count.
+    /// </summary>
+    private static (int AsComparison, int AsGeneric) CountCallArgs(string argsText)
+        => argsText.Trim().Length == 0
+            ? (0, 0)
+            : (SplitTopLevel(argsText, angleBrackets: false).Count, SplitTopLevel(argsText).Count);
 
     // ── Local declaration collection ────────────────────────────────────────
 
@@ -496,6 +557,33 @@ public static partial class ReferenceResolver
         return scope;
     }
 
+    /// <summary>The <c>using</c> directives in the code: imported namespaces and <c>using X = Ns.Type</c> aliases.</summary>
+    private static (IReadOnlyList<string> Namespaces, HashSet<string> Aliases) CollectImports(string cleaned)
+    {
+        var namespaces = new List<string>();
+        var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match m in Regex.Matches(cleaned,
+            @"(?<=^|[;{}])\s*using\s+(?:(?<alias>[A-Za-z_]\w*)\s*=\s*)?(?<ns>@?[A-Za-z_]\w*(?:\s*\.\s*@?[A-Za-z_]\w*)*)\s*;",
+            RegexOptions.IgnoreCase | RegexOptions.Multiline))
+        {
+            if (m.Groups["alias"].Success) aliases.Add(m.Groups["alias"].Value);
+            else if (!namespaces.Contains(m.Groups["ns"].Value)) namespaces.Add(m.Groups["ns"].Value);
+        }
+        return (namespaces, aliases);
+    }
+
+    private static bool IsCall(string code, int index)
+    {
+        while (index < code.Length && char.IsWhiteSpace(code[index])) index++;
+        return index < code.Length && code[index] == '(';
+    }
+
+    private static bool? SafeDeclaresStaticField(IReferenceIndex index, string owner, string name, DeclaringKind kind)
+    {
+        try { return index.DeclaresStaticField(owner, name, kind); }
+        catch { return null; }
+    }
+
     // ── Main resolver ───────────────────────────────────────────────────────
 
     public static ResolveResult Resolve(string code, IReferenceIndex index)
@@ -505,13 +593,17 @@ public static partial class ReferenceResolver
     /// Resolve <paramref name="code"/> written inside <paramref name="owner"/>, whose methods
     /// <paramref name="ownMembers"/> are known even when the index has not seen them yet: the
     /// method being added (recursion) and siblings added since the last index refresh.
+    /// <paramref name="ownDeclaration"/> is the owner's declaration source: its <c>using</c>
+    /// imports and constants are in scope for every method.
     /// </summary>
-    public static ResolveResult Resolve(string code, IReferenceIndex index, string? owner, IReadOnlyCollection<string>? ownMembers)
+    public static ResolveResult Resolve(string code, IReferenceIndex index, string? owner, IReadOnlyCollection<string>? ownMembers, string? ownDeclaration = null)
     {
         var violations = new List<ReferenceViolation>();
         int verifiedCount = 0;
         var (cleaned, strings) = CleanCode(code);
         var locals = CollectLocals(cleaned);
+        var maskedDeclaration = ownDeclaration is null ? "" : CleanCode(ownDeclaration).Cleaned;
+        var imports = CollectImports(maskedDeclaration + "\n" + cleaned);
 
         var kindCache = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
         // One provider connection for every enum this run asks about. Found member lists answer
@@ -632,10 +724,15 @@ public static partial class ReferenceResolver
         var callerObsolete = Regex.IsMatch(cleaned, @"\bSysObsolete(?:Attribute)?\b", RegexOptions.IgnoreCase);
         var obsoleteChecked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var definedHere = TypesDefinedOrExtended(cleaned);
+        var classesHere = Regex.Matches(cleaned, @"\bclass\s+(\w+)", RegexOptions.IgnoreCase)
+            .Select(c => c.Groups[1].Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var declaredTypes = TypesDefinedOrExtended(maskedDeclaration);
         void CheckObsolete(string owner, string member, DeclaringKind kind, int line)
         {
             if (!obsoleteChecked.Add($"{owner}.{member}")) return;
             if (ObsoleteCall(index, owner, member, kind, line, callerObsolete) is { } obsolete) violations.Add(obsolete);
+            // A class may call its own internal members; an extension class in another model may not.
+            if (!classesHere.Contains(owner) && InternalCall(index, owner, member, kind, line) is { } hidden) violations.Add(hidden);
         }
 
         // ── 2. Intrinsic functions ───────────────────────────────────────────
@@ -730,6 +827,12 @@ public static partial class ReferenceResolver
             int line = LineOf(cleaned, m.Index);
 
             if (locals.DeclaredNames.Contains(typeName)) continue;
+            if (IsNamespaceQualified(cleaned, m.Index))
+            {
+                // System.Text.RegularExpressions.Regex::Escape: a .NET type named by its namespace.
+                // .NET assemblies are not in the index, so there is nothing to check it against.
+                continue;
+            }
             if (KernelTypes.Contains(typeName) || Knowledge.KernelEdts.Contains(typeName)
                 || (extraKernelTypes.Contains(typeName) && !KernelEnums.Contains(typeName)))
             {
@@ -737,7 +840,7 @@ public static partial class ReferenceResolver
                 continue;
             }
             if (owner is not null && string.Equals(typeName, owner, StringComparison.OrdinalIgnoreCase)
-                && ownSet.Contains(member))
+                && (ownSet.Contains(member) || XppDeclaration.DeclaresStaticField(maskedDeclaration, member)))
             {
                 verifiedCount++;
                 continue;
@@ -747,6 +850,15 @@ public static partial class ReferenceResolver
             if (kinds.Count == 0)
             {
                 if (VerifyEnumMember(typeName, member, line)) continue;
+                if (imports.Aliases.Contains(typeName)) continue;
+                if (imports.Namespaces.Count > 0)
+                {
+                    violations.Add(new ReferenceViolation("unverified-type", "warning", line,
+                        $"{typeName}::{member}",
+                        $"\"{typeName}\" not found in the index. It can be a .NET type from an imported namespace " +
+                        $"({string.Join(", ", imports.Namespaces)}); .NET types are not indexed, so it could not be checked."));
+                    continue;
+                }
                 violations.Add(new ReferenceViolation("unknown-type", "error", line,
                     $"{typeName}::{member}",
                     $"\"{typeName}\" not found in the index. Use `d365fo search any {typeName}` to find the correct name. " +
@@ -778,6 +890,37 @@ public static partial class ReferenceResolver
                     "Check the object's XML if unsure."));
                 continue;
             }
+            if (method is null && !IsCall(cleaned, m.Index + m.Length))
+            {
+                // No parentheses, so a constant or static field: the index holds neither, the
+                // declarations do.
+                if ((definedHere.Contains(typeName) && XppDeclaration.DeclaresStaticField(cleaned, member))
+                    || (declaredTypes.Contains(typeName) && XppDeclaration.DeclaresStaticField(maskedDeclaration, member)))
+                {
+                    verifiedCount++;
+                    continue;
+                }
+                switch (SafeDeclaresStaticField(index, typeName, member,
+                    kinds.Contains("class", StringComparer.OrdinalIgnoreCase) ? DeclaringKind.Class : DeclaringKind.Table))
+                {
+                    case true:
+                        verifiedCount++;
+                        break;
+                    case false:
+                        violations.Add(new ReferenceViolation("unknown-static-member", "error", line,
+                            $"{typeName}::{member}",
+                            $"No constant or static field \"{member}\" in the declaration of {typeName}, its base types or their extensions. " +
+                            $"Use `d365fo read class {typeName} --declaration`."));
+                        break;
+                    default:
+                        violations.Add(new ReferenceViolation("unverified-static-member", "warning", line,
+                            $"{typeName}::{member}",
+                            $"\"{member}\" is not a method of {typeName}. It can be a constant or static field, but not every " +
+                            "declaration in the inheritance chain could be read, so it could not be checked."));
+                        break;
+                }
+                continue;
+            }
             if (method is null)
             {
                 violations.Add(new ReferenceViolation("unknown-static-member", "error", line,
@@ -792,7 +935,7 @@ public static partial class ReferenceResolver
             // Arity check when the call site and the signature are both parseable
             if (method.Signature is not null)
             {
-                var arity = ParseSignatureArity(method.Signature);
+                var arity = ParseSignatureArity(method.Signature, member);
                 int afterMatch = m.Index + m.Length;
                 int callOpen = cleaned.IndexOf('(', afterMatch);
                 var between = callOpen == -1 ? "" : cleaned[afterMatch..callOpen];
@@ -801,8 +944,9 @@ public static partial class ReferenceResolver
                     var argsText = ExtractCallArgs(cleaned, callOpen);
                     if (argsText is not null)
                     {
-                        int count = CountCallArgs(argsText);
-                        if (count < arity.Value.Min || count > arity.Value.Max)
+                        var (count, asGeneric) = CountCallArgs(argsText);
+                        bool Fits(int n) => n >= arity.Value.Min && n <= arity.Value.Max;
+                        if (!Fits(count) && !Fits(asGeneric))
                         {
                             violations.Add(new ReferenceViolation("arity-mismatch", "error", line,
                                 $"{typeName}::{member}",
