@@ -172,15 +172,26 @@ is already on disk. An empty cross-reference database for a custom model is fill
 
 Fuzzy substring search across every indexed type.
 
+A name equal to the query (case-insensitive) comes first, so `search class SalesLineType --limit 3`
+starts with `SalesLineType`. Then custom models before Microsoft's, as before, and within each a
+name that starts with the query before one that merely contains it. In the per-kind searches (`search class`, `search table` and the others above
+`search any`) `*` matches any run of characters and `?` one character (`search class Sales*Type`).
+
 ```
 search table|class|edt|enum|query|view|entity|report|service|workflow|label
 search business-event|security-policy|configuration-key|tile|workspace
-search any <query> [--kind k,k,…]   — UNIONs all types, returns byKind counts
+search any <query> [--kind k,k,…]   — UNIONs all types, returns byKind counts and a hint when empty
+                                      (security roles, duties, privileges and extensions, KPIs,
+                                      aggregate measurements and dimensions, license codes, macro
+                                      dictionaries and resources included)
 search <query>                      — the same: a first word that is not a sub-command runs `search any`
 search form|menu-item|map <query>   — runs `search any <query> --kind form|menuitem|map`
 ```
 
 `form`, `menu-item` and `map` have no sub-command of their own, but agents type them anyway.
+
+A name that equals the whole query, in any casing, comes first, so `search any CustTable --limit 5`
+returns the exact match before the names that only contain it. `get map <NAME>` reads one map.
 `search form CustTable` used to become `search any form CustTable` and fail on the stray second
 word. It now runs `search any CustTable --kind form`, with every other option passed on. Adding
 `--kind` as well is not rewritten, so two filters fail rather than one being dropped.
@@ -205,15 +216,15 @@ get business-event|security-policy|menu|tile
 get method <Owner> <method>   — one method's source; also `get method <Owner>.<method>`
 ```
 
-`get method` is the CLI name of the MCP `get_method` read. It finds whether the owner is a class, a table or a form, then answers exactly what `read <kind> <Owner> --method <method>` answers (`--lines` and `--around` too). When a table and a form share the name, the kind that declares the method wins. When both declare it, the call is refused with the `--kind table|form` choices in the hint, rather than one being picked.
+`get method` is the CLI name of the MCP `get_method` read. Next to the source it gives the method's whole `signature`, its `access`, `static`, `returnType` and `parameters`, and the `flights` (`XFlight::instance().isEnabled()`) and `features` (`isFeatureEnabled(...)`) its body checks. So you can see that a method is `internal`, or that a flight picks its code path, without reading the body. The full `get class` answer gives each method's `access` too. It finds whether the owner is a class, a table or a form, then answers exactly what `read <kind> <Owner> --method <method>` answers (`--lines` and `--around` too). When a table and a form share the name, the kind that declares the method wins. When both declare it, the call is refused with the `--kind table|form` choices in the hint, rather than one being picked.
 
 `get class|table|form <Name> --source` runs `read class|table|form <Name>`: `get` returns metadata and `read` the X++, so the flag names the other command. Every other option is passed on to `read`, so one it does not accept fails rather than being dropped.
 
 An unknown sub-command (`get metod`, `find field`) answers with the sub-commands that do exist, inline in `error.hint`, and the closest one by edit distance when one is close. An unknown top-level command lists the commands the same way.
 
-`get table <T> --brief` returns a summary: the table's properties, each field's name, type and EDT, index names with their fields, and the relations the table declares with their related table. It is a fraction of the full answer (no field labels or property bags, no field groups, relation constraints or method signatures, just `methodCount`), so read it first and ask for parts with `--include` when you need them. It does not combine with `--include` or `--merged`. MCP: `get_object_info(objectType=table, detail=brief)`.
+`get table <T> --brief` returns a summary: the table's properties, each field's name, type and EDT, index names with their fields, and the relations the table declares with their related table. It is a fraction of the full answer (no field labels or property bags, no field groups, relation constraints or method signatures, just `methodCount`), so read it first and ask for parts with `--include` when you need them. `--brief --include methods` adds each method's name, `static`, return type, the return type's kind (`primitive`, `edt`, `enum`, `table`, `class`, …) and its base type, so one call types both the fields and the methods. It does not combine with other parts or `--merged`. MCP: `get_object_info(objectType=table, detail=brief)`, with `methods=true` for the methods.
 
-`get class <C> --brief` returns the class's properties and each method's name and signature, without bodies. Through the bridge the full answer carries every method's source, so the brief is a small fraction of it. Read one body with `get method`. From the index, inherited methods are counted (`inheritedMethodCount`), not listed. MCP: `get_object_info(objectType=class, detail=brief)`.
+`get class <C> --brief` returns the class's properties and each method's name and signature, without bodies. Each method is read from its source: `signature` is the whole declaration on one line (also when the parameters are on many lines), with `access` (`public`, `protected`, `private` or `internal`; `public` when none is declared), `static`, `returnType` and `parameters` (`type`, `name`, `default`). Through the bridge the full answer carries every method's source, so the brief is a small fraction of it. Read one body with `get method`. From the index, inherited methods are counted (`inheritedMethodCount`), not listed. MCP: `get_object_info(objectType=class, detail=brief)`.
 
 `get form <F> --brief` returns the form's properties, the design's pattern, style and caption, each data source with its table, join source, link type, field count and method names, the top-level controls with how many controls each holds, and the form's method names. The full answer carries every data source field's and every control's property bag and every method body. Without the bridge the index has the data sources and their tables only. MCP: `get_object_info(objectType=form, detail=brief)` (index shape).
 
@@ -243,6 +254,18 @@ access and XML parse failures remain errors.
 accepts both flags and applies each only to its matching kind. The MCP
 `get_object_info` and `batch_get_info` routes expose the same options and rich
 payloads. Batch warnings and errors belong to individual items.
+
+Names are matched case-insensitively (`class:dirparty` finds `DirParty`); the answer has
+the AOT casing. Each table field in a `get batch` / `get object` answer carries `baseType`
+(`String`, `Real`, `Enum`, …) next to its EDT, and `get edt` gives `BaseType` from the bridge
+too. `get map <NAME>` (kind `map` in `get object` / `get batch`, MCP `objectType=map`) returns a
+table map's fields with their base types, the tables it is mapped onto, and its methods, read
+from the map's XML.
+
+A kernel type, defined by the X++ runtime with no AOT element (`RecId`, `CreatedDateTime`,
+`DataAreaId`, `NoYes`, `DialogButton`, `Common`, `xSession`, `DateTimeUtil`), is answered with
+`kernel: true` and its base type where known, not with `*_NOT_FOUND`. So a name that does not
+exist and a kernel name are told apart. The kernel lists are the ones `validate` uses.
 
 ### `security`
 
@@ -301,10 +324,10 @@ outside it — Design properties included — as it was.
 Cross-reference queries.
 
 ```
-find coc <Class>[::<method>] [--limit N] — Chain-of-Command wrappers (first 100 by default, `total` when cut)
+find coc <Class>[::<method>] [--limit N] — Chain-of-Command wrappers (first 100 by default, `total` when cut). Each row has `targetKind` (`class`, `table`, `form`, `formdatasource`, `formdatafield`, `formcontrol`, …) and `targetElement` (the data source or control), so a form wrapper and a table wrapper of the same name are told apart. `wraps` is true for a method that calls `next` and false for one the extension adds, and an extension class with no method has one row with `targetMethod: null`
 find usages <needle> [--kind k,k,…]  — All references by kind
-find extensions <target>              — All object extensions
-find handlers <object> [--limit N]    — Event subscribers (first 100 by default, `total` when cut)
+find extensions <target> [--kind K]   — All object extensions: table, form, EDT, enum, view, map, menu, query, data entity, menu item (display, action, output) and workflow (type, approval, task). `--kind` takes the base object's kind, case ignored
+find handlers <object> [--limit N]    — Event subscribers: SubscribesTo, DataEventHandler, Form*EventHandler, Pre/PostHandlerFor (first 100 by default, `total` when cut)
 find relations <table>                — FK relations
 find fields <name|EDT>                — Tables that declare a field name or EDT (exact). `find tables-by-field` is the same command, named like the MCP tool
 find refs <needle>                    — Who uses it: one row per object + matching methods (FTS5 when `--index-source` was used, else on-demand source scan); --lines N for sample lines. A form hit names its member: `init`, `CustTable.init`, `CustTable.AccountNum.modified`, `OkButton.clicked`. Each model is answered from the index when it has source indexed, else from disk. Without `--model` the scope is the source-indexed models plus the custom models (`D365FO_CUSTOM_MODELS`); `--all-models` scans every other model from disk too. The answer carries `scope` and a `coverage` block (models from the index, from disk, not searched). `Owner.member` (or `Owner::member`) without `--xref` searches the member and keeps methods that also mention Owner, flagged `match.kind: member-text`. A method's own declaration is not a reference to it. A needle the index does not know gets a `hint`, and so does a table, whose metadata uses a code scan cannot see
@@ -390,21 +413,21 @@ files changed against HEAD plus the untracked ones.
 
 | Rule | Finds | Severity |
 |------|-------|---------|
-| `table-no-index` | Tables without cluster or alternate-key index | warning |
+| `table-no-index` | Tables without any index. InMemory tables are skipped, `TableType` is read from the table's file | warning |
 | `ext-named-not-attributed` | `*_Extension` classes missing `[ExtensionOf]` | warning |
 | `string-without-edt` | String fields without an EDT | warning |
-| `today-usage` | `today()` calls (`BPUpgradeCodeToday`) | warning |
+| `today-usage` | Calls of the global `today()` function, not names ending in `Today()` (`BPUpgradeCodeToday`) | warning |
 | `do-insert-update` | `doInsert()` / `doUpdate()` / `doDelete()` in non-migration code | warning |
-| `doc-comment-missing` | Public/protected methods without `/// <summary>` | warning |
-| `nested-select` | `while select` nested inside another loop | warning |
-| `insert-in-loop` | `.insert()` inside a loop body — suggest `RecordInsertList` | warning |
-| `tts-try-catch` | `try` inside `ttsbegin`/`ttscommit` without catching `UpdateConflict` | warning |
-| `empty-table-method` | Table method override with empty body | warning |
-| `batch-no-cango` | `RunBaseBatch` subclass without `canGoBatch() { return true; }` | warning |
+| `doc-comment-missing` | Public/protected methods without `/// <summary>` (a method without a modifier is public, `private` and `internal` ones are skipped) | note |
+| `nested-select` | `while select` inside the body of another loop | warning |
+| `insert-in-loop` | A record `insert()` (no arguments, so not `Map.insert`) inside a loop body — suggest `RecordInsertList` | warning |
+| `tts-try-catch` | `try` opened inside `ttsbegin`/`ttscommit` with a `catch` other than `Exception::UpdateConflict` or `Exception::DuplicateKeyException`, which never runs there | error |
+| `empty-table-method` | Table method override with empty body. Delegates and static methods are skipped | note |
+| `batch-no-cango` | `RunBaseBatch` subclass whose `canGoBatch()` override returns `false` (the inherited one returns `true`) | warning |
 | `force-literals` | `forceLiterals` in a select — SQL injection risk | error |
 | `public-instance-field` | Public instance fields on a class — violates encapsulation | warning |
 | `cache-lookup-mismatch` | `CacheLookup` inconsistent with `TableGroup`: `EntireTable` on a table that is not a parameter, group, reference or framework table. `TableGroup` is read from the table's file | note |
-| `missing-delete-action` | Table relation without `DeleteAction` or `OnDelete` | warning |
+| `missing-delete-action` | A relation from a child table that sets no `OnDelete`, while the parent table declares no delete action for the child. Relations to a data entity or view are skipped | warning |
 | `no-alternate-key` | Tables with unique indexes but no `AlternateKey` | warning |
 | `interface-method-no-body` | Interface method declared with `;` instead of `{ }` | error |
 | `table-no-declaration` | Table (not a staging table) without `<Declaration>`: it builds and syncs, but its methods misbehave at run time | warning |
@@ -532,7 +555,7 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `modify add-field` | Add a field to a live table; the concrete `AxTableField*` subtype is resolved from the EDT's indexed base type, and a base enum becomes `AxTableFieldEnum` with `EnumType`. A type the index cannot resolve is guessed from its name and reported as `EDT_BASETYPE_UNRESOLVED`. On a data entity (`--kind entity`, implied by `--data-source` or `--virtual`) it adds an `AxDataEntityViewMappedField` mapped to `--data-source` and `--data-field` (default: the field's name), or with `--virtual` an `AxDataEntityViewUnmappedField*` typed by `--edt`. A data source the entity's query lacks fails `DATA_SOURCE_NOT_FOUND` and a field its indexed table lacks fails `FIELD_NOT_FOUND`; `--edt` on a mapped field, or entity options on a table, are refused. An entity with a DMF staging table warns `STAGING_FIELD_MISSING`. |
 | `modify add-enum-value` | Add a value to a live base enum. It is numbered one past the highest value; an enum with `UseEnumValue=No` and an enum extension get no number, because the platform assigns it. |
 | `modify add-field-group` | Add a field group to a live table, or the missing fields to a group it already has. In a table extension a group of the base table (the `Auto*` groups, `Overview`, your own) is extended through `FieldGroupExtensions`; `--label` is not written there. `remove-field-group` removes either form. With `--label` and no `--field`, it sets or replaces the label of a group the table has (`BPErrorLabelNotDefined` on `Overview` or `General`). |
-| `modify add-relation` | Add a foreign-key relation `<TABLE> <FIELD> --related-table <T> [--related-field <F>]` to a live table. `--fixed <Field>=<Value>` and `--related-fixed <RelatedField>=<Value>` (repeatable) add fixed-value constraints; the value is an integer (`Value`) or `<Enum>::<Value>` (`ValueStr`). `--cardinality`, `--related-cardinality`, `--relationship-type` are checked against their enums. `RelatedTableCardinality` defaults to `ZeroOne` for an optional field and `ExactlyOne` for a mandatory one. `--no-validate` writes `Validate=No` (a lookup that does not reject unknown values). |
+| `modify add-relation` | Add a foreign-key relation `<TABLE> <FIELD> --related-table <T> [--related-field <F>]` to a live table. `--fixed <Field>=<Value>` and `--related-fixed <RelatedField>=<Value>` (repeatable) add fixed-value constraints; the value is an integer (`Value`) or `<Enum>::<Value>` (`ValueStr`). `--cardinality`, `--related-cardinality`, `--relationship-type` are checked against their enums. `RelatedTableCardinality` defaults to `ZeroOne` for an optional field and `ExactlyOne` for a mandatory one. `--no-validate` writes `Validate=No` (a lookup that does not reject unknown values). `--constraint <Field>=<RelatedField>` (repeatable; `<Field>` alone when the names match) adds more field pairs after the first, for a multi-field key. `--name` names the relation (default `<FIELD>`; the convention is the related table's name), `--on-delete` writes `OnDelete`, and `--foreign-key` writes an `AxTableRelationForeignKey`. |
 | `modify relation-property` | Set or clear (`--clear`) one property of an existing relation, checked against the relation's own contract (`AxTableRelationForeignKey` has `EDTRelation`, `SourceEDT`, … that the base `AxTableRelation` lacks): on a table `Validate`, `RelatedTableCardinality`, `Cardinality`, `RelationshipType`, `OnDelete`, …; on a data entity (`--kind entity`) `Role`, `RelatedDataEntityRole`, …. NoYes properties take Yes/No. `Name` and `Constraints` are refused: remove the relation and add it again. |
 | `modify delete-action-property` | Set or clear one property (`Relation`, `DeleteAction`, `Table`) of an existing delete action of a table, checked against the `AxTableDeleteAction` contract. `Relation` names the relation of the related table the action follows, which `BPUpgradeMetadataDeleteAction` asks for. |
 | `modify field-property … --clear` | Remove a field property instead of setting it, so the field takes the default again (for example a `Label` that only repeats the EDT's). `--clear` and `--value` together are refused. |

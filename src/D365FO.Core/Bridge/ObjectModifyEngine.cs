@@ -288,6 +288,22 @@ public static partial class ObjectModifyEngine
         /// <summary><see cref="Operation.AddRelation"/>: write <c>Validate</c> No, so the relation gives a lookup but does not reject values.</summary>
         public bool NoValidate { get; init; }
 
+        /// <summary>
+        /// <see cref="Operation.AddRelation"/>: more field pairs after the first one
+        /// (<see cref="Member"/> = <see cref="RelatedField"/>), each <c>Field=RelatedField</c>,
+        /// or <c>Field</c> when the related field has the same name.
+        /// </summary>
+        public IReadOnlyList<string>? RelationConstraints { get; init; }
+
+        /// <summary><see cref="Operation.AddRelation"/>: the relation's name. <see cref="Member"/> when not given.</summary>
+        public string? RelationName { get; init; }
+
+        /// <summary><see cref="Operation.AddRelation"/>: OnDelete (None, Restricted, Cascade, CascadeRestricted).</summary>
+        public string? OnDelete { get; init; }
+
+        /// <summary><see cref="Operation.AddRelation"/>: write an <c>AxTableRelationForeignKey</c>, the type most shipped relations have.</summary>
+        public bool ForeignKey { get; init; }
+
         /// <summary>Cascade | Restricted | CascadeRestricted | None, for <see cref="Operation.AddDeleteAction"/>.</summary>
         public string? DeleteAction { get; init; }
 
@@ -1232,8 +1248,11 @@ public static partial class ObjectModifyEngine
         try
         {
             var baseName = extensionName[..extensionName.IndexOf('.')];
+            // Scoped to the base kind: a menu item and a table may share a name, and so may
+            // their extensions, so CustTable.Fleet the menu item extension is not the table's.
             return repo.FindExtensions(baseName, null)
-                .Any(e => string.Equals(e.ExtensionName, extensionName, StringComparison.OrdinalIgnoreCase));
+                .Any(e => string.Equals(e.Kind, baseKind, StringComparison.OrdinalIgnoreCase)
+                       && string.Equals(e.ExtensionName, extensionName, StringComparison.OrdinalIgnoreCase));
         }
         catch { return false; }
     }
@@ -1559,11 +1578,15 @@ public static partial class ObjectModifyEngine
         var ns = root.Name.Namespace;
         XNamespace xsi = "http://www.w3.org/2001/XMLSchema-instance";
         var relations = EnsureCollection(root, "Relations");
+        var relationName = string.IsNullOrWhiteSpace(request.RelationName) ? request.Member : request.RelationName!.Trim();
 
-        if (HasNamed(relations, "Name", request.Member))
+        if (HasNamed(relations, "Name", relationName))
         {
             return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
-                $"Relation '{request.Member}' already exists on {request.ObjectName}."));
+                $"Relation '{relationName}' already exists on {request.ObjectName}.",
+                string.IsNullOrWhiteSpace(request.RelationName)
+                    ? "Name the new one with --name (the convention is the related table's name)."
+                    : null));
         }
 
         // The values are checked against the AxTableRelation contract, so a typo such as
@@ -1573,6 +1596,13 @@ public static partial class ObjectModifyEngine
         if (cFail is not null) return (null, cFail);
         var (relationshipType, rFail) = ContractValue(contract, "AxTableRelation", "RelationshipType", request.RelationshipType ?? "Association", "--relationship-type");
         if (rFail is not null) return (null, rFail);
+        string? onDelete = null;
+        if (!string.IsNullOrWhiteSpace(request.OnDelete))
+        {
+            var (od, odFail) = ContractValue(contract, "AxTableRelation", "OnDelete", request.OnDelete!, "--on-delete");
+            if (odFail is not null) return (null, odFail);
+            onDelete = od;
+        }
 
         // Visual Studio's own relations on an optional field say ZeroOne: a record need not
         // point at a related record. ExactlyOne is kept where the field is mandatory, or not in
@@ -1596,13 +1626,33 @@ public static partial class ObjectModifyEngine
         // The constraint's concrete i:type is mandatory: AxTableRelationConstraint is abstract
         // and the metadata reader throws on it, the same way an untyped AxTableField does.
         var relatedField = string.IsNullOrWhiteSpace(request.RelatedField) ? request.Member : request.RelatedField!;
-        var constraints = new XElement(ns + "Constraints",
+        var pairs = new List<(string Field, string Related)> { (request.Member, relatedField) };
+        foreach (var raw in request.RelationConstraints ?? [])
+        {
+            var eq = raw.IndexOf('=');
+            var f = (eq >= 0 ? raw[..eq] : raw).Trim();
+            var r = (eq >= 0 ? raw[(eq + 1)..] : raw).Trim();
+            if (f.Length == 0 || r.Length == 0)
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"--constraint '{raw}' is not <FIELD>=<RELATED-FIELD>.",
+                    "For example --constraint InvoiceId=InvoiceId, or --constraint InvoiceId when both have the same name."));
+            }
+            if (pairs.Any(p => string.Equals(p.Field, f, StringComparison.OrdinalIgnoreCase)))
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"Field '{f}' is in the relation twice.",
+                    "Give each field of this table once: <FIELD> and each --constraint name different fields."));
+            }
+            pairs.Add((f, r));
+        }
+        var constraints = new XElement(ns + "Constraints", pairs.Select(p =>
             new XElement(ns + "AxTableRelationConstraint",
                 new XAttribute(xsi + "type", "AxTableRelationConstraintField"),
-                new XElement(ns + "Name", request.Member),
-                new XElement(ns + "Field", request.Member),
-                new XElement(ns + "RelatedField", relatedField)));
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { request.Member };
+                new XElement(ns + "Name", p.Field),
+                new XElement(ns + "Field", p.Field),
+                new XElement(ns + "RelatedField", p.Related))));
+        var names = new HashSet<string>(pairs.Select(p => p.Field), StringComparer.OrdinalIgnoreCase);
 
         var fixedFields = new List<object>();
         foreach (var (raw, related) in (request.FixedConstraints ?? []).Select(f => (f, false))
@@ -1621,9 +1671,13 @@ public static partial class ObjectModifyEngine
             fixedFields.Add(new { kind = related ? "relatedFixed" : "fixed", field = name, value = valueElement!.Value });
         }
 
+        // Elements in the order Visual Studio writes them: Name, Cardinality, OnDelete,
+        // RelatedTable, RelatedTableCardinality, RelationshipType, Validate, Constraints.
         var relation = new XElement(ns + "AxTableRelation",
-            new XElement(ns + "Name", request.Member),
+            request.ForeignKey ? new XAttribute(xsi + "type", "AxTableRelationForeignKey") : null,
+            new XElement(ns + "Name", relationName),
             new XElement(ns + "Cardinality", cardinality!),
+            onDelete is null ? null : new XElement(ns + "OnDelete", onDelete),
             new XElement(ns + "RelatedTable", request.RelatedTable!),
             new XElement(ns + "RelatedTableCardinality", relatedCardinality),
             new XElement(ns + "RelationshipType", relationshipType!));
@@ -1636,10 +1690,13 @@ public static partial class ObjectModifyEngine
         relations.Add(relation);
         return (new
         {
-            relation = request.Member,
+            relation = relationName,
             relatedTable = request.RelatedTable,
             field = request.Member,
             relatedField,
+            fields = pairs.Select(p => new { field = p.Field, relatedField = p.Related }).ToList(),
+            type = request.ForeignKey ? "AxTableRelationForeignKey" : "AxTableRelation",
+            onDelete,
             cardinality,
             relatedTableCardinality = relatedCardinality,
             relationshipType,
@@ -3328,6 +3385,7 @@ public static partial class ObjectModifyEngine
         {
             number = values.Elements()
                 .Max(e => int.TryParse(LocalValue(e, "Value"), out var v) ? v : 0) + 1;
+            if (number == D365FO.Core.Scaffolding.XppScaffolder.ReservedEnumValue) number++;
             value.Add(new XElement(ns + "Value", number));
         }
         values.Add(value);

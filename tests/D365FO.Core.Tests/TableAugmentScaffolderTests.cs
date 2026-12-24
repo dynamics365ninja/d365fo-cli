@@ -76,8 +76,12 @@ public class TableAugmentScaffolderTests
         var xml = TableAugmentScaffolder.RelationElement(
             new TableRelationInfo("ItemId", "ItemId", "InventTable", "ItemId")).ToString();
 
-        Assert.Contains("<Name>ItemId</Name>", xml);
+        Assert.Contains("<Name>InventTable</Name>", xml);
         Assert.Contains("<RelatedTable>InventTable</RelatedTable>", xml);
+        // What BPErrorEDTNotMigrated asks for: the relation marked, and the field's EDT recorded.
+        Assert.Contains("<EDTRelation>Yes</EDTRelation>", xml);
+        Assert.Contains("<SourceEDT>ItemId</SourceEDT>", xml);
+        Assert.Contains("type=\"AxTableRelationForeignKey\"", xml);
         // The abstract constraint element must pin its concrete type or the reader drops it.
         Assert.Contains("type=\"AxTableRelationConstraintField\"", xml);
         Assert.Contains("<RelatedField>ItemId</RelatedField>", xml);
@@ -94,7 +98,7 @@ public class TableAugmentScaffolderTests
             new XElement("Name", "ConDemoOrderLine"),
             new XElement("Fields"),
             new XElement("Relations",
-                new XElement("AxTableRelation", new XElement("Name", "ItemId")))));
+                new XElement("AxTableRelation", new XElement("Name", "InventTable")))));
 
         var added = TableAugmentScaffolder.MergeRelations(doc,
         [
@@ -102,7 +106,8 @@ public class TableAugmentScaffolderTests
             new TableRelationInfo("CustAccount", "CustAccount", "CustTable", "CustAccount"),
         ]);
 
-        Assert.Equal(["CustAccount"], added);
+        // Relations are named after the related table, as Visual Studio names a migrated one.
+        Assert.Equal(["CustTable"], added);
         Assert.Equal(2, doc.Root!.Element("Relations")!.Elements("AxTableRelation").Count());
         // The serializer reads members in contract order — Relations must not trail Fields
         // out of order after the merge (a misordered member is dropped silently).

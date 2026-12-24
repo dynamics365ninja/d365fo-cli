@@ -100,6 +100,22 @@ public sealed class ModifyAddRelationCommand : Command<ModifyAddRelationCommand.
         [System.ComponentModel.Description("RelationshipType: Association (default), Composition, Link, Specialization, Aggregation.")]
         public string? RelationshipType { get; init; }
 
+        [CommandOption("--constraint <FIELD=RELATED>")]
+        [System.ComponentModel.Description("Repeatable. One more field pair of the relation, after <FIELD> = --related-field: --constraint InvoiceId=InvoiceId (or --constraint InvoiceId when the names match).")]
+        public string[]? Constraint { get; init; }
+
+        [CommandOption("--name <NAME>")]
+        [System.ComponentModel.Description("Relation name. Default: <FIELD>. The usual convention is the related table's name.")]
+        public string? Name { get; init; }
+
+        [CommandOption("--on-delete <ACTION>")]
+        [System.ComponentModel.Description("OnDelete: None, Restricted, Cascade or CascadeRestricted.")]
+        public string? OnDelete { get; init; }
+
+        [CommandOption("--foreign-key")]
+        [System.ComponentModel.Description("Write an AxTableRelationForeignKey (the type most shipped relations have) instead of a plain AxTableRelation.")]
+        public bool ForeignKey { get; init; }
+
         [CommandOption("--no-validate")]
         [System.ComponentModel.Description("Write Validate=No: the relation gives a lookup, but does not reject a value that has no related record.")]
         public bool NoValidate { get; init; }
@@ -120,6 +136,10 @@ public sealed class ModifyAddRelationCommand : Command<ModifyAddRelationCommand.
             RelatedCardinality = settings.RelatedCardinality,
             RelationshipType = settings.RelationshipType,
             NoValidate = settings.NoValidate,
+            RelationConstraints = settings.Constraint,
+            RelationName = settings.Name,
+            OnDelete = settings.OnDelete,
+            ForeignKey = settings.ForeignKey,
             Model = settings.Model,
             ExtensionSuffix = settings.ResolvedExtensionSuffix,
             ExtensionModel = settings.ExtensionModel,
