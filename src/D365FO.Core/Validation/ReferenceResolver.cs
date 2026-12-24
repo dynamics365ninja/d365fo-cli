@@ -200,6 +200,22 @@ public static partial class ReferenceResolver
         // Query aggregates (QueryBuildDataSource.addSelectionField), table types, dialog box
         // types and layers: compiled X++ uses them, and no AxEnum file holds them.
         "selectionfield", "tabletype", "dialogboxtype", "utilentrylevel",
+        // The rest a run over shipped classes and tables reported as unknown types: none has an
+        // AxEnum file, and enum2int(<Name>::<Value>) compiles for each with xppc.
+        "aggregatefunction", "autocompletedatamode", "automode", "comdispcontext",
+        "comvariantinout", "comvarianttype", "clienttype", "configtype",
+        "dataentitydatabaseoperation", "databaseid", "databaselogtype", "dateflags",
+        "dateformat", "dateseparator", "dbbackend", "decimalseparator", "dialogsize",
+        "directorytype", "displayfunctiontype", "exttypes", "fieldnamegenerationmode",
+        "fieldstate", "formcontroltype", "formlistformat", "formlistnext", "formnotify",
+        "formstyle", "formtreeadd", "formtreecheckedstate", "formtreeexpand", "formviewoption",
+        "interopkind", "intvscale", "menuitemobjecttype", "ordermode", "queryfieldlistdynamic",
+        "querytype", "refreshfrequency", "relationshiptype", "reportblocktype",
+        "roleassignmentmode", "roleassignmentstatus", "securabletype", "tablerelation",
+        "thousandseparator", "timeformat", "timeseparator", "uncheck", "uniontype",
+        "useraccounttype", "utilfiletype", "validtimestateautoquery", "validtimestatequerytype",
+        "validtimestateupdate", "vieweditmode", "workflowassociationtype",
+        "workflowelementtype", "xppeventhandlercalledwhen",
     };
 
     /// <summary>

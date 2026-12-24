@@ -255,6 +255,11 @@ public sealed class ReferenceBindingTests : IDisposable
     [InlineData("TableType::TempDB")]
     [InlineData("DialogBoxType::InfoBox")]
     [InlineData("UtilEntryLevel::cus")]
+    [InlineData("ValidTimeStateUpdate::Correction")]
+    [InlineData("DbBackend::Sql")]
+    [InlineData("FormControlType::Image")]
+    [InlineData("DateFlags::None")]
+    [InlineData("OrderMode::GroupBy")]
     public void A_kernel_enum_no_axenum_holds_is_not_an_unknown_type(string value)
         => Assert.DoesNotContain(Resolve($"int i = {value};"), v => v.Kind == "unknown-type");
 
@@ -267,7 +272,7 @@ public sealed class ReferenceBindingTests : IDisposable
     [InlineData("disableCache(true)")]
     [InlineData("validTimeStateUpdateMode(ValidTimeStateUpdate::Correction)")]
     public void A_kernel_buffer_method_on_a_table_is_known(string call)
-        => Assert.DoesNotContain(Resolve(OnOrder(call)), v => v.Kind == "unknown-method");
+        => Assert.DoesNotContain(Resolve(OnOrder(call)), v => v.Kind == "unknown-method" || v.Severity == "error");
 
     [Fact]
     public void A_method_no_table_or_kernel_has_is_still_reported()

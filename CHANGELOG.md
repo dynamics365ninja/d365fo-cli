@@ -22,7 +22,9 @@ was ported from.
 
 - `validate references` and `modify add-method` refused `SelectionField::Sum` with
   `unknown-type`, because no AxEnum file holds the kernel enum. `SelectionField`, `TableType`,
-  `DialogBoxType` and `UtilEntryLevel` are now known kernel enums. With the bridge, a value is
+  `DialogBoxType` and `UtilEntryLevel` are now known kernel enums, and so are 58 more that shipped
+  X++ uses and no AxEnum file holds, for example `ValidTimeStateUpdate`, `DbBackend`,
+  `FormControlType` and `DateFlags`. With the bridge, a value is
   checked against the enum (`UtilEntryLevel::cus`); when the bridge cannot read the values
   (`SelectionField`), the call is a warning (`unverified-enum-member`), as for other kernel enums.
 - Calls to kernel table-buffer methods such as `linkPhysicalTableInstance`,
