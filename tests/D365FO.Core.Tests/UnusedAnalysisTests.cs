@@ -59,13 +59,17 @@ public sealed class UnusedAnalysisTests : IDisposable
         Class("ContosoExt", "ContosoStartedHandler", "public class ContosoStartedHandler implements ContosoWorkflowHandler\n{\n}",
             ("started", "public void started()\n{\n}"));
         Class("ContosoExt", "ContosoFixJob", "internal final class ContosoFixJob\n{\n}",
-            ("main", "public static void main(Args _args)\n{\n    new ContosoStoreImpl();\n    new ContosoResource();\n}"));
+            ("main", "public static void main(Args _args)\n{\n    new ContosoStoreImpl();\n    new ContosoResource();\n    ContosoContract::make();\n}"));
         Class("ContosoExt", "ContosoStoreImpl", "public class ContosoStoreImpl implements ContosoStore\n{\n}",
             ("saveIt", "public void saveIt()\n{\n}"), ("loadIt", "public void loadIt()\n{\n}"));
         Class("ContosoExt", "ContosoResource", "public class ContosoResource implements System.IDisposable\n{\n}",
             ("Dispose", "public void Dispose()\n{\n}"));
         Class("ContosoExt", "ContosoEntityHelper", "public class ContosoEntityHelper\n{\n}",
             ("rate", "public static real rate()\n{\n    return 1;\n}"));
+        Class("ContosoExt", "ContosoCombined", "[ContosoExport, ContosoMark(classStr(ContosoService), 1)]\npublic class ContosoCombined\n{\n}");
+        Class("ContosoExt", "ContosoContract", "public class ContosoContract\n{\n    ContosoContract self;\n}",
+            ("parmOld", "// kept\n[DataMember('Old'), SysObsolete('x')]\npublic str parmOld(str _v = '')\n{\n    return _v;\n}"),
+            ("make", "public static void make()\n{\n}"));
         Class("ContosoExt", "ContosoCased_Extension", "[Extensionof(classStr(ContosoCoreBase))]\nfinal class ContosoCased_Extension\n{\n}",
             ("casedThing", "public void casedThing()\n{\n}"));
         Write("ContosoExt", "AxDataEntityView", "ContosoEntity",
@@ -253,6 +257,16 @@ public sealed class UnusedAnalysisTests : IDisposable
         var m = Run(includeLow: true).GetProperty("methods").EnumerateArray().Single(x => x.GetProperty("method").GetString() == "Dispose");
         Assert.Equal("low", m.GetProperty("confidence").GetString());
         Assert.Contains("System.IDisposable", m.GetProperty("why").GetString());
+    }
+
+    [Fact]
+    public void Attributes_that_share_brackets_count()
+    {
+        var data = Run(includeLow: true);
+        Assert.DoesNotContain("ContosoContract.parmOld", Methods(data));
+        var c = data.GetProperty("classes").EnumerateArray().Single(x => x.GetProperty("name").GetString() == "ContosoCombined");
+        Assert.Equal("low", c.GetProperty("confidence").GetString());
+        Assert.Contains("ContosoExport, ContosoMark", c.GetProperty("why")[0].GetString());
     }
 
     [Fact]

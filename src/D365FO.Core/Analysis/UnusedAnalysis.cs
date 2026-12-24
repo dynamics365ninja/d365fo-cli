@@ -119,7 +119,15 @@ public static partial class UnusedAnalysis
 
         var bases = repo.ListClassBases();
         var methods = repo.ListClassMethods(model!);
-        var attributes = repo.ListClassAttributes(model!);
+        // The index records no attribute that shares its brackets with another ([DataMember, SysObsolete]),
+        // so the attributes above each declaration are read from the source as well.
+        var attributes = repo.ListClassAttributes(model!)
+            .Concat(corpus.Methods
+                .Where(m => m.OwnerKind == "class" && string.Equals(m.Model, model, StringComparison.OrdinalIgnoreCase))
+                .SelectMany(m => LeadingAttributes(m.Code).Select(a =>
+                    new MetadataRepository.ClassAttributeRow(m.Owner, m.Method == "classDeclaration" ? null : m.Method, a))))
+            .Distinct()
+            .ToList();
         var classAttrs = attributes.Where(a => a.MethodName is null)
             .ToLookup(a => a.ClassName, a => a.AttributeName, StringComparer.OrdinalIgnoreCase);
         var methodAttrs = attributes.Where(a => a.MethodName is not null)
@@ -274,6 +282,36 @@ public static partial class UnusedAnalysis
             current = parent;
         }
         return (known, null);
+    }
+
+    /// <summary>The names of the attributes in the bracket groups <paramref name="code"/> (masked) starts with.</summary>
+    internal static IReadOnlyList<string> LeadingAttributes(string code)
+    {
+        var names = new List<string>();
+        var at = 0;
+        while (true)
+        {
+            while (at < code.Length && char.IsWhiteSpace(code[at])) at++;
+            if (at >= code.Length || code[at] != '[') return names;
+            // A name follows the opening bracket and every comma that is not inside an argument list.
+            var parens = 0;
+            var expectName = true;
+            for (at++; at < code.Length && (code[at] != ']' || parens > 0); at++)
+            {
+                var c = code[at];
+                if (c == '(') parens++;
+                else if (c == ')') parens--;
+                else if (c == ',' && parens == 0) expectName = true;
+                else if (expectName && parens == 0 && (char.IsLetter(c) || c == '_'))
+                {
+                    var start = at;
+                    while (at + 1 < code.Length && (char.IsLetterOrDigit(code[at + 1]) || code[at + 1] is '_' or '.')) at++;
+                    names.Add(code[start..(at + 1)].Split('.')[^1]);
+                    expectName = false;
+                }
+            }
+            at++;
+        }
     }
 
     /// <summary>The interfaces a class declaration implements.</summary>
