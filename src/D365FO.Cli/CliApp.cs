@@ -306,7 +306,7 @@ public static class CliApp
                 b.AddCommand<ModifyAddFieldCommand>("add-field").WithDescription("Add a field to a live table — concrete AxTableField subtype resolved from the EDT — or a mapped or virtual field to a live data entity.");
                 b.AddCommand<ModifyAddEnumValueCommand>("add-enum-value").WithDescription("Add a value to a live base enum; numbered after the highest value unless the enum is positional (UseEnumValue=No).");
                 b.AddCommand<ModifyAddControlCommand>("add-control").WithDescription("Add a control to a live form's design, optionally bound to a datasource field or display method.");
-                b.AddCommand<ModifyControlPropertyCommand>("control-property").WithDescription("Set a property (Caption, Style, Pattern, MenuItemName, …) on one control of a live form, checked against the control type's AOT contract.");
+                b.AddCommand<ModifyControlPropertyCommand>("control-property").WithDescription("Set a property (Caption, Style, Pattern, MenuItemName, …) on one control of a live form, checked against the control type's AOT contract; in a form extension, a control of the base form gets a control modification.");
                 b.AddCommand<ModifyAddDataSourceCommand>("add-data-source").WithDescription("Add a datasource to a live form, optionally joined to an existing one.");
                 b.AddCommand<ModifyAddIndexCommand>("add-index").WithDescription("Add an index to a live table; unique unless --allow-duplicates.");
                 b.AddCommand<ModifyAddRelationCommand>("add-relation").WithDescription("Add a foreign-key relation to a live table, with optional fixed-value constraints, cardinalities and Validate=No.");

@@ -1256,7 +1256,12 @@ public static class ToolCatalog
             Kind = kind,
             ObjectName = name,
             Member = Str(p, "member"),
-            Value = StrOrNull(p, "value"),
+            // An emptied control property is a change of its own; an absent value is a missing parameter.
+            Value = operation == ObjectModifyEngine.Operation.SetControlProperty
+                    && p.ValueKind == JsonValueKind.Object && p.TryGetProperty("value", out var given)
+                    && given.ValueKind == JsonValueKind.String
+                ? given.GetString()
+                : StrOrNull(p, "value"),
             Clear = Bool(p, "clear"),
             Type = StrOrNull(p, "type"),
             Label = StrOrNull(p, "label"),

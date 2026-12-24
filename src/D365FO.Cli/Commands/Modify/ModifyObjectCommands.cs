@@ -485,7 +485,7 @@ public sealed class ModifyAddControlCommand : Command<ModifyAddControlCommand.Se
     }
 }
 
-/// <summary><c>d365fo modify control-property</c> — set a property on one control of a live form.</summary>
+/// <summary><c>d365fo modify control-property</c> — set a property on one control of a live form, or of its base form from an extension.</summary>
 public sealed class ModifyControlPropertyCommand : Command<ModifyControlPropertyCommand.Settings>
 {
     public sealed class Settings : ModifyObjectSettings
@@ -499,7 +499,7 @@ public sealed class ModifyControlPropertyCommand : Command<ModifyControlProperty
         public string Control { get; init; } = "";
 
         [CommandArgument(2, "<PROPERTY>")]
-        [System.ComponentModel.Description("Property of the control's type: Caption, Text, Style, Pattern, PatternVersion, Command, NormalImage, ButtonDisplay, MultiSelect, NeedsRecord, Skip, WidthMode, FrameType, AllowUserSetup, ColumnsMode, DataGroup, MenuItemName, MenuItemType, ...")]
+        [System.ComponentModel.Description("Property of the control's type: Caption, Text, Style, Pattern, PatternVersion, Command, NormalImage, ButtonDisplay, MultiSelect, NeedsRecord, Skip, WidthMode, FrameType, AllowUserSetup, ColumnsMode, DataGroup, MenuItemName, MenuItemType, ... On a control of the base form, a form extension can change only what the platform merges: Visible, Enabled, AllowEdit, Label, Caption, Text, HelpText, CountryRegionCodes, NeededPermission, Pattern, ...")]
         public string Property { get; init; } = "";
 
         [CommandOption("--value <VALUE>")]

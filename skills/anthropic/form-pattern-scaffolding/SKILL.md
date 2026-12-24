@@ -132,6 +132,8 @@ d365fo modify add-control ForecastParameters TransportDaysGroup --type Group --p
     --caption "@FAB:TransportDays" --pattern FieldsFieldGroups --pattern-version 1.1 --project FAB.rnrproj
 # Any property of an existing control, checked against its control type
 d365fo modify control-property ForecastParameters NewButton NeedsRecord --value No
+# A control of a standard form, from your extension of it
+d365fo modify control-property CustGroup ButtonGroup Visible --value No --extension Contoso --extension-model MyModel
 # Repair only the subtree you changed, never the whole form
 d365fo form-pattern repair ForecastParameters.xml --control TabPageTransport --apply
 ```
@@ -145,6 +147,12 @@ d365fo form-pattern repair ForecastParameters.xml --control TabPageTransport --a
   Tab) and nothing else: put new controls — a Grid included — inside the body, never
   beside it; anything beside it is FP004 in xppc and Visual Studio. A Group with
   sub-pattern FieldsFieldGroups needs `ColumnsMode=Fill` (FP011). Read `d365fo form-pattern spec TableOfContents` first.
+- From a form extension, `control-property` changes a control of the base form only where
+  the platform merges it: Visible, Enabled, AllowEdit, Label, Caption, Text, HelpText,
+  CountryRegionCodes, NeededPermission, EnableFormRef, Pattern, PatternVersion, Style (plus DataGroup of a grid,
+  NeedsRecord and SaveRecord of a plain button). Anything else (Mandatory, Width, MenuItemName, …)
+  is refused; set it at run time in X++, in an extension class of the form. Never write such a
+  modification by hand: it loads and builds, and the platform ignores it.
 - `modify batch` steps refuse unknown keys; an `add-control` step takes
   `"properties": {"Caption": "@X"}`, and `control-property` is a step operation.
 - A datasource for a parameter table does not create its record: the form's `init`

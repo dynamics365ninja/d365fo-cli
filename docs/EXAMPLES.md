@@ -434,6 +434,9 @@ extension. Both writes are journalled (`d365fo undo`).
 d365fo modify add-control ForecastParameters TransportDaysGroup --type Group --parent TabPageTransport \
   --caption "@FAB:TransportDays" --pattern FieldsFieldGroups --pattern-version 1.1 --project FAB.rnrproj
 d365fo modify control-property ForecastParameters NewButton NeedsRecord --value No
+# A control of a standard form, from your extension of it (a control modification)
+d365fo modify control-property CustGroup ButtonGroup Visible --value No \
+  --extension Contoso --extension-model MyModel
 d365fo form-pattern repair ForecastParameters.xml --control TabPageTransport --apply
 ```
 

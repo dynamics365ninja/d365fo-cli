@@ -145,6 +145,7 @@ public sealed class ToolReferenceTests : IDisposable
     [InlineData("modify_object", "NoYes properties take Yes/No")]
     [InlineData("modify_object", "default ZeroOne for an optional field")]
     [InlineData("modify_object", "CONTROL_NOT_ALLOWED")]
+    [InlineData("modify_object", "only the properties the platform merges")]
     [InlineData("modify_object", "not the action name in [SysODataActionAttribute]")]
     [InlineData("modify_object", "The entity grant alone does not let a caller invoke an action")]
     [InlineData("modify_object", "empty is legal")]

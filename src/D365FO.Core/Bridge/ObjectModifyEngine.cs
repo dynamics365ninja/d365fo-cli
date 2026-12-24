@@ -1374,7 +1374,7 @@ public static partial class ObjectModifyEngine
             Operation.AddField => AddField(doc, request, repo, warnings),
             Operation.AddEnumValue => AddEnumValue(doc, request),
             Operation.AddControl => AddControl(doc, request, target, repo, warnings, client),
-            Operation.SetControlProperty => SetControlProperty(doc, request, target),
+            Operation.SetControlProperty => SetControlProperty(doc, request, target, repo, client),
             Operation.AddDataSource when request.Kind == "dataentityview" => AddEntityDataSource(doc, request, repo, warnings),
             Operation.AddDataSource => AddDataSource(doc, request, target, repo, warnings, client),
             Operation.AddIndex => AddIndex(doc, request, target, repo),
@@ -3394,17 +3394,20 @@ public static partial class ObjectModifyEngine
         return null;
     }
 
-    /// <summary>Set one property on an existing control of the form (or of the form extension's own controls).</summary>
-    private static (object?, ToolResult<object>?) SetControlProperty(XDocument doc, ModifyRequest request, WriteTarget target)
+    /// <summary>
+    /// Set one property on an existing control: of the form, of the form extension's own controls, or,
+    /// from an extension, of the base form (a control modification).
+    /// </summary>
+    private static (object?, ToolResult<object>?) SetControlProperty(
+        XDocument doc, ModifyRequest request, WriteTarget target, MetadataRepository? repo, BridgeClient client)
     {
         var control = FindFormControl(doc.Root!, request.Member);
+        if (control is null && target.IsExtension) return ModifyBaseControl(doc, request, target, repo, client);
         if (control is null)
         {
             return (null, ToolResult<object>.Fail(D365FoErrorCodes.ControlNotFound,
                 $"Control '{request.Member}' was not found on {target.Name}.",
-                target.IsExtension
-                    ? "Only controls the extension adds can be changed here; a base control's property is changed in Visual Studio."
-                    : $"`d365fo get form {request.ObjectName}` lists the form's controls."));
+                $"`d365fo get form {request.ObjectName}` lists the form's controls."));
         }
         return SetControlMember(control, request.Member, request.Property!, request.Value!);
     }

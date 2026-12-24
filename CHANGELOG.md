@@ -18,6 +18,19 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `modify control-property` changes a base form's control from a form extension
+
+- Hiding or relabelling a standard control is the most common form extension change, and
+  `control-property` refused it: only controls the extension itself added could be changed, and the
+  hint sent the user to Visual Studio. It now writes an `AxExtensionModification` to the extension's
+  `ControlModifications`, in the shape of the extensions Microsoft ships, and updates a
+  modification that is already there instead of adding a second one. The CLI, `modify batch` and
+  MCP `modify_object` all do it.
+- The control has to be on the base form. The property has to be one the platform merges
+  (`Visible`, `Enabled`, `AllowEdit`, `Label`, `Caption`, `Text`, …): it ignores a modification of
+  any other property without an error, so the change would build and do nothing. Such a property is
+  refused with the list for that control type.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

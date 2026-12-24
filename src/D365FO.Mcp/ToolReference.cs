@@ -217,6 +217,10 @@ public static class ToolReference
         new(["control-property"],
             "Set `property` of control `member` on form `name` to `value` (Caption, Text, Style, Pattern, "
             + "NeedsRecord, Skip, WidthMode, MenuItemName, …); checked against the control type's AOT contract. "
+            + "In a form extension (`extensionSuffix`, or a form outside D365FO_CUSTOM_MODELS) a control of the "
+            + "base form takes a control modification: only the properties the platform merges (Visible, Enabled, "
+            + "AllowEdit, Label, Caption, Text, HelpText, CountryRegionCodes, NeededPermission, Pattern, …), and "
+            + "any other is refused with the list for that control type. An empty `value` empties the property. "
             + "Form writes report the form-pattern rules they newly break in `warnings`."),
         new(["add-data-source"],
             "Datasource `member` over `table` on form `name`, joined with `joinSource` and `linkType` (InnerJoin, "
