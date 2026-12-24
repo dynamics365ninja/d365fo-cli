@@ -99,6 +99,44 @@ public sealed class ProfileWorkingFolderTests : IDisposable
     }
 
     [Fact]
+    public void A_nearer_file_without_the_key_does_not_hide_the_one_above_that_sets_it()
+    {
+        WriteFolderSettings("""{"D365FO_PROFILE": "contoso"}""");
+        Directory.CreateDirectory(Path.Combine(_deep, ".d365fo"));
+        File.WriteAllText(Path.Combine(_deep, ".d365fo", "settings.json"), """{"D365FO_SOMETHING_ELSE": "x"}""");
+        D365FoSettings.ClearCacheForTests();
+
+        Assert.Equal(("contoso", ProfileSource.WorkingFolder),
+            (D365FoProfiles.GetActive()!.Name, D365FoProfiles.GetActive()!.Source));
+    }
+
+    [Fact]
+    public void An_unreadable_working_folder_file_is_an_error_not_the_global_profile()
+    {
+        WriteFolderSettings("""{"D365FO_PROFILE": "contoso" """);
+
+        var error = (D365FoProfiles.CheckActive() ?? D365FoSettings.CheckConfigFiles())!;
+        Assert.Equal(D365FoErrorCodes.ConfigUnreadable, error.Code);
+        Assert.Contains(Path.Combine(_repoRoot, ".d365fo"), error.Message, StringComparison.OrdinalIgnoreCase);
+
+        // A profile chosen by name does not depend on the file.
+        D365FoProfiles.FlagProfile = "contoso";
+        Assert.Null(D365FoProfiles.CheckActive() ?? D365FoSettings.CheckConfigFiles());
+    }
+
+    [Fact]
+    public void A_file_changed_while_the_process_runs_does_not_switch_the_profile()
+    {
+        WriteFolderSettings("""{"D365FO_PROFILE": "contoso"}""");
+        Assert.Equal("C:/Contoso", D365FoSettings.Resolve("D365FO_PACKAGES_PATH"));
+
+        // A checkout under a running MCP server, which keeps the first profile's index open.
+        File.WriteAllText(Path.Combine(_repoRoot, ".d365fo", "settings.json"), """{"D365FO_PROFILE": "fabrikam"}""");
+
+        Assert.Equal("C:/Contoso", D365FoSettings.Resolve("D365FO_PACKAGES_PATH"));
+    }
+
+    [Fact]
     public void A_working_folder_naming_a_missing_profile_fails_like_any_other_source()
     {
         WriteFolderSettings("""{"D365FO_PROFILE": "northwind"}""");

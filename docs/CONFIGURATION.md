@@ -156,7 +156,7 @@ Put a `.d365fo/settings.json` in a repository (or any folder above where you wor
 { "D365FO_PROFILE": "contoso" }
 ```
 
-The CLI and the MCP server look for it from the working folder upwards, the way git finds `.git`, and take the first one that sets `D365FO_PROFILE`. The walk stops below your home folder, so `~/.d365fo` (the global configuration folder on some systems) is never read as a working-folder file. Only `D365FO_PROFILE` is read from this file. Every other setting still comes from the profile itself. The flag and the environment variable win over it, and it wins over `d365fo config use`. A missing profile named there is the same hard `PROFILE_NOT_FOUND` error, and the message names the file.
+The CLI and the MCP server look for it from the working folder upwards, the way git finds `.git`, and take the first one that sets `D365FO_PROFILE`. The walk stops below your home folder, so `~/.d365fo` (the global configuration folder on some systems) is never read as a working-folder file. Only `D365FO_PROFILE` is read from this file. Every other setting still comes from the profile itself. The flag and the environment variable win over it, and it wins over `d365fo config use`. A missing profile named there is the same hard `PROFILE_NOT_FOUND` error, and the message names the file. A file that cannot be read is `CONFIG_UNREADABLE`, unless the flag or the variable chooses the profile. The files are read once per process, so a running MCP server keeps the profile it started with.
 
 Every JSON answer carries `"profile": { "name": "contoso", "from": "folder" }` (`from` is `flag`, `env`, `folder` or `settings`), so an agent can see which environment answered.
 

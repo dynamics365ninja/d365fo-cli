@@ -1,4 +1,4 @@
-﻿using System.Text.RegularExpressions;
+using System.Text.RegularExpressions;
 
 namespace D365FO.Core;
 
@@ -141,11 +141,11 @@ public static class D365FoProfiles
         {
             source = ProfileSource.Environment;
         }
-        else if (FindWorkingFolderSettings() is { } folderSettings
-                 && !string.IsNullOrWhiteSpace(name = D365FoSettings.ReadJsonFileValue(folderSettings, ProfileKey)))
+        else if (D365FoSettings.WorkingFolderProfile() is { } folder)
         {
+            name = folder.Name;
             source = ProfileSource.WorkingFolder;
-            selectedIn = folderSettings;
+            selectedIn = folder.File;
         }
         else if (!string.IsNullOrWhiteSpace(name = D365FoSettings.ReadGlobalJsonValue(ProfileKey)))
         {
@@ -169,27 +169,29 @@ public static class D365FoProfiles
     internal static string? WorkingFolderStartForTests { get; set; }
 
     /// <summary>
-    /// The nearest <c>.d365fo/settings.json</c> from the working folder upwards, the way git finds
-    /// its folder, or null. The walk stops below the user's home folder, so a home-level
+    /// Every <c>.d365fo/settings.json</c> from the working folder upwards, nearest first, the way
+    /// git finds its folder. The walk stops below the user's home folder, so a home-level
     /// <c>~/.d365fo</c> that another tool keeps is never taken for a repository's settings.
     /// </summary>
-    public static string? FindWorkingFolderSettings()
+    internal static IEnumerable<string> FindWorkingFolderSettings(string start)
     {
-        string start;
-        try { start = WorkingFolderStartForTests ?? Directory.GetCurrentDirectory(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         static string Norm(string p) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p));
         var stopAt = string.IsNullOrEmpty(home) ? null : Norm(home);
         for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
         {
             if (stopAt is not null && string.Equals(Norm(dir.FullName), stopAt, StringComparison.OrdinalIgnoreCase))
-                return null;
+                yield break;
             var candidate = Path.Combine(dir.FullName, WorkingFolderSettingsDirectory, D365FoSettings.ConfigFileName);
-            if (File.Exists(candidate)) return candidate;
+            if (File.Exists(candidate)) yield return candidate;
         }
-        return null;
+    }
+
+    /// <summary>The folder the lookup starts in, or null when the current directory is gone.</summary>
+    internal static string? WorkingFolderStart()
+    {
+        try { return WorkingFolderStartForTests ?? Directory.GetCurrentDirectory(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     public static string DescribeSource(ProfileSource source, string? selectedIn = null) => source switch
