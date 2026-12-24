@@ -284,14 +284,14 @@ public sealed class SearchAnyCommand : Command<SearchAnyCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandArgument(0, "<QUERY>")]
-        [System.ComponentModel.Description("Substring to look up across Tables / Classes / EDTs / Enums / MenuItems / Forms / Queries / Views / DataEntities / Reports / Services / Workflows.")]
+        [System.ComponentModel.Description("Substring to look up across Tables / Classes / EDTs / Enums / MenuItems / Forms / Queries / Views / DataEntities / Reports / Services / Workflows / Maps / security roles, duties and privileges / object extensions (by the extension's name).")]
         public string Query { get; init; } = "";
 
         [CommandOption("-l|--limit <N>")]
         public int Limit { get; init; } = 100;
 
         [CommandOption("--kind <KINDS>")]
-        [System.ComponentModel.Description("Comma-separated kind filter, e.g. 'table,class,edt'. Omit to search all kinds.")]
+        [System.ComponentModel.Description("Comma-separated kind filter, e.g. 'table,class,edt' or 'role,duty,privilege,extension'. Also kpi, aggregatemeasurement, aggregatedimension, licensecode, macro and resource. Omit to search all kinds.")]
         public string? Kind { get; init; }
     }
 
@@ -315,7 +315,7 @@ public sealed class SearchAnyCommand : Command<SearchAnyCommand.Settings>
             count = rows.Count,
             byKind,
             items = rows,
-        }));
+        }, rows.Count == 0 ? [D365FO.Mcp.ToolHandlers.SearchAnyEmptyHint(settings.Query, settings.Kind)] : null));
     }
 }
 
