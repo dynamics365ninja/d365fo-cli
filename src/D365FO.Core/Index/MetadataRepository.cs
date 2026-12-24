@@ -1286,11 +1286,13 @@ public sealed partial class MetadataRepository
     public IReadOnlyList<ObjectExtensionInfo> FindExtensions(string targetName, string? kind = null)
     {
         targetName = BaseExtensionTarget(targetName);
+        // The word every other command uses for a data entity.
+        if (kind?.ToLowerInvariant() is "entity" or "dataentity" or "data-entity") kind = "DataEntityView";
         using var conn = OpenReadOnly();
         return conn.Query<ObjectExtensionInfo>(@"
             SELECT e.Kind, e.TargetName, e.ExtensionName, m.Name AS Model, e.SourcePath
             FROM ObjectExtensions e JOIN Models m ON m.ModelId = e.ModelId
-            WHERE e.TargetName = @t AND (@k IS NULL OR e.Kind = @k)
+            WHERE e.TargetName = @t AND (@k IS NULL OR e.Kind = @k COLLATE NOCASE)
             ORDER BY e.Kind, e.ExtensionName",
             new { t = targetName, k = kind }).ToList();
     }

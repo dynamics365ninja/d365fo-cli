@@ -412,6 +412,8 @@ public static class IndexSync
                 count++;
                 var full = f.FullName;
                 nameHash += HashRelativeName(full.AsSpan(prefix));
+                if (LateExtractedFolders.Contains(f.Directory?.Name ?? ""))
+                    nameHash += HashRelativeName("#extracted");
                 long ticks;
                 try { ticks = f.LastWriteTimeUtc.Ticks; }
                 catch { continue; }
@@ -429,6 +431,20 @@ public static class IndexSync
             newestFile,
             nameHash);
     }
+
+    /// <summary>
+    /// Folders the extractor did not read before data entity and query extensions were indexed.
+    /// </summary>
+    /// <remarks>
+    /// A file in one of them changes the model's fingerprint from what an older build stored, so
+    /// the next refresh reads exactly the models that have such extensions. No row in the index
+    /// says which those are, so a schema migration could only have re-extracted every model.
+    /// </remarks>
+    private static readonly IReadOnlySet<string> LateExtractedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ObjectTypeRegistry.Subfolder("dataentityviewextension"),
+        ObjectTypeRegistry.Subfolder("queryextension"),
+    };
 
     /// <summary>FNV-1a over a relative path, case- and separator-insensitive.</summary>
     private static ulong HashRelativeName(ReadOnlySpan<char> relative)

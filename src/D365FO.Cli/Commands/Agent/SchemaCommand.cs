@@ -195,7 +195,7 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("find relations", "Find table relations.", ["<TABLE>"], ["--output"], ["get_object_info (objectType=table,relations)"]),
         C("find usages", "Find indexed entities whose names contain a substring.", ["<SYMBOL>"], ["--limit", "--output"], ["search (type=any)"]),
         C("find fields", "Find tables that declare a field name or EDT (exact match) — precise field-level lookup, not relation/FK or source-code search.", ["<NAME>"], ["--model", "--limit", "--output"], ["find_tables_by_field"]),
-        C("find extensions", "Find Table/Form/Edt/Enum extensions targeting an object.", ["<TARGET>"], ["--kind", "--relative-paths", "--output"], ["extension_info (mode=points)"]),
+        C("find extensions", "Find the extensions of a table, form, EDT, enum, view, map, menu, query or data entity.", ["<TARGET>"], ["--kind", "--relative-paths", "--output"], ["extension_info (mode=points)"]),
         C("find handlers", "Find event subscribers.", ["<OBJECT>"], ["--kind", "--limit", "--output"], ["extension_info (mode=events)"]),
         C("find event-handlers", "Alias of `find handlers`.", ["<OBJECT>"], ["--kind", "--limit", "--output"], ["extension_info (mode=events)"]),
         C("find tables-by-field", "Alias of `find fields`, named like the MCP tool.", ["<NAME>"], ["--model", "--limit", "--output"], ["find_tables_by_field"]),

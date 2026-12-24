@@ -32,6 +32,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
     private readonly string _journalDb;
     private readonly MetadataRepository _repo;
     private readonly string? _prevCustomModels;
+    private readonly string? _prevPackagesPath;
 
     public ObjectModifyEngineTests()
     {
@@ -39,6 +40,9 @@ public sealed class ObjectModifyEngineTests : IDisposable
         _prevCustomModels = Environment.GetEnvironmentVariable("D365FO_CUSTOM_MODELS");
         Environment.SetEnvironmentVariable("D365FO_CUSTOM_MODELS", "FleetCustom");
         Directory.CreateDirectory(_journalRoot);
+        // An extension is also looked for on disk: keep a real installation on this machine out of it.
+        _prevPackagesPath = Environment.GetEnvironmentVariable("D365FO_PACKAGES_PATH");
+        Environment.SetEnvironmentVariable("D365FO_PACKAGES_PATH", _journalRoot);
 
         _repo = new MetadataRepository(_dbPath);
         _repo.EnsureSchema();
@@ -76,6 +80,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("D365FO_CUSTOM_MODELS", _prevCustomModels);
+        Environment.SetEnvironmentVariable("D365FO_PACKAGES_PATH", _prevPackagesPath);
         SqlitePool.ReleaseFor(_dbPath);
         foreach (var ext in new[] { "", "-wal", "-shm" })
         {
@@ -599,7 +604,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
         {
             Publisher = model,
             Layer = "isv",
-            IsCustom = false,
+            IsCustom = model == "FleetCustom",
             Extensions = extensions
                 .Select(e => new ExtractedObjectExtension("Table", "VendInvoiceInfoTable", e.Name, e.SourcePath))
                 .ToArray(),
@@ -610,7 +615,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
     {
         // The extension declares a field of its own, which used to make that the ONLY known
         // field: Num and InvoiceAccount, both on the base table, came back FIELD_NOT_FOUND.
-        IndexTableExtensions("FleetExtensions", ("VendInvoiceInfoTable.Extension", null));
+        IndexTableExtensions("FleetCustom", ("VendInvoiceInfoTable.Extension", null));
         var capture = new BridgeCapture(VendInvoiceInfoExtensionXml);
         using var harness = FakeBridge.Create(capture.Respond);
 
@@ -666,9 +671,8 @@ public sealed class ObjectModifyEngineTests : IDisposable
             "<AxTableExtension xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>VendInvoiceInfoTable.OtherIsv</Name>" +
             "<Fields><AxTableField i:type=\"AxTableFieldString\"><Name>IsvReference</Name></AxTableField></Fields>" +
             "</AxTableExtension>");
-        IndexTableExtensions("FleetExtensions",
-            ("VendInvoiceInfoTable.Extension", null),
-            ("VendInvoiceInfoTable.OtherIsv", siblingPath));
+        IndexTableExtensions("FleetCustom", ("VendInvoiceInfoTable.Extension", null));
+        IndexTableExtensions("OtherIsv", ("VendInvoiceInfoTable.OtherIsv", siblingPath));
 
         var capture = new BridgeCapture(VendInvoiceInfoExtensionXml);
         using var harness = FakeBridge.Create(capture.Respond);

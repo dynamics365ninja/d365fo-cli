@@ -298,11 +298,12 @@ CREATE TABLE IF NOT EXISTS FormDataSources (
 CREATE INDEX IF NOT EXISTS IX_FormDs_Table ON FormDataSources(TableName);
 
 -- Generic object extensions (TableExtension / FormExtension / EdtExtension /
--- EnumExtension / ViewExtension / MapExtension). Lets callers query
+-- EnumExtension / ViewExtension / MapExtension / MenuExtension /
+-- QuerySimpleExtension / DataEntityViewExtension). Lets callers query
 -- "which extensions touch CustTable?" regardless of artifact kind.
 CREATE TABLE IF NOT EXISTS ObjectExtensions (
     Id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    Kind            TEXT NOT NULL,    -- Table/Form/Edt/Enum/View/Map
+    Kind            TEXT NOT NULL,    -- Table/Form/Edt/Enum/View/Map/Menu/Query/DataEntityView
     TargetName      TEXT NOT NULL,
     ExtensionName   TEXT NOT NULL,
     ModelId         INTEGER NOT NULL,

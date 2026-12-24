@@ -18,6 +18,21 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `modify` keeps what an existing extension holds
+
+- `modify add-field --kind entity` into a data entity extension that already existed replaced the
+  file: its data sources, field mappings and field modifications were gone, a second call dropped the
+  field the first one added, and both answered `ok: true`. Whether an extension exists was read from
+  the index, which never held data entity extensions, and for the other kinds lagged every write
+  until the next refresh. Every `modify` that writes to an extension now reads it from the metadata
+  provider first and creates one only when the provider has none.
+- A file on disk that the provider cannot read is refused (`ALREADY_EXISTS`) instead of written over.
+- An extension of that name in another model is refused, or changed where it is when that model is
+  a custom one and no `--extension-model` was given. It used to be copied into the target model.
+- The default suffix no longer comes from an extension in a Microsoft or ISV model.
+- `find extensions` returns data entity and query extensions, and `--kind` ignores case and accepts
+  `entity`. The next `index refresh` reads again only the models that have such extensions.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

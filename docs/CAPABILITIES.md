@@ -303,7 +303,7 @@ Cross-reference queries.
 ```
 find coc <Class>[::<method>] [--limit N] — Chain-of-Command wrappers (first 100 by default, `total` when cut)
 find usages <needle> [--kind k,k,…]  — All references by kind
-find extensions <target>              — All object extensions
+find extensions <target> [--kind K]   — Extensions of a table, form, EDT, enum, view, map, menu, query or data entity
 find handlers <object> [--limit N]    — Event subscribers (first 100 by default, `total` when cut)
 find relations <table>                — FK relations
 find fields <name|EDT>                — Tables that declare a field name or EDT (exact). `find tables-by-field` is the same command, named like the MCP tool

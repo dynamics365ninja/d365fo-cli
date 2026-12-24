@@ -125,8 +125,11 @@ d365fo modify add-method entity FmVehicleEntity postLoad --source-file postLoad.
   `modify add-field <Staging> <Field> --edt <EDT>`, because DMF matches staging
   columns to entity fields by name.
 - An entity in a model outside `D365FO_CUSTOM_MODELS` gets fields through an
-  `AxDataEntityViewExtension`, which `modify add-field` creates. Methods cannot
-  be added there; they go on an extension class of the entity.
+  `AxDataEntityViewExtension`. `modify add-field` adds to the one that exists and
+  creates it only when there is none (`created` in the result says which). For an
+  existing extension, dry-run first with `modify batch … --dry-run`, stop if it
+  says `created: true`, and check `git diff` after the write. Methods cannot be
+  added there; they go on an extension class of the entity.
 - OData actions added through an extension are not supported by the platform.
   An action for a Microsoft entity needs an entity in your own model.
 

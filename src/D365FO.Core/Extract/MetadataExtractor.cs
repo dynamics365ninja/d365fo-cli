@@ -173,6 +173,8 @@ public sealed class MetadataExtractor
                     (Folder("viewextension"),  "View"),
                     (Folder("mapextension"),   "Map"),
                     (Folder("menuextension"),  "Menu"),
+                    (Folder("queryextension"), "Query"),
+                    (Folder("dataentityviewextension"), "DataEntityView"),
                 })
                 {
                     var extDir = Path.Combine(modelRoot, dir);
