@@ -171,8 +171,9 @@ public sealed class SchemaCommand : Command<SchemaCommand.Settings>
         C("search service", "Find SOAP services.", ["<QUERY>"], ["--limit", "--relative-paths", "--output"], ["search (type=service)"]),
         C("search workflow", "Find workflow types.", ["<QUERY>"], ["--limit", "--relative-paths", "--output"], ["search (type=workflow)"]),
 
-        C("get table", "Get table fields, relations, indexes, methods, and delete actions; --merged folds in every extension, --brief returns a summary.", ["<NAME>"], ["--include", "--merged", "--brief", "--output", "--resolve-labels"], ["get_object_info (objectType=table)", "get_object_info (objectType=table, detail=brief)", "extension_info (mode=table-merge)"]),
-        C("get edt", "Get an EDT definition.", ["<NAME>"], ["--output"], ["get_object_info (objectType=edt)"]),
+        C("get table", "Get table fields, relations, indexes, methods, and delete actions; --merged folds in every extension, --brief returns a summary (with --include methods: return types and their base types).", ["<NAME>"], ["--include", "--merged", "--brief", "--output", "--resolve-labels"], ["get_object_info (objectType=table)", "get_object_info (objectType=table, detail=brief)", "extension_info (mode=table-merge)"]),
+        C("get edt", "Get an EDT definition with its base type; a kernel EDT (RecId, CreatedDateTime) answers kernel: true.", ["<NAME>"], ["--output"], ["get_object_info (objectType=edt)"]),
+        C("get map", "Get a table map: fields with base types, mapped tables and methods.", ["<NAME>"], ["--output"], ["get_object_info (objectType=map)"]),
         C("get class", "Get class metadata and method signatures; --brief drops method bodies.", ["<NAME>"], ["--brief", "--output"], ["get_object_info (objectType=class)", "get_object_info (objectType=class, detail=brief)"]),
         C("get enum", "Get enum values.", ["<NAME>"], ["--output"], ["get_object_info (objectType=enum)"]),
         C("get menu-item", "Resolve menu item to launched object.", ["<NAME>"], ["--output"], ["get_object_info (objectType=menu-item)"]),
