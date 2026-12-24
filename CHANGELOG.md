@@ -18,6 +18,19 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — generated X++ methods document their parameters and return value
+
+- `d365fo generate` wrote methods with a `/// <summary>` at most, and most of them with no comment
+  at all, so xppbp reported `BPXmlDocNoDocumentationComments`, `BPXmlDocParameterNotDescribed` and
+  `BPXmlDocNoReturns` on code the tool had just written, and an agent that followed the scaffold
+  left the same gap in its own methods. Every generated method, private ones included, now has a
+  summary, a `<param>` for each parameter and a `<returns>` unless it is `void`: Chain of Command
+  wrappers, `find`/`exist`/`findRecId`, event handlers, form data source and control methods,
+  business events, custom services, SysOperation, RunBase, SysTest, reports and report
+  extensions, number sequences, workflows and migration scripts.
+- A test runs every scaffolder that writes X++ and reads every eval golden, and fails when a method
+  misses one of these tags or carries one it should not.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

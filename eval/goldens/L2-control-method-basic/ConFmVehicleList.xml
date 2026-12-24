@@ -16,6 +16,9 @@ public class ConFmVehicleList extends FormRun
     </Methods>
     <DataSources xmlns="" />
     <DataControls xmlns=""><Control><Name>Grid_VIN</Name><Methods><Method><Name>clicked</Name><Source><![CDATA[
+    /// <summary>
+    /// Runs when the user clicks the control.
+    /// </summary>
     public void clicked()
     {
         super();

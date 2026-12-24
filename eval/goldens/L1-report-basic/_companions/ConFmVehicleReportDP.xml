@@ -10,7 +10,11 @@
     <Methods>
       <Method>
         <Name>getConFmVehicleReportDPTmp</Name>
-        <Source><![CDATA[[SRSReportDataSet("ConFmVehicleReportDS")]
+        <Source><![CDATA[/// <summary>
+/// Supplies the rows of the <c>ConFmVehicleReportDS</c> dataset to the report.
+/// </summary>
+/// <returns>The <c>ConFmVehicleReportDPTmp</c> buffer filled by <c>processReport</c>.</returns>
+[SRSReportDataSet("ConFmVehicleReportDS")]
 public ConFmVehicleReportDPTmp getConFmVehicleReportDPTmp()
 {
     select conFmVehicleReportDPTmp;
@@ -20,7 +24,10 @@ public ConFmVehicleReportDPTmp getConFmVehicleReportDPTmp()
       </Method>
       <Method>
         <Name>processReport</Name>
-        <Source><![CDATA[public void processReport()
+        <Source><![CDATA[/// <summary>
+/// Fills the temporary table(s) the report reads from.
+/// </summary>
+public void processReport()
 {
 
     QueryRun qr = new QueryRun(this.parmQuery());

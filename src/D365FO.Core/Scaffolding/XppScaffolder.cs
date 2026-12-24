@@ -425,8 +425,8 @@ public static class XppScaffolder
     /// <param name="wrappedMethods">Methods that get a `next` wrapper.</param>
     public static XDocument CocExtension(string targetClass, string targetKind, params string[] wrappedMethods)
         => CocExtension(targetClass, targetKind, targetClass + "_Extension",
-            wrappedMethods.Select(m => new CocPlanner.Wrapper(
-                m, CocPlanner.MethodSource($"public void {m}()", $"next {m}();\n// extension logic here\n"), $"public void {m}()")).ToList());
+            wrappedMethods.Select(m => CocPlanner.Render(
+                new Validation.XppDeclaration(["public"], "void", m, [], null, null, null))).ToList());
 
     /// <summary>A CoC extension class named <paramref name="name"/> with the given wrappers (see <see cref="CocPlanner"/>).</summary>
     public static XDocument CocExtension(
@@ -1131,7 +1131,10 @@ public static class XppScaffolder
                         new XElement("Method",
                             new XElement("Name", handlerMethod),
                             new XElement("Source",
-                                new XCData($"    [{attr}]\n" +
+                                new XCData(
+                                XppDocComment.Method($"Handles the <c>{eventName}</c> event of <c>{sourceObject}</c>.",
+                                    [("args", "The arguments the event was raised with.")], indent: "    ") +
+                                $"    [{attr}]\n" +
                                 $"    public static void {handlerMethod}(XppPrePostArgs args)\n" +
                                 "    {\n        // handler logic here\n    }\n")))))));
     }
@@ -1623,7 +1626,8 @@ public static class XppScaffolder
             "{\n" +
             "}\n";
 
-        var main = spec.PrintMgmtController
+        var main = XppDocComment.Method($"Entry point: runs the <c>{spec.Name}</c> report.",
+            [("_args", "The arguments the menu item was started with.")]) + (spec.PrintMgmtController
             ? "public static void main(Args _args)\n" +
               "{\n" +
               $"    {controller} controller = new {controller}();\n" +
@@ -1639,7 +1643,7 @@ public static class XppScaffolder
               $"    controller.parmReportName(ssrsReportStr({spec.Name}, AutoDesign));\n" +
               "    controller.parmArgs(_args);\n" +
               "    controller.startOperation();\n" +
-              "}\n";
+              "}\n");
 
         var methods = new List<XElement>
         {
@@ -1806,6 +1810,8 @@ public static class XppScaffolder
             var dsField  = char.ToLower(ds.DpClass[0]) + ds.DpClass[1..] + "Tmp";
             var dsGetter = "get" + dsTmp;
             var src =
+                XppDocComment.Method($"Supplies the rows of the <c>{ds.Name}</c> dataset to the report.",
+                    returns: $"The <c>{dsTmp}</c> buffer filled by <c>processReport</c>.") +
                 $"[SRSReportDataSet(\"{ds.Name}\")]\n" +
                 $"public {dsTmp} {dsGetter}()\n" +
                 "{\n" +
@@ -1823,6 +1829,7 @@ public static class XppScaffolder
             : "\n";
 
         var processReportSrc =
+            XppDocComment.Method("Fills the temporary table(s) the report reads from.") +
             "public void processReport()\n" +
             "{\n" +
             contractLine +
@@ -1902,6 +1909,7 @@ public static class XppScaffolder
             var member  = char.ToLower(p.Name[0]) + p.Name[1..];
             var xppType = XppType(p.DataType);
             var src =
+                XppDocComment.Parm(member) +
                 $"[DataMemberAttribute('{p.Name}')]\n" +
                 $"public {xppType} parm{p.Name}({xppType} _{member} = {member})\n" +
                 "{\n" +

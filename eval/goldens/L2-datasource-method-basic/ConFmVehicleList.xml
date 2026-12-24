@@ -15,6 +15,10 @@ public class ConFmVehicleList extends FormRun
       </Method>
     </Methods>
     <DataSources xmlns=""><DataSource><Name>FmVehicle</Name><Methods><Method><Name>validateWrite</Name><Source><![CDATA[
+    /// <summary>
+    /// Validates the current record before it is written.
+    /// </summary>
+    /// <returns>true if the record can be written; otherwise, false.</returns>
     public boolean validateWrite()
     {
         boolean ret;

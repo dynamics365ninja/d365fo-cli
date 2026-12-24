@@ -12,6 +12,9 @@
         <Source><![CDATA[/// <summary>
 /// Finds the <c>ConVehicleLog</c> record matching the supplied key.
 /// </summary>
+/// <param name="_vehicleId">The <c>VehicleId</c> value to look for.</param>
+/// <param name="_forUpdate">true to select the record for update.</param>
+/// <returns>The <c>ConVehicleLog</c> record; an empty buffer when there is none.</returns>
 public static ConVehicleLog find(ConVehiclePlateNumber _vehicleId, boolean _forUpdate = false)
 {
     ConVehicleLog conVehicleLog;
@@ -33,6 +36,8 @@ public static ConVehicleLog find(ConVehiclePlateNumber _vehicleId, boolean _forU
         <Source><![CDATA[/// <summary>
 /// Determines whether a <c>ConVehicleLog</c> record exists for the supplied key.
 /// </summary>
+/// <param name="_vehicleId">The <c>VehicleId</c> value to look for.</param>
+/// <returns>true if the record exists; otherwise, false.</returns>
 public static boolean exist(ConVehiclePlateNumber _vehicleId)
 {
     return _vehicleId

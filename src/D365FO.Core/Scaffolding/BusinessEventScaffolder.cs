@@ -84,6 +84,8 @@ public static class BusinessEventScaffolder
         // parm method, and let buildContract() read it — the factory has nothing else
         // to hand the base class.
         var factorySrc =
+            XppDocComment.Method($"Creates the business event for a <c>{tableType}</c> record.",
+                [($"_{member}", "The record the event is raised for.")], "The business event, ready to send.") +
             $"public static {className} {factory}({tableType} _{member})\n" +
             "{\n" +
             $"    {className} businessEvent = new {className}();\n" +
@@ -93,6 +95,7 @@ public static class BusinessEventScaffolder
             "}\n";
 
         var parmSrc =
+            XppDocComment.Parm(member) +
             $"private {tableType} parm{tableType}({tableType} _{member} = {member})\n" +
             "{\n" +
             $"    {member} = _{member};\n" +
@@ -101,6 +104,7 @@ public static class BusinessEventScaffolder
             "}\n";
 
         var buildContractSrc =
+            XppDocComment.Method("Creates the contract that carries the event's payload.", returns: "The payload contract.") +
             "[Wrappable(false), Replaceable(false)]\n" +
             "public BusinessEventsContract buildContract()\n" +
             "{\n" +
@@ -158,6 +162,7 @@ public static class BusinessEventScaffolder
         {
             var member = LowerFirst(p.Name);
             var src =
+                XppDocComment.Parm(member) +
                 $"[DataMember]\n" +
                 $"public {p.Type} parm{p.Name}({p.Type} _{member} = {member})\n" +
                 "{\n" +

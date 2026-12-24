@@ -11,7 +11,12 @@ public class ConFmVehicleParamReportDPContract
     <Methods>
       <Method>
         <Name>parmFromDate</Name>
-        <Source><![CDATA[[DataMemberAttribute('FromDate')]
+        <Source><![CDATA[/// <summary>
+/// Gets or sets the value of <c>fromDate</c>.
+/// </summary>
+/// <param name="_fromDate">The new value; omit it to only read the current one.</param>
+/// <returns>The current value of <c>fromDate</c>.</returns>
+[DataMemberAttribute('FromDate')]
 public utcDateTime parmFromDate(utcDateTime _fromDate = fromDate)
 {
     fromDate = _fromDate;

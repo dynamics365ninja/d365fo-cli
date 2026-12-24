@@ -103,8 +103,14 @@ public static class FormMethodScaffolder
                 "\n" +
                 "        return ret;";
         }
+        var isVoid = string.Equals(sig.ReturnType, "void", StringComparison.OrdinalIgnoreCase);
+        var doc = XppDocComment.Method(
+            sig.Summary ?? $"Extends the standard <c>{sig.Name}</c> behavior.",
+            sig.ParameterDocs,
+            isVoid ? null : sig.Returns ?? $"The result of <c>{sig.Name}</c>.",
+            indent: "    ");
         // Leading + trailing newline mirror the VS-emitted CDATA layout.
-        return $"\n{header}\n    {{\n{body}\n    }}\n";
+        return $"\n{doc}{header}\n    {{\n{body}\n    }}\n";
     }
 
     /// <summary>Inject (or overwrite) a method on a form datasource.</summary>

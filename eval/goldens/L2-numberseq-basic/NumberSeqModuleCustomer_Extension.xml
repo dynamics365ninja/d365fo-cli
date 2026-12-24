@@ -10,7 +10,10 @@ final class NumberSeqModuleCustomer_Extension
     <Methods>
       <Method>
         <Name>loadModule</Name>
-        <Source><![CDATA[protected void loadModule()
+        <Source><![CDATA[/// <summary>
+/// Registers the <c>ConDemoNum</c> number sequence reference with the module.
+/// </summary>
+protected void loadModule()
 {
     next loadModule();
 

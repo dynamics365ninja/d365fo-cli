@@ -111,7 +111,8 @@ public sealed class CocPlannerTests : IDisposable
         // BPXmlDocNoDocumentationComments: the class has a summary.
         Assert.StartsWith("/// <summary>", (string)doc.Descendants("Declaration").Single());
         // BPIndentationError: declaration and braces in column 5, body in column 9.
-        var lines = ((string)doc.Descendants("Source").Single()).TrimEnd('\n').Split('\n');
+        var lines = ((string)doc.Descendants("Source").Single()).TrimEnd('\n').Split('\n')
+            .SkipWhile(l => l.StartsWith("    /// ")).ToArray();
         Assert.Equal("    public static Qty calc(Qty _a, Qty _b)", lines[0]);
         Assert.Equal("    {", lines[1]);
         Assert.Equal("        Qty ret = next calc(_a, _b);", lines[2]);

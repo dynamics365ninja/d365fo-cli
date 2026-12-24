@@ -41,6 +41,7 @@ public static class RunBaseScaffolder
             : "";
 
         var dialogSrc =
+            XppDocComment.Method("Builds the dialog that asks the user for the parameters.", returns: "The dialog to show.") +
             "public Object dialog()\n" +
             "{\n" +
             "    DialogRunbase dialog = super();\n" +
@@ -55,6 +56,8 @@ public static class RunBaseScaffolder
             : "";
 
         var getFromDialogSrc =
+            XppDocComment.Method("Reads the parameters back from the dialog once the user confirms it.",
+                returns: "true if the values were read; otherwise, false.") +
             "public boolean getFromDialog()\n" +
             "{\n" +
             getFromDialogAssignments +
@@ -67,6 +70,8 @@ public static class RunBaseScaffolder
             : "";
 
         var packSrc =
+            XppDocComment.Method("Serializes the parameters so that they can be stored between runs.",
+                returns: "A container holding the version and the parameters.") +
             "public container pack()\n" +
             "{\n" +
             $"    return [currentVersion{packFieldsList}];\n" +
@@ -78,6 +83,9 @@ public static class RunBaseScaffolder
             : "";
 
         var unpackSrc =
+            XppDocComment.Method("Restores the parameters stored by <c>pack</c>.",
+                [("_packedClass", "The container returned by <c>pack</c>.")],
+                "true if the stored version is known and was restored; otherwise, false.") +
             "public boolean unpack(container _packedClass)\n" +
             "{\n" +
             "    int version = RunBase::getVersion(_packedClass);\n" +
@@ -91,6 +99,7 @@ public static class RunBaseScaffolder
 
         // run() method
         var runSrc =
+            XppDocComment.Method("Does the work of the class with the parameters the user entered.") +
             "public void run()\n" +
             "{\n" +
             "    // TODO: implement\n" +
@@ -98,6 +107,8 @@ public static class RunBaseScaffolder
 
         // main() method
         var mainSrc =
+            XppDocComment.Method("Entry point: shows the dialog and runs the operation when the user confirms it.",
+                [("_args", "The arguments the class was started with.")]) +
             "public static void main(Args _args)\n" +
             "{\n" +
             $"    {className} runObject = new {className}();\n" +
@@ -116,6 +127,7 @@ public static class RunBaseScaffolder
         if (isBatch)
         {
             var canGoBatchSrc =
+                XppDocComment.Method("Allows the job to be scheduled as a batch job.", returns: "true, because the job can run in batch.") +
                 "public boolean canGoBatch()\n" +
                 "{\n" +
                 "    return true;\n" +
