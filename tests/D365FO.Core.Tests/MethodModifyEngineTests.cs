@@ -110,6 +110,31 @@ public sealed class MethodModifyEngineTests : IDisposable
             WrittenSource(capturedUpdateArgs["xml"]!.GetValue<string>(), "calc"));
     }
 
+    [Theory]
+    [InlineData("return Regex::IsMatch('a', 'b') ? 1 : 2;")]
+    [InlineData("return ContosoBalance::Limit;")]
+    public void The_objects_imports_and_constants_are_in_scope_of_an_edited_or_added_method(string body)
+    {
+        const string xml =
+            "<AxClass><Name>ContosoBalance</Name><SourceCode><Declaration><![CDATA[\nusing System.Text.RegularExpressions;\n" +
+            "class ContosoBalance\n{\n    const real Limit = 5;\n}\n]]></Declaration><Methods>" +
+            "<Method><Name>calc</Name><Source><![CDATA[\n    real calc()\n    {\n        return 1;\n    }\n]]></Source></Method>" +
+            "</Methods></SourceCode></AxClass>";
+        using var harness = FakeBridge.Create(request => (string?)request["method"] == "readObjectXml"
+            ? Response(request, new JsonObject { ["ok"] = true, ["xml"] = xml })
+            : Response(request, new JsonObject { ["ok"] = true }));
+        var journal = Path.Combine(Path.GetTempPath(), $"methodscope-{Guid.NewGuid():N}", "index.sqlite");
+
+        var modified = MethodModifyEngine.ModifyCore(
+            new MethodModifyEngine.ModifyRequest("class", "ContosoBalance", "calc", body, Model: CustomModel), _repo, harness.Client, journal);
+        Assert.True(modified.Ok, modified.Error?.Message);
+
+        var added = MethodModifyEngine.AddCore(
+            new MethodModifyEngine.AddRequest("class", "ContosoBalance", "other", $"real other()\n{{\n    {body}\n}}", Model: CustomModel), _repo, harness.Client, journal);
+        Assert.True(added.Ok, added.Error?.Message);
+        Directory.Delete(Path.GetDirectoryName(journal)!, recursive: true);
+    }
+
     [Fact]
     public void Modify_unknown_method_fails_METHOD_NOT_FOUND_with_known_methods_hint()
     {
