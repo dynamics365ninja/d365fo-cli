@@ -222,6 +222,12 @@ public static partial class ReferenceResolver
         return set;
     }
 
+    /// <summary>True for a kernel class the runtime defines with no AOT element (<c>xSession</c>, <c>DateTimeUtil</c>, …).</summary>
+    public static bool IsKernelClass(string name) => KernelTypes.Contains(name);
+
+    /// <summary>True for a kernel enum the runtime defines with no AOT element (<c>NoYes</c>, <c>DialogButton</c>, …).</summary>
+    public static bool IsKernelEnum(string name) => KernelEnums.Contains(name);
+
     /// <summary>
     /// True when <paramref name="name"/> is a kernel (binary) type or kernel enum. Those are
     /// NOT present in PackagesLocalDirectory metadata XML, so an index-only existence check is

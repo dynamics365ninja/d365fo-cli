@@ -17,6 +17,9 @@ namespace D365FO.Core.Analysis;
 /// caller needs to write a select or a join and drops the rest. The default output is
 /// unchanged: existing callers depend on its shape.
 /// </remarks>
+/// <summary>A method in a brief: <c>static</c> only when true, and the return type's kind and base type when known.</summary>
+public sealed record BriefMethod(string Name, bool? Static, string? ReturnType, string? ReturnKind, string? ReturnBaseType);
+
 public static class TableBrief
 {
     /// <summary>The value of <c>detail</c> in a brief answer.</summary>
@@ -30,7 +33,11 @@ public static class TableBrief
     /// brief reports <c>Real</c>, <c>Int64</c>, … instead (issue #233). Without it, or when the
     /// EDT has no indexed base type, the recorded kind is reported as before.
     /// </param>
-    public static object FromIndex(TableDetails details, Func<string, string?>? edtBaseType = null)
+    /// <param name="methods">
+    /// Each method's name, static flag, return type and what that type is (<see cref="TypeDescriber"/>);
+    /// null leaves methods out, as before, with only their count.
+    /// </param>
+    public static object FromIndex(TableDetails details, Func<string, string?>? edtBaseType = null, TypeDescriber? methods = null)
     {
         var typeOf = FieldTypes(edtBaseType);
         return new
@@ -51,8 +58,17 @@ public static class TableBrief
                 .Select(r => new { name = r.RelationName, relatedTable = r.ToTable })
                 .ToList(),
             methodCount = details.Methods.Count,
+            methods = methods is null ? null : Methods(details.Methods, methods),
         };
     }
+
+    /// <summary>The brief method list: name, static flag, return type, its kind and its base type.</summary>
+    public static IReadOnlyList<BriefMethod> Methods(IEnumerable<TableMethodInfo> methods, TypeDescriber types)
+        => methods.Select(m =>
+        {
+            var (kind, baseType) = types.Describe(m.ReturnType);
+            return new BriefMethod(m.Name, m.IsStatic ? true : null, m.ReturnType, kind, baseType);
+        }).ToList();
 
     /// <summary>
     /// A field's type for the brief: the base type of its EDT when it is known, else what the
@@ -81,7 +97,8 @@ public static class TableBrief
     /// <paramref name="edtBaseType"/> turns an indexed EDT field's type into its base type, as in
     /// <see cref="FromIndex"/>.
     /// </summary>
-    public static JsonObject FromBridge(JsonObject payload, TableDetails? indexed, Func<string, string?>? edtBaseType = null)
+    public static JsonObject FromBridge(JsonObject payload, TableDetails? indexed, Func<string, string?>? edtBaseType = null,
+        TypeDescriber? methods = null)
     {
         var typeOf = FieldTypes(edtBaseType);
         var types = indexed?.Fields
@@ -131,7 +148,7 @@ public static class TableBrief
                 ["relatedTable"] = Text(relation, "RelatedTable"),
             }));
 
-        return new JsonObject
+        var brief = new JsonObject
         {
             ["detail"] = Detail,
             ["properties"] = properties,
@@ -140,6 +157,10 @@ public static class TableBrief
             ["relations"] = relations,
             ["methodCount"] = Items(payload, "Methods").Count(),
         };
+        // From the index: the payload's methods carry source, not a parsed return type.
+        if (methods is not null && indexed is not null)
+            brief["methods"] = System.Text.Json.JsonSerializer.SerializeToNode(Methods(indexed.Methods, methods), D365FO.Core.D365Json.Options);
+        return brief;
     }
 
     private static IReadOnlyList<string> SplitCsv(string? csv) =>

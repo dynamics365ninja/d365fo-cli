@@ -18,6 +18,178 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `find coc` tells wrappers from added methods, and lists a class with no methods
+
+- Every method of an `[ExtensionOf]` class was a CoC row, so a method the extension adds read as a
+  wrapper. Each row now carries `wraps`: true when the method calls `next`, false when the
+  extension adds it.
+- An `[ExtensionOf]` class with no method had no row, so `find coc` left it out while
+  `find extensions` listed it. It now has one row with no method (`targetMethod: null`).
+- **Index schema v30** (`CocExtensions.Wraps`, `TargetMethod` nullable). The upgrade rebuilds the
+  table and keeps its rows with `wraps` unknown, and clears the source fingerprint of every model
+  with CoC rows, so the next `d365fo index refresh` re-extracts them. Builds on v29 (#427).
+
+### Fixed — CoC rows keep the target kind and element (schema v29)
+
+- A CoC row kept only the first identifier of `[ExtensionOf(…Str(…))]`. A wrapper of the form
+  data source `formDataSourceStr(VendTrans, VendTrans)` and a wrapper of the table
+  `tableStr(VendTrans)` were the same row: `find coc VendTrans` mixed them with nothing to tell
+  them apart, and `validate references` accepted a method the form wrapper adds when it was
+  called on a `VendTrans` table buffer. `CocExtensions` now stores `TargetKind` (`class`,
+  `table`, `form`, `formdatasource`, `formdatafield`, `formcontrol`, …) and `TargetElement` (the
+  data source or control, or `DataSource.Field`). `find coc` and the MCP `find` tool (`coc`) return both.
+- Method lookup for a class or a table buffer counts only CoC rows of the matching kind. A row
+  inferred from the class name (no `[ExtensionOf]`), or not yet re-extracted, has no kind and
+  still counts.
+- Schema v29. The upgrade adds the columns and clears the fingerprint of every model with CoC
+  rows, so the next `index refresh` re-extracts those models. Until then their rows have no kind.
+
+### Added — KPIs, aggregates, license codes, macros and resources in the index
+
+- The extractor reads `AxKPI`, `AxAggregateMeasurement`, `AxAggregateDimension`, `AxLicenseCode`,
+  `AxMacroDictionary` and `AxResource` into a new `AotObjects` table. `get` by name (`find object`),
+  `models objects --kind Kpi|AggregateMeasurement|AggregateDimension|LicenseCode|MacroDictionary|Resource`
+  and `search any` (also with `--kind kpi`, `licensecode`, `macro` and the rest) now find them. Until
+  now an agent that looked for an existing KPI or macro dictionary got no answer and wrote a duplicate.
+- A model with only these folders is now recognised as a model.
+- **Reindex needed.** Schema v31 clears the fingerprint of every model whose folder holds one of
+  these kinds, so the next `index refresh` reads it again. A model with no class or table has no
+  path to check: run `index extract --force` for it.
+
+### Fixed — `search any` finds security objects and extensions, and an empty answer says where else to look
+
+- `search any` (and the MCP `search` without a type) also reads security roles, duties and
+  privileges (`SecurityRole`, `SecurityDuty`, `SecurityPrivilege`) and object extensions by the
+  extension's name (`TableExtension`, `FormExtension`, …). The exact name of a duty or a table
+  extension used to answer 0.
+- `--kind` takes `role`, `duty`, `privilege` (also `securityrole`, …) and `extension`.
+- An answer with no hit carries a warning that names `security <name>`, `find extensions`,
+  `find refs` and `labels search`. No reindex is needed.
+
+### Fixed — name search ranks exact and prefix matches first, and `*` and `?` are wildcards
+
+- `search class|table|edt|enum|query|view|entity|report|service|…` sorted by custom model first
+  and then by name, so a short exact name lost the page to every longer name containing it:
+  `search class SalesLineType --limit 3` did not return `SalesLineType`. A name equal to the query
+  (case-insensitive) now comes first. After it custom models still come first, and within each
+  a name that starts with the query comes before one that merely contains it. `search any` and
+  `find usages` (no model order) rank exact, then prefix, then the rest.
+- `*` and `?` in a per-kind name search are wildcards (any run of characters, one character).
+  They were literal before, so `search class Sales*Type` matched nothing. `%` and `_` stay
+  literal.
+
+### Fixed — the last case-sensitive name lookups
+
+- A table's methods, indexes and delete actions (`find related tablemethods`,
+  `tableindexes`, `tabledeleteactions`, MCP `get_object_info` with `methods`, `indexes` or
+  `deleteActions`), `find coc`, `find extensions`, `find handlers`, `security coverage`,
+  `get business-event`, `get security-policy` and the coverage side of `get security` now match
+  the name in any casing, like the other `get` lookups. The exact spelling still wins. No reindex
+  is needed.
+
+### Added — index lookups that find what the AOT has
+
+- `get map <NAME>`, and the kind `map` in `get object`, `get batch` and MCP
+  `get_object_info(objectType=map)`. The answer has the map's fields with their base types, the
+  tables it is mapped onto, and its methods, read from the map's XML. The index has kept maps
+  since schema v11, but no `get` route read them.
+- A kernel type (`RecId`, `CreatedDateTime`, `DataAreaId`, `NoYes`, `DialogButton`, `Common`,
+  `xSession`, `DateTimeUtil`) is answered with `kernel: true` and its base type where known. Before,
+  `get edt RecId` said `EDT_NOT_FOUND`, the same as for a name that does not exist. The kernel
+  lists are the ones `validate` already uses. A name that is kernel only for another kind
+  (`get class RecId`) is still not found.
+- `get table --brief --include methods` (MCP `detail=brief` with `methods=true`) adds each
+  method's name, `static`, return type, and the return type's kind and base type.
+- `D365FO_INDEX_FORM_ADAPTORS=1` puts the `*FormAdaptor` packages in the index, so `search` and
+  `get` find the form adaptor classes that UI tests use (`SalesTableFormAdaptor`). Off by default.
+
+### Changed — index lookups
+
+- `get` matches names case-insensitively and answers with the AOT casing: `get batch class:dirparty`
+  finds `DirParty`. Only `get edt` did this before. A data entity's public names are matched the
+  same way.
+- `search` puts a name that equals the whole query (in any casing) first, so a common name is no
+  longer pushed past `--limit` by the names that only contain it.
+- Each table field in `get batch` / `get object` answers carries `baseType` (`String`, `Real`,
+  `Enum`, …) next to its EDT. `get edt` gives `BaseType` when the bridge answers too.
+
+### Fixed — method return types and map field types in the index
+
+- The extractor took `internal`, `display` and `edit` for a method's return type. On a full AOT,
+  about 45,000 class methods were indexed with return type `internal` and about 8,800 table
+  methods with `display` or `edit`. Modifiers are now skipped in any casing. Run
+  `d365fo index refresh --force` to correct an existing index: a plain refresh skips the models
+  whose files did not change.
+- A map field was indexed by its element name, `AxMapBaseField`, which is the same for every
+  field. It is now indexed by its concrete type (`AxMapFieldEnum`, …). `get map` reads the type
+  from the XML until the model is extracted again.
+
+### Added — the index reads data entity, query, menu item and workflow extensions
+
+- The extractor now reads `AxDataEntityViewExtension`, `AxQuerySimpleExtension`,
+  `AxMenuItemDisplayExtension`, `AxMenuItemActionExtension`, `AxMenuItemOutputExtension`,
+  `AxWorkflowTemplateExtension`, `AxWorkflowApprovalExtension` and `AxWorkflowTaskExtension`
+  into `ObjectExtensions`. Before, `find extensions`, `extension_info mode=points`, the
+  structural where-used and `find object` answered "none" for all of them (341 shipped files
+  on a current platform). The stored kind is the base object's registry kind
+  (`DataEntityView`, `Query`, `MenuItemDisplay`, …), so `find object` reports
+  `dataentityviewextension` and the like.
+- `find extensions --kind` ignores case.
+- `modify` decides whether the extension it writes into already exists by name and kind, so a
+  menu item extension `CustTable.Fleet` no longer counts as the table extension of that name.
+- No schema change: an existing index picks the new rows up when a model is re-extracted. Run
+  `d365fo index refresh --force` once to read them for every model.
+
+### Fixed — custom flags follow `D365FO_CUSTOM_MODELS`
+
+- A model added to `D365FO_CUSTOM_MODELS` stayed standard in the index until
+  `index refresh --model <M> --force` read it again, because a refresh skips a model whose files
+  did not change. So the lint checks and the read-through freshness check left it out. Now each
+  command that opens the index (CLI, MCP) compares every model's custom flag with the setting and
+  corrects the flags that differ, with no re-extract. `index status` reports the corrected models
+  (`custom-flags-updated`). An empty setting changes nothing.
+
+### Fixed — `find handlers` reads every handler attribute
+
+- `[PreHandlerFor]` and `[PostHandlerFor]` are indexed as `Method` handlers: the object is the
+  class or table, the member is the method the `*MethodStr` names, and the event type is `Pre` or
+  `Post`. `find handlers SalesFormLetter` used to answer 0 for a class with two post-handlers.
+- `[FormDataFieldEventHandler]` is indexed as `FormDataField`, with `DataSource.Field` as the member.
+- Handler attribute names and the `*Str` intrinsics in them match without case, as X++ does, and
+  arguments spread over several lines are read.
+- A handler in an attribute list (`[Hookable(false), PostHandlerFor(...)]`) and one written with the
+  `Attribute` suffix (`[DataEventHandlerAttribute(...)]`) are read too. Shipped code uses both.
+- The event type is read from `FormEventType::Initialized`, the form X++ writes. Only
+  `FormEventType.Initialized` was read, so most rows had no event type. `FormDataFieldEventType`
+  joins the list.
+- `[SubscribesTo(classStr(X), delegateStr(X, d))]` records `d` as the member. It recorded `X`.
+- The attribute list is `MetadataExtractor.HandlerKinds`, the same list the MCP server reads.
+- **Re-extract needed**: `d365fo index refresh --model <Model> --force`. No schema change.
+
+### Fixed — `missing-delete-action` reads the parent's delete action and the relation's OnDelete
+
+- A delete action belongs to the parent table: `CustTable` lists the child tables to cascade to
+  or restrict on. The rule looked for it on the child, the table that declares the relation, so
+  almost every relation was reported. It now reports a relation when the relation sets no
+  `OnDelete` and the parent table declares no delete action for the child. `OnDelete` was
+  never extracted before, though 3,652 shipped relations set it. A
+  relation whose target is not a table (a staging table's relation to its data entity, for
+  example) is not reported, and two relations to the same parent give one finding.
+- **Index schema v32** (`Relations.OnDelete`). The migration clears the fingerprint of every
+  model, so the next `d365fo index refresh` re-extracts them all, once, and takes longer than
+  usual. That also corrects rows stored by an older extractor (method signatures, lint flags,
+  event handlers), which a plain refresh would keep. Until then the rule sees no `OnDelete`.
+
+### Fixed — statements a runtime check disproved, and enum value 255
+
+- **SEL017** and the database-queries skill no longer say that every update in a later transaction is
+  rejected. Checked in a UDE on platform 10.0.2919.42: after `forUpdate` or `optimisticLock` the
+  update is accepted, and throws `UpdateConflict` when the record changed in between. After
+  `pessimisticLock` it is rejected. The rule still warns, with the corrected reason.
+- **SEL002** no longer calls placeholders "the default for non-join selects". Joins use them too.
+- `modify add-enum-value`, `generate enum` and MCP `generate_object` no longer write enum value 255,
+  which xppc reserves. Automatic numbering steps over it, an explicit 255 is refused.
+
 ### Fixed — `table-no-index` skips InMemory tables
 
 - An InMemory table lives in the AOS memory and is never synchronised to the database, so the

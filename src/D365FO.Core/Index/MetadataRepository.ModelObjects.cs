@@ -49,7 +49,16 @@ public sealed partial class MetadataRepository
         ("BusinessEvent", "SELECT o.Name, NULL AS Detail, NULL AS SourcePath, 0 AS IsAbstract, 0 AS IsFinal FROM BusinessEvents o"),
         ("WorkflowType", "SELECT o.Name, NULL AS Detail, NULL AS SourcePath, 0 AS IsAbstract, 0 AS IsFinal FROM WorkflowTypes o"),
         ("Extension", "SELECT o.ExtensionName AS Name, o.Kind || ' ' || o.TargetName AS Detail, NULL AS SourcePath, 0 AS IsAbstract, 0 AS IsFinal FROM ObjectExtensions o"),
+        AotObjectQuery("Kpi"),
+        AotObjectQuery("AggregateMeasurement"),
+        AotObjectQuery("AggregateDimension"),
+        AotObjectQuery("LicenseCode"),
+        AotObjectQuery("MacroDictionary"),
+        AotObjectQuery("Resource"),
     ];
+
+    private static (string Kind, string Sql) AotObjectQuery(string kind) =>
+        (kind, $"SELECT o.Name, o.Detail, o.SourcePath, 0 AS IsAbstract, 0 AS IsFinal FROM (SELECT * FROM AotObjects WHERE Kind = '{kind}') o");
 
     /// <summary>The kinds <see cref="ListModelObjects"/> accepts, in the order it lists them.</summary>
     public static IReadOnlyList<string> ModelObjectKinds { get; } = ModelObjectQueries.Select(q => q.Kind).ToArray();
