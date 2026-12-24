@@ -108,6 +108,10 @@ public static class BatchStepParser
                 RelatedCardinality = Str(element, "relatedCardinality"),
                 RelationshipType = Str(element, "relationshipType"),
                 NoValidate = Bool(element, "noValidate"),
+                RelationConstraints = Strings(element, "constraints"),
+                RelationName = Str(element, "relationName"),
+                OnDelete = Str(element, "onDelete"),
+                ForeignKey = Bool(element, "foreignKey"),
                 DeleteAction = Str(element, "action") ?? Str(element, "deleteAction"),
                 AllowDuplicates = Bool(element, "allowDuplicates"),
                 AlternateKey = Bool(element, "alternateKey"),
@@ -149,6 +153,7 @@ public static class BatchStepParser
         "type", "edt", "label", "mandatory", "noEdit", "noEditOnCreate", "property", "parent", "dataSource",
         "dataField", "dataMethod", "table", "joinSource", "linkType", "fields", "relatedTable", "relatedField",
         "fixed", "relatedFixed", "cardinality", "relatedCardinality", "relationshipType", "noValidate",
+        "constraints", "relationName", "onDelete", "foreignKey",
         "action", "deleteAction", "allowDuplicates", "alternateKey", "newName", "dataSourceName", "rangeValue",
         "entryPointType", "menuElementType", "target", "menuItemType", "after", "before", "access", "entityAccess", "dataEntity", "entity", "method", "properties",
     };

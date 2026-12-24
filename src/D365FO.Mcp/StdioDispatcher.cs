@@ -62,6 +62,7 @@ public sealed class StdioDispatcher
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         var repo = new MetadataRepository(settings.DatabasePath);
         repo.EnsureSchema();
+        D365FO.Core.Index.CustomModelFlags.Apply(repo, settings.CustomModels);
         var filter = ToolFilter.FromSettings(mode);
         return new StdioDispatcher(new ToolHandlers(repo), filter);
     }

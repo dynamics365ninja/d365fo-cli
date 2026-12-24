@@ -22,7 +22,7 @@ public sealed class GetTableCommand : Command<GetTableCommand.Settings>
         public bool Merged { get; init; }
 
         [CommandOption("--brief")]
-        [System.ComponentModel.Description("Summary only: properties, field name/type/EDT, index names and fields, relation names and related table. A fraction of the full answer — read it first, then ask for the parts you need. Does not combine with --include or --merged.")]
+        [System.ComponentModel.Description("Summary only: properties, field name/type/EDT, index names and fields, relation names and related table. A fraction of the full answer — read it first, then ask for the parts you need. Combines with --include methods (each method's name, static flag, return type and its base type); not with other parts or --merged.")]
         public bool Brief { get; init; }
     }
 
@@ -101,11 +101,19 @@ public sealed class GetTableCommand : Command<GetTableCommand.Settings>
     /// </summary>
     internal static ToolResult<object> Brief(Settings settings)
     {
-        if (!string.IsNullOrWhiteSpace(settings.Include) || settings.Merged)
+        // The brief adds one part on request: methods. Any other part, or the merged view, is
+        // a different shape and is refused rather than ignored.
+        var withMethods = false;
+        if (!string.IsNullOrWhiteSpace(settings.Include))
+        {
+            var named = settings.Include.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            withMethods = named.Length > 0 && named.All(p => p.Equals("methods", StringComparison.OrdinalIgnoreCase));
+        }
+        if ((!string.IsNullOrWhiteSpace(settings.Include) && !withMethods) || settings.Merged)
         {
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                "--brief is a fixed summary shape and does not combine with "
-                + (settings.Merged ? "--merged." : "--include."),
+                "--brief is a fixed summary shape and combines only with --include methods, not with "
+                + (settings.Merged ? "--merged." : "--include " + settings.Include + "."),
                 "Drop --brief to choose parts with --include (or fold extensions with --merged), "
                 + "or drop " + (settings.Merged ? "--merged" : "--include") + " to read the summary.");
         }
@@ -115,15 +123,18 @@ public sealed class GetTableCommand : Command<GetTableCommand.Settings>
             && BridgeGate.TryReadTable(settings.Name) is System.Text.Json.Nodes.JsonObject bridged)
         {
             return ToolResult<object>.Success(
-                D365FO.Core.Analysis.TableBrief.FromBridge(bridged, repo.GetTableDetails(settings.Name), repo.GetEdtBaseType));
+                D365FO.Core.Analysis.TableBrief.FromBridge(bridged, repo.GetTableDetails(settings.Name), repo.GetEdtBaseType,
+                    withMethods ? new TypeDescriber(repo) : null));
         }
 
         var details = repo.GetTableDetails(settings.Name);
+        if (details is null && KernelTypeLookup.Result("table", settings.Name) is { } kernel) return kernel;
         return details is null
             ? ToolResult<object>.Fail("TABLE_NOT_FOUND", $"Table '{settings.Name}' not found in index.",
                 NameSuggester.HintFor(repo, NameSuggester.Kind.Table, settings.Name)
                 ?? "Run 'd365fo index build' after extracting metadata.")
-            : ToolResult<object>.Success(D365FO.Core.Analysis.TableBrief.FromIndex(details, repo.GetEdtBaseType));
+            : ToolResult<object>.Success(D365FO.Core.Analysis.TableBrief.FromIndex(details, repo.GetEdtBaseType,
+                withMethods ? new TypeDescriber(repo) : null));
     }
 
     private static IReadOnlyList<string>? MethodsOmitted(int count) => count == 0 ? null :
@@ -188,6 +199,8 @@ public sealed class GetTableCommand : Command<GetTableCommand.Settings>
         var repo = RepoFactory.Create();
         var details = repo.GetTableDetails(settings.Name);
 
+        if (details is null && KernelTypeLookup.Result("table", settings.Name) is { } kernelTable)
+            return RenderHelpers.Render(kind, kernelTable);
         if (details is null)
         {
             var hint = NameSuggester.HintFor(repo, NameSuggester.Kind.Table, settings.Name)
@@ -267,16 +280,23 @@ public sealed class GetEdtCommand : Command<GetEdtCommand.Settings>
     public override int Execute(CommandContext ctx, Settings settings)
     {
         var kind = OutputMode.Resolve(settings.Output);
+        var repo = RepoFactory.Create();
         if (BridgeGate.ShouldTry())
         {
             var bridged = BridgeGate.TryReadEdt(settings.Name);
             if (bridged is not null)
             {
+                // The serialised AxEdt carries its base type only as its CLR subtype, which the
+                // payload drops; a root EDT has no Extends to follow either. The index has it.
+                if (bridged is System.Text.Json.Nodes.JsonObject edtObj && !edtObj.ContainsKey("BaseType")
+                    && repo.GetEdtBaseType(settings.Name) is { } baseType)
+                    edtObj["BaseType"] = baseType;
                 return RenderHelpers.Render(kind, ToolResult<object>.Success(bridged));
             }
         }
-        var repo = RepoFactory.Create();
         var resolved = repo.GetEdtResolved(settings.Name);
+        if (resolved is null && KernelTypeLookup.Result("edt", settings.Name) is { } kernelEdt)
+            return RenderHelpers.Render(kind, kernelEdt);
         var result = resolved is null
             ? ToolResult<object>.Fail("EDT_NOT_FOUND", $"EDT '{settings.Name}' not found.",
                 NameSuggester.HintFor(repo, NameSuggester.Kind.Edt, settings.Name))
@@ -290,6 +310,22 @@ public sealed class GetEdtCommand : Command<GetEdtCommand.Settings>
                     });
         return RenderHelpers.Render(kind, result);
     }
+}
+
+/// <summary>
+/// <c>get map</c>: an AxMap — its fields with their base types, the tables it is mapped onto,
+/// and its methods (read from the map's XML; the index keeps no map methods).
+/// </summary>
+public sealed class GetMapCommand : Command<GetMapCommand.Settings>
+{
+    public sealed class Settings : D365OutputSettings
+    {
+        [CommandArgument(0, "<NAME>")]
+        public string Name { get; init; } = "";
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings)
+        => RenderHelpers.Render(OutputMode.Resolve(settings.Output), ObjectLookup.FetchMap(RepoFactory.Create(), settings.Name));
 }
 
 public sealed class GetClassCommand : Command<GetClassCommand.Settings>
@@ -308,6 +344,29 @@ public sealed class GetClassCommand : Command<GetClassCommand.Settings>
     /// <c>--brief</c>: the summary shape (<see cref="D365FO.Core.Analysis.ClassBrief"/>), from
     /// the bridge when it answers, else from the index.
     /// </summary>
+    /// <summary>
+    /// Give each method of a bridge payload the <c>Access</c> its source declares. The payload's
+    /// own <c>Visibility</c> says <c>Private</c> for methods the source declares public, so it is
+    /// no guide to whether another model may call a method.
+    /// </summary>
+    internal static void AddMethodAccess(System.Text.Json.Nodes.JsonObject payload)
+    {
+        var methods = payload.FirstOrDefault(kv => kv.Key.Equals("Methods", StringComparison.OrdinalIgnoreCase)).Value;
+        IEnumerable<System.Text.Json.Nodes.JsonObject> items = methods switch
+        {
+            System.Text.Json.Nodes.JsonArray array => array.OfType<System.Text.Json.Nodes.JsonObject>(),
+            System.Text.Json.Nodes.JsonObject single => [single],
+            _ => [],
+        };
+        foreach (var method in items)
+        {
+            var name = (method["Name"] as System.Text.Json.Nodes.JsonValue)?.ToString();
+            var source = (method["Source"] as System.Text.Json.Nodes.JsonValue)?.ToString();
+            if (name is not null && D365FO.Core.Analysis.MethodShape.FromSource(name, source) is { } shape)
+                method["Access"] = shape.Access;
+        }
+    }
+
     internal static ToolResult<object> Brief(string name)
     {
         var repo = RepoFactory.Create();
@@ -319,6 +378,7 @@ public sealed class GetClassCommand : Command<GetClassCommand.Settings>
         }
 
         var details = repo.GetClassDetails(name);
+        if (details is null && KernelTypeLookup.Result("class", name) is { } kernel) return kernel;
         return details is null
             ? ToolResult<object>.Fail("CLASS_NOT_FOUND", $"Class '{name}' not found.",
                 NameSuggester.HintFor(repo, NameSuggester.Kind.Class, name))
@@ -341,12 +401,15 @@ public sealed class GetClassCommand : Command<GetClassCommand.Settings>
             var bridged = BridgeGate.TryReadClass(settings.Name);
             if (bridged is not null)
             {
+                if (bridged is System.Text.Json.Nodes.JsonObject classObj) AddMethodAccess(classObj);
                 return RenderHelpers.Render(kind, ToolResult<object>.Success(bridged));
             }
         }
 
         var repo = RepoFactory.Create();
         var details = repo.GetClassDetails(settings.Name);
+        if (details is null && KernelTypeLookup.Result("class", settings.Name) is { } kernelClass)
+            return RenderHelpers.Render(kind, kernelClass);
         var result = details is null
             ? ToolResult<object>.Fail("CLASS_NOT_FOUND", $"Class '{settings.Name}' not found.",
                 NameSuggester.HintFor(repo, NameSuggester.Kind.Class, settings.Name))
@@ -462,6 +525,8 @@ public sealed class GetEnumCommand : Command<GetEnumCommand.Settings>
         }
         var repo = RepoFactory.Create();
         var details = repo.GetEnum(settings.Name);
+        if (details is null && KernelTypeLookup.Result("enum", settings.Name) is { } kernelEnum)
+            return RenderHelpers.Render(kind, kernelEnum);
         return RenderHelpers.Render(kind, details is null
             ? ToolResult<object>.Fail("ENUM_NOT_FOUND", $"Enum '{settings.Name}' not found.",
                 NameSuggester.HintFor(repo, NameSuggester.Kind.Enum, settings.Name))
@@ -824,7 +889,7 @@ public sealed class GetObjectCommand : Command<GetObjectCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandArgument(0, "<KIND>")]
-        [System.ComponentModel.Description("class|table|edt|enum|form|menu|tile|menu-item|query|view|entity|report|service|service-group|role|duty|privilege")]
+        [System.ComponentModel.Description("class|table|map|edt|enum|form|menu|tile|menu-item|query|view|entity|report|service|service-group|role|duty|privilege")]
         public string Kind { get; init; } = "";
 
         [CommandArgument(1, "<NAME>")]
