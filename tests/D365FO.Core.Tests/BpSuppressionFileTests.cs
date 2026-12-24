@@ -160,4 +160,24 @@ public sealed class BpSuppressionFileTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_model, folder));
         File.WriteAllText(Path.Combine(_model, folder, name + ".xml"), xml);
     }
+
+    // A shipped suppression reads dynamics://QuerySimple/<Query>/Method/init, and the query is in AxQuery.
+    [Theory]
+    [InlineData("dynamics://EdtString/FmPlate", "AxEdt")]
+    [InlineData("dynamics://EdtExtension/Name.FleetExtension", "AxEdtExtension")]
+    [InlineData("dynamics://QuerySimple/FmVehicleQuery/Method/init", "AxQuery")]
+    public void A_path_type_that_is_not_its_folder_is_mapped(string path, string folder)
+        => Assert.Equal(folder, BpSuppressionFile.Target(path)!.Value.Folder);
+
+    [Fact]
+    public void Items_opened_and_closed_on_one_line_do_not_get_a_second_Items()
+    {
+        const string text = "<IgnoreDiagnostics>\n\t<Name>Fleet_BPSuppressions</Name>\n\t<Items></Items>\n</IgnoreDiagnostics>";
+        var entry = new BpSuppression("BestPractices", "Warning", "dynamics://Table/FmVehicle", "BPCheckAlternateKeyAbsent", "m", "j", null);
+
+        var after = BpSuppressionFile.Add(text, "Fleet", entry, out _)!;
+
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(after, "<Items>"));
+        Assert.Equal("BPCheckAlternateKeyAbsent", Assert.Single(BpSuppressionFile.Read(after)).Moniker);
+    }
 }

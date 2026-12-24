@@ -74,7 +74,8 @@ public static class BpSuppressionFile
             return text[..close.Index] + Block(entry, indent + Indent(text), Indent(text), newline) + newline + text[close.Index..];
         }
 
-        var empty = Regex.Match(text, @"^(?<indent>[ \t]*)<Items\s*/>", RegexOptions.Multiline);
+        // <Items /> or <Items></Items>, both on one line.
+        var empty = Regex.Match(text, @"^(?<indent>[ \t]*)<Items\s*(/>|>\s*</Items>)", RegexOptions.Multiline);
         if (empty.Success)
         {
             var indent = empty.Groups["indent"].Value;
@@ -195,8 +196,14 @@ public static class BpSuppressionFile
         var m = Regex.Match(path.Trim(), @"^dynamics://(?<type>[A-Za-z0-9]+)/(?<name>[^/]+)(?<rest>/.*)?$");
         if (!m.Success) return null;
         var type = m.Groups["type"].Value;
-        // The URI spells an EDT by its base type (EdtString, EdtInt, EdtEnum), all in AxEdt.
-        var folder = type.StartsWith("Edt", StringComparison.Ordinal) ? "AxEdt" : "Ax" + type;
+        // The URI spells an EDT by its base type (EdtString, EdtInt, EdtEnum), all in AxEdt, and a
+        // query by its type, QuerySimple, in AxQuery.
+        var folder = type switch
+        {
+            "QuerySimple" => "AxQuery",
+            _ when type.StartsWith("Edt", StringComparison.Ordinal) && !type.EndsWith("Extension", StringComparison.Ordinal) => "AxEdt",
+            _ => "Ax" + type,
+        };
         var method = Regex.Match(m.Groups["rest"].Value, @"/Method/(?<m>[^/]+)$");
         return (folder, m.Groups["name"].Value, method.Success ? method.Groups["m"].Value : null);
     }
