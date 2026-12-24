@@ -98,4 +98,36 @@ public sealed class ExtensionSuffixTests : IDisposable
         Environment.SetEnvironmentVariable(ExtensionSuffix.SettingKey, ".CNT");
         Assert.Contains($"\"{configured}\"", Generate());
     }
+
+    [Theory]
+    [InlineData("CNT", true)]
+    [InlineData(".CNT", true)]
+    [InlineData("Extension.Retail", true)]
+    [InlineData("a/b", false)]
+    [InlineData(@"..\..\evil", false)]
+    [InlineData("my suffix", false)]
+    [InlineData("CNT\n", true)]
+    public void A_suffix_that_cannot_be_in_an_object_name_is_refused_from_the_call_and_the_setting(string suffix, bool valid)
+    {
+        Assert.Equal(valid, ExtensionSuffix.Problem(suffix) is null);
+
+        Environment.SetEnvironmentVariable(ExtensionSuffix.SettingKey, suffix);
+        Assert.Equal(valid, ExtensionSuffix.Problem(null) is null);
+        if (valid) return;
+        Assert.Contains(ExtensionSuffix.SettingKey, ExtensionSuffix.Problem(null)!);
+
+        var result = new ToolHandlers(_repo).GenerateExtension("table", "CustTable", null);
+        Assert.False(result.Ok);
+        Assert.Equal("BAD_INPUT", result.Error!.Code);
+        Assert.False(new ToolHandlers(_repo).GenerateReportExtension("dataset", "FmDP", "FmTmp", null, null, null, null, null, null, null).Ok);
+        // A suffix in the call still wins over a bad setting.
+        Assert.True(new ToolHandlers(_repo).GenerateExtension("table", "CustTable", "CNT").Ok);
+    }
+
+    [Fact]
+    public void A_dotted_suffix_is_refused_where_it_goes_into_a_class_name()
+    {
+        Assert.Null(ExtensionSuffix.Problem("Extension.Retail"));
+        Assert.NotNull(ExtensionSuffix.Problem("Extension.Retail", inClassName: true));
+    }
 }

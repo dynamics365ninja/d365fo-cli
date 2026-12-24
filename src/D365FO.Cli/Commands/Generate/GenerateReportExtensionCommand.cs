@@ -71,6 +71,8 @@ public sealed class GenerateReportExtensionCommand : Command<GenerateReportExten
         if (!hasInstall && !hasOut)
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--out or --install-to is required."));
 
+        if (ExtensionSuffix.Problem(settings.Suffix, inClassName: true) is { } suffixProblem)
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, suffixProblem));
         var suffix = GenerateSuffix.Resolve(settings.Suffix, settings.InstallTo, "Ext", out var suffixWarning);
 
         return settings.Pattern.Trim().ToLowerInvariant() switch

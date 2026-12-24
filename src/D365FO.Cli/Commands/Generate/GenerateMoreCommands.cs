@@ -585,6 +585,8 @@ public sealed class GenerateExtensionCommand : Command<GenerateExtensionCommand.
         if (!hasInstall && !hasOut)
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--out or --install-to is required."));
 
+        if (ExtensionSuffix.Problem(settings.Suffix) is { } suffixProblem)
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, suffixProblem));
         var suffix = GenerateSuffix.Resolve(settings.Suffix, settings.InstallTo, "Extension", out var suffixWarning);
         var normalizedKind = settings.Kind.Replace("-", "").Replace("_", "");
         var axFolder = normalizedKind.ToLowerInvariant() switch

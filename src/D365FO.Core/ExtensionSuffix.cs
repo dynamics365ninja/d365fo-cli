@@ -28,6 +28,24 @@ public static class ExtensionSuffix
         return string.IsNullOrEmpty(s) ? null : s;
     }
 
+    /// <summary>
+    /// Why the suffix <paramref name="requested"/>, or the setting when it is null, cannot be part of an
+    /// object name; null when it can. The suffix also becomes a file name, so a path in it would write
+    /// outside the model's folder, and a bad setting would misname every extension after it.
+    /// </summary>
+    /// <param name="requested">Suffix the caller asked for, or null.</param>
+    /// <param name="inClassName">The suffix goes into a class name (<c>FmDP_CNT</c>), which holds no dot.</param>
+    public static string? Problem(string? requested, bool inClassName = false)
+    {
+        var fromCall = Normalize(requested);
+        if ((fromCall ?? Configured()) is not { } suffix
+            || (ValidSuffix.IsMatch(suffix) && !(inClassName && suffix.Contains('.')))) return null;
+        return $"'{suffix}'{(fromCall is null ? $" (from {SettingKey})" : "")} is not an extension suffix: use letters, digits and underscores, as in CustTable.CNT.";
+    }
+
+    // A dot inside is allowed: Microsoft ships <Table>.Extension.Retail.
+    private static readonly System.Text.RegularExpressions.Regex ValidSuffix = new(@"\A[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*\z");
+
     /// <summary>The configured default suffix, or null when the setting is not set.</summary>
     public static string? Configured() => Normalize(D365FoSettings.Resolve(SettingKey));
 

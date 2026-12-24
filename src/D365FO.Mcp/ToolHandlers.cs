@@ -1425,6 +1425,8 @@ public sealed partial class ToolHandlers
             return ToolResult<object>.Fail("BAD_INPUT", "target is required: the object being extended.");
         try
         {
+            if (ExtensionSuffix.Problem(suffix) is { } suffixProblem)
+                return ToolResult<object>.Fail("BAD_INPUT", suffixProblem);
             var effectiveSuffix = ExtensionSuffix.Normalize(suffix) ?? ExtensionSuffix.Configured() ?? "Extension";
             if (string.Equals((extensionKind ?? "").Replace("-", ""), "menu", StringComparison.OrdinalIgnoreCase))
             {

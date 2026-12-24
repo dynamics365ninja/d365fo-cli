@@ -359,6 +359,8 @@ public sealed partial class ToolHandlers
         string pattern, string? dpClass, string? tmpTable, string? datasetAccessor, string? report,
         string? design, string? documentType, string? baseController, string? controller, string? suffix)
     {
+        if (ExtensionSuffix.Problem(suffix, inClassName: true) is { } suffixProblem)
+            return ToolResult<object>.Fail("BAD_INPUT", suffixProblem);
         var effectiveSuffix = ExtensionSuffix.Normalize(suffix) ?? ExtensionSuffix.Configured() ?? "Extension";
 
         switch ((pattern ?? "").ToLowerInvariant())

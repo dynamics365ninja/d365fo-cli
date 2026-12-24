@@ -1174,6 +1174,8 @@ public static partial class ObjectModifyEngine
         var suffix = ExistingSuffix(request, kind, extModel!, repo);
         if (suffix is null)
         {
+            if (ExtensionSuffix.Problem(request.ExtensionSuffix) is { } suffixProblem)
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, suffixProblem));
             suffix = ExtensionSuffix.Resolve(request.ExtensionSuffix, "Extension", repo, extModel, out var suffixWarning);
             if (suffixWarning is not null) warnings.Add(suffixWarning);
         }
