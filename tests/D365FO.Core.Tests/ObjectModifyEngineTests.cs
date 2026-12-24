@@ -440,6 +440,11 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.True(result.Ok, result.Error?.Message);
         var left = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("Services")!.Elements().ToList();
         Assert.Equal("FmTruckService", Assert.Single(left).Element("Service")!.Value);
+
+        // The command is `get service-group`; `get servicegroup` does not exist.
+        var missing = ModifyService(capture, ObjectModifyEngine.Operation.RemoveGroupService,
+            "servicegroup", "FmRentalServices", "FmNoSuchService");
+        Assert.Contains("d365fo get service-group FmRentalServices", missing.Error!.Hint, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -142,7 +142,7 @@ public static partial class ObjectModifyEngine
         {
             return (null, ToolResult<object>.Fail(D365FoErrorCodes.MemberNotFound,
                 $"Service group '{request.ObjectName}' has no service '{request.Member}'.",
-                $"See its services with `d365fo get servicegroup {request.ObjectName}`."));
+                $"See its services with `d365fo get service-group {request.ObjectName}`."));
         }
 
         var removed = LocalValue(member, "Service") ?? LocalValue(member, "Name");
