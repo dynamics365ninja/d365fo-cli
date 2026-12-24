@@ -75,6 +75,35 @@ public sealed class MethodShapeTests : IDisposable
         Assert.Equal(isStatic, shape.Static);
     }
 
+    /// <summary>Shipped methods declare .NET types by their namespace, with generic arguments and arrays.</summary>
+    [Theory]
+    [InlineData("internal static System.DateTime toDateTime(real _seconds)\n{\n}", "toDateTime", "System.DateTime", "real")]
+    [InlineData("internal static void waitFor(System.Threading.Tasks.Task[] _tasks)\n{\n}", "waitFor", "void", "System.Threading.Tasks.Task[]")]
+    [InlineData("internal static System.Collections.Generic.Dictionary<System.String, System.Int32> count(\n    System.Collections.Generic.Dictionary<System.String, System.Int32> _map)\n{\n}",
+        "count", "System.Collections.Generic.Dictionary<System.String, System.Int32>", "System.Collections.Generic.Dictionary<System.String, System.Int32>")]
+    public void A_dotnet_return_or_parameter_type_is_read(string source, string name, string returnType, string parameterType)
+    {
+        var shape = MethodShape.FromSource(name, source)!;
+
+        Assert.NotNull(shape);
+        Assert.Equal("internal", shape.Access);
+        Assert.True(shape.Static);
+        Assert.Equal(returnType, shape.ReturnType);
+        Assert.Equal(parameterType, Assert.Single(shape.Parameters).Type);
+    }
+
+    [Theory]
+    [InlineData("','")]
+    [InlineData("' , '")]
+    [InlineData("\"a  (b) // c\"")]
+    public void The_text_of_a_default_value_is_kept_as_written(string literal)
+    {
+        var shape = MethodShape.FromSource("join", $"public str join(List _items,  str _separator =  {literal})\n{{\n}}")!;
+
+        Assert.Equal(literal, shape.Parameters[1].Default);
+        Assert.Equal($"public str join(List _items, str _separator = {literal})", shape.Signature);
+    }
+
     [Fact]
     public void Flights_and_features_the_body_checks_are_listed_once_each()
     {

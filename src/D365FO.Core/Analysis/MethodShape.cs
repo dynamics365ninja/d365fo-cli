@@ -32,6 +32,10 @@ public sealed record MethodShape(
 {
     private static readonly string[] AccessModifiers = ["public", "protected", "private", "internal"];
 
+    /// <summary>A type as X++ writes it: a name, or a .NET type with its namespace, generic arguments and <c>[]</c>.</summary>
+    private const string TypePattern =
+        @"[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*(?:\s*<[^<>(){};]*(?:<[^<>(){};]*>[^<>(){};]*)*>)?(?:\s*\[\s*\])?";
+
     private static readonly Regex FlightCheck = new(
         @"\b(\w+)\s*::\s*instance\s*\(\s*\)\s*\.\s*isEnabled\s*\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
@@ -60,7 +64,7 @@ public sealed record MethodShape(
         if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(name)) return null;
         var masked = XppLexer.Mask(source);
         var pattern = new Regex(
-            $@"(?<![\w.:])(?:(?<mod>(?:{XppDeclaration.ModifierPattern}))\s+)*(?<ret>[A-Za-z_]\w*(?:\s*\[\s*\])?)\s+(?<name>{Regex.Escape(name)})\s*\(",
+            $@"(?<![\w.:])(?:(?<mod>(?:{XppDeclaration.ModifierPattern}))\s+)*(?<ret>{TypePattern})\s+(?<name>{Regex.Escape(name)})\s*\(",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         foreach (Match m in pattern.Matches(masked))
         {
@@ -83,7 +87,7 @@ public sealed record MethodShape(
                 Text(source, masked, m.Index, close + 1),
                 AccessOf(modifiers),
                 modifiers.Contains("static"),
-                Regex.Replace(ret, @"\s+", ""),
+                Text(ret, ret, 0, ret.Length),
                 parameters,
                 Distinct(FlightCheck.Matches(body)),
                 Distinct(FeatureCheck.Matches(body)));
@@ -110,12 +114,18 @@ public sealed record MethodShape(
         var result = new List<MethodParameter>();
         var depth = 0;
         var start = open + 1;
+        var inDefault = false;
         for (var i = open + 1; i <= close; i++)
         {
             var ch = masked[i];
             if (i < close && ch is '(' or '[') { depth++; continue; }
             if (i < close && ch is ')' or ']') { depth--; continue; }
+            // `<` opens a generic argument list in the type, and is a comparison in a default value.
+            if (i < close && !inDefault && ch is '<') { depth++; continue; }
+            if (i < close && !inDefault && ch is '>') { depth--; continue; }
+            if (ch == '=') inDefault = true;
             if (i < close && !(ch == ',' && depth == 0)) continue;
+            inDefault = false;
 
             var equals = -1;
             for (var j = start; j < i; j++)
@@ -123,7 +133,7 @@ public sealed record MethodShape(
             var declared = Text(source, masked, start, equals < 0 ? i : equals);
             if (declared.Length > 0)
             {
-                var p = Regex.Match(declared, @"^(?<type>[A-Za-z_][\w.]*(?:\s+\d+)?)\s+(?<name>[A-Za-z_]\w*)(?:\s*\[[^\]]*\])?$");
+                var p = Regex.Match(declared, $@"^(?<type>{TypePattern}(?:\s+\d+)?)\s*(?<=[\s\]>])(?<name>[A-Za-z_]\w*)(?:\s*\[[^\]]*\])?$");
                 if (!p.Success) return null;
                 result.Add(new MethodParameter(p.Groups["type"].Value, p.Groups["name"].Value,
                     equals < 0 ? null : Text(source, masked, equals + 1, i)));
@@ -136,13 +146,23 @@ public sealed record MethodShape(
     /// <summary>
     /// <paramref name="source"/> from <paramref name="from"/> to <paramref name="to"/> on one line:
     /// comments dropped (the masked copy keeps their delimiters and blanks a string's content, so a
-    /// <c>//</c> in it is always a comment) and every run of whitespace made one space.
+    /// <c>//</c> in it is always a comment), every run of whitespace made one space, and string
+    /// literals as written.
     /// </summary>
     private static string Text(string source, string masked, int from, int to)
     {
         var sb = new StringBuilder();
+        var literals = new List<string>();
         for (var i = from; i < to; i++)
         {
+            if (masked[i] is '\'' or '"' && masked.IndexOf(masked[i], i + 1) is var quote && quote > i && quote < to)
+            {
+                // A literal is copied as written: the spacing rules below are for the code around it.
+                literals.Add(source[i..(quote + 1)]);
+                sb.Append('\0');
+                i = quote;
+                continue;
+            }
             if (masked[i] == '/' && i + 1 < to && masked[i + 1] == '/')
             {
                 while (i < to && masked[i] != '\n') i++;
@@ -159,7 +179,9 @@ public sealed record MethodShape(
             sb.Append(char.IsWhiteSpace(source[i]) ? ' ' : source[i]);
         }
         var text = Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
-        return Regex.Replace(text, @"\s*([(),\[\]])\s*", m => m.Groups[1].Value switch { "," => ", ", var c => c })
+        text = Regex.Replace(text, @"\s*([(),\[\]])\s*", m => m.Groups[1].Value switch { "," => ", ", var c => c })
             .Replace("( ", "(").Trim();
+        var next = 0;
+        return Regex.Replace(text, "\0", _ => literals[next++]);
     }
 }

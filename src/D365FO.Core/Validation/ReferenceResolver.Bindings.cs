@@ -136,7 +136,7 @@ public static partial class ReferenceResolver
     {
         var found = SafeLookupMember(index, owner, member, kind);
         if (found.State != MemberState.Found || found.Source is null) return null;
-        if (XppDeclaration.Parse(found.Source, member) is not { } decl || !decl.Has("internal")) return null;
+        if (Analysis.MethodShape.FromSource(member, found.Source) is not { Access: "internal" } decl) return null;
         var declaring = found.Owner ?? owner;
         string? model;
         try { model = index.StandardModelOf(declaring); }

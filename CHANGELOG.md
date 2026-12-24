@@ -36,7 +36,8 @@ was ported from.
   12 parameters. The brief now reads each method from its source: the whole declaration on one
   line, with `access`, `static`, `returnType` and `parameters` (`type`, `name`, `default`).
 - The index keeps the whole declaration as a method's signature, so arity checks and the CoC
-  planner see every parameter. Run `d365fo index refresh` to update an existing index.
+  planner see every parameter. Run `d365fo index refresh --force` to update an existing index:
+  a plain refresh skips models whose files did not change.
 
 ### Added — a recorded source for each validator rule
 
