@@ -223,8 +223,8 @@ public static class ToolReference
             "Set `property` of data source `member` on form `name` to `value` (AllowCreate, AllowDelete, AllowEdit, "
             + "InsertIfEmpty, LinkType, …); checked against the AxFormDataSource contract. Fields and Table are refused."),
         new(["rename-control"],
-            "Rename control `member` on form `name` to `newName`. Its override methods, DefaultAction / DefaultButton / "
-            + "NewRecordAction, quick filter targetControlName / defaultColumnName and formControlStr(Form, Control) "
+            "Rename control `member` on form `name` to `newName`. Its override methods, DefaultAction / NewRecordAction / "
+            + "LabelAction, quick filter targetControlName / defaultColumnName and formControlStr(Form, Control) "
             + "follow; other X++ mentions are listed in `xppMentions` and a warning."),
         new(["add-data-source"],
             "Datasource `member` over `table` on form `name`, joined with `joinSource` and `linkType` (InnerJoin, "

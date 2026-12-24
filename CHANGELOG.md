@@ -24,7 +24,7 @@ was ported from.
   `AllowEdit`, `InsertIfEmpty`, `LinkType` and the other `AxFormDataSource` properties, checked
   against the contract. Also a batch step and an MCP `modify_object` action.
 - `modify rename-control <FORM> <CONTROL> --new-name <NAME>` renames a control. Its override methods,
-  `DefaultAction` / `DefaultButton` / `NewRecordAction`, the quick filter `targetControlName` /
+  `DefaultAction` / `NewRecordAction` / `LabelAction`, the quick filter `targetControlName` /
   `defaultColumnName` and `formControlStr(<Form>, <Control>)` follow. Other X++ mentions are listed
   in `xppMentions`.
 - `generate form-clone --remove-stale-controls` removes the controls bound to a field the rebound

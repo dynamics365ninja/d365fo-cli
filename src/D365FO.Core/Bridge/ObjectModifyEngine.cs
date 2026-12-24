@@ -3464,14 +3464,19 @@ public static partial class ObjectModifyEngine
     }
 
     /// <summary>
-    /// Elements of a form whose value names one of its controls (found over the Foundation forms
-    /// of ApplicationSuite): the design's and a control's default action and button, a grid's new
-    /// record action.
+    /// Elements of a form whose value names one of its controls (found over the shipped forms): the
+    /// design's and a grid's default action, a grid's new record action, a tab page's label action.
+    /// <c>DefaultButton</c> is not one: it is a NoYes on the button itself, and "Yes" is a control
+    /// name in some forms.
     /// </summary>
-    private static readonly string[] ControlReferenceElements = ["DefaultAction", "DefaultButton", "NewRecordAction"];
+    private static readonly string[] ControlReferenceElements = ["DefaultAction", "NewRecordAction", "LabelAction"];
 
-    /// <summary>Extension properties of a control (a quick filter, a wizard) whose value names a control.</summary>
-    private static readonly string[] ControlReferenceExtensionProperties = ["targetControlName", "defaultColumnName", "targetName"];
+    /// <summary>
+    /// Extension properties of a control (a quick filter) whose value names a control. A form part's
+    /// <c>targetName</c> is not one: it names the hosted form, and a third of the shipped form parts
+    /// give the control that same name.
+    /// </summary>
+    private static readonly string[] ControlReferenceExtensionProperties = ["targetControlName", "defaultColumnName"];
 
     /// <summary>
     /// Rename a control, and follow it into what the form holds about it: its override methods

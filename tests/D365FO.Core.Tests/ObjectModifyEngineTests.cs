@@ -3236,6 +3236,38 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Contains(result.Warnings!, w => w.Contains("init", StringComparison.Ordinal) && w.Contains("OldGrid", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// A form part named like the form it hosts (QMSCAPACaseDetail), a button named like the NoYes value
+    /// <c>DefaultButton</c> takes (SysUserManagementDialog) and a tab page's label action.
+    /// </summary>
+    [Fact]
+    public void Rename_control_leaves_the_hosted_form_and_enum_values_and_follows_a_label_action()
+    {
+        const string form =
+            "<AxForm xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicleList</Name><Design><Controls>" +
+            "<AxFormControl i:type=\"AxFormTabPageControl\"><Name>Page</Name><Type>TabPage</Type><LabelAction>Edit</LabelAction></AxFormControl>" +
+            "<AxFormControl i:type=\"AxFormContainerControl\"><Name>FmPart</Name><Type>Container</Type><FormControlExtension><Name>FormPartControl</Name><ExtensionProperties>" +
+            "<AxFormControlExtensionProperty><Name>targetName</Name><Type>String</Type><Value>FmPart</Value></AxFormControlExtensionProperty>" +
+            "</ExtensionProperties></FormControlExtension></AxFormControl>" +
+            "<AxFormControl i:type=\"AxFormButtonControl\"><Name>Yes</Name><Type>Button</Type><DefaultButton>Yes</DefaultButton></AxFormControl>" +
+            "<AxFormControl i:type=\"AxFormButtonControl\"><Name>Edit</Name><Type>Button</Type></AxFormControl>" +
+            "</Controls></Design></AxForm>";
+        string Rename(string member, string newName)
+        {
+            var (result, capture) = Positioned(form, new ObjectModifyEngine.ModifyRequest
+            {
+                Operation = ObjectModifyEngine.Operation.RenameControl, Kind = "form", ObjectName = "FmVehicleList",
+                Member = member, NewName = newName, Model = "FleetCustom",
+            });
+            Assert.True(result.Ok, result.Error?.Message);
+            return (string)capture.WriteArgs!["xml"]!;
+        }
+
+        Assert.Contains("<Value>FmPart</Value>", Rename("FmPart", "VehiclePart"));
+        Assert.Contains("<DefaultButton>Yes</DefaultButton>", Rename("Yes", "YesButton"));
+        Assert.Contains("<LabelAction>EditButton</LabelAction>", Rename("Edit", "EditButton"));
+    }
+
     [Theory]
     [InlineData("OldGrid", "Grid_A")]
     [InlineData("OldGrid", "1Grid")]
