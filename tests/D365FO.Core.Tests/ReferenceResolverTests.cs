@@ -201,6 +201,19 @@ public class ReferenceResolverTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("const int K = (1 + 2), L = 3;", "L", true)]          // compiles, and L is a constant
+    [InlineData("const int K = (1 + 2), L = 3;", "K", true)]
+    [InlineData("private static int sizes[3], count;", "sizes", true)]
+    [InlineData("private static int sizes[3], count;", "count", true)]
+    [InlineData("static readonly System.Collections.Generic.Dictionary<str, int> map;", "map", true)]
+    [InlineData("static container c = [One, Other, Two];", "Other", false)]   // a value, not a declaration
+    [InlineData("static container c = [One, Other, Two];", "c", true)]
+    [InlineData("static int run(int _a, int _b)\n{\n    return _a;\n}\nint field;", "field", false)]
+    [InlineData("static int run(int _a, int _b)\n{\n    return _a;\n}", "_b", false)]
+    public void A_static_field_is_recognised_from_its_declaration(string source, string name, bool declared)
+        => Assert.Equal(declared, XppDeclaration.DeclaresStaticField($"class C\n{{\n    {source}\n}}", name));
+
     [Fact]
     public void A_constant_in_the_objects_own_new_declaration_is_known()
     {
