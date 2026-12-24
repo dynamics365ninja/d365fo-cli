@@ -111,8 +111,10 @@ public static partial class CallsAnalysis
             callersTruncated = callersCut ? true : (bool?)null,
             callerSearch,
             note = "Callees are read from the bodies: `resolved: false` is a call whose receiver type the code does not "
-                 + "name, `declared: false` a method the index does not declare on that type (kernel), and neither is "
-                 + "followed. Callers are a text search for the member in methods that also mention the owner: check "
+                 + "name, `declared: false` a method the index does not declare on that type (kernel, or a base class "
+                 + "that is not indexed), and neither is followed. A node at the last level of `depth` or `callerDepth` "
+                 + "is not expanded, so it may have calls of its own. Calls written without an owner (Global functions "
+                 + "such as info(), and `next` in a chain-of-command method) are not listed. Callers are a text search for the member in methods that also mention the owner: check "
                  + "the line before relying on one.",
         }, warnings.Count == 0 ? null : warnings);
     }
@@ -182,9 +184,19 @@ public static partial class CallsAnalysis
         private readonly Dictionary<string, XppSourceReader.SourceResult?> _files = new(StringComparer.OrdinalIgnoreCase);
         public int UnreadSource { get; private set; }
 
+        private readonly Dictionary<string, string?> _spelling = new(StringComparer.OrdinalIgnoreCase);
+
+        // X++ ignores case and the detail lookups do not: custTable::find() is CustTable::find().
+        private string? Spelled(string name)
+        {
+            if (!_spelling.TryGetValue(name, out var s)) _spelling[name] = s = repo.SpellingOf(name);
+            return s;
+        }
+
         private ClassDetails? Class(string name)
         {
-            if (!_classes.TryGetValue(name, out var d)) _classes[name] = d = repo.GetClassDetails(name);
+            if (!_classes.TryGetValue(name, out var d))
+                _classes[name] = d = Spelled(name) is { } spelled ? repo.GetClassDetails(spelled) : null;
             return d;
         }
 
@@ -193,7 +205,8 @@ public static partial class CallsAnalysis
 
         private TableDetails? Table(string name)
         {
-            if (!_tables.TryGetValue(name, out var d)) _tables[name] = d = repo.GetTableDetails(name);
+            if (!_tables.TryGetValue(name, out var d)) 
+                _tables[name] = d = Spelled(name) is { } spelled ? repo.GetTableDetails(spelled) : null;
             return d;
         }
 

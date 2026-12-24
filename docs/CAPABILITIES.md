@@ -776,8 +776,9 @@ class that declares it: `Class::method(` (`static`), `new Class(` (`new`), `supe
 base class's method), `this.method(` (`this`, up the extends chain) and `x.method(` when `x` is a
 local, parameter or member whose declared type the code names, or an X++ global (`instance`).
 `resolved: false` marks a call on a receiver whose type the code does not name, and
-`declared: false` a method the index does not declare on that type (a kernel method). Neither is
-followed. A method already on the path is marked `recursive` and not followed again. Callers come
+`declared: false` a method the index does not declare on that type (a kernel method, or one of a
+base class that is not indexed). Neither is followed. A node at the last level is not expanded.
+Calls written without an owner (`info()`, `next`) are not listed. A method already on the path is marked `recursive` and not followed again. Callers come
 from the same source search as `find references Owner.member`: the custom models by default, one
 model with `--model`, every indexed model with `--all-models`. Each caller lists the matching lines.
 It is a text search, so check the line. `--limit` caps the nodes in the whole tree.

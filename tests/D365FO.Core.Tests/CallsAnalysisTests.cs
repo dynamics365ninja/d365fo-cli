@@ -54,6 +54,9 @@ public sealed class CallsAnalysisTests : IDisposable
             + "<Method><Name>validateWrite</Name><Source><![CDATA[\npublic boolean validateWrite()\n{\n    return true;\n}\n]]></Source></Method>"
             + "</Methods></SourceCode><Fields /></AxTable>");
 
+        Class("ContosoCasing", "public class ContosoCasing\n{\n}",
+            ("go", "public void go()\n{\n    contosoHelper::format('x');\n    contosovehicle vehicle;\n    vehicle.validateWrite();\n}"));
+
         var repo = new MetadataRepository(DbPath);
         repo.EnsureSchema();
         repo.ApplyExtract(new MetadataExtractor().ExtractModel(
@@ -106,6 +109,16 @@ public sealed class CallsAnalysisTests : IDisposable
         // this.process() is declared on the base class, not on ContosoService.
         Assert.Equal("ContosoBase::process", Str(calls["this.process"], "target"));
         Assert.Equal("ContosoBase::run", Str(calls["super"], "target"));
+        Assert.Equal("ContosoVehicle::validateWrite", Str(calls["vehicle.validateWrite"], "target"));
+    }
+
+    [Fact]
+    public void Names_resolve_without_case_as_in_xpp()
+    {
+        var data = Run("contosocasing::GO");
+        Assert.Equal("ContosoCasing::go", data.GetProperty("root").GetProperty("target").GetString());
+        var calls = ByCall(data.GetProperty("callees"));
+        Assert.Equal("ContosoHelper::format", Str(calls["contosoHelper::format"], "target"));
         Assert.Equal("ContosoVehicle::validateWrite", Str(calls["vehicle.validateWrite"], "target"));
     }
 
