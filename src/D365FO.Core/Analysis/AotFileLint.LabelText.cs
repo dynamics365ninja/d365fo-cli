@@ -24,7 +24,9 @@ public static partial class AotFileLint
     /// form control's <c>Text</c>) whose value is not a label id. xppbp reports it as
     /// <c>BPErrorLabelIsText</c> or <c>BPErrorHelpIsText</c>, and users of another language see
     /// the text untranslated. A value that starts with <c>@</c> (<c>@SYS123</c>,
-    /// <c>@Fleet:VehicleId</c>) is a label id. Extension property modifications are not read.
+    /// <c>@Fleet:VehicleId</c>) is a label id, and a label without a letter (<c>-</c>, <c>20</c>)
+    /// has nothing to translate: xppbp passes it too, though not in a HelpText. Extension property
+    /// modifications are not read.
     /// </summary>
     public static IReadOnlyList<LintHit> LabelPropertiesWithText(IEnumerable<(string Model, string ModelDir)> models)
     {
@@ -48,11 +50,16 @@ public static partial class AotFileLint
                         if (property.HasElements || !IsLabelProperty(property)) continue;
                         var value = property.Value.Trim();
                         if (value.Length == 0 || value.StartsWith('@')) continue;
-                        var owner = property.Parent is { } parent && parent != root ? ElementName(parent) : null;
                         var name = property.Name.LocalName;
-                        var moniker = name == "HelpText" ? "BPErrorHelpIsText" : "BPErrorLabelIsText";
+                        if (name != "HelpText" && !value.Any(char.IsLetter)) continue;
+                        var owner = property.Parent is { } parent && parent != root ? ElementName(parent) : null;
+                        // xppbp checks the label of an enum, not of its values, the label of a menu, not of its
+                        // submenus, and only the help text of a menu item.
+                        var checkedByXppbp = name == "HelpText"
+                            || !(property.Parent!.Name.LocalName is "AxEnumValue" or "AxMenuElement" || root.Name.LocalName.StartsWith("AxMenuItem", StringComparison.Ordinal));
+                        var moniker = !checkedByXppbp ? "" : name == "HelpText" ? " (BPErrorHelpIsText)" : " (BPErrorLabelIsText)";
                         hits.Add(new LintHit(owner is null ? objectName : $"{objectName}.{owner}", model,
-                            $"{name} is the text '{ShortValue(value)}', not a label id ({moniker}). Create a label "
+                            $"{name} is the text '{ShortValue(value)}', not a label id{moniker}. Create a label "
                             + $"(`d365fo label create`) and set {name} to @<LabelFile>:<Key>, so the text is translated."));
                     }
                 }
@@ -65,7 +72,8 @@ public static partial class AotFileLint
     {
         var name = e.Name.LocalName;
         if (LabelProperties.Contains(name)) return true;
-        return name == "Text" && e.Parent?.Name.LocalName == "AxFormControl";
+        // A form extension holds the control it adds in FormControl.
+        return name == "Text" && e.Parent?.Name.LocalName is "AxFormControl" or "FormControl";
     }
 
     private static string? ElementName(XElement e)

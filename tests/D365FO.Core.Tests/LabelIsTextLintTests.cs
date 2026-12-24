@@ -129,4 +129,76 @@ public sealed class LabelIsTextLintTests : IDisposable
         Assert.Contains(AotFileLint.LabelIsText, LintRules.All);
         Assert.Equal("error", LintRules.Meta[AotFileLint.LabelIsText].Level);
     }
+
+    // xppbp passes a label with no letter in it (shipped fields use "-" and "20"), but not such a HelpText.
+    [Fact]
+    public void A_label_without_a_letter_is_left_alone_but_a_help_text_is_not()
+    {
+        Write("AxTable", "FmVehicle", """
+            <AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+              <Name>FmVehicle</Name>
+              <Fields>
+                <AxTableField xmlns="" i:type="AxTableFieldString">
+                  <Name>Separator</Name>
+                  <HelpText>-</HelpText>
+                  <Label>-</Label>
+                </AxTableField>
+                <AxTableField xmlns="" i:type="AxTableFieldInt">
+                  <Name>Age</Name>
+                  <Label>20</Label>
+                </AxTableField>
+              </Fields>
+            </AxTable>
+            """);
+
+        Assert.Contains("BPErrorHelpIsText", Assert.Single(Run()).Detail);
+    }
+
+    [Fact]
+    public void A_finding_xppbp_does_not_report_names_no_moniker()
+    {
+        Write("AxEnum", "FmVehicleType", """
+            <AxEnum>
+              <Name>FmVehicleType</Name>
+              <Label>Vehicle type</Label>
+              <EnumValues><AxEnumValue><Name>Car</Name><Label>Car</Label></AxEnumValue></EnumValues>
+            </AxEnum>
+            """);
+        Write("AxMenuItemDisplay", "FmVehicleForm", "<AxMenuItemDisplay><Name>FmVehicleForm</Name><Label>Vehicles</Label></AxMenuItemDisplay>");
+
+        var hits = Run();
+
+        Assert.Equal(3, hits.Count);
+        Assert.Contains("BPErrorLabelIsText", hits.Single(h => h.TargetName == "FmVehicleType").Detail);
+        Assert.DoesNotContain("BPError", hits.Single(h => h.TargetName == "FmVehicleType.Car").Detail);
+        Assert.DoesNotContain("BPError", hits.Single(h => h.TargetName == "FmVehicleForm").Detail);
+    }
+
+    [Fact]
+    public void A_control_a_form_extension_adds_is_read_and_stays_with_its_extension_object()
+    {
+        Write("AxFormExtension", "FmVehicleForm.Fleet", """
+            <AxFormExtension xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+              <Name>FmVehicleForm.Fleet</Name>
+              <Controls>
+                <AxFormExtensionControl xmlns="">
+                  <Name>FormExtensionControlqwd1</Name>
+                  <FormControl xmlns="" i:type="AxFormButtonControl">
+                    <Name>RefreshButton</Name>
+                    <Text>Refresh</Text>
+                  </FormControl>
+                  <Parent>ActionPane</Parent>
+                </AxFormExtensionControl>
+              </Controls>
+            </AxFormExtension>
+            """);
+
+        var hits = new Dictionary<string, IReadOnlyList<D365FO.Core.Index.LintHit>> { [AotFileLint.LabelIsText] = Run() };
+
+        Assert.Equal("FmVehicleForm.Fleet.RefreshButton", Assert.Single(hits[AotFileLint.LabelIsText]).TargetName);
+        // --object and --changed name the extension as its file is named.
+        Assert.Single(LintRules.Filter(hits, null, ["FmVehicleForm.Fleet"])[AotFileLint.LabelIsText]);
+        Assert.Single(LintRules.Filter(hits, null, ["FmVehicleForm"])[AotFileLint.LabelIsText]);
+        Assert.Empty(LintRules.Filter(hits, null, ["FmVehicleForm.Flee"])[AotFileLint.LabelIsText]);
+    }
 }

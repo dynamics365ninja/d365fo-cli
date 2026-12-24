@@ -27,8 +27,11 @@ was ported from.
   values are RDL expressions such as `=Labels!@SYS123`), label files and resources. A finding on
   a field or control is named `Object.Element`, so `--object` keeps it with its object.
 - Measured on three shipped models (ApplicationFoundation, ApplicationPlatform, FleetManagement):
-  about 2% of field labels and 12% of enum value labels there are text, which xppbp reports as
-  well. Lint runs on custom models by default.
+  about 2% of field labels and 12% of enum value labels there are text. xppbp reports the field
+  labels, but it does not read the labels of enum values, submenus and menu items, so a finding there names
+  no moniker. Lint runs on custom models by default.
+- `lint --object` and `--changed` keep the findings on the fields and controls of an extension
+  object (`CustTable.Fleet.Field`), whose own name has a dot.
 - The rule counts are gone from the lint headings in `ARCHITECTURE.md`, `CAPABILITIES.md` and the
   best-practice skill. Each new rule had to change them, and they had drifted apart.
 

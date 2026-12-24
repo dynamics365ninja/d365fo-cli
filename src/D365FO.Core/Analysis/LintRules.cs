@@ -223,7 +223,9 @@ public static class LintRules
     /// <summary>
     /// Keep the findings in <paramref name="model"/> and on <paramref name="objects"/> (each
     /// filter applies when given). A finding's object is its target up to <c>::</c> or the first
-    /// dot: <c>ConClass::run</c> and <c>ConTable.Field</c> belong to ConClass and ConTable.
+    /// dot: <c>ConClass::run</c> and <c>ConTable.Field</c> belong to ConClass and ConTable. An
+    /// extension object has a dot in its own name, so <c>CustTable.Fleet.Field</c> belongs to
+    /// CustTable.Fleet as well.
     /// </summary>
     public static Dictionary<string, IReadOnlyList<LintHit>> Filter(
         Dictionary<string, IReadOnlyList<LintHit>> hits, string? model, IReadOnlyCollection<string>? objects)
@@ -232,8 +234,20 @@ public static class LintRules
         if (string.IsNullOrWhiteSpace(model) && wanted is null) return hits;
         return hits.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<LintHit>)kv.Value
             .Where(h => string.IsNullOrWhiteSpace(model) || string.Equals(h.Model, model, StringComparison.OrdinalIgnoreCase))
-            .Where(h => wanted is null || wanted.Contains(ObjectOf(h.TargetName)))
+            .Where(h => wanted is null || IsOn(h.TargetName, wanted))
             .ToList());
+    }
+
+    // Whether the target is one of the objects or a member of one: each prefix that ends at a dot or "::".
+    private static bool IsOn(string target, HashSet<string> objects)
+    {
+        if (objects.Contains(target)) return true;
+        for (var i = 1; i < target.Length; i++)
+        {
+            if ((target[i] == '.' || (target[i] == ':' && i + 1 < target.Length && target[i + 1] == ':'))
+                && objects.Contains(target[..i])) return true;
+        }
+        return false;
     }
 
     /// <summary>The object a finding's target names.</summary>
