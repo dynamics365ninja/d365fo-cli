@@ -29,7 +29,9 @@ label and intrinsic target against the index — it catches invented names **bef
 the compiler does. It also reads the declaration a name binds to: an intrinsic
 member must be declared on the named type with the right static/delegate kind, a
 CoC wrapper and an event handler must match their target, and a call to a method
-marked obsolete with the error flag set is an error. `validate xpp` runs the BP rule canon offline. Fix everything
+marked obsolete with the error flag set is an error. A call to an `internal` method of a
+standard model is a warning (`internal-member`): custom code is in another model and cannot
+call it. `validate xpp` runs the BP rule canon offline. Fix everything
 they report in the same turn, re-run, and only then write.
 
 ## 2. SysTestCase — unit tests
