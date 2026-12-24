@@ -16,10 +16,12 @@ namespace D365FO.Core.Labels;
 /// answer would be "unused by this model", and deleting on that breaks the build of another.
 /// </para>
 /// <para>
-/// Before anything is deleted, the model's XML is read once more for the token anywhere in its
-/// text: in an X++ comment, inside a longer property value, in a macro. The audit does not count
-/// those as uses (they are not), but a key that is mentioned is kept and listed, because a
-/// mention is often a use the audit's rules do not see.
+/// Before anything is deleted, the files are read once more for the token anywhere in their text:
+/// the model's own XML and text resources, and those of every model on disk whose package
+/// references this one. The index holds only the <c>Label</c> properties of another model (not
+/// <c>HelpText</c>, <c>Caption</c> or a control's <c>Text</c>), and its X++ only when it is
+/// source-indexed. A key that is mentioned is kept and listed, and so is one an id built at run
+/// time could name (<c>"@Fleet:Status" + â€¦</c>, <c>strFmt("@Fleet:Status%1", â€¦)</c>).
 /// </para>
 /// <para>
 /// Each key removed from each language is one journal entry, so <c>d365fo undo --steps N</c>
@@ -84,7 +86,8 @@ public static class LabelPrune
                 + "so a use in their code is not seen. `d365fo index sync <Model> --index-source` adds a model's code.");
         }
 
-        var mentioned = Mentions(root!);
+        var own = Mentions([root!]);
+        var others = Mentions(ReferencingModelDirs(root!));
         var candidates = new List<LabelAudit.UnusedLabel>();
         var kept = new List<object>();
         var extensionFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -98,9 +101,14 @@ public static class LabelPrune
                 continue;
             }
             var token = $"@{label.File}:{label.Key}";
-            if (mentioned.Contains(token))
+            if (own.Names(files, label) is { } why)
             {
-                kept.Add(new { label = token, reason = "mentioned in the model's XML outside a property value or string literal" });
+                kept.Add(new { label = token, reason = $"{why} in the model" });
+                continue;
+            }
+            if (others.Names(files, label) is { } elsewhere)
+            {
+                kept.Add(new { label = token, reason = $"{elsewhere} in a model that references this one" });
                 continue;
             }
             candidates.Add(label);
@@ -117,13 +125,25 @@ public static class LabelPrune
             .Where(p => p.Files.Count > 0)
             .ToList();
 
+        // One journal entry per language: past the journal's cap the first ones are dropped as the
+        // last ones are written, and undo could not bring those keys back.
+        var entries = plan.Sum(p => p.Files.Count);
+        var journalCap = ModificationJournal.ForIndex().MaxEntries;
+        if (entries > journalCap)
+        {
+            var tooMany = $"{entries} entries would be removed, and the undo journal keeps {journalCap}.";
+            const string raise = "Narrow it with --label-file, or raise D365FO_JOURNAL_MAX_ENTRIES.";
+            if (apply) return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, tooMany + " Nothing was removed.", raise);
+            warnings.Add($"{tooMany} --apply refuses until it fits. {raise}");
+        }
+
         if (!apply)
         {
             return ToolResult<object>.Success((object)new
             {
                 model = name,
                 dryRun = true,
-                counts = new { prune = plan.Count, kept = kept.Count, entries = plan.Sum(p => p.Files.Count) },
+                counts = new { prune = plan.Count, kept = kept.Count, entries },
                 prune = plan.Take(limit).Select(p => new
                 {
                     label = $"@{p.Label.File}:{p.Label.Key}",
@@ -175,21 +195,102 @@ public static class LabelPrune
         }, warnings.Count > 0 ? warnings : null);
     }
 
-    /// <summary>Every <c>@File:Key</c> written anywhere in the model's XML, label files excepted.</summary>
-    private static HashSet<string> Mentions(string modelRoot)
+    /// <summary>The label ids written in some files, and the beginnings of ids built at run time.</summary>
+    private sealed class Mentioned
     {
-        var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in LabelAudit.EnumerateUseFiles(modelRoot))
+        public HashSet<string> Tokens { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public HashSet<(string File, string Prefix, bool Literal)> Built { get; } = [];
+
+        /// <summary>Why <paramref name="label"/> may be used, or null when nothing names it.</summary>
+        public string? Names(LabelAudit.LabelFiles files, LabelAudit.UnusedLabel label)
+        {
+            if (Tokens.Contains($"@{label.File}:{label.Key}")) return "mentioned";
+            foreach (var (file, prefix, literal) in Built)
+            {
+                if (!string.Equals(file, label.File, StringComparison.OrdinalIgnoreCase)
+                    || !label.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                // "@Fleet:Status" is a whole id when that key exists, and a beginning when it does not.
+                if (literal && prefix.Length > 0 && files.Defines(file, prefix)) continue;
+                return $"an id that starts with '@{file}:{prefix}' is built at run time";
+            }
+            return null;
+        }
+    }
+
+    private static Mentioned Mentions(IEnumerable<string> modelRoots)
+    {
+        var found = new Mentioned();
+        foreach (var path in modelRoots.SelectMany(FilesThatMayNameLabels))
         {
             string text;
-            try { text = File.ReadAllText(file.FullName); }
-            catch (IOException) { continue; }
+            try { text = File.ReadAllText(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
             if (!text.Contains('@')) continue;
-            foreach (Match m in Loose.Matches(text)) tokens.Add(m.Value);
+            foreach (Match m in Loose.Matches(text)) found.Tokens.Add(m.Value);
+            foreach (Match m in Legacy.Matches(text))
+            {
+                var (file, keys) = LabelAudit.Parse(m.Value);
+                found.Tokens.UnionWith(keys.Select(k => $"@{file}:{k}"));
+            }
+            foreach (Match m in BuiltId.Matches(text))
+                found.Built.Add((m.Groups["file"].Value, m.Groups["key"].Value, m.Groups["end"].Value != "%"));
         }
-        return tokens;
+        return found;
+    }
+
+    /// <summary>A model's XML, label files excepted, and the text files among its resources.</summary>
+    private static IEnumerable<string> FilesThatMayNameLabels(string modelRoot) =>
+        LabelAudit.EnumerateUseFiles(modelRoot).Select(f => f.FullName)
+            .Concat(Directory.Exists(Path.Combine(modelRoot, "AxResource"))
+                ? Directory.EnumerateFiles(Path.Combine(modelRoot, "AxResource"), "*", SearchOption.AllDirectories)
+                    .Where(f => ResourceText.Contains(Path.GetExtension(f)))
+                : []);
+
+    private static readonly HashSet<string> ResourceText = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".htm", ".html", ".js", ".ts", ".json", ".txt", ".csv", ".rdl", ".xsl", ".xslt", ".config",
+    };
+
+    /// <summary>
+    /// The other model folders of this model's package, and those of every package on disk with a
+    /// descriptor that references it. Only they can use its labels.
+    /// </summary>
+    private static IEnumerable<string> ReferencingModelDirs(string modelRoot)
+    {
+        var self = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modelRoot));
+        var package = Path.GetDirectoryName(self);
+        if (package is null) yield break;
+        var reference = new Regex($@">\s*{Regex.Escape(Path.GetFileName(package))}\s*<", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        var roots = D365FoSettings.FromEnvironment().ModelRoots.ToList();
+        if (Directory.Exists(Path.Combine(package, "Descriptor")) && Path.GetDirectoryName(package) is { } parent) roots.Add(parent);
+        foreach (var candidate in roots.Where(Directory.Exists).SelectMany(Directory.EnumerateDirectories)
+                     .Append(package).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!string.Equals(candidate, package, StringComparison.OrdinalIgnoreCase) && !References(candidate, reference)) continue;
+            foreach (var model in Directory.EnumerateDirectories(candidate))
+                if (!string.Equals(model, self, StringComparison.OrdinalIgnoreCase)) yield return model;
+        }
+    }
+
+    private static bool References(string package, Regex reference)
+    {
+        var descriptors = Path.Combine(package, "Descriptor");
+        try
+        {
+            return Directory.Exists(descriptors)
+                && Directory.EnumerateFiles(descriptors, "*.xml").Any(f => reference.IsMatch(File.ReadAllText(f)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }
     }
 
     /// <summary><c>@File:Key</c> without the audit's rule that it stand alone.</summary>
     private static readonly Regex Loose = new(@"@[A-Za-z_]\w*:[\w.\-]*\w", RegexOptions.CultureInvariant);
+
+    /// <summary>An id of a legacy label file: <c>@SYS12345</c>.</summary>
+    private static readonly Regex Legacy = new(@"@[A-Za-z]+[0-9]+", RegexOptions.CultureInvariant);
+
+    /// <summary>An id that ends at a placeholder or a closing quote, so its rest may be added at run time.</summary>
+    private static readonly Regex BuiltId = new(@"@(?<file>[A-Za-z_]\w*):(?<key>[\w.\-]*)(?<end>%|[""'])", RegexOptions.CultureInvariant);
 }

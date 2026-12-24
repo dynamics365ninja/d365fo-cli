@@ -420,6 +420,13 @@ public static class LabelAudit
             }
         }
 
+        // A legacy `@SYS12345` names file SYS, whose lines spell the key `@SYS12345` themselves.
+        foreach (var token in used.Where(t => !t.Contains(':')).ToList())
+        {
+            var (file, keys) = Parse(token);
+            used.UnionWith(keys.Select(k => $"@{file}:{k}"));
+        }
+
         var result = new List<UnusedLabel>();
         foreach (var (file, langs) in files.Files.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
         {

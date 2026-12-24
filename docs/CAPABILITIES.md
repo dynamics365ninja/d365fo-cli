@@ -1010,14 +1010,19 @@ another model's build.
 
 Safeguards:
 
-- A key whose token appears anywhere else in the model's XML (an X++ comment, inside a longer
-  property value) is kept and listed under `kept`. A mention is often a use the audit's rules do
-  not see.
+- The files of the model, and of every model on disk whose package references this one, are read
+  for the token: XML, X++ and text resources. A key mentioned anywhere (an X++ comment, inside a
+  longer property value, a `HelpText` or `Caption` of another model, which the index does not hold)
+  is kept and listed under `kept`. So is a key that an id built at run time could name
+  (`"@ContosoExt:Status" + …`, `strFmt("@ContosoExt:Status%1", …)`). An id built from a label file
+  name in a variable is not seen, so read the dry run.
 - A label file extension (`…_Extension…`) is left alone, with a warning. It extends a label file
   another model owns.
 - A model Microsoft publishes, or one outside `D365FO_CUSTOM_MODELS` when that is set, is refused.
 - When some models' X++ is not in the source index, a warning says so: a use in their code is
-  not seen.
+  not seen if their source is not on this disk either.
+- `--apply` refuses when it would remove more entries than the undo journal keeps
+  (`D365FO_JOURNAL_MAX_ENTRIES`, 500 by default).
 
 `--apply` removes each key, with its comment lines, from every language of its file. Every
 removed entry is one journal entry, and the answer carries `d365fo undo --steps N` to put them

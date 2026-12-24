@@ -27,8 +27,9 @@ was ported from.
   `labels (action=audit, checks=duplicates)`.
 - `labels prune --model <M> --unused` removes the keys no indexed model uses, from every language.
   It is a dry run unless `--apply` is passed. It needs the index, because a label file is shared by
-  every model that references it. A key the model mentions anywhere else in its XML (an X++
-  comment) is kept and listed, label file extensions and Microsoft models are left alone, and every
+  every model that references it. A key mentioned anywhere in the files of the model or of a model
+  on disk that references it, or that an id built at run time could name, is kept and listed. It
+  refuses to remove more entries than the undo journal keeps. Label file extensions and Microsoft models are left alone, and every
   removed entry is journaled, so `d365fo undo --steps N` restores them. MCP:
   `labels (action=prune)`, a dry run unless `dryRun=false`.
 
