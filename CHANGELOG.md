@@ -24,8 +24,10 @@ was ported from.
   another buffer of the same type (`best = custTable;`). Both names are then one buffer, so the next
   fetch overwrites the row. The fix names `best.data(custTable);` and `buf2Buf(custTable, best);`;
   `best = custTable.data();` is a copy as well and is not reported. The queries skill has the rule
-  in its "never" list. Over ApplicationSuite Foundation the rule gives 23
-  warnings in 95,374 methods.
+  in its "never" list. An assignment followed at once by
+  `return` or by a `break` out of the loop, and a variable the loop body declares, are safe and
+  not reported. Over the ApplicationSuite Foundation classes the rule gives 13 warnings in
+  94,558 methods.
 
 ### Fixed — X++ checks
 

@@ -6,8 +6,7 @@ namespace D365FO.Core.Validation;
 /// SEL019 — inside a <c>while select</c> loop, the loop's buffer assigned to another buffer of
 /// the same table: <c>best = custTable;</c>. A table buffer is a reference, so both names now
 /// point at the one buffer the loop fetches into. The next fetch overwrites what <c>best</c>
-/// seems to hold, and after the loop it holds the last row (or an empty buffer), not the row
-/// that was kept.
+/// seems to hold, so after the loop it does not hold the row that was kept.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -19,7 +18,9 @@ namespace D365FO.Core.Validation;
 /// <para>
 /// A warning: it compiles, and code that reads the alias before the next fetch is correct. Only
 /// a plain assignment of the loop buffer to another local declared with the same type counts;
-/// <c>x = y.data();</c>, a field assignment and a call are not this pattern.
+/// <c>x = y.data();</c>, a field assignment and a call are not this pattern. Neither is an
+/// assignment followed at once by <c>return</c> or by a <c>break</c> out of this loop, since no
+/// fetch follows, nor one to a variable the loop body declares, which ends with the iteration.
 /// </para>
 /// </remarks>
 public static class LoopBufferRules
@@ -63,14 +64,15 @@ public static class LoopBufferRules
                         var target = a.Groups[1].Value;
                         if (target.Equals(buffer, StringComparison.OrdinalIgnoreCase)) continue;
                         if (!string.Equals(DeclaredType(method, target), type, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (DeclaredType(body, target) is not null || EndsTheLoop(body, a.Index, a.Index + a.Length)) continue;
 
                         var line = SqlStatementRules.LineNumber(masked, open + bodyStart + a.Index);
                         var excerpt = line - 1 < lines.Length ? lines[line - 1].Trim() : a.Value;
                         violations.Add(new XppViolation(Rule, "warning", line,
                             excerpt.Length > 120 ? excerpt[..120] : excerpt,
                             $"\"{target} = {buffer};\" keeps a reference to the buffer the while select fetches into, " +
-                            $"not a copy of the row: the next fetch overwrites it, and after the loop {target} holds " +
-                            $"the last row. To keep the row, copy it: {target}.data({buffer}); or buf2Buf({buffer}, {target}); " +
+                            $"not a copy of the row: the next fetch overwrites it, so after the loop {target} does not " +
+                            $"hold the row you kept. To keep the row, copy it: {target}.data({buffer}); or buf2Buf({buffer}, {target}); " +
                             $"If {target} is only read before the next fetch, the alias is safe."));
                     }
                 }
@@ -89,6 +91,43 @@ public static class LoopBufferRules
             else if (text[i] == '}' && --depth == 0) return (afterHeader + 1, i);
         }
         return (-1, -1);
+    }
+
+    /// <summary>
+    /// True when the statement after an assignment is <c>return</c>, or a <c>break</c> that leaves
+    /// the select loop itself and not a <c>switch</c> or loop nested in <paramref name="body"/>.
+    /// </summary>
+    private static bool EndsTheLoop(string body, int assignment, int afterAssignment)
+    {
+        var next = NextStatement.Match(body, afterAssignment);
+        if (!next.Success) return false;
+        if (next.Groups[1].Value.Equals("return", StringComparison.OrdinalIgnoreCase)) return true;
+
+        foreach (Match inner in Breakable.Matches(body))
+        {
+            if (inner.Index >= assignment) break;
+            if (StatementEnd(body, inner.Index + inner.Length) > assignment) return false;
+        }
+        return true;
+    }
+
+    private static readonly Regex NextStatement = new(
+        @"\G(?:\s|//[^\n]*|/\*.*?\*/)*(break|return)\b", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+
+    private static readonly Regex Breakable = new(@"\b(?:switch|while|for|do)\b", RegexOptions.IgnoreCase);
+
+    /// <summary>Where the statement whose keyword ends at <paramref name="from"/> ends: its block's brace, or its semicolon.</summary>
+    private static int StatementEnd(string text, int from)
+    {
+        var depth = 0;
+        for (var i = from; i < text.Length; i++)
+        {
+            if (text[i] is '(' or '{') depth++;
+            else if (text[i] == ')') depth--;
+            else if (text[i] == '}' && --depth <= 0) return i;
+            else if (text[i] == ';' && depth == 0) return i;
+        }
+        return text.Length;
     }
 
     /// <summary>The type <paramref name="name"/> is declared with in <paramref name="method"/> (a local or a parameter), or null.</summary>
