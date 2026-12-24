@@ -105,39 +105,53 @@ public static class RelationTextSplicer
         var relationsEl = RelationsElement(Parse(xml));
         if (relationsEl is null) return xml;
 
-        // Bottom-up, so a line inserted below never moves a relation still to be done.
-        var targets = relations
-            .Select(rel => (rel, el: relationsEl.Elements().FirstOrDefault(e =>
-                e.Name.LocalName == "AxTableRelation"
-                && string.Equals(Child(e, "Name")?.Value.Trim(), rel.RelationName, StringComparison.OrdinalIgnoreCase))))
-            .Where(x => x.el is not null
-                        && !string.Equals(Child(x.el, "EDTRelation")?.Value.Trim(), "Yes", StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(x => LineOf(x.el!))
-            .ToList();
-
-        foreach (var (rel, el) in targets)
+        // Every edit is found in the file as it was read and applied from the bottom up, so no
+        // line number goes stale. One relation can carry several fields: it is marked once, and
+        // each of its constraints gets its own SourceEDT.
+        var edits = new List<(int Line, bool Replace, string Text)>();
+        foreach (var group in relations.GroupBy(r => r.RelationName, StringComparer.OrdinalIgnoreCase))
         {
-            var start = LineOf(el!);
-            var end = FindLine(lines, start, Indent(lines[start]) + "</AxTableRelation>");
-            if (end is null) continue;
+            var el = relationsEl.Elements().FirstOrDefault(e =>
+                e.Name.LocalName == "AxTableRelation"
+                && string.Equals(Child(e, "Name")?.Value.Trim(), group.Key, StringComparison.OrdinalIgnoreCase));
+            var flag = Child(el, "EDTRelation");
+            if (el is null || string.Equals(flag?.Value.Trim(), "Yes", StringComparison.OrdinalIgnoreCase)) continue;
 
-            // The constraint first: it is lower in the file.
-            var constraint = (Child(el!, "Constraints")?.Elements() ?? []).FirstOrDefault(c =>
-                string.Equals(Child(c, "Field")?.Value.Trim(), rel.Field, StringComparison.OrdinalIgnoreCase));
-            if (constraint is not null && Child(constraint, "SourceEDT") is null)
+            // Before the first member that follows EDTRelation in the contract. Out of that order
+            // the reader drops it, and the writer re-serialises the whole file to repair it.
+            var next = flag ?? el.Elements().FirstOrDefault(e => !BeforeEdtRelation.Contains(e.Name.LocalName));
+            if (next is null) continue;
+            var line = OwnLine(lines, next);
+            edits.Add((line, flag is not null, Indent(lines[line]) + Element("EDTRelation", "Yes")));
+
+            foreach (var rel in group.DistinctBy(r => r.Field, StringComparer.OrdinalIgnoreCase))
             {
-                var fieldLine = LineOf(Child(constraint, "Field")!);
-                lines.Insert(fieldLine, Indent(lines[fieldLine]) + Element("SourceEDT", rel.Edt));
+                var constraint = (Child(el, "Constraints")?.Elements() ?? []).FirstOrDefault(c =>
+                    string.Equals(Child(c, "Field")?.Value.Trim(), rel.Field, StringComparison.OrdinalIgnoreCase));
+                if (constraint is null || Child(constraint, "SourceEDT") is not null) continue;
+                var at = OwnLine(lines, constraint.Elements().First(e => e.Name.LocalName != "Name"));
+                edits.Add((at, false, Indent(lines[at]) + Element("SourceEDT", rel.Edt)));
             }
-
-            var relatedTable = Child(el!, "RelatedTable");
-            if (relatedTable is null) continue;
-            var relatedLine = LineOf(relatedTable);
-            lines.Insert(relatedLine, Indent(lines[relatedLine]) + Element("EDTRelation", "Yes"));
-            migrated.Add(rel.RelationName);
+            migrated.Add(group.Key);
         }
-        migrated.Reverse();
+        foreach (var (line, replace, text) in edits.OrderByDescending(e => e.Line))
+        {
+            if (replace) lines[line] = text;
+            else lines.Insert(line, text);
+        }
         return Join(lines, nl, trailing);
+    }
+
+    /// <summary>The members of a relation that precede <c>EDTRelation</c> in its contract.</summary>
+    private static readonly string[] BeforeEdtRelation = ["Name", "Cardinality", "CreateNavigationPropertyMethods"];
+
+    /// <summary>The 0-based line of an element that starts its line, or a refusal.</summary>
+    private static int OwnLine(List<string> lines, XElement element)
+    {
+        var line = LineOf(element);
+        return line < lines.Count && lines[line].TrimStart().StartsWith("<" + element.Name.LocalName, StringComparison.Ordinal)
+            ? line
+            : throw new InvalidOperationException($"<{element.Name.LocalName}> does not start a line; the file is not laid out one element per line.");
     }
 
     private static IEnumerable<string> RelationLines(TableRelationInfo r, string unit)
@@ -196,6 +210,10 @@ public static class RelationTextSplicer
     private static (List<string> Lines, string NewLine, bool Trailing) Split(string xml)
     {
         var nl = xml.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        // A file with both kinds of line ending has more lines for the XML reader than for this
+        // split, and an edit would land on the wrong one.
+        if (nl == "\r\n" && xml.Replace("\r\n", "", StringComparison.Ordinal).AsSpan().IndexOfAny('\r', '\n') >= 0)
+            throw new InvalidOperationException("The file mixes line endings; save it with one kind first.");
         var trailing = xml.EndsWith(nl, StringComparison.Ordinal);
         var body = trailing ? xml[..^nl.Length] : xml;
         return (body.Split(nl).ToList(), nl, trailing);

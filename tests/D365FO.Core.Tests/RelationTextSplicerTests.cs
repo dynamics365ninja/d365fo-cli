@@ -119,6 +119,52 @@ public class RelationTextSplicerTests
         Assert.Empty(again);
     }
 
+    // A shipped relation often has OnDelete or IsSystemGenerated before RelatedTable, and 159 migrated
+    // ones carry more than one field. Out of contract order the writer re-serialises the whole file.
+    [Fact]
+    public void Migrate_marks_a_relation_on_two_fields_once_and_in_contract_order()
+    {
+        var before = Table(OldRelation
+            .Replace("\t\t\t<RelatedTable>", "\t\t\t<OnDelete>Restricted</OnDelete>" + Nl + "\t\t\t<RelatedTable>", StringComparison.Ordinal)
+            .Replace("\t\t\t</Constraints>", string.Join(Nl,
+                "\t\t\t\t<AxTableRelationConstraint xmlns=\"\"",
+                "\t\t\t\t\ti:type=\"AxTableRelationConstraintField\">",
+                "\t\t\t\t\t<Name>Company</Name>",
+                "\t\t\t\t\t<Field>Company</Field>",
+                "\t\t\t\t\t<RelatedField>Company</RelatedField>",
+                "\t\t\t\t</AxTableRelationConstraint>",
+                "\t\t\t</Constraints>"), StringComparison.Ordinal));
+
+        var after = RelationTextSplicer.Migrate(before,
+        [
+            new TableRelationInfo("Vendor", "ConVendAccount", "VendTable", "AccountNum", "Vendor"),
+            new TableRelationInfo("Company", "ConCompany", "VendTable", "Company", "Vendor"),
+        ], out var migrated);
+
+        Assert.Equal(["Vendor"], migrated);
+        Assert.Equal(
+            ["\t\t\t<EDTRelation>Yes</EDTRelation>", "\t\t\t\t\t<SourceEDT>ConVendAccount</SourceEDT>", "\t\t\t\t\t<SourceEDT>ConCompany</SourceEDT>"],
+            Added(before, after));
+        Assert.Equal(after, ScaffoldFileWriter.CanonicalizeIfNeeded(after));
+    }
+
+    [Fact]
+    public void Migrate_turns_an_explicit_No_into_Yes()
+    {
+        var before = Table(OldRelation.Replace("\t\t\t<RelatedTable>",
+            "\t\t\t<EDTRelation>No</EDTRelation>" + Nl + "\t\t\t<RelatedTable>", StringComparison.Ordinal));
+
+        var after = RelationTextSplicer.Migrate(before,
+            [new TableRelationInfo("Vendor", "ConVendAccount", "VendTable", "AccountNum", "Vendor")], out _);
+
+        Assert.Equal("Yes", Assert.Single(XDocument.Parse(after).Descendants("EDTRelation")).Value);
+    }
+
+    [Fact]
+    public void A_file_with_mixed_line_endings_is_refused()
+        => Assert.Throws<InvalidOperationException>(() => RelationTextSplicer.Add(
+            Table(OldRelation).Replace("{" + Nl, "{\n", StringComparison.Ordinal), [Approver]));
+
     [Fact]
     public void Read_returns_relations_with_their_fields_and_FieldsIgnoringEdtRelation_reads_the_flag()
     {
