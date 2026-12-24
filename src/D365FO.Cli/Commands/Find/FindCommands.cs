@@ -151,7 +151,7 @@ public sealed class FindExtensionsCommand : Command<FindExtensionsCommand.Settin
         public string Target { get; init; } = "";
 
         [CommandOption("--kind <KIND>")]
-        [System.ComponentModel.Description("Filter: Table/Form/Edt/Enum/View/Map")]
+        [System.ComponentModel.Description("Filter (case ignored): Table/Form/Edt/Enum/View/Map/Menu/Query/DataEntityView/MenuItemDisplay/MenuItemAction/MenuItemOutput/WorkflowTemplate/WorkflowApproval/WorkflowTask")]
         public string? Kind { get; init; }
 
     }
