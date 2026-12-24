@@ -90,7 +90,9 @@ public sealed class ValidateXppCommand : Command<ValidateXppCommand.Settings>
                 ? "Fix all errors before writing the file."
                 : warnings > 0
                     ? "Address warnings where practical, then proceed."
-                    : "No violations found.",
+                    : violations.Count > 0
+                        ? "Only notes: nothing here blocks the write."
+                        : "No violations found.",
         }, packWarnings.Count > 0 ? packWarnings : null);
 
         var rc = RenderHelpers.Render(kind, result, _ =>

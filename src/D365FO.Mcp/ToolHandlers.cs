@@ -2120,7 +2120,8 @@ public sealed partial class ToolHandlers
             extra,
             verdict = errors > 0
                 ? "Fix every error before writing — the artifact is wrong as it stands."
-                : warnings > 0 ? "No errors; review the warnings." : "Clean.",
+                : warnings > 0 ? "No errors; review the warnings."
+                : violations.Any() ? "Only notes: nothing here blocks the write." : "Clean.",
         }, notChecked is { Count: > 0 } ? notChecked : null);
 
     /// <summary>

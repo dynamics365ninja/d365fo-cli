@@ -283,4 +283,26 @@ public sealed class LintRulePackParityTests : IDisposable
         }
         return writer.ToString();
     }
+
+    // A rule lowered to a note still lists its violation, so the verdict must not deny it.
+    [Fact]
+    public void A_rule_lowered_to_a_note_is_not_reported_as_no_violations()
+    {
+        File.Delete(_pack);
+        WriteOverrides("""{ "rule": "SEL001", "severity": "note" }""");
+        const string code = "public void stamp()\n{\n    date d = today();\n}";
+        var file = Path.Combine(_root, "stamp.xpp");
+        File.WriteAllText(file, code);
+
+        var cli = JsonDocument.Parse(RunCli("validate", "xpp", file, "--output", "json")).RootElement;
+        var mcp = JsonSerializer.SerializeToElement(
+            new ToolHandlers(new MetadataRepository(_db)).Validate("xpp", code, null, null), D365Json.Options);
+
+        foreach (var answer in new[] { cli, mcp })
+        {
+            var data = answer.GetProperty("data");
+            Assert.Equal("note", Assert.Single(data.GetProperty("violations").EnumerateArray()).GetProperty("severity").GetString());
+            Assert.Contains("Only notes", data.GetProperty("verdict").GetString());
+        }
+    }
 }
