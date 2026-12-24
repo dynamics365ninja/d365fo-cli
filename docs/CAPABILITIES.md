@@ -1167,7 +1167,8 @@ make it new). `baseline` in the answer says how many were `known` and how many o
 `notFound` (fixed since). A bad ref or an unreadable baseline is refused before xppbp runs.
 `--format sarif` writes SARIF 2.1.0 to stdout: a rule per moniker, Error, Warning and Informational
 as `error`, `warning` and `note`, the dynamics:// path as the logical location and the object's file
-with the line when it is in the model folder. MCP `sdlc` (`action: bp-check`) takes `objects`,
+when it is in the model folder. xppbp's line counts the object's X++ source, not its XML file, so it
+is in `properties` (`sourceLine`, `sourceColumn`). MCP `sdlc` (`action: bp-check`) takes `objects`,
 `changed`, `baseline` and `writeBaseline`. The file names the tool that wrote it, so a baseline of
 another command is refused.
 

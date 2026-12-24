@@ -623,7 +623,14 @@ public static class SdlcRunner
 
         // The baseline written holds every finding in scope; the one read leaves the new ones.
         if (!string.IsNullOrWhiteSpace(scope.WriteBaseline))
-            FindingBaseline.Of(BpCheckScope.BaselineTool, inScope.Select(BpCheckScope.Describe)).Save(scope.WriteBaseline);
+        {
+            try { FindingBaseline.Of(BpCheckScope.BaselineTool, inScope.Select(BpCheckScope.Describe)).Save(scope.WriteBaseline); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"--write-baseline could not write {scope.WriteBaseline}: {ex.Message}", $"The findings are in {xmlLog}.");
+            }
+        }
         var (fresh, known) = baseline is null ? (inScope, 0) : baseline.Split(inScope, BpCheckScope.Describe);
         var scopedList = fresh.ToList();
         var shown = scopedList.AsEnumerable();

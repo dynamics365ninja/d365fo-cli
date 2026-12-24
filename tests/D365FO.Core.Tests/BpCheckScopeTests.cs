@@ -95,7 +95,7 @@ public sealed class BpCheckScopeTests : IDisposable
     }
 
     [Fact]
-    public void Sarif_has_a_rule_per_moniker_the_levels_and_the_file_with_the_line_when_it_is_found()
+    public void Sarif_has_a_rule_per_moniker_the_levels_and_the_file_when_it_is_found()
     {
         var model = Path.Combine(_dir, "FleetModel", "FleetModel");
         Directory.CreateDirectory(Path.Combine(model, "AxClass"));
@@ -111,7 +111,9 @@ public sealed class BpCheckScopeTests : IDisposable
         Assert.Equal(["warning", "error", "note"], results.Select(r => r.GetProperty("level").GetString()));
         var located = results[0].GetProperty("locations")[0];
         Assert.EndsWith("/AxClass/FmVehicleService.xml", located.GetProperty("physicalLocation").GetProperty("artifactLocation").GetProperty("uri").GetString());
-        Assert.Equal(24, located.GetProperty("physicalLocation").GetProperty("region").GetProperty("startLine").GetInt32());
+        // Line 24 is in the class's X++ source. The XML file has one line.
+        Assert.False(located.GetProperty("physicalLocation").TryGetProperty("region", out _));
+        Assert.Equal(24, results[0].GetProperty("properties").GetProperty("sourceLine").GetInt32());
         Assert.Equal("dynamics://Class/FmVehicleService/Method/run",
             located.GetProperty("logicalLocations")[0].GetProperty("fullyQualifiedName").GetString());
         Assert.Equal(JsonValueKind.Null, results[1].GetProperty("locations")[0].GetProperty("physicalLocation").ValueKind);
@@ -177,5 +179,62 @@ public sealed class BpCheckScopeTests : IDisposable
         using var p = Process.Start(psi)!;
         p.WaitForExit();
         Assert.True(p.ExitCode == 0, $"git {string.Join(' ', args)}: {p.StandardError.ReadToEnd()}");
+    }
+
+    // xppbp writes <Line>0</Line> on CompilerMetadataMissing; SARIF lines start at 1.
+    [Fact]
+    public void Sarif_never_carries_line_zero()
+    {
+        var finding = new BpDiagnostics.Diagnostic("Warning", "CompilerMetadataMissing", "Not compiled.",
+            "dynamics://Class/FmVehicleService", "Class", "Class", "FmVehicleService", 0, 0);
+
+        var json = JsonSerializer.Serialize(BpCheckScope.ToSarif("FleetModel", [finding], _ => Path.Combine(_dir, "FmVehicleService.xml")));
+
+        Assert.DoesNotContain("\"startLine\":0", json);
+        Assert.DoesNotContain("\"sourceLine\":0", json);
+    }
+
+    [Theory]
+    [InlineData("EdtString", "FmPlate", "AxEdt")]
+    [InlineData("EdtExtension", "Name.FleetExtension", "AxEdtExtension")]
+    [InlineData("QuerySimple", "FmVehicleQuery", "AxQuery")]
+    public void The_locator_finds_the_file_of_a_type_that_is_not_its_folder(string type, string name, string folder)
+    {
+        Directory.CreateDirectory(Path.Combine(_dir, folder));
+        var file = Path.Combine(_dir, folder, name + ".xml");
+        File.WriteAllText(file, "<x />");
+
+        var found = BpCheckScope.FileLocator(_dir)(new BpDiagnostics.Diagnostic("Warning", "M", "", $"dynamics://{type}/{name}", "", type, name, null, null));
+
+        Assert.Equal(file, found);
+    }
+
+    [Fact]
+    public void A_baseline_that_cannot_be_written_is_a_refusal_and_not_an_exception()
+    {
+        GitModel(out var store);
+        string tool;
+        if (OperatingSystem.IsWindows())
+        {
+            tool = Path.Combine(_dir, "xppbp.cmd");
+            File.WriteAllText(tool, """
+                @echo off
+                for %%a in (%*) do echo %%a>>"%~dp0args.txt"
+                for /f "usebackq tokens=1* delims=:" %%a in ("%~dp0args.txt") do if "%%a"=="-xmlLog" echo ^<Diagnostics^>^<Items /^>^</Diagnostics^>>"%%b"
+                exit /b 0
+                """.ReplaceLineEndings("\r\n"));
+        }
+        else
+        {
+            tool = Path.Combine(_dir, "xppbp.sh");
+            File.WriteAllText(tool, "#!/bin/sh\necho Checked\nfor a in \"$@\"; do case \"$a\" in -xmlLog:*) echo '<Diagnostics><Items /></Diagnostics>' > \"${a#-xmlLog:}\";; esac; done\n");
+            File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        // A folder stands where the file should go.
+        var result = SdlcRunner.BpCheck("FleetModel", tool, store, store, scope: new BpCheckScope(WriteBaseline: _dir));
+
+        Assert.False(result.Ok);
+        Assert.Contains("--write-baseline could not write", result.Error!.Message);
     }
 }

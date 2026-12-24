@@ -51,8 +51,13 @@ public sealed record BpCheckScope(
     /// <summary>
     /// SARIF 2.1.0 for <paramref name="findings"/>: one rule per moniker, a result per finding with
     /// its level (Error, Warning, Informational as error, warning, note), the dynamics:// path as a
-    /// logical location and, when <paramref name="locate"/> finds the object's file, the file with the line.
+    /// logical location and, when <paramref name="locate"/> finds the object's file, the file.
     /// </summary>
+    /// <remarks>
+    /// xppbp counts lines in the object's X++ source (declaration and methods joined), not in its
+    /// XML file, and writes 0 where it has none. A <c>region</c> of those would mark an unrelated
+    /// line of the file, and SARIF refuses 0, so the X++ line and column are properties.
+    /// </remarks>
     public static Dictionary<string, object?> ToSarif(string model, IReadOnlyList<BpDiagnostics.Diagnostic> findings,
         Func<BpDiagnostics.Diagnostic, string?>? locate = null)
     {
@@ -87,12 +92,11 @@ public sealed record BpCheckScope(
                         physicalLocation = file is null ? null : new
                         {
                             artifactLocation = new { uri = new Uri(Path.GetFullPath(file)).AbsoluteUri },
-                            region = d.Line is { } line ? new { startLine = line, startColumn = d.Column } : null,
                         },
                         logicalLocations = new[] { new { fullyQualifiedName = d.Path, name = d.ObjectName, kind = "module" } },
                     },
                 },
-                properties = new { model, objectType = d.ObjectType, line = file is null ? d.Line : null },
+                properties = new { model, objectType = d.ObjectType, sourceLine = d.Line is > 0 ? d.Line : null, sourceColumn = d.Column is > 0 ? d.Column : null },
             };
         }).ToArray();
 
@@ -122,13 +126,19 @@ public sealed record BpCheckScope(
 
     /// <summary>
     /// A SARIF locator over <paramref name="modelDir"/>: a finding's object file, from the AOT
-    /// folder its path names (<c>EdtString</c> and the other EDT spellings are in <c>AxEdt</c>).
+    /// folder its path names (<c>EdtString</c> and the other EDT spellings are in <c>AxEdt</c>,
+    /// <c>QuerySimple</c> is in <c>AxQuery</c>).
     /// </summary>
     public static Func<BpDiagnostics.Diagnostic, string?> FileLocator(string? modelDir)
         => d =>
         {
             if (modelDir is null || d.ObjectType.Length == 0 || d.ObjectName.Length == 0) return null;
-            var folder = d.ObjectType.StartsWith("Edt", StringComparison.Ordinal) ? "AxEdt" : "Ax" + d.ObjectType;
+            var folder = d.ObjectType switch
+            {
+                "QuerySimple" => "AxQuery",
+                var t when t.StartsWith("Edt", StringComparison.Ordinal) && !t.EndsWith("Extension", StringComparison.Ordinal) => "AxEdt",
+                var t => "Ax" + t,
+            };
             var file = Path.Combine(modelDir, folder, d.ObjectName + ".xml");
             return File.Exists(file) ? file : null;
         };
