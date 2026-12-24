@@ -147,7 +147,7 @@ If the singular ends in `s`, set the plural explicitly (`FleetStatus` →
 
 An OData action is an entity method with `[SysODataActionAttribute("<ActionName>", <true|false>)]`.
 Add it with `d365fo modify add-method entity <Entity> <method> --source-file <file>.xpp`.
-The second argument is `_isInstanceMethod` (`d365fo read class SysODataActionAttribute`):
+The attribute's constructor names the second argument `_isInstanceMethod`:
 
 - `true`: the action is bound to one entity record. Use it on an instance method that works on
   `this` (for example `StartCopyJob` on `BpstConfigurationEntity`).
