@@ -464,7 +464,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
 
         Assert.False(result.Ok);
         Assert.Equal(D365FoErrorCodes.FieldNotFound, result.Error!.Code);
-        Assert.Contains("Id, AccountNum", result.Error.Hint, StringComparison.Ordinal);   // there is no `get map` to send the caller to
+        Assert.Contains("AccountNum, Id", result.Error.Hint, StringComparison.Ordinal);   // there is no `get map` to send the caller to
         Assert.Null(capture.WriteArgs);
     }
 
