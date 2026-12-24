@@ -289,6 +289,14 @@ public static class ToolReference
         new(["move-control"],
             "Move control `member` of form `name` after `after` / before `before` a sibling, or into container "
             + "`parent` (Design for the root)."),
+        new(["add-method", "method", "remove-method"],
+            "Methods of a class, table, form or data entity in a custom model, meant for `operations`: a test "
+            + "class with twenty methods is one call and one write. `member` is the method. `add-method` takes `source`, the whole "
+            + "new method (`static` in its signature makes a class method). `method` replaces a method: "
+            + "`body` is statements only and keeps the signature, `source` is the whole method. `remove-method` "
+            + "takes neither. The reference check knows every method the call adds, in any order and also on "
+            + "the other objects of the batch, so they can call each other; an error-severity finding refuses "
+            + "the object. `groundingToken` per step when enforcement is on. For one method, `modify_method` does the same."),
         new(["batching", "operations"],
             "`operations: [{operation, member, …}]` applies several edits to the SAME object in one "
             + "read-edit-write — one bridge round trip, one journal entry, and no intermediate state published (a "

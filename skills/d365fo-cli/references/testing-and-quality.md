@@ -67,6 +67,8 @@ they report in the same turn, re-run, and only then write.
   are emitted as CDATA, matching every AxClass file the platform ships, so
   X++ doc comments (`<summary>`, `<param>`) can be written inside them with
   literal angle brackets.
+- Add the test methods of a class with one `d365fo modify batch` (`add-method`
+  steps with `sourceFile`), not with one command for each method.
 - Edit an already-generated method body with `d365fo modify method` rather than
   a plain text editor: it writes through the Bridge and preserves the CDATA
   wrapper. Never hand-edit the raw XML, including its CDATA. Write X++ in a

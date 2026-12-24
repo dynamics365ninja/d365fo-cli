@@ -173,40 +173,19 @@ public static partial class MethodModifyEngine
         kind = kind.Trim().ToLowerInvariant();
         model = ResolveModel(kind, objectName, model, repo);
         if (string.IsNullOrWhiteSpace(model)) return ModelNotResolved(kind, objectName);
-        if (!ObjectModifyEngine.IsCustomModel(model!, repo))
-        {
-            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"{kind} '{objectName}' belongs to model '{model}', which is not a configured custom model, so its methods cannot be removed.",
-                "Add the model to D365FO_CUSTOM_MODELS if you own it.");
-        }
+        if (RefuseRemoveInPlace(kind, objectName, model!, repo) is { } notCustomFailure) return notCustomFailure;
 
         var (xml, doc, readFailure) = ReadLive(client, kind, objectName);
         if (readFailure is not null) return readFailure;
-        var shapeRepair = RepairSourceCode(kind, doc!.Root!, objectName);
-
-        var container = LocateMethodsContainer(doc!.Root);
-        var method = container?.Elements()
-            .Where(e => e.Name.LocalName == "Method")
-            .FirstOrDefault(e => string.Equals(Local(e, "Name"), methodName, StringComparison.OrdinalIgnoreCase));
-        if (method is null)
-        {
-            return ToolResult<object>.Fail(D365FoErrorCodes.MethodNotFound,
-                $"Method '{methodName}' does not exist on {kind} '{objectName}'.");
-        }
-
-        var removedSource = Local(method, "Source");
-        method.Remove();
-        var newXml = doc.ToString(SaveOptions.DisableFormatting);
+        var warnings = new List<string>();
+        var (removedSource, editFailure) = RemoveFromDocument(doc!, kind, objectName, methodName, warnings);
+        if (editFailure is not null) return editFailure;
+        var newXml = doc!.ToString(SaveOptions.DisableFormatting);
         ObjectModifyEngine.RecordJournalEntry(
             new ObjectModifyEngine.WriteTarget(kind, objectName, model!, IsExtension: false, Exists: true),
             xml!, $"modify remove-method {kind} {objectName} {methodName}", journalDbOverride);
         if (WriteBack(client, kind, objectName, model!, newXml) is { } writeFailure) return writeFailure;
 
-        var warnings = new List<string>
-        {
-            $"Callers of {objectName}.{methodName} are not checked: search with `d365fo find refs {methodName}` before building.",
-        };
-        if (shapeRepair is not null) warnings.Add(shapeRepair);
         return ToolResult<object>.Success(new
         {
             kind,
@@ -217,6 +196,35 @@ public static partial class MethodModifyEngine
             mode = "remove",
             removedSource,
         }, warnings);
+    }
+
+    /// <summary>A method of an object this installation does not own is not removed; null when it may be.</summary>
+    private static ToolResult<object>? RefuseRemoveInPlace(string kind, string objectName, string model, MetadataRepository? repo)
+        => ObjectModifyEngine.IsCustomModel(model, repo)
+            ? null
+            : ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"{kind} '{objectName}' belongs to model '{model}', which is not a configured custom model, so its methods cannot be removed.",
+                "Add the model to D365FO_CUSTOM_MODELS if you own it.");
+
+    /// <summary>Take a method out of the document. Writes nothing.</summary>
+    private static (string? RemovedSource, ToolResult<object>? Failure) RemoveFromDocument(
+        XDocument doc, string kind, string objectName, string methodName, List<string> warnings)
+    {
+        var shapeRepair = RepairSourceCode(kind, doc.Root!, objectName);
+        var method = LocateMethodsContainer(doc.Root)?.Elements()
+            .Where(e => e.Name.LocalName == "Method")
+            .FirstOrDefault(e => string.Equals(Local(e, "Name"), methodName, StringComparison.OrdinalIgnoreCase));
+        if (method is null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.MethodNotFound,
+                $"Method '{methodName}' does not exist on {kind} '{objectName}'."));
+        }
+
+        var removedSource = Local(method, "Source");
+        method.Remove();
+        warnings.Add($"Callers of {objectName}.{methodName} are not checked: search with `d365fo find refs {methodName}` before building.");
+        if (shapeRepair is not null) warnings.Add(shapeRepair);
+        return (removedSource, null);
     }
 
 

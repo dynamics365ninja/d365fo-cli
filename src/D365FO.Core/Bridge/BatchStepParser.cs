@@ -38,18 +38,20 @@ public static class BatchStepParser
     /// <param name="kind">Object kind a step inherits when it names none.</param>
     /// <param name="objectName">Object a step applies to when it names none.</param>
     /// <param name="model">Model a step inherits when it names none.</param>
+    /// <param name="readFile">Reads the file a <c>sourceFile</c> or <c>bodyFile</c> key names; null when the
+    /// surface takes the X++ inline only.</param>
     /// <exception cref="InvalidOperationException">The array, or one step, is not usable.</exception>
     public static List<ObjectModifyEngine.ModifyRequest> Parse(
-        string json, string kind, string objectName, string? model)
+        string json, string kind, string objectName, string? model, Func<string, string>? readFile = null)
     {
         using var doc = JsonDocument.Parse(json);
-        return Parse(doc.RootElement, kind, objectName, model);
+        return Parse(doc.RootElement, kind, objectName, model, readFile);
     }
 
     /// <summary>Step-array overload for callers that already hold the parsed element (MCP).</summary>
     /// <exception cref="InvalidOperationException">The array, or one step, is not usable.</exception>
     public static List<ObjectModifyEngine.ModifyRequest> Parse(
-        JsonElement array, string kind, string objectName, string? model)
+        JsonElement array, string kind, string objectName, string? model, Func<string, string>? readFile = null)
     {
         if (array.ValueKind != JsonValueKind.Array)
             throw new InvalidOperationException("expected a JSON array of steps");
@@ -76,13 +78,24 @@ public static class BatchStepParser
                     $"a step takes: {string.Join(", ", KnownKeys.Order(StringComparer.Ordinal))}");
             }
 
+            var isMethodStep = MethodModifyEngine.BatchOperations.Contains(operation);
+            if (!isMethodStep && MethodKeys.FirstOrDefault(k => element.TryGetProperty(k, out _)) is { } misplaced)
+                throw new InvalidOperationException($"step {index}: \"{misplaced}\" belongs to add-method and method, not to {name}");
+            var source = Text(element, "source", "sourceFile", index, readFile);
+            // A method step may name its method once, in the source or as "method".
+            var member = Str(element, "member") ?? Str(element, "name") ?? Str(element, "control")
+                         ?? (isMethodStep ? Str(element, "method") ?? DeclaredMethod(source) : null) ?? "";
+
             steps.Add(new ObjectModifyEngine.ModifyRequest
             {
                 Operation = operation,
                 Kind = Str(element, "kind") ?? kind,
                 ObjectName = Str(element, "object") ?? Str(element, "objectName") ?? objectName,
                 Model = Str(element, "model") ?? model,
-                Member = Str(element, "member") ?? Str(element, "name") ?? Str(element, "control") ?? "",
+                Member = member,
+                Source = source,
+                Body = Text(element, "body", "bodyFile", index, readFile),
+                GroundingToken = Str(element, "groundingToken"),
                 Value = Str(element, "value"),
                 Clear = Bool(element, "clear"),
                 Type = Str(element, "type") ?? Str(element, "edt"),
@@ -156,7 +169,33 @@ public static class BatchStepParser
         "constraints", "relationName", "onDelete", "foreignKey",
         "action", "deleteAction", "allowDuplicates", "alternateKey", "newName", "dataSourceName", "rangeValue",
         "entryPointType", "menuElementType", "target", "menuItemType", "after", "before", "access", "entityAccess", "dataEntity", "entity", "method", "properties",
+        "source", "sourceFile", "body", "bodyFile", "groundingToken",
     };
+
+    /// <summary>The keys only a method step reads.</summary>
+    private static readonly string[] MethodKeys = ["source", "sourceFile", "body", "bodyFile", "groundingToken"];
+
+    /// <summary>X++ given inline, or in the file the other key names. Not both.</summary>
+    private static string? Text(JsonElement element, string key, string fileKey, int index, Func<string, string>? readFile)
+    {
+        var inline = Str(element, key);
+        if (Str(element, fileKey) is not { Length: > 0 } path) return inline;
+        if (inline is not null)
+            throw new InvalidOperationException($"step {index}: give \"{key}\" or \"{fileKey}\", not both");
+        if (readFile is null)
+            throw new InvalidOperationException($"step {index}: \"{fileKey}\" is read by the d365fo command only; pass the X++ in \"{key}\"");
+        try
+        {
+            return readFile(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            throw new InvalidOperationException($"step {index}: cannot read \"{fileKey}\" {path}: {ex.Message}");
+        }
+    }
+
+    private static string? DeclaredMethod(string? source)
+        => source is not null && MethodSourceSplicer.DeclaredMethodNames(source) is [var only] ? only : null;
 
     /// <summary><c>"properties": {"Caption": "@X", "Style": "Default"}</c>, values as strings.</summary>
     private static IReadOnlyDictionary<string, string>? Properties(JsonElement element, int index)

@@ -7,6 +7,7 @@ using System.Xml.Linq;
 using D365FO.Core.Extract;
 using D365FO.Core.FormPatterns;
 using D365FO.Core.Index;
+using D365FO.Core.Validation;
 using D365FO.Core.Journal;
 using D365FO.Core.Metadata;
 using D365FO.Core.ObjectTypes;
@@ -187,6 +188,15 @@ public static partial class ObjectModifyEngine
 
         /// <summary>Remove a duty from a security role.</summary>
         RemoveDutyReference,
+
+        /// <summary>Add a method to a class, table, form or data entity of a custom model.</summary>
+        AddMethod,
+
+        /// <summary>Replace the body or the whole source of a method.</summary>
+        SetMethod,
+
+        /// <summary>Remove a method.</summary>
+        RemoveMethod,
     }
 
     /// <summary>
@@ -427,6 +437,15 @@ public static partial class ObjectModifyEngine
         /// </summary>
         public string? ServiceMethod { get; init; }
 
+        /// <summary><see cref="Operation.AddMethod"/> and <see cref="Operation.SetMethod"/>: the whole method.</summary>
+        public string? Source { get; init; }
+
+        /// <summary><see cref="Operation.SetMethod"/>: statements only; the signature stays. Not with <see cref="Source"/>.</summary>
+        public string? Body { get; init; }
+
+        /// <summary>Grounding token of a method step, checked when enforcement is on.</summary>
+        public string? GroundingToken { get; init; }
+
         /// <summary>
         /// Several operations against the SAME object, applied in order to one in-memory
         /// document. Null or empty means this request is the single operation.
@@ -540,7 +559,8 @@ public static partial class ObjectModifyEngine
     /// parallel test classes).
     /// </summary>
     internal static ToolResult<object> ModifyCore(
-        ModifyRequest request, MetadataRepository? repo, BridgeClient client, string? journalDbOverride = null)
+        ModifyRequest request, MetadataRepository? repo, BridgeClient client, string? journalDbOverride = null,
+        IReferenceIndex? references = null)
     {
         request = request with { Kind = NormalizeKind(request.Kind) };
         var kind = request.Kind;
@@ -592,6 +612,9 @@ public static partial class ObjectModifyEngine
         // is never published.
         var operations = request.Batch is { Count: > 0 } ? request.Batch : new[] { request };
         var applied = new List<object?>(operations.Count);
+        // The reference check of a method step knows every method the batch adds, in any order.
+        var pendingMethods = PendingMethods(operations, request.ObjectName);
+        references ??= repo is not null && pendingMethods.Count > 0 ? new PendingMethodIndex(repo, pendingMethods) : repo;
         for (var i = 0; i < operations.Count; i++)
         {
             var step = operations[i] with
@@ -608,7 +631,14 @@ public static partial class ObjectModifyEngine
             if (stepValidation is not null)
                 return BatchFailure(stepValidation, i, operations.Count, applied);
 
-            var (stepApplied, editFailure) = ApplyOperation(doc!, step, target!, repo, warnings, client);
+            var (stepApplied, editFailure) = !MethodModifyEngine.BatchOperations.Contains(step.Operation)
+                ? ApplyOperation(doc!, step, target!, repo, warnings, client)
+                : target!.IsExtension && IsCustomModel(baseModel!, repo)
+                    ? (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                        $"`{CommandNameFor(step.Operation)}` changes {kind} '{request.ObjectName}' itself; a {target.Kind} holds no methods.",
+                        "Leave out the extension options, or add the method to an extension class."))
+                    : MethodModifyEngine.ApplyStep(doc!, step, kind, baseModel!, repo, references,
+                        pendingMethods.Select(p => p.Method).ToList(), warnings);
             if (editFailure is not null)
                 return BatchFailure(editFailure, i, operations.Count, applied);
 
@@ -777,8 +807,10 @@ public static partial class ObjectModifyEngine
         var written = 0;
         var failed = 0;
         ToolError? firstError = null;
-        foreach (var (kind, name, model, indexes) in groups)
+
+        ToolResult<object> RunGroup(int at, bool dry, IReferenceIndex? references)
         {
+            var (kind, name, model, indexes) = groups[at];
             var header = new ModifyRequest
             {
                 // Placeholders: the header names the object, the steps carry the operations.
@@ -788,21 +820,53 @@ public static partial class ObjectModifyEngine
                 Member = "batch",
                 Model = model,
                 Batch = indexes.Select(i => steps[i]).ToList(),
-                DryRun = dryRun,
+                DryRun = dry,
                 ExtensionSuffix = options?.ExtensionSuffix,
                 ExtensionModel = options?.ExtensionModel,
                 RequireExtension = options?.RequireExtension == true,
             };
 
-            ToolResult<object> result;
             try
             {
-                result = ModifyCore(header, repo, client, journalDbOverride);
+                return ModifyCore(header, repo, client, journalDbOverride, references);
             }
             catch (Exception ex)
             {
-                result = ToolResult<object>.Fail(D365FoErrorCodes.Unhandled, $"{kind} '{name}': {ex.Message}");
+                return ToolResult<object>.Fail(D365FoErrorCodes.Unhandled, $"{kind} '{name}': {ex.Message}");
             }
+        }
+
+        // Methods may call new methods of other objects in the batch. That only holds when those
+        // objects are written, so with new methods in it the batch first runs in memory: an object
+        // that is refused takes its methods out of the reference check, until nothing more is refused.
+        IReferenceIndex? references = repo;
+        var refused = new Dictionary<int, ToolResult<object>>();
+        if (repo is not null && groups.Count > 1 && steps.Any(s => s.Operation is Operation.AddMethod or Operation.SetMethod))
+        {
+            int before;
+            do
+            {
+                before = refused.Count;
+                references = new PendingMethodIndex(repo, groups
+                    .Where((_, g) => !refused.ContainsKey(g))
+                    .SelectMany(g => PendingMethods(g.Indexes.Select(i => steps[i]), g.Name)));
+                var lost = refused.Keys.Select(g => groups[g].Name).ToList();
+                for (var g = 0; g < groups.Count; g++)
+                {
+                    if (refused.ContainsKey(g) || RunGroup(g, dry: true, references) is not { Ok: false } failure) continue;
+                    refused[g] = lost.Count == 0 || failure.Error is not { } error
+                        ? failure
+                        : ToolResult<object>.Fail(error.Code, error.Message,
+                            $"{error.Hint} The new methods of {string.Join(", ", lost)} do not count: this batch refused that object.".Trim());
+                }
+            }
+            while (refused.Count > before && refused.Count < groups.Count);
+        }
+
+        for (var at = 0; at < groups.Count; at++)
+        {
+            var (kind, name, _, indexes) = groups[at];
+            var result = refused.TryGetValue(at, out var known) ? known : RunGroup(at, dryRun, references);
 
             if (result.Ok) { if (!dryRun) written++; }
             else { failed++; firstError ??= result.Error; }
@@ -845,6 +909,15 @@ public static partial class ObjectModifyEngine
                 ? $"Each object is all-or-nothing. See `results` for which failed; `d365fo undo --steps {written}` reverts the ones written."
                 : firstError.Hint));
     }
+
+    /// <summary>The methods these steps leave on <paramref name="objectName"/> with a source of their own.</summary>
+    private static List<(string Owner, string Method, string Source)> PendingMethods(
+        IEnumerable<ModifyRequest> steps, string objectName)
+        => steps
+            .Where(s => s.Operation is Operation.AddMethod or Operation.SetMethod
+                        && !string.IsNullOrWhiteSpace(s.Source) && !string.IsNullOrWhiteSpace(s.Member))
+            .Select(s => (objectName.Trim(), s.Member.Trim(), s.Source!))
+            .ToList();
 
     /// <summary>
     /// Report a batch step that refused, naming which one and what had already been applied.
@@ -921,6 +994,7 @@ public static partial class ObjectModifyEngine
 
         return request.Operation switch
         {
+            _ when MethodModifyEngine.BatchOperations.Contains(request.Operation) => MethodModifyEngine.CheckStep(request, kind),
             _ when !string.IsNullOrWhiteSpace(request.After) && !string.IsNullOrWhiteSpace(request.Before) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "Give --after or --before, not both."),
             _ when (!string.IsNullOrWhiteSpace(request.After) || !string.IsNullOrWhiteSpace(request.Before))
@@ -1246,6 +1320,9 @@ public static partial class ObjectModifyEngine
         Operation.RemovePrivilegeReference => "remove-privilege",
         Operation.AddDutyReference => "add-duty",
         Operation.RemoveDutyReference => "remove-duty",
+        Operation.AddMethod => "add-method",
+        Operation.SetMethod => "method",
+        Operation.RemoveMethod => "remove-method",
         _ => op.ToString(),
     };
 
@@ -3871,6 +3948,8 @@ public static partial class ObjectModifyEngine
         Operation.SetControlProperty => $"modify control-property {request.ObjectName} {request.Member} {request.Property}",
         Operation.AddMenuElement => $"modify add-menu-element {request.ObjectName} {request.Member}",
         Operation.MoveControl => $"modify move-control {request.ObjectName} {request.Member}",
+        Operation.AddMethod or Operation.SetMethod or Operation.RemoveMethod
+            when request.Batch is not { Count: > 0 } => $"modify {CommandNameFor(request.Operation)} {kind} {request.ObjectName} {request.Member}",
         _ => $"modify {kind} {request.ObjectName}",
     };
 

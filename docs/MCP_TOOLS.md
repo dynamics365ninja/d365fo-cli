@@ -281,7 +281,7 @@ Replace the body of an EXISTING method on a live class/table/edt/form, or add a 
 
 ### `modify_object`
 
-Structured edits to an EXISTING object beyond its method bodies, via D365FO.Bridge (Windows VM, D365FO_BRIDGE_ENABLED=1, else BRIDGE_REQUIRED). `kind` + `name` address the object, `member` the element. `action` is one of the CLI's `d365f…
+Structured edits to an EXISTING object, several methods in one call included, via D365FO.Bridge (Windows VM, D365FO_BRIDGE_ENABLED=1, else BRIDGE_REQUIRED). `kind` + `name` address the object, `member` the element. `action` is one of the…
 
 | CLI command | Discriminator |
 |---|---|

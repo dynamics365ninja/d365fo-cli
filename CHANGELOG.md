@@ -477,6 +477,15 @@ was ported from.
   contracts. `--clear` removes the property. An enum value's `Name` and `Value` are refused.
   Writes are journaled and undoable. MCP: `modify_object` with the same action names.
 
+### Added — method steps in `modify batch`
+
+- `modify batch` (MCP `modify_object` `operations`) takes the steps `add-method`, `method` and
+  `remove-method`. The X++ is in `source` / `body`, or for the CLI in the file that `sourceFile` /
+  `bodyFile` names. All methods of one object are one read, one write and one `undo` step.
+- The reference check knows every method the batch adds, in any order and on every object in it, so new
+  methods can call each other. An object that calls a method of a refused object is refused too, and
+  not written.
+
 ### Added — `modify add-odata-action`
 
 - `modify add-odata-action <ENTITY> <ACTION> --source-file <PATH>` (MCP `modify_method`

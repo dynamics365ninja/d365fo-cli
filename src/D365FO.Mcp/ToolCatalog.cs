@@ -855,7 +855,7 @@ public static class ToolCatalog
             }),
 
         new Descriptor("modify_object", ToolEffect.Destructive,
-            "Structured edits to an EXISTING object beyond its method bodies, via D365FO.Bridge (Windows VM, "
+            "Structured edits to an EXISTING object, several methods in one call included, via D365FO.Bridge (Windows VM, "
             + "D365FO_BRIDGE_ENABLED=1, else BRIDGE_REQUIRED). `kind` + `name` address the object, `member` the "
             + "element. `action` is one of the CLI's `d365fo modify` sub-commands: property · add-field / "
             + "remove-field / rename-field · field-property · add-index / remove-index · add-relation / "
@@ -867,7 +867,7 @@ public static class ToolCatalog
             + "add-service-operation / remove-service-operation · add-group-service / remove-group-service · "
             + "add-query-data-source / remove-query-data-source · add-query-field / remove-query-field · "
             + "add-full-text-index / remove-full-text-index · add-mapping / remove-mapping · index-property · "
-            + "enum-value-property · add-menu-element · move-control. `operations: [{operation, member, …}]` batches edits, all-or-nothing per object, "
+            + "enum-value-property · add-menu-element · move-control · add-method / method / remove-method. `operations: [{operation, member, …}]` batches edits, all-or-nothing per object, "
             + "`dryRun: true` reports without writing. An object outside D365FO_CUSTOM_MODELS is edited through its "
             + "extension in a custom model instead. Every write is journaled — undo_last_modification "
             + "reverts it. Each action reads different parameters with its own rules: fetch them before the call "
@@ -892,7 +892,8 @@ public static class ToolCatalog
                    ("entryPointType", "string", false), ("access", "string", false),
                    ("target", "string", false), ("menuItemType", "string", false), ("after", "string", false), ("before", "string", false),
                    ("dataEntity", "string", false), ("entityAccess", "string", false),
-                   ("method", "string", false),
+                   ("method", "string", false), ("source", "string", false), ("body", "string", false),
+                   ("groundingToken", "string", false),
                    ("properties", "object", false),
                    ("operations", "object-array", false),
                    ("extensionSuffix", "string", false), ("extensionModel", "string", false),
@@ -1322,6 +1323,9 @@ public static class ToolCatalog
             Access = StrOrNull(p, "access") ?? StrOrNull(p, "entityAccess"),
             DataEntity = StrOrNull(p, "dataEntity"),
             ServiceMethod = StrOrNull(p, "method"),
+            Source = StrOrNull(p, "source"),
+            Body = StrOrNull(p, "body"),
+            GroundingToken = StrOrNull(p, "groundingToken"),
             Properties = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("properties", out var props)
                          && props.ValueKind == JsonValueKind.Object
                 ? props.EnumerateObject().ToDictionary(
