@@ -6,7 +6,7 @@ namespace D365FO.Cli;
 /// <c>security &lt;NAME&gt;</c> runs <c>security any &lt;NAME&gt;</c>,
 /// <c>find &lt;NAME&gt;</c> runs <c>find object &lt;NAME&gt;</c>,
 /// <c>search form|menu-item|map &lt;NAME&gt;</c> runs <c>search any &lt;NAME&gt; --kind &lt;kind&gt;</c>,
-/// and <c>get class|table|form &lt;NAME&gt; --source</c> runs <c>read class|table|form &lt;NAME&gt;</c>.
+/// and <c>get class|table|form|view|query|entity &lt;NAME&gt; --source</c> runs <c>read</c> on the same kind.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -75,7 +75,7 @@ public static class ArgumentShapes
         };
 
     /// <summary><c>get</c> sub-commands whose full source <c>read</c> returns.</summary>
-    private static readonly HashSet<string> SourceKinds = new(StringComparer.OrdinalIgnoreCase) { "class", "table", "form" };
+    private static readonly HashSet<string> SourceKinds = new(StringComparer.OrdinalIgnoreCase) { "class", "table", "form", "view", "query", "entity" };
 
     /// <summary>
     /// Returns <paramref name="args"/> with the default sub-command inserted when the

@@ -218,7 +218,9 @@ get method <Owner> <method>   — one method's source; also `get method <Owner>.
 
 `get method` is the CLI name of the MCP `get_method` read. Next to the source it gives the method's whole `signature`, its `access`, `static`, `returnType` and `parameters`, and the `flights` (`XFlight::instance().isEnabled()`) and `features` (`isFeatureEnabled(...)`) its body checks. So you can see that a method is `internal`, or that a flight picks its code path, without reading the body. The full `get class` answer gives each method's `access` too. It finds whether the owner is a class, a table or a form, then answers exactly what `read <kind> <Owner> --method <method>` answers (`--lines` and `--around` too). When a table and a form share the name, the kind that declares the method wins. When both declare it, the call is refused with the `--kind table|form` choices in the hint, rather than one being picked.
 
-`get class|table|form <Name> --source` runs `read class|table|form <Name>`: `get` returns metadata and `read` the X++, so the flag names the other command. Every other option is passed on to `read`, so one it does not accept fails rather than being dropped.
+`get class|table|form|view|query|entity <Name> --source` runs `read` on the same kind: `get` returns metadata and `read` the X++, so the flag names the other command. Every other option is passed on to `read`, so one it does not accept fails rather than being dropped.
+
+`get query` and `get view` show the data source tree in `sources`: each data source has its `table`, its `parent`, the `joinMode` (`InnerJoin` when the XML leaves it out), the `relations` (`field` of the data source itself equals `joinField` of `joinDataSource`, or `relationName` for a relation of a table), the `ranges`, and `groupBy`, `having` and `sortFields` on the root. A composite query has `baseQuery` and `addedRanges`. In `get view` a computed column has `computed: true` and its `viewMethod`; read that method with `read view <Name> --method <M>`. A view on a query has the data sources of that query, and `sourcesFrom` names it.
 
 An unknown sub-command (`get metod`, `find field`) answers with the sub-commands that do exist, inline in `error.hint`, and the closest one by edit distance when one is close. An unknown top-level command lists the commands the same way.
 
@@ -380,6 +382,8 @@ Pull X++ source snippets directly from AOT XML — no compiler or VM needed.
 read class <C> --method <M>
 read table <T> [--declaration]
 read form <F> [--lines 10-40]
+read view <V> [--method <M>]  — the computed-column methods of a view
+read query <Q> | read entity <E>
 ```
 
 `get method <Owner> <M>` reads one method without naming the owner's kind (see `get`).

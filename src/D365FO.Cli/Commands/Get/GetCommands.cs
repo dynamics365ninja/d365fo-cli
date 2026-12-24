@@ -773,10 +773,7 @@ public sealed class GetViewCommand : Command<GetViewCommand.Settings>
     public override int Execute(CommandContext ctx, Settings settings)
     {
         var kind = OutputMode.Resolve(settings.Output);
-        var v = RepoFactory.Create().GetView(settings.Name);
-        return RenderHelpers.Render(kind, v is null
-            ? ToolResult<object>.Fail("VIEW_NOT_FOUND", $"View '{settings.Name}' not found.")
-            : ToolResult<object>.Success(v));
+        return RenderHelpers.Render(kind, ObjectLookup.FetchView(RepoFactory.Create(), settings.Name));
     }
 }
 

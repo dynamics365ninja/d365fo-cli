@@ -318,7 +318,7 @@ public static class ToolCatalog
             }),
 
         new Descriptor("get_method", ToolEffect.Read,
-            "Read X++ source from the index. `objectType` (class | table | form, default class), `name`, optional `method`. " +
+            "Read X++ source from the index. `objectType` (class | table | form | view | query | entity, default class), `name`, optional `method`. " +
             "`include` = signature | source | both (default both — signature is the cheap header for CoC planning). " +
             "Omit `method` to list every method's signature. On a form, `method` also takes the owner-qualified " +
             "member name `find_references` reports (`CustTable.init`, `CustTable.AccountNum.modified`, `OkButton.clicked`).",

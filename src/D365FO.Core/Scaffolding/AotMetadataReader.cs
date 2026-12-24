@@ -14,6 +14,7 @@ public static class AotMetadataReader
         ["map"] = "AxMap",
         ["menuextension"] = "AxMenuExtension",
         ["query"] = "AxQuery",
+        ["view"] = "AxView",
         ["entity"] = "AxDataEntityView",
         ["dataentityview"] = "AxDataEntityView",
         ["privilege"] = "AxSecurityPrivilege",
@@ -168,7 +169,53 @@ public static class AotMetadataReader
 
 public sealed record QueryRangeMetadata(string DataSource, string Field, string? Value, string? Status);
 public sealed record QuerySortMetadata(string DataSource, string Field, string? Direction);
-public sealed record QuerySourceMetadata(string Name, bool? DynamicFields, IReadOnlyList<QueryRangeMetadata> Ranges, IReadOnlyList<QuerySortMetadata> SortFields);
+/// <summary>
+/// One data source, in tree order: <see cref="Parent"/> is the data source it hangs under.
+/// Lists that are empty for most data sources are null when they are empty.
+/// </summary>
+public sealed record QuerySourceMetadata(string Name, bool? DynamicFields, IReadOnlyList<QueryRangeMetadata> Ranges, IReadOnlyList<QuerySortMetadata> SortFields)
+{
+    public string? Table { get; init; }
+    public string? Parent { get; init; }
+
+    /// <summary>How it joins its parent; <c>InnerJoin</c> when the XML leaves the default out. Null on a root.</summary>
+    public string? JoinMode { get; init; }
+
+    /// <summary>Only when false: the data source is switched off.</summary>
+    public bool? Enabled { get; init; }
+
+    /// <summary>Only when true: a derived table of the parent (table inheritance), not a join.</summary>
+    public bool? Derived { get; init; }
+
+    /// <summary>How a union query adds this root: <c>Union</c> or <c>UnionAll</c>.</summary>
+    public string? UnionType { get; init; }
+    public bool? FirstOnly { get; init; }
+
+    /// <summary>Only when true: the XML's <c>UseRelations</c>, a join that takes its condition from table relations.</summary>
+    public bool? UseRelations { get; init; }
+    public IReadOnlyList<QueryRelationMetadata>? Relations { get; init; }
+    public IReadOnlyList<QueryFieldMetadata>? GroupBy { get; init; }
+    public IReadOnlyList<QueryHavingMetadata>? Having { get; init; }
+}
+
+/// <summary>
+/// A join condition: <paramref name="Field"/> of the data source itself equals
+/// <paramref name="JoinField"/> of <paramref name="JoinDataSource"/>; or
+/// <paramref name="RelationName"/>, a relation declared on a table.
+/// </summary>
+public sealed record QueryRelationMetadata(string? JoinDataSource, string? JoinField, string? Field, string? RelationName);
+public sealed record QueryFieldMetadata(string DataSource, string Field);
+public sealed record QueryHavingMetadata(string DataSource, string Field, string? Aggregation, string? Value);
+
+/// <summary>What a query says outside its data sources.</summary>
+/// <param name="QueryType"><c>Union</c>, or null for a join.</param>
+/// <param name="BaseQuery">The query a composite query is built on.</param>
+/// <param name="Ranges">The ranges a composite query adds.</param>
+public sealed record QueryShapeMetadata(string? QueryType, string? BaseQuery, IReadOnlyList<QueryRangeMetadata>? Ranges);
+
+/// <summary>A view field. <paramref name="ViewMethod"/> is the method that returns a computed column's SQL.</summary>
+public sealed record ViewFieldMetadata(string Name, string? DataSource, string? DataField, string? Aggregation, bool? Computed, string? ViewMethod, string? Type);
+public sealed record ViewMetadata(string? Query, IReadOnlyList<ViewFieldMetadata> Fields, IReadOnlyList<QuerySourceMetadata> Sources, string? QueryType, IReadOnlyList<string>? Methods);
 
 public sealed record EntityKeyMetadata(string Name, IReadOnlyList<string> Fields);
 public sealed record EntityMethodMetadata(string Name);
@@ -202,26 +249,81 @@ public static class AotMetadataProjection
         : v.Equals("No", StringComparison.OrdinalIgnoreCase) ? false : null
         : null;
 
-    public static IReadOnlyList<QuerySourceMetadata> QuerySources(string xml)
+    public static IReadOnlyList<QuerySourceMetadata> QuerySources(string xml) => QuerySources(XDocument.Parse(xml).Root);
+
+    private static IReadOnlyList<QuerySourceMetadata> QuerySources(XElement? query)
+        => query is null || Child(query, "DataSources") is not { } dataSources
+            ? []
+            : dataSources.Elements().SelectMany(s => ReadQuerySource(s, null)).ToList();
+
+    public static QueryShapeMetadata QueryShape(string xml)
     {
         var root = XDocument.Parse(xml).Root;
-        if (root is null) return [];
-        var dataSources = Child(root, "DataSources");
-        if (dataSources is null) return [];
-        return dataSources.Elements().SelectMany(ReadQuerySource).ToList();
+        return new QueryShapeMetadata(
+            NonEmpty(Value(root, "QueryType")),
+            NonEmpty(Value(root, "Query")),
+            // Only a composite query has ranges outside its data sources.
+            root is null ? null : List(root, "Ranges", r => new QueryRangeMetadata(
+                Value(r, "DataSource") ?? "", Value(r, "Field") ?? Value(r, "Name") ?? "", Value(r, "Value"), Value(r, "Status"))));
     }
 
-    private static IEnumerable<QuerySourceMetadata> ReadQuerySource(XElement source)
+    public static ViewMetadata View(string xml)
+    {
+        var root = XDocument.Parse(xml).Root ?? throw new InvalidDataException("View XML has no root element.");
+        var fields = Child(root, "Fields")?.Elements().Select(f =>
+        {
+            // A few old views name the method in <Method>.
+            var method = NonEmpty(Value(f, "ViewMethod")) ?? NonEmpty(Value(f, "Method"));
+            var type = f.Attributes().FirstOrDefault(a => a.Name.LocalName == "type")?.Value;
+            var at = type?.IndexOf("Computed", StringComparison.Ordinal) ?? -1;
+            var computed = method is not null || at >= 0;
+            return new ViewFieldMetadata(
+                Value(f, "Name") ?? "", NonEmpty(Value(f, "DataSource")), NonEmpty(Value(f, "DataField")),
+                Value(f, "Aggregation") is { Length: > 0 } a && a != "None" ? a : null,
+                computed ? true : null, method,
+                computed ? NonEmpty(Value(f, "ExtendedDataType")) ?? NonEmpty(Value(f, "EnumType")) ?? (at >= 0 ? type![(at + 8)..] : null) : null);
+        }).ToList() ?? [];
+        var metadata = Child(root, "ViewMetadata");
+        return new ViewMetadata(
+            NonEmpty(Value(root, "Query")), fields, QuerySources(metadata), NonEmpty(Value(metadata, "QueryType")),
+            Child(root, "SourceCode") is { } code ? List(code, "Methods", m => Value(m, "Name") ?? "") : null);
+    }
+
+    private static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+
+    /// <summary>The children of a collection element; null when there are none.</summary>
+    private static IReadOnlyList<T>? List<T>(XElement parent, string collection, Func<XElement, T> read)
+        => Child(parent, collection)?.Elements().Select(read).ToList() is { Count: > 0 } items ? items : null;
+
+    private static IEnumerable<QuerySourceMetadata> ReadQuerySource(XElement source, string? parent)
     {
         var name = Value(source, "Name") ?? "";
         var ranges = Child(source, "Ranges")?.Elements().Select(r =>
             new QueryRangeMetadata(name, Value(r, "Field") ?? Value(r, "Name") ?? "", Value(r, "Value"), Value(r, "Status"))).ToList() ?? [];
         var sorts = Child(source, "OrderBy")?.Elements().Select(o =>
             new QuerySortMetadata(Value(o, "DataSource") ?? name, Value(o, "Field") ?? Value(o, "Name") ?? "", Value(o, "Direction"))).ToList() ?? [];
-        yield return new QuerySourceMetadata(name, YesNo(source, "DynamicFields"), ranges, sorts);
+        var derived = source.Parent?.Name.LocalName == "DerivedDataSources";
+        yield return new QuerySourceMetadata(name, YesNo(source, "DynamicFields"), ranges, sorts)
+        {
+            Table = NonEmpty(Value(source, "Table")),
+            Parent = parent,
+            Derived = derived ? true : null,
+            JoinMode = parent is null || derived ? null : NonEmpty(Value(source, "JoinMode")) ?? "InnerJoin",
+            Enabled = YesNo(source, "Enabled") == false ? false : null,
+            UnionType = NonEmpty(Value(source, "UnionType")),
+            FirstOnly = YesNo(source, "FirstOnly") == true ? true : null,
+            UseRelations = YesNo(source, "UseRelations") == true ? true : null,
+            // The XML's Field is the join side and RelatedField this data source: so in every shipped
+            // query and view where the two names say which table they belong to.
+            Relations = List(source, "Relations", r => new QueryRelationMetadata(
+                NonEmpty(Value(r, "JoinDataSource")), NonEmpty(Value(r, "Field")), NonEmpty(Value(r, "RelatedField")), NonEmpty(Value(r, "JoinRelationName")))),
+            GroupBy = List(source, "GroupBy", g => new QueryFieldMetadata(Value(g, "DataSource") ?? name, Value(g, "Field") ?? Value(g, "Name") ?? "")),
+            Having = List(source, "Having", h => new QueryHavingMetadata(
+                Value(h, "DataSource") ?? name, Value(h, "Field") ?? Value(h, "Name") ?? "", NonEmpty(Value(h, "Type")), Value(h, "Value"))),
+        };
         foreach (var nested in source.Elements().Where(e => e.Name.LocalName is "DataSources" or "DerivedDataSources"))
             foreach (var child in nested.Elements())
-                foreach (var result in ReadQuerySource(child))
+                foreach (var result in ReadQuerySource(child, name))
                     yield return result;
     }
 

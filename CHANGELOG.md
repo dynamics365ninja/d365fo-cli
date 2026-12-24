@@ -329,6 +329,19 @@ was ported from.
   grants `InternalsVisibleTo`. A class may still call its own internal members; an extension
   class may not, and is warned.
 
+### Added — joins, relations and computed columns in `get view` and `get query`
+
+- `get query` and `get view` (MCP `get_object_info`) show the data source tree in `sources`: `table`,
+  `parent`, `joinMode`, `relations`, `ranges`, `groupBy`, `having`, `sortFields`, and disabled or derived
+  data sources. A union has `queryType`, a composite query its `baseQuery` and `addedRanges`.
+- `get view` marks a computed column with `computed` and `viewMethod`, gives the `aggregation` of a field
+  and lists the methods of the view. A view on a query shows the data sources of that query
+  (`sourcesFrom`).
+- New `read view`, `read query` and `read entity`: the X++ in the object, for example the method of a
+  computed column. `get method`, `get <kind> --source` and the MCP tool `get_method` take the same kinds.
+- `get view` now reads the AOT file, as `get query` does. Without it, the answer has the indexed parts and
+  the warning `METADATA_SOURCE_UNAVAILABLE`.
+
 ### Fixed — signatures that span several lines
 
 - `get class --brief` gave only the first line of a declaration written over several lines, for

@@ -315,12 +315,7 @@ public sealed partial class ToolHandlers
     }
 
     public ToolResult<object> GetView(string name)
-    {
-        var v = _repo.GetView(name);
-        return v is null
-            ? ToolResult<object>.Fail("VIEW_NOT_FOUND", $"View '{name}' not found.")
-            : ToolResult<object>.Success(v);
-    }
+        => ObjectLookup.FetchView(_repo, name);
 
     public ToolResult<object> SearchDataEntities(string query, int limit = 50)
     {
@@ -1973,7 +1968,7 @@ public sealed partial class ToolHandlers
     }
 
     /// <summary>
-    /// Read X++ source from the index for a class/table/form. Backs the unified
+    /// Read X++ source from the index for a class/table/form/view/query/data entity. Backs the unified
     /// <c>get_method</c> MCP tool (mirrors the CLI <c>read</c> commands). Omit
     /// <paramref name="method"/> to list every method's signature;
     /// <paramref name="include"/> selects signature / source / both for a single method.
@@ -1987,6 +1982,9 @@ public sealed partial class ToolHandlers
         {
             "table" => (_repo.GetTableDetails(name)?.Table?.SourcePath, "table", "TABLE_NOT_FOUND"),
             "form"  => (_repo.GetForm(name)?.Form?.SourcePath,          "form",  "FORM_NOT_FOUND"),
+            "view"  => (_repo.GetView(name)?.View.SourcePath,           "view",  D365FoErrorCodes.ViewNotFound),
+            "query" => (_repo.GetQuery(name)?.Query.SourcePath,         "query", D365FoErrorCodes.QueryNotFound),
+            "entity" or "data-entity" => (_repo.GetDataEntity(name)?.Entity.SourcePath, "entity", D365FoErrorCodes.EntityNotFound),
             _       => (_repo.GetClassDetails(name)?.Class?.SourcePath, "class", "CLASS_NOT_FOUND"),
         };
 

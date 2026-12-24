@@ -182,3 +182,24 @@ public sealed class ReadFormCommand : ReadBaseCommand<ReadFormCommand.Settings>
         return (d?.Form?.SourcePath, "form", "FORM_NOT_FOUND");
     }
 }
+
+public sealed class ReadViewCommand : ReadBaseCommand<ReadViewCommand.Settings>
+{
+    public sealed class Settings : ReadSettings { }
+    protected override (string? SourcePath, string Kind, string NotFoundCode) ResolveTarget(MetadataRepository repo, string name)
+        => (repo.GetView(name)?.View.SourcePath, "view", D365FoErrorCodes.ViewNotFound);
+}
+
+public sealed class ReadQueryCommand : ReadBaseCommand<ReadQueryCommand.Settings>
+{
+    public sealed class Settings : ReadSettings { }
+    protected override (string? SourcePath, string Kind, string NotFoundCode) ResolveTarget(MetadataRepository repo, string name)
+        => (repo.GetQuery(name)?.Query.SourcePath, "query", D365FoErrorCodes.QueryNotFound);
+}
+
+public sealed class ReadEntityCommand : ReadBaseCommand<ReadEntityCommand.Settings>
+{
+    public sealed class Settings : ReadSettings { }
+    protected override (string? SourcePath, string Kind, string NotFoundCode) ResolveTarget(MetadataRepository repo, string name)
+        => (repo.GetDataEntity(name)?.Entity.SourcePath, "entity", D365FoErrorCodes.EntityNotFound);
+}

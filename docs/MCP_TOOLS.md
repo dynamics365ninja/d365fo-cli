@@ -5,7 +5,7 @@
 
 Every tool the bundled `d365fo-cli-mcp` adapter advertises, and the `d365fo` commands that reach the same handler. Both columns are read from the running code — the command manifest (`d365fo schema --full`) and the adapter's own `tools/list` — so a tool that stops matching a command fails the generator rather than quietly outliving the mapping.
 
-**32 tools · 236 command routes · 25 commands with no MCP route.**
+**32 tools · 239 command routes · 25 commands with no MCP route.**
 
 The adapter is consolidated on purpose: one tool dispatches on a `type` / `objectType` / `mode` / `action` discriminator instead of shipping one tool per object kind. That keeps the schema payload a host injects every turn from growing with the object model — see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md) for what that payload actually measures.
 
@@ -145,14 +145,17 @@ Verified X++/D365FO knowledge topics (the same corpus the d365fo skill files shi
 
 ### `get_method`
 
-Read X++ source from the index. `objectType` (class | table | form, default class), `name`, optional `method`. `include` = signature | source | both (default both — signature is the cheap header for CoC planning). Omit `method` to list e…
+Read X++ source from the index. `objectType` (class | table | form | view | query | entity, default class), `name`, optional `method`. `include` = signature | source | both (default both — signature is the cheap header for CoC planning).…
 
 | CLI command | Discriminator |
 |---|---|
 | `d365fo get method` | — |
 | `d365fo read class` | `objectType=class` |
+| `d365fo read entity` | `objectType=entity` |
 | `d365fo read form` | `objectType=form` |
+| `d365fo read query` | `objectType=query` |
 | `d365fo read table` | `objectType=table` |
+| `d365fo read view` | `objectType=view` |
 
 ### `get_object_info`
 

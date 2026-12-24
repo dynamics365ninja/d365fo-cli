@@ -7,7 +7,7 @@ namespace D365FO.Cli.Commands.Read;
 
 /// <summary>
 /// <c>get method &lt;Owner&gt; &lt;method&gt;</c> and <c>get method &lt;Owner&gt;.&lt;method&gt;</c>:
-/// one method's source, without having to know whether the owner is a class, a table or a form.
+/// one method's source, without having to know what kind of object the owner is.
 /// </summary>
 /// <remarks>
 /// The shape agents guess first. The MCP surface calls this read <c>get_method</c>, so an agent
@@ -23,7 +23,7 @@ public sealed class GetMethodCommand : Command<GetMethodCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandArgument(0, "<OWNER>")]
-        [System.ComponentModel.Description("Class, table or form that declares the method — or `Owner.method` in one token.")]
+        [System.ComponentModel.Description("Class, table, form, view, query or data entity that declares the method — or `Owner.method` in one token.")]
         public string Owner { get; init; } = "";
 
         [CommandArgument(1, "[METHOD]")]
@@ -31,7 +31,7 @@ public sealed class GetMethodCommand : Command<GetMethodCommand.Settings>
         public string? Method { get; init; }
 
         [CommandOption("--kind <KIND>")]
-        [System.ComponentModel.Description("class | table | form. Only needed when the owner name exists as more than one kind and each declares the method.")]
+        [System.ComponentModel.Description("class | table | form | view | query | entity. Only needed when the owner name exists as more than one kind and each declares the method.")]
         public string? Kind { get; init; }
 
         [CommandOption("--lines <RANGE>")]
@@ -45,6 +45,12 @@ public sealed class GetMethodCommand : Command<GetMethodCommand.Settings>
 
     private static readonly string[] Kinds = ["class", "table", "form"];
 
+    /// <summary>
+    /// Looked at only when no class, table or form of the name declares the method. A query often has
+    /// the name of a table or form, and must not make a call ambiguous that names their method.
+    /// </summary>
+    private static readonly string[] QueryKinds = ["view", "query", "entity"];
+
     public override int Execute(CommandContext ctx, Settings settings)
     {
         var output = OutputMode.Resolve(settings.Output);
@@ -55,7 +61,7 @@ public sealed class GetMethodCommand : Command<GetMethodCommand.Settings>
             return RenderHelpers.Render(output, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 $"No method named in '{settings.Owner}'.",
                 $"Name it: `d365fo get method {settings.Owner} <method>` or `d365fo get method {settings.Owner}.<method>`. "
-                + $"To list the methods, run `d365fo read class|table|form {settings.Owner}`."));
+                + $"To list the methods, run `d365fo read class|table|form|view|query|entity {settings.Owner}`."));
         }
 
         string[] kinds;
@@ -63,7 +69,7 @@ public sealed class GetMethodCommand : Command<GetMethodCommand.Settings>
         {
             kinds = Kinds;
         }
-        else if (Kinds.Contains(settings.Kind.Trim().ToLowerInvariant()))
+        else if (Kinds.Concat(QueryKinds).Contains(settings.Kind.Trim().ToLowerInvariant()))
         {
             kinds = [settings.Kind.Trim().ToLowerInvariant()];
         }
@@ -71,13 +77,15 @@ public sealed class GetMethodCommand : Command<GetMethodCommand.Settings>
         {
             return RenderHelpers.Render(output, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 $"--kind '{settings.Kind}' is not a kind that declares methods here.",
-                "Use --kind class, --kind table or --kind form."));
+                "Use --kind class, table, form, view, query or entity."));
         }
 
         var repo = RepoFactory.Create();
         var owners = new List<(string Kind, XppSourceReader.SourceResult Source)>();
-        foreach (var kind in kinds)
+        foreach (var kind in string.IsNullOrWhiteSpace(settings.Kind) ? kinds.Concat(QueryKinds) : kinds)
         {
+            if (QueryKinds.Contains(kind) && owners.Any(o => XppSourceReader.FindMember(o.Source, method) is not null
+                                                             && !QueryKinds.Contains(o.Kind))) break;
             var path = SourcePath(repo, kind, owner);
             if (string.IsNullOrEmpty(path)) continue;
             var src = XppSourceReader.Read(path);
@@ -93,7 +101,7 @@ public sealed class GetMethodCommand : Command<GetMethodCommand.Settings>
         {
             var code = kinds.Length == 1 ? NotFoundCode(kinds[0]) : D365FoErrorCodes.ClassNotFound;
             return RenderHelpers.Render(output, ToolResult<object>.Fail(code,
-                $"No {string.Join(", ", kinds)} named '{owner}' has source in the index.",
+                $"No {string.Join(", ", string.IsNullOrWhiteSpace(settings.Kind) ? kinds.Concat(QueryKinds) : kinds)} named '{owner}' has source in the index.",
                 $"Check the spelling with `d365fo search any {owner}`."));
         }
 
@@ -142,6 +150,9 @@ public sealed class GetMethodCommand : Command<GetMethodCommand.Settings>
     {
         "table" => repo.GetTableDetails(name)?.Table?.SourcePath,
         "form" => repo.GetForm(name)?.Form?.SourcePath,
+        "view" => repo.GetView(name)?.View.SourcePath,
+        "query" => repo.GetQuery(name)?.Query.SourcePath,
+        "entity" => repo.GetDataEntity(name)?.Entity.SourcePath,
         _ => repo.GetClassDetails(name)?.Class?.SourcePath,
     };
 
@@ -149,6 +160,9 @@ public sealed class GetMethodCommand : Command<GetMethodCommand.Settings>
     {
         "table" => D365FoErrorCodes.TableNotFound,
         "form" => D365FoErrorCodes.FormNotFound,
+        "view" => D365FoErrorCodes.ViewNotFound,
+        "query" => D365FoErrorCodes.QueryNotFound,
+        "entity" => D365FoErrorCodes.EntityNotFound,
         _ => D365FoErrorCodes.ClassNotFound,
     };
 }

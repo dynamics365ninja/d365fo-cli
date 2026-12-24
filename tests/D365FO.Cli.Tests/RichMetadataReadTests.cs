@@ -1,5 +1,6 @@
 using System.Text.Json;
 using D365FO.Cli.Commands.Get;
+using D365FO.Cli.Commands.Read;
 using D365FO.Core;
 using D365FO.Core.Index;
 using D365FO.Core.Scaffolding;
@@ -35,6 +36,8 @@ public sealed class RichMetadataReadTests : IDisposable
             INSERT INTO Models(Name,IsCustom) VALUES('SampleModel',1);
             INSERT INTO Queries(Name,ModelId) VALUES('SampleQuery',1);
             INSERT INTO QueryDataSources(QueryId,Name,TableName) VALUES(1,'Records','SampleTable');
+            INSERT INTO Views(Name,QueryName,ModelId) VALUES('SampleView','SampleQuery',1);
+            INSERT INTO ViewFields(ViewId,Name,DataSource,DataField) VALUES(1,'Value','Records','Value');
             INSERT INTO DataEntities(Name,ModelId) VALUES('SampleEntity',1);
             INSERT INTO DataEntityFields(EntityId,Name,IsMandatory,IsReadOnly) VALUES(1,'Value',1,1);
             INSERT INTO SecurityPrivileges(Name,Label,ModelId) VALUES('SamplePrivilege','Sample privilege',1);
@@ -95,6 +98,7 @@ public sealed class RichMetadataReadTests : IDisposable
 
     [Theory]
     [InlineData("query", "SampleQuery")]
+    [InlineData("view", "SampleView")]
     [InlineData("entity", "SampleEntity")]
     [InlineData("privilege", "SamplePrivilege")]
     public void Index_only_reads_preserve_payloads_and_report_missing_rich_source(string kind, string name)
@@ -137,6 +141,7 @@ public sealed class RichMetadataReadTests : IDisposable
 
     [Theory]
     [InlineData("query", "SampleQuery", "sources")]
+    [InlineData("view", "SampleView", "sources")]
     [InlineData("entity", "SampleEntity", "keys")]
     [InlineData("privilege", "SamplePrivilege", "dataEntityPermissions")]
     [InlineData("form", "SampleForm", "controls")]
@@ -156,6 +161,7 @@ public sealed class RichMetadataReadTests : IDisposable
         var dedicated = Cli(() => kind switch
         {
             "query" => new GetQueryCommand().Execute(null!, new() { Name = name, Output = "json" }),
+            "view" => new GetViewCommand().Execute(null!, new() { Name = name, Output = "json" }),
             "entity" => new GetEntityCommand().Execute(null!, new() { Name = name, Output = "json" }),
             "privilege" => new GetPrivilegeCommand().Execute(null!, new() { Name = name, Output = "json" }),
             "form" => new GetFormCommand().Execute(null!, new() { Name = name, Design = true, Output = "json" }),
@@ -193,6 +199,64 @@ public sealed class RichMetadataReadTests : IDisposable
             Assert.Single(data.GetProperty("entryPoints").EnumerateArray());
             Assert.False(data.TryGetProperty("privilege", out _));
         }
+    }
+
+    private const string ViewXml = """
+        <AxView><Name>SampleView</Name><Query>SampleQuery</Query>
+          <SourceCode><Declaration>public class SampleView extends common { }</Declaration>
+            <Methods><Method><Name>totalColumn</Name><Source>private static str totalColumn() { return '1'; }</Source></Method></Methods></SourceCode>
+          <Fields><AxViewField><Name>Total</Name><ViewMethod>totalColumn</ViewMethod></AxViewField></Fields>
+          <ViewMetadata><DataSources /></ViewMetadata></AxView>
+        """;
+
+    [Fact]
+    public void A_view_on_a_query_shows_the_data_sources_of_the_query()
+    {
+        Write("AxView", "SampleView", ViewXml);
+        var without = ObjectLookup.FetchView(_repo, "SampleView");
+        Assert.True(without.Ok);
+        Assert.Contains("QUERY_SOURCE_UNAVAILABLE", Assert.Single(without.Warnings!));
+
+        Write("AxQuery", "SampleQuery", """
+            <AxQuery><Name>SampleQuery</Name><DataSources><AxQuerySimpleRootDataSource><Name>Records</Name><Table>SampleTable</Table></AxQuerySimpleRootDataSource></DataSources></AxQuery>
+            """);
+        var data = Json(ObjectLookup.FetchView(_repo, "SampleView")).GetProperty("data");
+        Assert.Equal("SampleQuery", data.GetProperty("sourcesFrom").GetString());
+        Assert.Equal("SampleTable", data.GetProperty("sources")[0].GetProperty("table").GetString());
+        Assert.Equal("totalColumn", data.GetProperty("fields")[0].GetProperty("viewMethod").GetString());
+    }
+
+    [Fact]
+    public void The_source_of_a_view_method_can_be_read()
+    {
+        Write("AxView", "SampleView", ViewXml);
+        ExecuteSql($"UPDATE Views SET SourcePath='{Path.Combine(_root, "AxView", "SampleView.xml")}'");
+
+        var read = Cli(() => new ReadViewCommand().Execute(null!, new() { Name = "SampleView", Method = "totalColumn", Output = "json" }));
+        Assert.Contains("return '1'", read.GetProperty("data").GetProperty("source").GetString());
+
+        var method = Cli(() => new GetMethodCommand().Execute(null!, new() { Owner = "SampleView.totalColumn", Output = "json" }));
+        Assert.Equal("view", method.GetProperty("data").GetProperty("kind").GetString());
+
+        var mcp = Json(_handlers.ReadMethod("view", "SampleView", "totalColumn"));
+        Assert.Equal("totalColumn", mcp.GetProperty("data").GetProperty("method").GetString());
+    }
+
+    [Fact]
+    public void A_query_does_not_make_the_method_of_a_form_ambiguous()
+    {
+        const string method = "<SourceCode><Methods><Method><Name>init</Name><Source>public void init() { }</Source></Method></Methods></SourceCode>";
+        Write("AxForm", "Same", $"<AxForm><Name>Same</Name>{method}</AxForm>");
+        Write("AxQuery", "Same", $"<AxQuery><Name>Same</Name>{method}</AxQuery>");
+        ExecuteSql($"""
+            INSERT INTO Forms(Name,ModelId,SourcePath) VALUES('Same',1,'{Path.Combine(_root, "AxForm", "Same.xml")}');
+            INSERT INTO Queries(Name,ModelId,SourcePath) VALUES('Same',1,'{Path.Combine(_root, "AxQuery", "Same.xml")}');
+            """);
+
+        var form = Cli(() => new GetMethodCommand().Execute(null!, new() { Owner = "Same.init", Output = "json" }));
+        Assert.Equal("form", form.GetProperty("data").GetProperty("kind").GetString());
+        var query = Cli(() => new GetMethodCommand().Execute(null!, new() { Owner = "Same.init", Kind = "query", Output = "json" }));
+        Assert.Equal("query", query.GetProperty("data").GetProperty("kind").GetString());
     }
 
     [Fact]
@@ -320,6 +384,7 @@ public sealed class RichMetadataReadTests : IDisposable
 
     private void WriteRichSources()
     {
+        Write("AxView", "SampleView", ViewXml);
         Write("AxQuery", "SampleQuery", """
             <AxQuery><Name>SampleQuery</Name><DataSources><AxQuerySimpleRootDataSource>
               <Name>Records</Name><DynamicFields>Yes</DynamicFields><Ranges>

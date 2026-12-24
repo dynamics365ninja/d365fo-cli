@@ -98,8 +98,8 @@ public static class CliApp
                 b.AddCommand<GetRoleCommand>("role").WithDescription("Security role: duties + privileges.");
                 b.AddCommand<GetDutyCommand>("duty").WithDescription("Security duty: privileges.");
                 b.AddCommand<GetPrivilegeCommand>("privilege").WithDescription("Security privilege: entry points and entity permissions.");
-                b.AddCommand<GetQueryCommand>("query").WithDescription("AOT query: datasources, ranges and sort fields.");
-                b.AddCommand<GetViewCommand>("view").WithDescription("AOT view: fields mapped to datasource.field.");
+                b.AddCommand<GetQueryCommand>("query").WithDescription("AOT query: data source tree with join modes, relations, ranges, grouping and sort fields.");
+                b.AddCommand<GetViewCommand>("view").WithDescription("AOT view: fields, computed columns with their method, and the data source tree with joins and ranges.");
                 b.AddCommand<GetEntityCommand>("entity").WithDescription("Data entity: fields, keys, permissions and staging metadata.");
                 b.AddCommand<GetReportCommand>("report").WithDescription("Report: datasets + queries/RDP.");
                 b.AddCommand<GetServiceCommand>("service").WithDescription("SOAP service: operations.");
@@ -220,6 +220,9 @@ public static class CliApp
                 b.AddCommand<ReadClassCommand>("class").WithDescription("Read source of an AxClass (optionally a single method).");
                 b.AddCommand<ReadTableCommand>("table").WithDescription("Read source of an AxTable's methods.");
                 b.AddCommand<ReadFormCommand>("form").WithDescription("Read source of an AxForm's methods.");
+                b.AddCommand<ReadViewCommand>("view").WithDescription("Read source of an AxView's methods: the SQL of its computed columns.");
+                b.AddCommand<ReadQueryCommand>("query").WithDescription("Read source of an AxQuery's methods.");
+                b.AddCommand<ReadEntityCommand>("entity").WithDescription("Read source of a data entity's methods.");
             });
 
             cfg.AddBranch("index", b =>
