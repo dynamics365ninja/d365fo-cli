@@ -224,6 +224,12 @@ public static class ToolReference
             + "under `joinSource` (default: the root data source): `fields` are the links "
             + "<joinSourceField>=<newField> (required), `linkType` the join mode (InnerJoin default, OuterJoin, "
             + "ExistsJoin, NoExistsJoin), `noEdit` IsReadOnly=Yes."),
+        new(["data-source-field-property"],
+            "Set `property` (AllowEdit, Enabled, Mandatory, Visible, Skip, AllowAdd) of field `member` of "
+            + "datasource `dataSource` on form `name` to `value`; checked against the AOT contract. In a form "
+            + "extension this works for a datasource the extension adds. A field of a base-form datasource is "
+            + "refused, because the platform has no such modification: set the property on the control instead, "
+            + "and ask the user before replacing it with X++."),
         new(["add-query-range", "remove-query-range"],
             "A range on field `member` of query `name`, in `dataSourceName` (optional when the query has one "
             + "datasource). `rangeValue` is the range EXPRESSION, and empty is legal — that is a range whose value "

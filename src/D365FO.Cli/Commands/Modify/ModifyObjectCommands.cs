@@ -523,6 +523,49 @@ public sealed class ModifyControlPropertyCommand : Command<ModifyControlProperty
         });
 }
 
+/// <summary><c>d365fo modify data-source-field-property</c> — set a property on one field of a form datasource.</summary>
+public sealed class ModifyDataSourceFieldPropertyCommand : Command<ModifyDataSourceFieldPropertyCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<FORM>")]
+        [System.ComponentModel.Description("Form that holds the datasource.")]
+        public string Form { get; init; } = "";
+
+        [CommandArgument(1, "<DATASOURCE>")]
+        [System.ComponentModel.Description("Datasource name. In a form extension: one the extension adds.")]
+        public string DataSource { get; init; } = "";
+
+        [CommandArgument(2, "<FIELD>")]
+        [System.ComponentModel.Description("Field of the datasource's table.")]
+        public string Field { get; init; } = "";
+
+        [CommandArgument(3, "<PROPERTY>")]
+        [System.ComponentModel.Description("AllowEdit, Enabled, Mandatory, Visible, Skip or AllowAdd.")]
+        public string Property { get; init; } = "";
+
+        [CommandOption("--value <VALUE>")]
+        [System.ComponentModel.Description("New value. Enum values are checked (Yes/No; AllowAdd has its own).")]
+        public string? Value { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetDataSourceFieldProperty,
+            Kind = "form",
+            ObjectName = settings.Form,
+            DataSource = settings.DataSource,
+            Member = settings.Field,
+            Property = settings.Property,
+            Value = settings.Value,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
+}
+
 /// <summary>
 /// <c>d365fo modify add-data-source</c> — add a datasource to a live form (or its extension), or a
 /// joined table to a data entity.

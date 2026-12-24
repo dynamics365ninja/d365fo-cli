@@ -428,6 +428,16 @@ d365fo modify add-control FmVehicleList Grid_LineTitle --type String --parent Gr
 Windows VM with the bridge. A form outside your custom models gets the change in its
 extension. Both writes are journalled (`d365fo undo`).
 
+### A property of a datasource field
+
+```sh
+d365fo modify data-source-field-property FmVehicleList FmVehicle Odometer AllowEdit --value No
+```
+
+In a form extension this works for a datasource the extension adds. The platform cannot change a
+field of a base-form datasource from an extension, so that is refused; set the property on the
+control instead.
+
 ### Control properties, and the pattern check on every form write
 
 ```sh

@@ -127,6 +127,9 @@ public static partial class ObjectModifyEngine
 
         /// <summary>Remove a data entity method grant from a security privilege.</summary>
         RemoveEntityMethodGrant,
+
+        /// <summary>Set a property (AllowEdit, Enabled, Mandatory, Visible, …) on one field of a form datasource.</summary>
+        SetDataSourceFieldProperty,
     }
 
     /// <summary>
@@ -959,6 +962,19 @@ public static partial class ObjectModifyEngine
             Operation.SetControlProperty when request.Value is null =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify control-property`."),
 
+            Operation.SetDataSourceFieldProperty when kind != "form" =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"`modify data-source-field-property` applies to forms, not {kind}.",
+                    "A property of a table or data entity field is set with `modify field-property`."),
+            Operation.SetDataSourceFieldProperty when string.IsNullOrWhiteSpace(request.DataSource) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "The datasource is required for `modify data-source-field-property` (`dataSource` in a batch step)."),
+            Operation.SetDataSourceFieldProperty when string.IsNullOrWhiteSpace(request.Property) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "The property name is required for `modify data-source-field-property` (AllowEdit, Enabled, Mandatory, Visible, …)."),
+            Operation.SetDataSourceFieldProperty when request.Value is null =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify data-source-field-property`."),
+
             Operation.RemoveEnumValue when kind != "enum" =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     $"`modify remove-enum-value` applies to enums, not {kind}."),
@@ -1112,6 +1128,7 @@ public static partial class ObjectModifyEngine
         Operation.AddMenuElement => "add-menu-element",
         Operation.MoveControl => "move-control",
         Operation.RemoveEntityMethodGrant => "remove-entity-method-grant",
+        Operation.SetDataSourceFieldProperty => "data-source-field-property",
         _ => op.ToString(),
     };
 
@@ -1375,6 +1392,7 @@ public static partial class ObjectModifyEngine
             Operation.AddEnumValue => AddEnumValue(doc, request),
             Operation.AddControl => AddControl(doc, request, target, repo, warnings, client),
             Operation.SetControlProperty => SetControlProperty(doc, request, target),
+            Operation.SetDataSourceFieldProperty => SetDataSourceFieldProperty(doc, request, target, repo, warnings, client),
             Operation.AddDataSource when request.Kind == "dataentityview" => AddEntityDataSource(doc, request, repo, warnings),
             Operation.AddDataSource => AddDataSource(doc, request, target, repo, warnings, client),
             Operation.AddIndex => AddIndex(doc, request, target, repo),
@@ -3416,17 +3434,29 @@ public static partial class ObjectModifyEngine
     /// </summary>
     private static (object?, ToolResult<object>?) SetControlMember(XElement control, string controlName, string property, string value)
     {
-        var axType = control.Attribute(FormControlFactory.Xsi + "type")?.Value;
-        var contract = MetadataContracts.ForElement(control.Name.LocalName, axType);
+        var (set, failure) = SetContractMember(control, "Control", controlName, property, value);
+        return failure is not null
+            ? (null, failure)
+            : (new { control = controlName, property = set!.Property, oldValue = set.OldValue, newValue = set.NewValue }, null);
+    }
+
+    private sealed record MemberChange(string Property, string? OldValue, string NewValue);
+
+    /// <summary>Set a simple member of <paramref name="element"/>, checked against the AOT contract of its type.</summary>
+    private static (MemberChange? Set, ToolResult<object>? Failure) SetContractMember(
+        XElement element, string noun, string name, string property, string value)
+    {
+        var axType = element.Attribute(FormControlFactory.Xsi + "type")?.Value;
+        var contract = MetadataContracts.ForElement(element.Name.LocalName, axType);
         if (contract is null)
         {
             return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"Control '{controlName}' ({axType ?? control.Name.LocalName}) has no known AOT contract, so '{property}' cannot be checked."));
+                $"{noun} '{name}' ({axType ?? element.Name.LocalName}) has no known AOT contract, so '{property}' cannot be checked."));
         }
 
         var member = contract.Members.FirstOrDefault(m => string.Equals(m, property, StringComparison.OrdinalIgnoreCase));
         if (member is null || member is "Name" or "Controls" or "Methods")
-            return (null, UnknownProperty(new[] { contract }, new[] { $"{controlName} ({contract.Name})" }, property));
+            return (null, UnknownProperty(new[] { contract }, new[] { $"{name} ({contract.Name})" }, property));
         if (MetadataContracts.MemberContract(contract, member) is not null)
         {
             return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
@@ -3448,11 +3478,11 @@ public static partial class ObjectModifyEngine
             value = match;
         }
 
-        var existing = control.Elements().FirstOrDefault(e => e.Name.LocalName == member);
+        var existing = element.Elements().FirstOrDefault(e => e.Name.LocalName == member);
         var oldValue = existing?.Value;
         if (existing is not null) existing.SetValue(value);
-        else control.Add(new XElement(control.Name.Namespace + member, value));
-        return (new { control = controlName, property = member, oldValue, newValue = value }, null);
+        else element.Add(new XElement(element.Name.Namespace + member, value));
+        return (new MemberChange(member, oldValue, value), null);
     }
 
     /// <summary>
@@ -3535,6 +3565,8 @@ public static partial class ObjectModifyEngine
         Operation.SetRelationProperty => $"modify relation-property {request.ObjectName} {request.Member} {request.Property}",
         Operation.AddDataSource => $"modify add-data-source {request.ObjectName} {request.Member}",
         Operation.SetControlProperty => $"modify control-property {request.ObjectName} {request.Member} {request.Property}",
+        Operation.SetDataSourceFieldProperty =>
+            $"modify data-source-field-property {request.ObjectName} {request.DataSource} {request.Member} {request.Property}",
         Operation.AddMenuElement => $"modify add-menu-element {request.ObjectName} {request.Member}",
         Operation.MoveControl => $"modify move-control {request.ObjectName} {request.Member}",
         _ => $"modify {kind} {request.ObjectName}",

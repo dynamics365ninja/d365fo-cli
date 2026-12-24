@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — `modify data-source-field-property`
+
+- `modify data-source-field-property <FORM> <DATASOURCE> <FIELD> <PROPERTY> --value <V>` sets
+  `AllowEdit`, `Enabled`, `Mandatory`, `Visible`, `Skip` or `AllowAdd` on one field of a form
+  datasource. No `modify` operation reached these, so an agent asked for such a property wrote X++ in
+  `init()` instead. Also a `modify batch` step and `modify_object` `action=data-source-field-property`.
+- In a form extension it works for a datasource the extension adds. A field of a base-form datasource
+  is refused with the alternative: the platform matches an extension's `DataSourceModifications` by
+  datasource name and has none for a field, so writing one would fail the build.
+- The form and extension skills now say to set a requested property as metadata, and to ask before
+  replacing it with X++ when no command can set it.
+
 ### Added — a recorded source for each validator rule
 
 - `XppRuleSources` names the evidence each `validate xpp` rule rests on: a Microsoft Learn page, an

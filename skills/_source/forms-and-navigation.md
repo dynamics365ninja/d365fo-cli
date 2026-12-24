@@ -150,8 +150,14 @@ d365fo modify add-data-source FmVehicleList FmVehicleLine --table FmVehicleLine 
 # A grid column that shows a display method of that datasource
 d365fo modify add-control FmVehicleList Grid_LineTitle --type String --parent Grid \
   --datasource FmVehicleLine --data-method lineTitle
+
+# A property of one datasource field: AllowEdit, Enabled, Mandatory, Visible, Skip, AllowAdd
+d365fo modify data-source-field-property FmVehicleList FmVehicleLine Quantity AllowEdit --value No
 ```
 
+- In a form extension, `data-source-field-property` works for a datasource the
+  extension adds. The platform cannot change a field of a base-form datasource
+  from an extension, so that is refused: set the property on the control.
 - `--data-method` takes a `display`/`edit` method of the datasource or its table;
   one an extension class adds is written `<Class>.<method>`. It excludes `--datafield`.
 - A duplicate datasource name, an unknown table, parent datasource or method, and a
@@ -329,6 +335,10 @@ Neither is deprecated — they remain the supported way to show a computed value
   Never copy a table rule into `validateWrite` / `validateDelete` of a data source.
 - Never read `_args.record()` without checking `_args.dataset()` first.
 - `research(true)` to refresh, `executeQuery()` to re-shape.
+- A request for a property (read-only, mandatory, hidden) is metadata, not code.
+  Set it with `modify data-source-field-property`, `control-property`,
+  `field-property` or `property`. If none can set it, say so and ask the user;
+  never replace it with X++ in `init()` on your own.
 - Never guess a control or data source name — `d365fo get form <Name>` first.
 - Never hand-author menu XML without running `d365fo validate metadata` over it;
   the compiler will not tell you the element type is fictional.

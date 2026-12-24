@@ -222,6 +222,8 @@ d365fo get security-policy CustCustomSecurityPolicy --output json
   `d365fo validate xpp <file> --code-type xml-any --output json` (file is a
   positional argument, not `--file`), run
   `d365fo index refresh --model <Model>`, and re-read the target metadata.
+- Prefer a metadata property over code. If the CLI cannot set the property the
+  user asked for, tell them and ask; do not replace it with X++ on your own.
 - Never use `extension` for class behaviour changes — that is CoC's job
   (`d365fo generate coc <Class>`).
 - Never modify the standard object directly (over-layering) — extensions are
