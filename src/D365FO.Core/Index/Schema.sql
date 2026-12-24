@@ -96,9 +96,12 @@ CREATE INDEX IF NOT EXISTS IX_Methods_ClassId_Name ON Methods(ClassId, Name);
 CREATE TABLE IF NOT EXISTS CocExtensions (
     CocId           INTEGER PRIMARY KEY AUTOINCREMENT,
     TargetClass     TEXT NOT NULL,
-    TargetMethod    TEXT NOT NULL,
+    TargetMethod    TEXT,           -- v30: null on the one row of an extension class with no method
     ExtensionClass  TEXT NOT NULL,
     ModelId         INTEGER NOT NULL,
+    TargetKind      TEXT,           -- v29: class, table, form, formdatasource, formcontrol, ...
+    TargetElement   TEXT,           -- v29: the data source / control the extension targets
+    Wraps           INTEGER,        -- v30: 1 = calls next (wrapper), 0 = added method or no method
     FOREIGN KEY (ModelId) REFERENCES Models(ModelId)
 );
 CREATE INDEX IF NOT EXISTS IX_Coc_Target ON CocExtensions(TargetClass, TargetMethod);

@@ -18,6 +18,32 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `find coc` tells wrappers from added methods, and lists a class with no methods
+
+- Every method of an `[ExtensionOf]` class was a CoC row, so a method the extension adds read as a
+  wrapper. Each row now carries `wraps`: true when the method calls `next`, false when the
+  extension adds it.
+- An `[ExtensionOf]` class with no method had no row, so `find coc` left it out while
+  `find extensions` listed it. It now has one row with no method (`targetMethod: null`).
+- **Index schema v30** (`CocExtensions.Wraps`, `TargetMethod` nullable). The upgrade rebuilds the
+  table and keeps its rows with `wraps` unknown, and clears the source fingerprint of every model
+  with CoC rows, so the next `d365fo index refresh` re-extracts them. Builds on v29 (#427).
+
+### Fixed — CoC rows keep the target kind and element (schema v29)
+
+- A CoC row kept only the first identifier of `[ExtensionOf(…Str(…))]`. A wrapper of the form
+  data source `formDataSourceStr(VendTrans, VendTrans)` and a wrapper of the table
+  `tableStr(VendTrans)` were the same row: `find coc VendTrans` mixed them with nothing to tell
+  them apart, and `validate references` accepted a method the form wrapper adds when it was
+  called on a `VendTrans` table buffer. `CocExtensions` now stores `TargetKind` (`class`,
+  `table`, `form`, `formdatasource`, `formdatafield`, `formcontrol`, …) and `TargetElement` (the
+  data source or control, or `DataSource.Field`). `find coc` and the MCP `find` tool (`coc`) return both.
+- Method lookup for a class or a table buffer counts only CoC rows of the matching kind. A row
+  inferred from the class name (no `[ExtensionOf]`), or not yet re-extracted, has no kind and
+  still counts.
+- Schema v29. The upgrade adds the columns and clears the fingerprint of every model with CoC
+  rows, so the next `index refresh` re-extracts those models. Until then their rows have no kind.
+
 ### Added — KPIs, aggregates, license codes, macros and resources in the index
 
 - The extractor reads `AxKPI`, `AxAggregateMeasurement`, `AxAggregateDimension`, `AxLicenseCode`,
