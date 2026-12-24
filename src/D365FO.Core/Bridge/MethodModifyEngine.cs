@@ -208,7 +208,7 @@ public static partial class MethodModifyEngine
             .Where(e => e.Name.LocalName == "Method")
             .Select(e => Local(e, "Name") ?? string.Empty)
             .ToList();
-        var (grounding, gateFailure) = CheckGrounding(request, repo, warnings, oldBody, siblings);
+        var (grounding, gateFailure) = CheckGrounding(request, repo, warnings, oldBody, siblings, OwnDeclaration(doc.Root, methodsContainer));
         if (gateFailure is not null) return gateFailure;
 
         // ---- 5. Structured replace: only the <Source> CDATA of the matched <Method> ----
@@ -361,7 +361,8 @@ public static partial class MethodModifyEngine
             ownMembers: (container?.Elements()
                     .Where(e => e.Name.LocalName == "Method")
                     .Select(e => Local(e, "Name") ?? string.Empty) ?? Enumerable.Empty<string>())
-                .Append(request.MethodName).ToList());
+                .Append(request.MethodName).ToList(),
+            ownDeclaration: OwnDeclaration(root, container));
         if (gateFailure is not null) return gateFailure;
 
         // ---- 4. Append one <Method>; create <Methods> only when the object has none ----
@@ -671,6 +672,15 @@ public static partial class MethodModifyEngine
         return string.Concat(lines.Select(l => l.Trim().Length == 0 ? l : "    " + l));
     }
 
+    /// <summary>The object's declaration source: <c>SourceCode/Declaration</c>, or a form's <c>classDeclaration</c> method.</summary>
+    private static string? OwnDeclaration(XElement? root, XElement? methods)
+        => root?.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode")
+               ?.Elements().FirstOrDefault(e => e.Name.LocalName == "Declaration")?.Value
+           ?? methods?.Elements()
+               .FirstOrDefault(e => e.Name.LocalName == "Method"
+                   && string.Equals(Local(e, "Name"), "classDeclaration", StringComparison.OrdinalIgnoreCase))
+               ?.Elements().FirstOrDefault(e => e.Name.LocalName == "Source")?.Value;
+
     /// <summary>
     /// Grounding token (opt-in enforcement, same convention as
     /// <c>D365FO.Cli.Commands.Generate.GroundingGate</c>) plus an <b>unconditional</b>
@@ -685,9 +695,10 @@ public static partial class MethodModifyEngine
     /// reported as a warning, not a block, because the edit did not introduce it.</param>
     /// <param name="ownMembers">Methods the object has, plus the one being added, so a call to
     /// itself or to a sibling added since the last index refresh is not "unknown".</param>
+    /// <param name="ownDeclaration">The object's declaration: its imports and constants are in scope.</param>
     private static (object Grounding, ToolResult<object>? Failure) CheckGrounding(
         ModifyRequest request, MetadataRepository? repo, List<string> warnings,
-        string? oldCode = null, IReadOnlyCollection<string>? ownMembers = null)
+        string? oldCode = null, IReadOnlyCollection<string>? ownMembers = null, string? ownDeclaration = null)
     {
         int refErrors = 0, refWarnings = 0, bpErrors = 0, bpWarnings = 0, verified = 0;
         var violationDetails = new List<string>();
@@ -697,11 +708,11 @@ public static partial class MethodModifyEngine
             try
             {
                 var code = (string.IsNullOrWhiteSpace(request.NewBody) ? request.NewSource : request.NewBody) ?? string.Empty;
-                var resolved = ReferenceResolver.Resolve(code, repo, request.ObjectName, ownMembers);
+                var resolved = ReferenceResolver.Resolve(code, repo, request.ObjectName, ownMembers, ownDeclaration);
                 verified = resolved.VerifiedCount;
                 var inherited = string.IsNullOrWhiteSpace(oldCode)
                     ? new HashSet<(string, string)>()
-                    : ReferenceResolver.Resolve(oldCode, repo, request.ObjectName, ownMembers).Violations
+                    : ReferenceResolver.Resolve(oldCode, repo, request.ObjectName, ownMembers, ownDeclaration).Violations
                         .Select(v => (v.Kind, v.Identifier.ToLowerInvariant())).ToHashSet();
                 foreach (var v in resolved.Violations)
                 {

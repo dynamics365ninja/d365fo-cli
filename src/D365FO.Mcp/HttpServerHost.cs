@@ -68,6 +68,7 @@ public static class HttpServerHost
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         var repo = new MetadataRepository(settings.DatabasePath);
         repo.EnsureSchema();
+        D365FO.Core.Index.CustomModelFlags.Apply(repo, settings.CustomModels);
 
         var filter = ToolFilter.FromSettings();
         var apiKey = D365FoSettings.Resolve("API_KEY");

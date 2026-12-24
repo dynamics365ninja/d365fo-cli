@@ -86,6 +86,7 @@ public static class CliApp
                 b.SetDescription("Fetch full metadata for a named object.");
                 b.AddCommand<GetTableCommand>("table").WithDescription("Table shape: fields + relations.");
                 b.AddCommand<GetEdtCommand>("edt").WithDescription("Extended Data Type definition.");
+                b.AddCommand<GetMapCommand>("map").WithDescription("Table map (AxMap): fields with base types, mapped tables and methods.");
                 b.AddCommand<GetClassCommand>("class").WithDescription("Class methods and signatures.");
                 b.AddCommand<GetEnumCommand>("enum").WithDescription("Enum values.");
                 b.AddCommand<GetMenuItemCommand>("menu-item").WithDescription("Menu item -> object mapping.");
@@ -120,7 +121,7 @@ public static class CliApp
                 b.AddCommand<FindRelationsCommand>("relations").WithDescription("Find table relations.");
                 b.AddCommand<FindUsagesCommand>("usages").WithDescription("Find index entities whose name contains a substring.");
                 b.AddCommand<FindFieldsCommand>("fields").WithDescription("Find tables that declare a field name or EDT (exact match) — precise field-level lookup, not a relation/FK or source-code search.");
-                b.AddCommand<FindExtensionsCommand>("extensions").WithDescription("Find Table/Form/Edt/Enum extensions targeting an object.");
+                b.AddCommand<FindExtensionsCommand>("extensions").WithDescription("Find the extensions targeting an object: table, form, EDT, enum, view, map, menu, query, data entity, menu item and workflow.");
                 b.AddCommand<FindHandlersCommand>("handlers").WithDescription("Find event handlers subscribed to a form/table/delegate.");
                 b.AddCommand<FindRefsCommand>("refs").WithDescription("Regex scan of indexed X++ source for reverse references to a symbol.");
                 b.AddCommand<FindFormPatternsCommand>("form-patterns").WithDescription("Analyse indexed forms by Microsoft pattern / primary table / similarity to a reference form.");
@@ -251,7 +252,7 @@ public static class CliApp
             {
                 b.SetDescription("Scaffold AOT XML skeletons.");
                 b.AddCommand<GenerateTableCommand>("table").WithDescription("Create a new AxTable.");
-                b.AddCommand<GenerateTableRelationCommand>("table-relation").WithDescription("Derive explicit AxTableRelation fragments from a table's EDT references (BPErrorEDTNotMigrated); --apply-to merges them into the table XML.");
+                b.AddCommand<GenerateTableRelationCommand>("table-relation").WithDescription("Derive the table relations a table's EDT references need (BPErrorEDTNotMigrated), marked as migrated EDT relations; --apply-to adds them to the table XML, --migrate also marks existing ones.");
                 b.AddCommand<GenerateFindMethodsCommand>("find-methods").WithDescription("Generate the standard static find()/exist()/findRecId() for a table from its unique index; --apply-to merges them into the table XML.");
                 b.AddCommand<GenerateClassCommand>("class").WithDescription("Create a new AxClass.");
                 b.AddCommand<GenerateCocCommand>("coc").WithDescription("Create a Chain-of-Command extension class.");
@@ -310,10 +311,13 @@ public static class CliApp
                 b.AddCommand<ModifyControlPropertyCommand>("control-property").WithDescription("Set a property (Caption, Style, Pattern, MenuItemName, …) on one control of a live form, checked against the control type's AOT contract.");
                 b.AddCommand<ModifyAddDataSourceCommand>("add-data-source").WithDescription("Add a datasource to a live form, optionally joined to an existing one.");
                 b.AddCommand<ModifyAddIndexCommand>("add-index").WithDescription("Add an index to a live table; unique unless --allow-duplicates.");
-                b.AddCommand<ModifyAddRelationCommand>("add-relation").WithDescription("Add a foreign-key relation to a live table, with optional fixed-value constraints, cardinalities and Validate=No.");
+                b.AddCommand<ModifyAddRelationCommand>("add-relation").WithDescription("Add a relation to a live table over one or more field pairs (--constraint), with an optional name, OnDelete, foreign-key type, fixed-value constraints, cardinalities and Validate=No.");
                 b.AddCommand<ModifyAddFieldGroupCommand>("add-field-group").WithDescription("Add a field group to a live table, or fields to one it has (a table extension extends a base group).");
                 b.AddCommand<ModifyAddDeleteActionCommand>("add-delete-action").WithDescription("Add a delete action to a live table (Cascade | Restricted | CascadeRestricted | None).");
-                b.AddCommand<ModifyRelationPropertyCommand>("relation-property").WithDescription("Set a property (Validate, RelatedTableCardinality, Cardinality, RelationshipType, …) on an existing table relation, checked against the AOT contract.");
+                b.AddCommand<ModifyIndexPropertyCommand>("index-property").WithDescription("Set or clear a property (AllowDuplicates, Enabled, ConfigurationKey, …) on one index of a live table.");
+                b.AddCommand<ModifyEnumValuePropertyCommand>("enum-value-property").WithDescription("Set or clear a property (Label, ConfigurationKey, CountryRegionCodes, …) on one value of a live enum.");
+                b.AddCommand<ModifyRelationPropertyCommand>("relation-property").WithDescription("Set or clear a property of an existing relation of a table (Validate, RelatedTableCardinality, OnDelete, …) or data entity (Role, RelatedDataEntityRole, …), checked against the AOT contract.");
+                b.AddCommand<ModifyDeleteActionPropertyCommand>("delete-action-property").WithDescription("Set or clear a property (Relation, DeleteAction, …) of an existing delete action of a table, checked against the AOT contract.");
                 b.AddCommand<ModifyFieldPropertyCommand>("field-property").WithDescription("Set a property (AllowEdit, AllowEditOnCreate, Mandatory, HelpText, …) on an existing table field, checked against the field's AOT contract.");
                 b.AddCommand<ModifyRenameFieldCommand>("rename-field").WithDescription("Rename a table field, rewriting the indexes, field groups and relations that name it.");
                 b.AddCommand<ModifyRemoveFieldCommand>("remove-field").WithDescription("Remove a field from a live table.");
@@ -326,11 +330,28 @@ public static class CliApp
                 b.AddCommand<ModifyRemoveControlCommand>("remove-control").WithDescription("Remove a control, and everything nested under it, from a live form.");
                 b.AddCommand<ModifyAddQueryRangeCommand>("add-query-range").WithDescription("Add a range to an AOT query's datasource.");
                 b.AddCommand<ModifyRemoveQueryRangeCommand>("remove-query-range").WithDescription("Remove a range from an AOT query's datasource.");
+                b.AddCommand<ModifyAddQueryDataSourceCommand>("add-query-data-source").WithDescription("Add a data source to an AOT query, as its root or joined under another.");
+                b.AddCommand<ModifyRemoveQueryDataSourceCommand>("remove-query-data-source").WithDescription("Remove a data source, and the data sources joined under it, from an AOT query.");
+                b.AddCommand<ModifyAddQueryFieldCommand>("add-query-field").WithDescription("Add a field to the field list of a data source of an AOT query.");
+                b.AddCommand<ModifyRemoveQueryFieldCommand>("remove-query-field").WithDescription("Remove a field from the field list of a data source of an AOT query.");
                 b.AddCommand<ModifyAddEntryPointCommand>("add-entry-point").WithDescription("Grant an entry point on a security privilege.");
                 b.AddCommand<ModifyAddMenuElementCommand>("add-menu-element").WithDescription("Add a submenu, menu item, tile or menu reference to a menu of a custom model, optionally inside a submenu and after an element.");
                 b.AddCommand<ModifyAddEntityMethodGrantCommand>("add-entity-method-grant").WithDescription("Grant Invoke on a data entity method (OData action) in a security privilege.");
+                b.AddCommand<ModifyAddEntityPermissionCommand>("add-entity-permission").WithDescription("Grant a data entity in a security privilege, or change its permissions (view, maintain, Read,Update, …).");
                 b.AddCommand<ModifyRemoveEntityMethodGrantCommand>("remove-entity-method-grant").WithDescription("Remove a data entity method grant from a security privilege.");
                 b.AddCommand<ModifyRemoveEntryPointCommand>("remove-entry-point").WithDescription("Revoke an entry point from a security privilege.");
+                b.AddCommand<ModifyAddFullTextIndexCommand>("add-full-text-index").WithDescription("Add a full-text index to a live table, or to its extension.");
+                b.AddCommand<ModifyRemoveFullTextIndexCommand>("remove-full-text-index").WithDescription("Remove a full-text index from a live table.");
+                b.AddCommand<ModifyAddMappingCommand>("add-mapping").WithDescription("Map a live table to a map, field by field, or add connections to its mapping.");
+                b.AddCommand<ModifyRemoveMappingCommand>("remove-mapping").WithDescription("Remove the mapping of a live table to a map.");
+                b.AddCommand<ModifyAddServiceOperationCommand>("add-service-operation").WithDescription("Add an operation to a custom service, calling a method of its service class.");
+                b.AddCommand<ModifyRemoveServiceOperationCommand>("remove-service-operation").WithDescription("Remove an operation from a custom service.");
+                b.AddCommand<ModifyAddGroupServiceCommand>("add-group-service").WithDescription("Add a service to a service group.");
+                b.AddCommand<ModifyRemoveGroupServiceCommand>("remove-group-service").WithDescription("Remove a service from a service group.");
+                b.AddCommand<ModifyAddPrivilegeCommand>("add-privilege").WithDescription("Put a privilege in a security duty, or in a role with --role.");
+                b.AddCommand<ModifyRemovePrivilegeCommand>("remove-privilege").WithDescription("Take a privilege out of a security duty, or out of a role with --role.");
+                b.AddCommand<ModifyAddDutyCommand>("add-duty").WithDescription("Put a duty in a security role.");
+                b.AddCommand<ModifyRemoveDutyCommand>("remove-duty").WithDescription("Take a duty out of a security role.");
                 b.AddCommand<ModifyBatchCommand>("batch").WithDescription("Apply several changes to one object in one read-edit-write, or to many objects when each step names its object; --dry-run reports without writing.");
             });
 

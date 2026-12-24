@@ -89,19 +89,24 @@
     </AxTableIndex>
   </Indexes>
   <Relations>
-    <AxTableRelation>
-      <Name>VIN</Name>
+    <AxTableRelation xmlns=""
+      i:type="AxTableRelationForeignKey">
+      <Name>FmVehicle</Name>
       <Cardinality>ZeroMore</Cardinality>
+      <EDTRelation>Yes</EDTRelation>
       <RelatedTable>FmVehicle</RelatedTable>
-      <RelatedTableCardinality>ExactlyOne</RelatedTableCardinality>
+      <RelatedTableCardinality>ZeroOne</RelatedTableCardinality>
       <RelationshipType>Association</RelationshipType>
       <Constraints>
-        <AxTableRelationConstraint i:type="AxTableRelationConstraintField">
+        <AxTableRelationConstraint xmlns=""
+          i:type="AxTableRelationConstraintField">
           <Name>VIN</Name>
+          <SourceEDT>VIN</SourceEDT>
           <Field>VIN</Field>
           <RelatedField>VIN</RelatedField>
         </AxTableRelationConstraint>
       </Constraints>
+      <Index>VINIdx</Index>
     </AxTableRelation>
   </Relations>
   <StateMachines />
