@@ -1207,8 +1207,11 @@ public static partial class ObjectModifyEngine
         try
         {
             var baseName = extensionName[..extensionName.IndexOf('.')];
+            // Scoped to the base kind: a menu item and a table may share a name, and so may
+            // their extensions, so CustTable.Fleet the menu item extension is not the table's.
             return repo.FindExtensions(baseName, null)
-                .Any(e => string.Equals(e.ExtensionName, extensionName, StringComparison.OrdinalIgnoreCase));
+                .Any(e => string.Equals(e.Kind, baseKind, StringComparison.OrdinalIgnoreCase)
+                       && string.Equals(e.ExtensionName, extensionName, StringComparison.OrdinalIgnoreCase));
         }
         catch { return false; }
     }
