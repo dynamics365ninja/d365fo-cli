@@ -43,6 +43,13 @@ public enum MemberState
 public sealed record MemberResolution(MemberState State, string? Owner, string? Source, IReadOnlyList<string> Chain)
 {
     public static MemberResolution Unknown { get; } = new(MemberState.Unknown, null, null, []);
+
+    /// <summary>
+    /// With <see cref="MemberState.Missing"/>: no type declares it, but a call can still compile. The
+    /// name is also that of an extension method, of a relation's navigation method, or of a method
+    /// of an interface the type names.
+    /// </summary>
+    public bool MayComeFromElsewhere { get; init; }
 }
 
 /// <summary>
@@ -288,6 +295,28 @@ public static partial class ReferenceResolver
         "linkphysicaltableinstance", "takeownershipoftempdbtable", "getphysicaltablename",
         "company", "concurrencymodel", "readpast", "disablecache", "datasource", "isformdatasource",
         "checkinvalidfieldaccess", "overwritesystemfields", "validtimestateupdatemode",
+        // The other X++ methods of the kernel types Common and xRecord (read from
+        // Microsoft.Dynamics.AX.Xpp.Support.dll 7.0.8199.32).
+        "buf2con", "canceltimeout", "checkrestricteddeleteactions", "con2buf", "context", "doclear",
+        "dovalidatedelete", "equal", "fieldaccessright", "fieldbufferaccessright", "fieldstate",
+        "finalize", "getallowredefault", "getdefaultingdependencies", "getextension",
+        "getinstancerelationtype", "getpresencefielddata", "getsqlstatement",
+        "gettableininstancehierarchy", "gettabletype", "gettimeouttimerhandle", "handle",
+        "hasrelatedtable", "initforformdatasource", "inputstatus", "interactivecontext",
+        "isfielddataretrieved", "isfieldset", "isnewrecord", "ispartofuowsavechanges", "istempdb",
+        "joinchild", "joinparent", "notify", "notifyall", "preremoting", "querytimedout", "querytimeout",
+        "readcommittedlock", "relatedtable", "relationpath", "selectrefrecord",
+        "selectwithrepeatableread", "serialize", "setconnection", "setcrosspartition", "setsqltracing",
+        "setxdscontext", "skippostload", "skiptemptableforinsertrecordset", "skipttscheck",
+        "suppresswarnings", "tableaccessright", "tablebufferaccessright", "tostring", "usagecount",
+        "wait", "wascached", "xml", "deleteentitydatasource", "encryptionpurpose",
+        "findentitydatasource", "getlink", "getlinks", "initializeentitydatasource",
+        "insertentitydatasource", "mapdatasourcetoentity", "mapentitytodatasource", "persistentity",
+        "postcacheload", "scopeidentifier", "setlink", "shouldthrowexceptiononzerodelete",
+        "skipbusinessevents", "skipdatasourcedefaultrow", "skipdatasourceinitvalue",
+        "skipdatasourcevalidatedelete", "skipdatasourcevalidatefield", "skipdatasourcevalidatewrite",
+        "skipnumbersequencecheck", "throwexceptiononzerodelete", "updateentitydatasource",
+        "useexistingtempdbtable",
     };
 
     /// <summary>System fields present on every table (kernel-managed, not in metadata XML).</summary>
@@ -296,6 +325,7 @@ public static partial class ReferenceResolver
         "recid", "tableid", "dataareaid", "recversion", "partition",
         "createddatetime", "createdby", "modifieddatetime", "modifiedby",
         "createdtransactionid", "modifiedtransactionid",
+        "relationtype", "rownumber", "sequencenum", "sysdatastatecode", "sysrowversion", "unionallbranchid",
     };
 
     /// <summary>Methods available on every class instance via the kernel Object base.</summary>
@@ -304,6 +334,8 @@ public static partial class ReferenceResolver
         "new", "finalize", "tostring", "handle", "notify", "wait", "objectonserver",
         "usagecount", "owner", "gettimeouttimerhandle", "cancurrenttimeout",
         "setrefcountzero", "equal",
+        // Every X++ class is a .NET object: 12 of 180,000 shipped methods call this.GetType().
+        "gettype", "gethashcode", "equals",
     };
 
     /// <summary>
@@ -506,6 +538,16 @@ public static partial class ReferenceResolver
     {
         public HashSet<string> DeclaredNames { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, string> Bindings { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Names declared more than once with different types, in other blocks or methods.</summary>
+        public HashSet<string> Ambiguous { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public void Bind(string name, string type)
+        {
+            DeclaredNames.Add(name);
+            if (Bindings.TryGetValue(name, out var other) && !other.Equals(type, StringComparison.OrdinalIgnoreCase)) Ambiguous.Add(name);
+            Bindings[name] = type;
+        }
     }
 
     private static LocalScope CollectLocals(string cleaned)
@@ -527,8 +569,7 @@ public static partial class ReferenceResolver
             {
                 var varName = raw.Trim();
                 if (varName.Length == 0 || XppKeywords.Contains(varName)) continue;
-                scope.DeclaredNames.Add(varName);
-                scope.Bindings[varName] = typeName;
+                scope.Bind(varName, typeName);
             }
         }
 
@@ -540,8 +581,7 @@ public static partial class ReferenceResolver
                 var pm = Regex.Match(param.Trim(), @"^([A-Za-z_]\w*)\s+([A-Za-z_]\w*)");
                 if (!pm.Success) continue;
                 if (XppKeywords.Contains(pm.Groups[1].Value)) continue;
-                scope.DeclaredNames.Add(pm.Groups[2].Value);
-                scope.Bindings[pm.Groups[2].Value] = pm.Groups[1].Value;
+                scope.Bind(pm.Groups[2].Value, pm.Groups[1].Value);
             }
         }
 
@@ -978,7 +1018,7 @@ public static partial class ReferenceResolver
 
             var checkedMembers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (Match m in Regex.Matches(cleaned,
-                $@"\b{Regex.Escape(varName)}\s*\.\s*([A-Za-z_]\w*)\s*(\()?", RegexOptions.IgnoreCase))
+                $@"(?<![\w.]){Regex.Escape(varName)}\s*\.\s*([A-Za-z_]\w*)\s*(\()?", RegexOptions.IgnoreCase))
             {
                 var member = m.Groups[1].Value;
                 bool isCall = m.Groups[2].Success;
@@ -1009,6 +1049,8 @@ public static partial class ReferenceResolver
                     var fieldExists = catalogKernelTable
                         ? TableSystemFields.Contains(member) || KernelTableCatalog.HasField(typeName, member)
                         : SafeFieldExists(index, typeName, member);
+                    // `buffer.SomeMap::method()` names a map, not a field.
+                    if (!fieldExists && NamesMap(cleaned, m.Index + m.Length)) continue;
                     if (fieldExists)
                     {
                         verifiedCount++;
@@ -1022,6 +1064,9 @@ public static partial class ReferenceResolver
                 }
             }
         }
+
+        // ── 5b. What a chain of calls returns at each link ───────────────────
+        violations.AddRange(CheckChains(cleaned, index, locals, SelfType(owner, maskedDeclaration), ownSet, LookupKinds));
 
         // ── 6. What wrappers and event handlers bind to ──────────────────────
         violations.AddRange(CheckWrappers(cleaned, index));

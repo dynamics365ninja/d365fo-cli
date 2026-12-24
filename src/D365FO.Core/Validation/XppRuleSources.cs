@@ -64,6 +64,11 @@ public static class XppRuleSources
         ["FN001"] = [new(XppRuleSourceKind.CompilerFacts, "compiler-facts.json: intrinsics and runtimeFunctions arity", "2026-08-30")],
         ["FN002"] = [new(XppRuleSourceKind.CompilerFacts, "compiler-facts.json: runtimeFunctions and unknownFunctions", "2026-08-30")],
         ["KW001"] = [new(XppRuleSourceKind.CompilerFacts, "compiler-facts.json: keywords and exemptedKeywords", "2026-08-30")],
+
+        // Compile probes.
+        ["STM001"] = [new(XppRuleSourceKind.Probe,
+            "xppc 7.0.8199.32: a.b.c(); as a statement on .NET properties, class fields and after a call; the same calls in expressions",
+            "2026-12-24")],
     };
 
     /// <summary>

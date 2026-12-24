@@ -36,7 +36,7 @@ public static class OperatorCompileRules
         CheckIncrementInExpression(text, lines, violations);
     }
 
-    private static string Excerpt(string[] lines, int line)
+    internal static string Excerpt(string[] lines, int line)
     {
         var text = line - 1 < lines.Length ? lines[line - 1].Trim() : "";
         return text.Length > 120 ? text[..120] : text;
@@ -46,7 +46,7 @@ public static class OperatorCompileRules
     /// The masked source with precompiler lines and <c>#localmacro</c> / <c>#macro</c> bodies
     /// blanked, keeping offsets and newlines.
     /// </summary>
-    private static string BlankMacros(string masked)
+    internal static string BlankMacros(string masked)
     {
         var chars = masked.ToCharArray();
         var lines = masked.Split('\n');
@@ -205,7 +205,7 @@ public static class OperatorCompileRules
         return i;
     }
 
-    private static bool PrecedingWordIs(string text, int end, params string[] words)
+    internal static bool PrecedingWordIs(string text, int end, params string[] words)
     {
         if (end < 0 || !(char.IsLetterOrDigit(text[end]) || text[end] == '_')) return false;
         var s = end;
@@ -214,7 +214,7 @@ public static class OperatorCompileRules
         return words.Any(w => w.Equals(word, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static int EnclosingParen(string text, int at)
+    internal static int EnclosingParen(string text, int at)
     {
         var depth = 0;
         for (var i = at - 1; i >= 0; i--)
@@ -232,18 +232,18 @@ public static class OperatorCompileRules
         return -1;
     }
 
-    private static int PrevNonWs(string text, int i)
+    internal static int PrevNonWs(string text, int i)
     {
         while (i >= 0 && char.IsWhiteSpace(text[i])) i--;
         return i;
     }
 
-    private static int NextNonWs(string text, int i)
+    internal static int NextNonWs(string text, int i)
     {
         while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
         return i < text.Length ? i : -1;
     }
 
-    private static int LineNumber(string text, int index)
+    internal static int LineNumber(string text, int index)
         => text.AsSpan(0, Math.Min(index, text.Length)).Count('\n') + 1;
 }

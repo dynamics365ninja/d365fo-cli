@@ -352,6 +352,23 @@ was ported from.
   `takeOwnershipOfTempDBTable`, `getPhysicalTableName`, `readPast`, `concurrencyModel`,
   `disableCache` and `validTimeStateUpdateMode` no longer warn `unknown-method`.
 
+### Added — the reference check follows a chain of calls, and STM001
+
+- `validate references` and the checks of `modify` and `generate` read the return type of each call and
+  check the next member on it. `data.invent().modelGroups().nonStocked().record()` passed before;
+  now it is an error (`unknown-method`), because `nonStocked()` returns the table
+  `InventModelGroup`, which has no method `record`. A chain can start at a typed variable, at `this`
+  or at a static call. New finding: `method-on-value`, a method call on a primitive, an EDT or an enum.
+  A type the index cannot answer for (kernel, .NET, `anytype`, a base class that is not indexed) stops
+  the check without a finding.
+- `validate xpp` reports **STM001** (error) for a statement that calls a method on a field or
+  property: `order.Items.Add(item);`, `this.list.addEnd(1);`. The compiler answers *"Invalid token '('"*
+  (compile probes, xppc 7.0.8199.32, December 2026). The same call in an expression compiles and is not
+  reported. The fix is a local variable.
+- The check no longer reports valid code: `buffer.SomeMap::method()` (a map, was `unknown-field`), the
+  kernel table methods it did not know (`isFieldSet`, `setLink`, `isNewRecord`, …), and a part of a
+  namespace with the name of a variable (`System.Data.DataSet` with a variable `data`).
+
 ### Fixed — .NET statics and class constants in the reference check
 
 - The reference check of `modify method`, `modify add-method`, `modify declaration`, the `generate`
