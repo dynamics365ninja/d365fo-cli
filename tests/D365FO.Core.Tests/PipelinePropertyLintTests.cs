@@ -83,8 +83,8 @@ public sealed class PipelinePropertyLintTests : IDisposable
     public void An_action_item_on_a_class_must_be_no_access()
     {
         Assert.Equal(["BPCheckMenuItemSubscriberAccessLevelPropertyUnexpected"],
-            Monikers(MenuItem("AxMenuItemAction", $"<Object>FmVehicleRun</Object><OperationalDomain>Local</OperationalDomain>{ReadAccess}")));
-        Assert.Empty(Monikers(MenuItem("AxMenuItemAction", $"<Object>FmVehicleRun</Object><OperationalDomain>Local</OperationalDomain>{NoAccess}")));
+            Monikers(MenuItem("AxMenuItemAction", $"<Object>FmVehicleRun</Object><ObjectType>Class</ObjectType><OperationalDomain>Local</OperationalDomain>{ReadAccess}")));
+        Assert.Empty(Monikers(MenuItem("AxMenuItemAction", $"<Object>FmVehicleRun</Object><ObjectType>Class</ObjectType><OperationalDomain>Local</OperationalDomain>{NoAccess}")));
     }
 
     [Fact]
@@ -152,4 +152,14 @@ public sealed class PipelinePropertyLintTests : IDisposable
         Assert.Contains(AotFileLint.OperationalDomainProperty, LintRules.All);
         Assert.Contains(AotFileLint.SubscriberAccessLevelProperty, LintRules.All);
     }
+
+    // AxMenuItem.ObjectType defaults to Form, so an action item that opens a form leaves it out.
+    [Fact]
+    public void An_action_item_without_an_object_type_opens_a_form()
+        => Assert.Empty(Monikers(MenuItem("AxMenuItemAction", $"<Object>FmVehicleDialog</Object><OperationalDomain>Shared</OperationalDomain>{ReadAccess}")));
+
+    [Fact]
+    public void A_domain_written_out_as_NotSpecified_is_not_set()
+        => Assert.Contains("BPCheckTableOperationalDomainPropertyNotSpecified",
+            Monikers(Table($"<OperationalDomain>NotSpecified</OperationalDomain>{ReadAccess}")));
 }

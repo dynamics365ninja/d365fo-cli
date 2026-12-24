@@ -94,8 +94,9 @@ public static partial class AotFileLint
         var kind = root.Name.LocalName;
         if (kind is not ("AxTable" or "AxMenuItemAction" or "AxMenuItemDisplay")) return [];
         var name = RootValue(root, "Name") ?? fileName;
-        var hasDomain = RootChild(root, "OperationalDomain") is not null;
-        var domain = RootValue(root, "OperationalDomain") ?? "";
+        // NotSpecified is the enum's default: written out, it is still not set.
+        var domain = RootValue(root, "OperationalDomain") is { } set && !set.Equals("NotSpecified", StringComparison.OrdinalIgnoreCase) ? set : "";
+        var hasDomain = domain.Length > 0;
         var hasAccess = RootChild(root, "SubscriberAccessLevel") is not null;
         var rights = (RootChild(root, "SubscriberAccessLevel")?.Elements() ?? [])
             .GroupBy(e => e.Name.LocalName, StringComparer.Ordinal)
@@ -128,7 +129,8 @@ public static partial class AotFileLint
         }
 
         var display = kind == "AxMenuItemDisplay";
-        var objectType = RootValue(root, "ObjectType") ?? (display ? "Form" : "Class");
+        // Form is the metadata default for every menu item kind, so a file leaves it out.
+        var objectType = RootValue(root, "ObjectType") ?? "Form";
         if (!hasDomain) Add("BPCheckMenuItemOperationalDomainPropertyNotSpecified", string.Format(NotSet, "OperationalDomain"));
         if (!hasAccess) Add("BPCheckMenuItemSubscriberAccessLevelPropertyNotSpecified", string.Format(NotSet, "SubscriberAccessLevel"));
         if (string.Equals(objectType, "Class", StringComparison.OrdinalIgnoreCase))
