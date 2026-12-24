@@ -86,6 +86,7 @@ public static class CliApp
                 b.SetDescription("Fetch full metadata for a named object.");
                 b.AddCommand<GetTableCommand>("table").WithDescription("Table shape: fields + relations.");
                 b.AddCommand<GetEdtCommand>("edt").WithDescription("Extended Data Type definition.");
+                b.AddCommand<GetMapCommand>("map").WithDescription("Table map (AxMap): fields with base types, mapped tables and methods.");
                 b.AddCommand<GetClassCommand>("class").WithDescription("Class methods and signatures.");
                 b.AddCommand<GetEnumCommand>("enum").WithDescription("Enum values.");
                 b.AddCommand<GetMenuItemCommand>("menu-item").WithDescription("Menu item -> object mapping.");
@@ -120,7 +121,7 @@ public static class CliApp
                 b.AddCommand<FindRelationsCommand>("relations").WithDescription("Find table relations.");
                 b.AddCommand<FindUsagesCommand>("usages").WithDescription("Find index entities whose name contains a substring.");
                 b.AddCommand<FindFieldsCommand>("fields").WithDescription("Find tables that declare a field name or EDT (exact match) — precise field-level lookup, not a relation/FK or source-code search.");
-                b.AddCommand<FindExtensionsCommand>("extensions").WithDescription("Find Table/Form/Edt/Enum extensions targeting an object.");
+                b.AddCommand<FindExtensionsCommand>("extensions").WithDescription("Find the extensions targeting an object: table, form, EDT, enum, view, map, menu, query, data entity, menu item and workflow.");
                 b.AddCommand<FindHandlersCommand>("handlers").WithDescription("Find event handlers subscribed to a form/table/delegate.");
                 b.AddCommand<FindRefsCommand>("refs").WithDescription("Regex scan of indexed X++ source for reverse references to a symbol.");
                 b.AddCommand<FindFormPatternsCommand>("form-patterns").WithDescription("Analyse indexed forms by Microsoft pattern / primary table / similarity to a reference form.");
@@ -309,7 +310,7 @@ public static class CliApp
                 b.AddCommand<ModifyControlPropertyCommand>("control-property").WithDescription("Set a property (Caption, Style, Pattern, MenuItemName, …) on one control of a live form, checked against the control type's AOT contract.");
                 b.AddCommand<ModifyAddDataSourceCommand>("add-data-source").WithDescription("Add a datasource to a live form, optionally joined to an existing one.");
                 b.AddCommand<ModifyAddIndexCommand>("add-index").WithDescription("Add an index to a live table; unique unless --allow-duplicates.");
-                b.AddCommand<ModifyAddRelationCommand>("add-relation").WithDescription("Add a foreign-key relation to a live table, with optional fixed-value constraints, cardinalities and Validate=No.");
+                b.AddCommand<ModifyAddRelationCommand>("add-relation").WithDescription("Add a relation to a live table over one or more field pairs (--constraint), with an optional name, OnDelete, foreign-key type, fixed-value constraints, cardinalities and Validate=No.");
                 b.AddCommand<ModifyAddFieldGroupCommand>("add-field-group").WithDescription("Add a field group to a live table, or fields to one it has (a table extension extends a base group).");
                 b.AddCommand<ModifyAddDeleteActionCommand>("add-delete-action").WithDescription("Add a delete action to a live table (Cascade | Restricted | CascadeRestricted | None).");
                 b.AddCommand<ModifyRelationPropertyCommand>("relation-property").WithDescription("Set a property (Validate, RelatedTableCardinality, Cardinality, RelationshipType, …) on an existing table relation, checked against the AOT contract.");

@@ -809,6 +809,54 @@ public sealed class ObjectModifyEngineTests : IDisposable
     }
 
     [Fact]
+    public void Add_relation_writes_several_field_pairs_a_name_OnDelete_and_a_foreign_key_type()
+    {
+        var (result, capture) = AddRelation("MarkupCode", r => r with
+        {
+            RelatedTable = "FmHeader", RelatedField = "Code",
+            RelationConstraints = ["VIN=Vin", "Plate"], RelationName = "FmHeader", OnDelete = "cascade", ForeignKey = true,
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var xsi = XNamespace.Get("http://www.w3.org/2001/XMLSchema-instance");
+        var relation = WrittenRelation(capture, "FmHeader");
+        Assert.Equal("AxTableRelationForeignKey", (string?)relation.Attribute(xsi + "type"));
+        Assert.Equal("Cascade", relation.Element("OnDelete")!.Value);
+        Assert.Equal(new[] { "Name", "Cardinality", "OnDelete", "RelatedTable", "RelatedTableCardinality", "RelationshipType", "Constraints" },
+            relation.Elements().Select(e => e.Name.LocalName));
+        Assert.Equal(new[] { ("MarkupCode", "Code"), ("VIN", "Vin"), ("Plate", "Plate") },
+            relation.Element("Constraints")!.Elements()
+                .Select(c => (c.Element("Field")!.Value, c.Element("RelatedField")!.Value)));
+    }
+
+    [Theory]
+    [InlineData("MarkupCode=Code", null, null)]
+    [InlineData("=Code", null, null)]
+    [InlineData(null, "Sometimes", null)]
+    [InlineData(null, null, "VinLookup")]
+    public void Add_relation_refuses_a_repeated_field_a_bad_pair_a_bad_OnDelete_and_a_name_in_use(
+        string? constraint, string? onDelete, string? name)
+    {
+        var (result, capture) = AddRelation("MarkupCode", r => r with
+        {
+            RelationConstraints = constraint is null ? null : [constraint], OnDelete = onDelete, RelationName = name,
+        });
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void A_batch_step_carries_the_relation_options()
+    {
+        var step = Assert.Single(BatchStepParser.Parse(
+            """[{"operation":"add-relation","member":"ImportId","relatedTable":"FmHeader","constraints":["InvoiceId"],"relationName":"FmHeader","onDelete":"Cascade","foreignKey":true}]""",
+            "table", "FmLine", null));
+        Assert.Equal(new[] { "InvoiceId" }, step.RelationConstraints);
+        Assert.Equal(("FmHeader", "Cascade", true), (step.RelationName, step.OnDelete, step.ForeignKey));
+    }
+
+    [Fact]
     public void Add_relation_refuses_a_cardinality_outside_its_enum()
     {
         var (result, capture) = AddRelation("MarkupCode", r => r with { RelatedCardinality = "ZeroToOne" });
@@ -2724,6 +2772,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
     [Theory]
     [InlineData("", "<AxEnumValue><Name>None</Name></AxEnumValue><AxEnumValue><Name>Open</Name><Value>4</Value></AxEnumValue>", "5")]
     [InlineData("<UseEnumValue>Yes</UseEnumValue>", "<AxEnumValue><Name>None</Name></AxEnumValue>", "1")]
+    [InlineData("", "<AxEnumValue><Name>Open</Name><Value>254</Value></AxEnumValue>", "256")] // xppc reserves 255
     [InlineData("", "", null)] // the first member is 0, which is left out
     [InlineData("<UseEnumValue>No</UseEnumValue>", "<AxEnumValue><Name>None</Name></AxEnumValue><AxEnumValue><Name>Open</Name><Value>1</Value></AxEnumValue>", null)]
     public void A_new_member_is_numbered_when_the_enum_stores_values(string useEnumValue, string members, string? expected)

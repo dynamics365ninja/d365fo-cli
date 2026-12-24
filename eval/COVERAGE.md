@@ -14,13 +14,15 @@ Every column is derived — families from `ObjectTypeRegistry`, capabilities fro
 file cannot claim coverage that no longer exists. Regenerate with
 `d365fo eval coverage --write`; CI runs `--check`.
 
-**84 of 84 leaves complete.**
+**84 of 89 leaves complete.**
 
 ## AOT families
 
 | Root element | Kind | K | E | T | Topics | Cases | Built by |
 |---|---|:-:|:-:|:-:|---|---|---|
 | `AxAggregateDataEntity` | aggregatedataentity | ✅ | ✅ | ✅ | `analytics-and-er`, `data-entity-scaffolding` | `L2-aggregate-entity-basic` | generate aggregate-entity |
+| `AxAggregateDimension` | aggregatedimension | ✅ | — | — | `analytics-and-er` | — | — |
+| `AxAggregateMeasurement` | aggregatemeasurement | ✅ | — | — | `analytics-and-er` | — | — |
 | `AxClass` | class | ✅ | ✅ | ✅ | `analytics-and-er`, `business-events-authoring`, `coc-extension-authoring`, `custom-service-authoring`, `data-entity-scaffolding`, `event-handler-authoring`, `form-pattern-scaffolding`, `global-class-statics`, `integration-patterns`, `label-translation`, `model-dependency-and-coupling`, `object-extension-authoring`, `report-print-destinations`, `review-and-checkpoint-workflow`, `security-hierarchy-trace`, `ssrs-report-authoring`, `system-objects`, `table-scaffolding`, `testing-and-quality`, `workflow-authoring`, `xpp-best-practice-rules`, `xpp-class-and-method-rules`, `xpp-class-authoring`, `xpp-database-queries`, `xpp-statement-and-type-rules` | `L1-business-event-basic`, `L1-class-basic`, `L1-custom-service-basic`, `L1-migration-script-basic`, `L1-runbase-basic`, `L1-sysoperation-basic`, `L1-systest-basic`, `L2-coc-extension`, `L2-event-handler-basic`, `L2-numberseq-basic`, `L2-report-extension-dataset` | generate class |
 | `AxCompositeDataEntityView` | compositedataentityview | ✅ | ✅ | ✅ | `data-entity-scaffolding` | `L2-composite-entity-basic` | generate composite-entity |
 | `AxConfigurationKey` | configurationkey | ✅ | ✅ | ✅ | `security-modeling` | `L1-configuration-key-basic` | generate configuration-key |
@@ -33,7 +35,10 @@ file cannot claim coverage that no longer exists. Regenerate with
 | `AxForm` | form | ✅ | ✅ | ✅ | `coc-extension-authoring`, `data-entity-scaffolding`, `event-handler-authoring`, `form-pattern-scaffolding`, `forms-and-navigation`, `label-translation`, `model-dependency-and-coupling`, `object-extension-authoring`, `review-and-checkpoint-workflow`, `security-hierarchy-trace`, `table-scaffolding`, `xpp-best-practice-rules`, `xpp-class-and-method-rules`, `xpp-class-authoring`, `xpp-database-queries`, `xpp-statement-and-type-rules` | `L1-form-basic`, `L1-form-details-master`, `L1-form-details-transaction`, `L1-form-dialog`, `L1-form-list-page`, `L1-form-lookup`, `L1-form-simplelist-details`, `L1-form-table-of-contents`, `L1-form-workspace`, `L1-simple-list-alias`, `L2-control-method-basic`, `L2-datasource-method-basic`, `L2-form-clone-basic` | generate form |
 | `AxFormExtension` | formextension | ✅ | ✅ | ✅ | `form-pattern-scaffolding`, `object-extension-authoring`, `review-and-checkpoint-workflow` | `L2-form-extension-basic` | generate extension |
 | `AxFormPart` | formpart | ✅ | ✅ | ✅ | `forms-and-navigation` | `L1-form-part-basic` | generate form-part |
+| `AxKPI` | kpi | ✅ | — | — | `analytics-and-er`, `forms-and-navigation` | — | — |
 | `AxLabelFile` | labelfile | ✅ | ✅ | ✅ | `label-translation` | `L1-label-file-basic` | generate label-file |
+| `AxLicenseCode` | licensecode | — | — | — | — | — | — |
+| `AxMacroDictionary` | macrodictionary | ✅ | — | — | `xpp-runtime-types` | — | — |
 | `AxMap` | map | ✅ | ✅ | ✅ | `table-scaffolding` | `L1-map-basic`, `L1-map-multi-table` | generate map |
 | `AxMapExtension` | mapextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-map-extension` | generate extension |
 | `AxMenu` | menu | ✅ | ✅ | ✅ | `forms-and-navigation` | `L1-menu-basic` | generate menu |
