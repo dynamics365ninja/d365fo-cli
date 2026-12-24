@@ -3208,9 +3208,10 @@ public sealed class ObjectModifyEngineTests : IDisposable
     [Fact]
     public void Clear_of_a_property_that_is_not_set_changes_nothing_and_says_so()
     {
-        var (result, _) = ModifyMember(ObjectModifyEngine.Operation.SetFieldProperty, "VIN", "HelpText", clear: true);
+        var (result, capture) = ModifyMember(ObjectModifyEngine.Operation.SetFieldProperty, "VIN", "HelpText", clear: true);
 
         Assert.True(result.Ok, result.Error?.Message);
+        Assert.Null(capture.WriteVerb);   // no write, so no journal entry for the next undo to spend itself on
         Assert.Contains("\"cleared\":false", System.Text.Json.JsonSerializer.Serialize(result.Data), StringComparison.Ordinal);
     }
 
@@ -3296,6 +3297,37 @@ public sealed class ObjectModifyEngineTests : IDisposable
         var (same, _) = ModifyMember(ObjectModifyEngine.Operation.AddFieldGroup, "General", label: "@Fleet:Old");
         Assert.False(same.Ok);
         Assert.Equal(D365FoErrorCodes.AlreadyExists, same.Error!.Code);
+    }
+
+    // AxTableFieldGroupExtension has Name, Tags and Fields: a Label written there is dropped, and
+    // the provider check then refuses the fields that came with it.
+    [Fact]
+    public void A_label_is_not_written_on_a_base_group_the_extension_already_extends()
+    {
+        const string ext = "<AxTableExtension><Name>FmVehicle.Extension</Name><FieldGroupExtensions><AxTableFieldGroupExtension>"
+            + "<Name>Overview</Name><Fields /></AxTableFieldGroupExtension></FieldGroupExtensions></AxTableExtension>";
+        (XDocument Doc, string Error, IReadOnlyList<string> Warnings) Apply(string[]? fields)
+        {
+            var doc = XDocument.Parse(ext);
+            var warnings = new List<string>();
+            var request = new ObjectModifyEngine.ModifyRequest
+            {
+                Operation = ObjectModifyEngine.Operation.AddFieldGroup, Kind = "table", ObjectName = "FmVehicle",
+                Member = "Overview", Fields = fields, Label = "@Fleet:Overview",
+            };
+            using var harness = FakeBridge.Create(new BridgeCapture(ext).Respond);
+            var (_, failure) = ObjectModifyEngine.AddFieldGroup(doc, request,
+                new ObjectModifyEngine.WriteTarget("tableextension", "FmVehicle.Extension", "FleetCustom", true, true), warnings, harness.Client);
+            return (doc, failure?.Error?.Message ?? "", warnings);
+        }
+
+        var labelOnly = Apply(null);
+        Assert.Contains("cannot change the label", labelOnly.Error, StringComparison.Ordinal);
+
+        var withField = Apply(["Plate"]);
+        Assert.Equal("", withField.Error);
+        Assert.Empty(withField.Doc.Descendants("Label"));
+        Assert.Contains(withField.Warnings, w => w.Contains("The label was not written", StringComparison.Ordinal));
     }
 
     private const string EntityRelationXml =

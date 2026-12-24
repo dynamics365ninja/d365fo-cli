@@ -557,9 +557,13 @@ public static partial class ObjectModifyEngine
             && FormPatternRegression(Canonical(baseline, target), newXml, warnings) is { } patternFailure)
             return patternFailure;
 
+        // Clearing what is not set changes nothing, so nothing is written: a journal entry for it
+        // would be what the next `d365fo undo` reverts.
+        var unchanged = target!.Exists && operations.All(o => o.Clear) && newXml == Canonical(baseline, target);
+
         // A dry run stops here: every step has been applied to the in-memory document and
         // validated, and nothing is journaled or written.
-        if (!request.DryRun)
+        if (!request.DryRun && !unchanged)
         {
             // ---- 4. Write back, journaling the pre-image first ----
             var verb = target!.Exists ? "updateObject" : "createObject";
@@ -1708,8 +1712,10 @@ public static partial class ObjectModifyEngine
             baseType: isEntity ? "AxDataEntityViewRelation" : "AxTableRelation",
             what: "relation",
             fixedMembers: ["Name", "Constraints"],
-            fixedHint: $"Remove the relation and add it again: `d365fo modify remove-relation {request.ObjectName} {request.Member}`, " +
-                       "then `d365fo modify add-relation`.",
+            fixedHint: isEntity
+                ? "No modify command removes or adds a relation of a data entity; change it in Visual Studio."
+                : $"Remove the relation and add it again: `d365fo modify remove-relation {request.ObjectName} {request.Member}`, " +
+                  "then `d365fo modify add-relation`.",
             listHint: isEntity ? $"See its relations with `d365fo get entity {request.ObjectName}`."
                                : $"See its relations with `d365fo get table {request.ObjectName}`.");
     }
@@ -1807,7 +1813,7 @@ public static partial class ObjectModifyEngine
     private static readonly string[] AutoFieldGroups =
         ["AutoReport", "AutoLookup", "AutoIdentification", "AutoSummary", "AutoBrowse"];
 
-    private static (object?, ToolResult<object>?) AddFieldGroup(
+    internal static (object?, ToolResult<object>?) AddFieldGroup(
         XDocument doc, ModifyRequest request, WriteTarget target, List<string> warnings, BridgeClient client)
     {
         var root = doc.Root!;
@@ -1825,7 +1831,13 @@ public static partial class ObjectModifyEngine
             var missing = (request.Fields ?? []).Where(f => !HasNamed(members, "DataField", f)).ToList();
             string? oldLabel = null;
             var labelChanged = false;
-            if (!string.IsNullOrWhiteSpace(request.Label))
+            if (!string.IsNullOrWhiteSpace(request.Label) && existing.Name.LocalName == "AxTableFieldGroupExtension")
+            {
+                if ((request.Fields?.Count ?? 0) == 0) return (null, NoGroupToLabel(request, target));
+                warnings.Add($"The label was not written: '{LocalValue(existing, "Name")}' is a field group of {request.ObjectName}, "
+                             + "and an extension only adds fields to it.");
+            }
+            else if (!string.IsNullOrWhiteSpace(request.Label))
             {
                 var labelEl = existing.Elements().FirstOrDefault(e => e.Name.LocalName == "Label");
                 oldLabel = labelEl?.Value;
@@ -1858,16 +1870,7 @@ public static partial class ObjectModifyEngine
                           label = labelChanged ? request.Label : null, oldLabel = labelChanged ? oldLabel : null }, null);
         }
 
-        if ((request.Fields?.Count ?? 0) == 0)
-        {
-            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                target.IsExtension
-                    ? $"{target.Name} has no field group '{request.Member}' of its own, and an extension cannot change the label of a group of {request.ObjectName}."
-                    : $"{request.ObjectName} has no field group '{request.Member}' to set the label of.",
-                target.IsExtension
-                    ? "Change the label in the table's own model."
-                    : "To add the group, pass its fields with --field as well."));
-        }
+        if ((request.Fields?.Count ?? 0) == 0) return (null, NoGroupToLabel(request, target));
 
         // A table extension adds to a group of its base table through FieldGroupExtensions: a
         // second group of the same name declared under FieldGroups does not compile.
@@ -1900,6 +1903,15 @@ public static partial class ObjectModifyEngine
         if (Place(groups, group, request, $"{request.ObjectName} field groups", "Name") is { } groupMisplaced) return (null, groupMisplaced);
         return (new { fieldGroup = request.Member, fields = request.Fields, label = request.Label }, null);
     }
+
+    private static ToolResult<object> NoGroupToLabel(ModifyRequest request, WriteTarget target) =>
+        ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+            target.IsExtension
+                ? $"{target.Name} has no field group '{request.Member}' of its own, and an extension cannot change the label of a group of {request.ObjectName}."
+                : $"{request.ObjectName} has no field group '{request.Member}' to set the label of.",
+            target.IsExtension
+                ? "Change the label in the table's own model."
+                : "To add the group, pass its fields with --field as well.");
 
     /// <summary>
     /// The base table's own spelling of the group a table extension names, or null when the base
