@@ -208,6 +208,39 @@ public sealed class SkillScaffolderTests : IDisposable
     }
 
     [Fact]
+    public void Undoing_a_create_keeps_a_file_added_to_the_skill_folder_since()
+    {
+        WriteSkill();
+        var added = Path.Combine(SkillDir, "references", "added-by-hand.md");
+        File.WriteAllText(added, "not in the journal");
+
+        var undo = UndoEngine.Undo(ModificationJournal.ForIndex(), steps: 1, dryRun: false);
+
+        Assert.True(undo.AllOk, undo.Steps.FirstOrDefault()?.Error);
+        Assert.Equal("not in the journal", File.ReadAllText(added));
+        Assert.False(File.Exists(ElementPath()));
+        Assert.False(File.Exists(Path.Combine(SkillDir, "SKILL.md")));
+    }
+
+    [Fact]
+    public void A_delete_stopped_by_an_open_skill_file_can_still_be_undone()
+    {
+        if (!OperatingSystem.IsWindows()) return; // an open file does not block its removal elsewhere
+        WriteSkill();
+        var skillMd = Path.Combine(SkillDir, "SKILL.md");
+        var before = File.ReadAllBytes(skillMd);
+        using (File.Open(skillMd, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.ThrowsAny<Exception>(() => ScaffoldFileWriter.Delete(ElementPath()));
+
+        var undo = UndoEngine.Undo(ModificationJournal.ForIndex(), steps: 1, dryRun: false);
+
+        Assert.True(undo.AllOk, undo.Steps.FirstOrDefault()?.Error);
+        Assert.True(File.Exists(ElementPath()));
+        Assert.Equal(before, File.ReadAllBytes(skillMd));
+        Assert.True(File.Exists(Path.Combine(SkillDir, "references", "catalogue.md")));
+    }
+
+    [Fact]
     public void Undoing_an_overwrite_puts_the_previous_skill_md_back()
     {
         WriteSkill();

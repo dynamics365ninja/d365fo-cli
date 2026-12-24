@@ -198,6 +198,8 @@ d365fo generate skill FmRentalSkill --install-to FleetManagement \
   MAJOR.MINOR.PATCH. A SKILL.md the platform's skill sync would refuse is refused before anything is written.
 - `Instructions` on the element is the SKILL.md path from the packages root. The command sets it. With
   `--out` outside `<package>/<model>/AxSkill/`, pass `--model` (and `--package`).
+- `AxSkill` needs a recent platform: the metadata assembly of 7.0.7996 does not have the type yet. Check that
+  other models have an `AxSkill` folder, or that Visual Studio offers the item, before you generate one.
 - `--feature-class` names an `IFeature` class (a Flight). Without it the skill is served wherever the
   package is deployed, with no switch to turn it off.
 - The element, SKILL.md and resources are one journaled write: `d365fo undo` removes all of them, and

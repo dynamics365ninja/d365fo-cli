@@ -194,7 +194,8 @@ public static class UndoEngine
     /// <summary>
     /// Put the object's companion files (an AxSkill's SKILL.md and resources) back the way they
     /// were before the write: each one restored from its pre-image or removed when it is new,
-    /// and the folder removed when the write created it. Returns the detail text to append.
+    /// and the folder removed when the write created it and nothing else is in it. Returns the
+    /// detail text to append.
     /// </summary>
     /// <remarks>
     /// The folder and every relative path come out of the journal store, so they are checked
@@ -222,8 +223,14 @@ public static class UndoEngine
 
         if (c.DirectoryCreated && Directory.Exists(c.Directory))
         {
-            Directory.Delete(c.Directory, recursive: true);
-            return $" and its folder {c.Directory}";
+            // Only what the write put there goes: a file added to the folder since is in no journal
+            // entry, so removing it here could not be taken back.
+            foreach (var dir in Directory.GetDirectories(c.Directory, "*", SearchOption.AllDirectories)
+                         .OrderByDescending(d => d.Length).Append(c.Directory))
+                if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+            return Directory.Exists(c.Directory)
+                ? $" and {c.Files.Count} file(s) in {c.Directory}; the folder stays, it holds files added since"
+                : $" and its folder {c.Directory}";
         }
         return $" and {c.Files.Count} file(s) in {c.Directory}";
     }

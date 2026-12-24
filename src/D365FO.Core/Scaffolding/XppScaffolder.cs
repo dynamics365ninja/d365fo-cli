@@ -2547,7 +2547,6 @@ public static class ScaffoldFileWriter
         }
 
         File.Delete(full);
-        if (companions is not null) Directory.Delete(companionDir, recursive: true);
 
         try
         {
@@ -2571,6 +2570,10 @@ public static class ScaffoldFileWriter
             ModificationJournal.ForIndex().Append(entry);
         }
         catch { /* best-effort */ }
+
+        // After the entry that holds their bytes: a file another program has open stops this half
+        // way, and undo then puts back both the element and what was already removed.
+        if (companions is not null) Directory.Delete(companionDir, recursive: true);
 
         return new DeleteResult(full, preImage) { CompanionDirectory = companions?.Directory };
     }
