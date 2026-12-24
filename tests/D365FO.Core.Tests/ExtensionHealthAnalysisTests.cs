@@ -35,7 +35,40 @@ public sealed class ExtensionHealthAnalysisTests : IDisposable
             "<?xml version=\"1.0\" encoding=\"utf-8\"?><AxForm xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoForm</Name>"
             + "<DataSources><AxFormDataSource xmlns=\"\"><Name>ContosoTable</Name><Table>ContosoTable</Table></AxFormDataSource></DataSources><Design /></AxForm>");
 
+        Class("ContosoBase", "ContosoOrphan", "public class ContosoOrphan extends ContosoNotIndexed\n{\n}");
+        Class("ContosoBase", "ContosoNoted", "public class ContosoNoted\n{\n}",
+            ("calc", "public int calc(int _count)\n{\n    return 0;\n}"),
+            ("wide", "#define.Width(35)\npublic str wide(int _a = strLen(''),\n                str _b = '')\n{\n    return '';\n}"),
+            ("grown", "public void grown(int _a,\n                  int _b)\n{\n}"),
+            ("retired", "[SysObsolete('Pass 1, true for the new way', false)]\npublic void retired()\n{\n}"));
+
         // The extension model, written against the old base.
+        Class("ContosoExt", "ContosoOrphan_Extension", "[ExtensionOf(classStr(ContosoOrphan))]\nfinal class ContosoOrphan_Extension\n{\n}",
+            ("inherited", "public void inherited()\n{\n    next inherited();\n}"));
+        Class("ContosoExt", "ContosoNoted_Extension", "[ExtensionOf(classStr(ContosoNoted))]\nfinal class ContosoNoted_Extension\n{\n}",
+            ("calc", "/// <summary>Wraps calc() {see the base}.</summary>\npublic int calc(int _count)\n{\n    return next calc(_count);\n}"),
+            ("wide", "public str wide(int _a, str _b)\n{\n    return next wide(_a, _b);\n}"),
+            ("grown", "public void grown(int _a)\n{\n    next grown(_a);\n}"),
+            ("retired", "public void retired()\n{\n    next retired();\n}"));
+        // A class shares the form's name; the delegate is the form's. The entity's is read from its file.
+        Class("ContosoBase", "ContosoDelegateForm", "public class ContosoDelegateForm\n{\n}");
+        Write("ContosoBase", "AxForm", "ContosoDelegateForm",
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><AxForm xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoDelegateForm</Name>"
+            + "<SourceCode><Methods><Method><Name>picked</Name><Source><![CDATA[\n    delegate void picked()\n    {\n    }\n]]></Source></Method></Methods></SourceCode><Design /></AxForm>");
+        Write("ContosoBase", "AxDataEntityView", "ContosoDelegateEntity",
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><AxDataEntityView xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoDelegateEntity</Name>"
+            + "<SourceCode><Methods><Method><Name>loaded</Name><Source><![CDATA[\n    delegate void loaded()\n    {\n    }\n]]></Source></Method></Methods></SourceCode></AxDataEntityView>");
+        Class("ContosoExt", "ContosoDelegateHandlers", "public final class ContosoDelegateHandlers\n{\n}",
+            ("onPicked", "[SubscribesTo(formStr(ContosoDelegateForm), delegateStr(ContosoDelegateForm, picked))]\npublic static void onPicked()\n{\n}"),
+            ("onUnpicked", "[SubscribesTo(formStr(ContosoDelegateForm), delegateStr(ContosoDelegateForm, unpicked))]\npublic static void onUnpicked()\n{\n}"),
+            ("onLoaded", "[SubscribesTo(tableStr(ContosoDelegateEntity), delegateStr(ContosoDelegateEntity, loaded))]\npublic static void onLoaded()\n{\n}"));
+        Class("ContosoExt", "ContosoCombined_Extension", "[ContosoMark, ExtensionOf(classStr(ContosoGoneToo))]\nfinal class ContosoCombined_Extension\n{\n}",
+            ("go", "public void go()\n{\n    next go();\n}"));
+        Class("ContosoExt", "ContosoFormAddedDs_Extension", "[ExtensionOf(formDataSourceStr(ContosoForm, ContosoAddedDs))]\nfinal class ContosoFormAddedDs_Extension\n{\n}",
+            ("init", "public void init()\n{\n    next init();\n}"));
+        Write("ContosoExt", "AxFormExtension", "ContosoForm.ContosoExt",
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><AxFormExtension xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>ContosoForm.ContosoExt</Name>"
+            + "<DataSources><AxFormDataSource xmlns=\"\"><Name>ContosoAddedDs</Name><Table>ContosoTable</Table></AxFormDataSource></DataSources></AxFormExtension>");
         Class("ContosoExt", "ContosoProcessor_Extension", "[ExtensionOf(classStr(ContosoProcessor))]\nfinal class ContosoProcessor_Extension\n{\n}",
             ("run", "public void run(int _count)\n{\n    next run(_count);\n}"),
             ("locked", "public void locked()\n{\n    next locked();\n}"),
@@ -59,6 +92,8 @@ public sealed class ExtensionHealthAnalysisTests : IDisposable
             ("onRemoved", "[SubscribesTo(classStr(ContosoProcessor), delegateStr(ContosoProcessor, removedDelegate))]\npublic static void onRemoved()\n{\n}"),
             ("afterLocked", "[PostHandlerFor(classStr(ContosoProcessor), methodStr(ContosoProcessor, locked))]\npublic static void afterLocked(XppPrePostArgs _args)\n{\n}"),
             ("afterRun", "[PostHandlerFor(classStr(ContosoProcessor), methodStr(ContosoProcessor, run))]\npublic static void afterRun(XppPrePostArgs _args)\n{\n}"),
+            ("beforeLockedCased", "[PreHandlerfor(classStr(ContosoProcessor), methodStr(ContosoProcessor, locked))]\npublic static void beforeLockedCased(XppPrePostArgs _args)\n{\n}"),
+            ("beforeGoneForm", "[PreHandlerFor(formStr(ContosoGoneForm), formMethodStr(ContosoGoneForm, init))]\npublic static void beforeGoneForm(XppPrePostArgs _args)\n{\n}"),
             ("onGoneForm", "[FormEventHandler(formStr(ContosoGoneForm), FormEventType::Initialized)]\npublic static void onGoneForm(xFormRun _sender, FormEventArgs _e)\n{\n}"),
             ("onInserted", "[DataEventHandler(tableStr(ContosoTable), DataEventType::Inserted)]\npublic static void onInserted(Common _sender, DataEventArgs _e)\n{\n}"),
             ("onNotifyLower", "[SubscribesTo(classStr(contosoProcessor), delegateStr(contosoProcessor, notify))]\npublic static void onNotifyLower()\n{\n}"),
@@ -223,6 +258,88 @@ public sealed class ExtensionHealthAnalysisTests : IDisposable
         var (result, data) = Run();
         Assert.Contains(result.Warnings!, w => w.Contains("ContosoElsewhere", StringComparison.Ordinal));
         Assert.Contains(("target-missing", "warning", "ContosoRemoved_Extension"), Findings(data));
+    }
+
+    [Fact]
+    public void Without_a_descriptor_or_dependency_rows_a_missing_target_is_a_warning()
+    {
+        // What `index extract` leaves: no ModelDependencies rows at all.
+        using (var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={DbPath}"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DELETE FROM ModelDependencies";
+            cmd.ExecuteNonQuery();
+        }
+        SqlitePool.ReleaseFor(DbPath);
+        var (result, data) = Run();
+        Assert.Contains(result.Warnings!, w => w.Contains("is not known", StringComparison.Ordinal));
+        Assert.Contains(("target-missing", "warning", "ContosoRemoved_Extension"), Findings(data));
+
+        // With a descriptor the missing model is named instead.
+        var folder = Directory.CreateDirectory(Path.Combine(_root, "ContosoExt", "Descriptor")).FullName;
+        File.WriteAllText(Path.Combine(folder, "ContosoExt.xml"),
+            "<AxModelInfo><ModelModule>ContosoExt</ModelModule><ModuleReferences xmlns:d2p1=\"http://schemas.microsoft.com/2003/10/Serialization/Arrays\">"
+            + "<d2p1:string>ContosoBase</d2p1:string><d2p1:string>ContosoFar</d2p1:string></ModuleReferences><Name>ContosoExt</Name></AxModelInfo>");
+        (result, data) = Run();
+        Assert.Contains(result.Warnings!, w => w.Contains("depends on ContosoFar,", StringComparison.Ordinal));
+        Assert.Contains(("target-missing", "warning", "ContosoRemoved_Extension"), Findings(data));
+    }
+
+    [Fact]
+    public void A_wrapper_whose_base_class_is_not_indexed_is_unverified_not_healthy()
+    {
+        var (result, data) = Run();
+        Assert.Contains("ContosoOrphan_Extension.inherited -> ContosoOrphan.inherited",
+            data.GetProperty("unverified").EnumerateArray().Select(u => u.GetString()));
+        Assert.Contains(result.Warnings!, w => w.Contains("could not be judged", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_doc_comment_naming_the_method_is_not_its_signature()
+    {
+        var (_, data) = Run();
+        Assert.Null(RuleFor(data, "ContosoNoted_Extension.calc"));
+    }
+
+    [Fact]
+    public void A_header_over_several_lines_or_after_a_macro_is_compared_whole()
+    {
+        var (_, data) = Run();
+        Assert.Null(RuleFor(data, "ContosoNoted_Extension.wide"));
+        Assert.Equal("signature-mismatch", RuleFor(data, "ContosoNoted_Extension.grown"));
+    }
+
+    [Fact]
+    public void Delegates_of_forms_and_data_entities_are_looked_up_in_their_source()
+    {
+        var (_, data) = Run();
+        Assert.Null(RuleFor(data, "ContosoDelegateHandlers.onPicked"));
+        Assert.Null(RuleFor(data, "ContosoDelegateHandlers.onLoaded"));
+        Assert.Equal("delegate-missing", RuleFor(data, "ContosoDelegateHandlers.onUnpicked"));
+    }
+
+    [Fact]
+    public void True_inside_the_obsolete_message_is_not_the_error_flag()
+    {
+        var (_, data) = Run();
+        Assert.Contains(("target-obsolete", "warning", "ContosoNoted_Extension.retired"), Findings(data));
+    }
+
+    [Fact]
+    public void ExtensionOf_after_another_attribute_and_handlers_in_any_case_are_checked()
+    {
+        var (_, data) = Run();
+        Assert.Equal("target-missing", RuleFor(data, "ContosoCombined_Extension"));
+        Assert.Equal("not-hookable", RuleFor(data, "ContosoHandlers.beforeLockedCased"));
+        Assert.Equal("source-missing", RuleFor(data, "ContosoHandlers.beforeGoneForm"));
+    }
+
+    [Fact]
+    public void A_data_source_a_form_extension_adds_is_not_missing()
+    {
+        var (_, data) = Run();
+        Assert.Null(RuleFor(data, "ContosoFormAddedDs_Extension"));
     }
 
     [Fact]

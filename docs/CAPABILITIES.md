@@ -787,7 +787,9 @@ d365fo analyze extension-health --model ContosoExt [--limit 200] --output json
 
 Names match without case. Kernel types (`Common`, `UserInfo`, `Form` and the others the validator
 knows, plus `D365FO_KERNEL_TYPES`) are never reported missing. When the model depends on a model
-the index does not hold, missing-target findings are warnings and a warning names the model.
+the index does not hold (read from the package's descriptor), missing-target findings are warnings
+and a warning names the model. `unverified` lists wrappers and handlers that could not be judged,
+such as one whose method may be declared by a base class that is not indexed.
 `notChecked` lists what the index cannot answer: menu and workflow extensions, form control names,
 kernel methods of tables and forms, and attributes on table and form methods.
 

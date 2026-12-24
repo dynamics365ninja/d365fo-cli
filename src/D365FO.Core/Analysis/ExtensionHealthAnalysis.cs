@@ -19,7 +19,7 @@ public static partial class ExtensionHealthAnalysis
 {
     public sealed record Finding(string Area, string Rule, string Severity, string Subject, string Target, string Message);
 
-    [GeneratedRegex(@"\[\s*ExtensionOf\s*\(\s*(?<kind>\w+?)Str\s*\(\s*(?<a>\w+)\s*(?:,\s*(?<b>\w+))?", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bExtensionOf(?:Attribute)?\s*\(\s*(?<kind>\w+?)Str\s*\(\s*(?<a>\w+)\s*(?:,\s*(?<b>\w+))?", RegexOptions.IgnoreCase)]
     private static partial Regex ExtensionOfForm();
 
     [GeneratedRegex(@"(?<kind>\w+?)Str\s*\(\s*(?<a>\w+)\s*(?:,\s*(?<b>\w+))?", RegexOptions.IgnoreCase)]
@@ -43,16 +43,19 @@ public static partial class ExtensionHealthAnalysis
         if (!ModelFilter.TryResolve(repo, model, out model, out var badModel)) return badModel!;
 
         var warnings = new List<string>();
-        var known = repo.ListModels().Select(m => m.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var missingDeps = (repo.GetModelDependencies(model!)?.DependsOn ?? [])
-            .Where(d => !known.Contains(d)).ToList();
-        if (missingDeps.Count > 0)
+        var references = ModelReferenceMap.Read(repo);
+        var missingDeps = references.NotIndexed(model!);
+        var unknownDeps = !references.Known(model!);
+        if (unknownDeps)
+            warnings.Add($"What {model} references is not known (no descriptor could be read), so a missing target may be in a model the index "
+                         + "does not hold. Those findings are warnings, not errors.");
+        else if (missingDeps.Count > 0)
             warnings.Add($"{model} depends on {string.Join(", ", missingDeps)}, which the index does not hold. A target in those models "
                          + "reads as missing, so those findings are warnings, not errors. Index them to be sure.");
 
         var findings = new List<Finding>();
         var checkedCounts = new Dictionary<string, int>(StringComparer.Ordinal) { ["wrappers"] = 0, ["handlers"] = 0, ["objectExtensions"] = 0 };
-        var check = new Checker(repo, findings, missingDeps.Count > 0);
+        var check = new Checker(repo, findings, unknownDeps || missingDeps.Count > 0);
 
         // Chain of command: read the extension classes' own source.
         var extensionClasses = repo.ListExtensionClasses(model!).Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -99,6 +102,10 @@ public static partial class ExtensionHealthAnalysis
             findings.Add(new Finding("objectExtension", "field-now-in-base", "error", $"{field.ExtensionName}.{field.Name}", $"{field.TargetTable}.{field.Name}",
                 $"{field.TargetTable} now declares a field named {field.Name} itself. The extension's field clashes with it: rename or remove one."));
 
+        if (check.Unverified.Count > 0)
+            warnings.Add($"{check.Unverified.Count} wrappers or handlers could not be judged and are listed under unverified: the method was not found, "
+                         + "but a base class of the target is not in the index and may declare it, or the target kind is not one this command reads.");
+
         var ordered = findings
             .OrderBy(f => f.Severity == "error" ? 0 : 1)
             .ThenBy(f => f.Area, StringComparer.Ordinal)
@@ -115,10 +122,12 @@ public static partial class ExtensionHealthAnalysis
                 warnings = ordered.Count(f => f.Severity == "warning"),
                 byRule = ordered.GroupBy(f => f.Rule).ToDictionary(g => g.Key, g => g.Count()),
             },
+            unverified = check.Unverified.Count == 0 ? null : check.Unverified,
             truncated = limit > 0 && ordered.Count > limit ? true : (bool?)null,
             findings = limit > 0 ? ordered.Take(limit).ToList() : ordered,
             notChecked = "Menu and workflow extensions (the index holds no menus or workflow templates), form control names, "
-                         + "kernel methods of tables and forms, and the attributes of table and form methods.",
+                         + "kernel methods of tables and forms, the attributes of table and form methods, "
+                         + "and whether the table or form method a pre- or post-handler names still exists.",
         }, warnings.Count == 0 ? null : warnings);
     }
 
@@ -126,6 +135,31 @@ public static partial class ExtensionHealthAnalysis
     {
         private readonly Dictionary<string, IReadOnlyList<string>> _kinds = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, ClassDetails?> _classes = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, HashSet<string>> _dataSources = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>What was looked at and could not be judged, as <c>subject -> target</c>.</summary>
+        public List<string> Unverified { get; } = [];
+
+        // The form's own data sources and those its extensions add, which X++ names the same way.
+        private bool HasDataSource(string form, string dataSource)
+        {
+            if (!_dataSources.TryGetValue(form, out var names))
+            {
+                _dataSources[form] = names = repo.ListFormDataSourceNames(form).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var path in repo.ListFormExtensionPaths(form))
+                {
+                    try
+                    {
+                        names.UnionWith(System.Xml.Linq.XDocument.Load(path).Descendants()
+                            .Where(e => e.Name.LocalName == "AxFormDataSource")
+                            .Select(e => e.Elements().FirstOrDefault(n => n.Name.LocalName == "Name")?.Value.Trim() ?? ""));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+                    { Unverified.Add($"{Path.GetFileNameWithoutExtension(path)} (unreadable) -> {form}"); }
+                }
+            }
+            return names.Contains(dataSource);
+        }
 
         private IReadOnlyList<string> Kinds(string name) =>
             _kinds.TryGetValue(name, out var k) ? k : _kinds[name] = repo.SymbolKinds(name);
@@ -168,13 +202,14 @@ public static partial class ExtensionHealthAnalysis
                         return false;
                     }
                     if (kind is "formdatasource" or "formdatafield" && member is not null
-                        && !repo.ListFormDataSourceNames(target).Contains(member, StringComparer.OrdinalIgnoreCase))
+                        && !HasDataSource(target, member))
                     {
                         Missing("coc", "datasource-missing", subject, $"{target}.{member}", $"Form {target} has no data source {member} any more.");
                         return false;
                     }
                     return true;
                 default:
+                    Unverified.Add($"{subject} -> {kind}Str({target})");
                     return false;
             }
         }
@@ -182,7 +217,7 @@ public static partial class ExtensionHealthAnalysis
         public void Wrapper(string owner, ModelCodeCorpus.CodeMethod method, string kind, string target)
         {
             var subject = $"{owner}.{method.Method}";
-            var own = ParseSignature(FirstLine(method.Source, method.Method));
+            var own = ParseSignature(HeaderOf(method.Code, method.Method));
             if (kind == "class")
             {
                 var cls = Class(target)!;
@@ -193,9 +228,11 @@ public static partial class ExtensionHealthAnalysis
                     if (AncestryKnown(cls))
                         Missing("coc", "method-missing", subject, $"{target}.{method.Method}",
                             $"Neither {target} nor its base classes declare {method.Method} any more, so the wrapper has nothing to wrap.");
+                    else Unverified.Add($"{subject} -> {target}.{method.Method}");
                     return;
                 }
                 var declaring = found.DeclaringClass ?? target;
+                var header = Header("class", declaring, found.Name, found.Signature);
                 var attributes = repo.ListMethodAttributes(declaring, found.Name);
                 if (attributes.Any(a => Is(a.Name, "Hookable") && IsFalse(a.RawArgs)))
                     findings.Add(new Finding("coc", "not-wrappable", "error", subject, $"{declaring}.{found.Name}",
@@ -203,10 +240,10 @@ public static partial class ExtensionHealthAnalysis
                 else if (attributes.Any(a => Is(a.Name, "Wrappable") && IsFalse(a.RawArgs)))
                     findings.Add(new Finding("coc", "not-wrappable", "error", subject, $"{declaring}.{found.Name}",
                         $"{declaring}.{found.Name} is now [Wrappable(false)]."));
-                else if (Modifiers(found.Signature).Contains("final") && !attributes.Any(a => Is(a.Name, "Wrappable") && !IsFalse(a.RawArgs)))
+                else if (Modifiers(header).Contains("final") && !attributes.Any(a => Is(a.Name, "Wrappable") && !IsFalse(a.RawArgs)))
                     findings.Add(new Finding("coc", "not-wrappable", "error", subject, $"{declaring}.{found.Name}",
                         $"{declaring}.{found.Name} is now final, and a final method can be wrapped only when it is [Wrappable(true)]."));
-                else if (Modifiers(found.Signature).Contains("private"))
+                else if (Modifiers(header).Contains("private"))
                     findings.Add(new Finding("coc", "not-wrappable", "error", subject, $"{declaring}.{found.Name}",
                         $"{declaring}.{found.Name} is now private, and private methods cannot be wrapped."));
                 if (attributes.FirstOrDefault(a => Is(a.Name, "SysObsolete")) is { Name: not null } obsolete)
@@ -215,12 +252,17 @@ public static partial class ExtensionHealthAnalysis
                     findings.Add(new Finding("coc", "target-obsolete", note.Error ? "error" : "warning", subject, $"{declaring}.{found.Name}",
                         $"{declaring}.{found.Name} is marked [SysObsolete]" + (note.Message is null ? "." : $": {note.Message}")));
                 }
-                CompareSignatures(subject, $"{declaring}.{found.Name}", own, ParseSignature(found.Signature));
+                CompareSignatures(subject, $"{declaring}.{found.Name}", own, ParseSignature(header));
             }
             else if (kind is "table" or "dataentityview" or "view" or "map")
             {
-                if (repo.GetTableMethodSignature(target, method.Method) is { } signature)
-                    CompareSignatures(subject, $"{target}.{method.Method}", own, ParseSignature(signature));
+                // A method the object does not declare is the kernel's (insert, validateWrite), which the index does not hold.
+                foreach (var k in Kinds(target).Where(k => TableLike.Contains(k)))
+                    if (Header(k, target, method.Method, k == "table" ? repo.GetTableMethodSignature(target, method.Method) : null) is { } signature)
+                    {
+                        CompareSignatures(subject, $"{target}.{method.Method}", own, ParseSignature(signature));
+                        break;
+                    }
             }
         }
 
@@ -237,7 +279,7 @@ public static partial class ExtensionHealthAnalysis
                     if (!Kinds(h.SourceObject).Contains("form"))
                         Missing("handler", "source-missing", subject, h.SourceObject, $"Form {h.SourceObject} is not in the index: it was removed or renamed.");
                     else if (h.SourceKind == "FormDataSource" && h.SourceMember is { } ds
-                             && !repo.ListFormDataSourceNames(h.SourceObject).Contains(ds, StringComparer.OrdinalIgnoreCase))
+                             && !HasDataSource(h.SourceObject, ds))
                         Missing("handler", "datasource-missing", subject, $"{h.SourceObject}.{ds}", $"Form {h.SourceObject} has no data source {ds} any more.");
                     break;
             }
@@ -247,20 +289,57 @@ public static partial class ExtensionHealthAnalysis
         {
             var parts = StrArg().Matches(args).ToList();
             if (parts.Count == 0) return;
+            var kind = parts[0].Groups["kind"].Value.ToLowerInvariant();
             var source = parts[0].Groups["a"].Value;
             var d = parts.Count > 1 ? (parts[1].Groups["b"].Success ? parts[1].Groups["b"].Value : parts[1].Groups["a"].Value) : null;
-            if (Class(source) is { } cls)
+            // The intrinsic names the kind: a form, a table and a class can share one name.
+            switch (kind)
             {
-                if (d is not null && !cls.Methods.Concat(cls.InheritedMethods).Any(m => Same(m.Name, d)) && AncestryKnown(cls))
-                    Missing("handler", "delegate-missing", subject, $"{source}.{d}", $"{source} no longer declares the delegate {d}.");
+                case "class":
+                    if (Class(source) is not { } cls) break;
+                    if (d is null || cls.Methods.Concat(cls.InheritedMethods).Any(m => Same(m.Name, d))) return;
+                    if (AncestryKnown(cls)) DelegateMissing();
+                    else Unverified.Add($"{subject} -> {source}.{d}");
+                    return;
+                case "table" or "dataentityview" or "view" or "map" or "form":
+                    var sources = Kinds(source).Where(k => kind == "form" ? k == "form" : TableLike.Contains(k)).ToList();
+                    if (sources.Count == 0) break;
+                    if (d is null || sources.Any(k => Declares(k, source, d) == true)) return;
+                    if (sources.Any(k => Declares(k, source, d) is null)) Unverified.Add($"{subject} -> {source}.{d} (source file not readable)");
+                    else DelegateMissing();
+                    return;
+                default:
+                    Unverified.Add($"{subject} -> {kind}Str({source})");
+                    return;
             }
-            else if (Kinds(source).Any(k => TableLike.Contains(k)))
-            {
-                if (d is not null && repo.GetTableMethodSignature(source, d) is null)
-                    Missing("handler", "delegate-missing", subject, $"{source}.{d}", $"{source} no longer declares the delegate {d}.");
-            }
-            else Missing("handler", "source-missing", subject, source, $"{source} is not in the index: it was removed or renamed.");
+            Missing("handler", "source-missing", subject, source, $"{source} is not in the index: it was removed or renamed.");
+
+            void DelegateMissing() =>
+                Missing("handler", "delegate-missing", subject, $"{source}.{d}", $"{source} no longer declares the delegate {d}.");
         }
+
+        private readonly Dictionary<(string Kind, string Name), Extract.XppSourceReader.SourceResult?> _sources = [];
+
+        private Extract.XppSourceReader.SourceResult? Source(string kind, string name)
+        {
+            var key = (kind, name.ToLowerInvariant());
+            if (!_sources.TryGetValue(key, out var source))
+                _sources[key] = source = repo.FindSourcePath(kind, name) is { } path ? Extract.XppSourceReader.Read(path) : null;
+            return source;
+        }
+
+        /// <summary>Whether the object's own file declares the method; null when the file cannot be read.</summary>
+        private bool? Declares(string kind, string name, string method) =>
+            Source(kind, name) is { } source ? Extract.XppSourceReader.FindMethod(source, method) is not null : null;
+
+        /// <summary>
+        /// The method's whole header from its file. The index keeps one line of it, which is short for a header
+        /// that spans lines and is a macro when one precedes the declaration.
+        /// </summary>
+        private string? Header(string kind, string owner, string method, string? indexed) =>
+            Source(kind, owner) is { } source && Extract.XppSourceReader.FindMethod(source, method) is { } body
+                ? HeaderOf(ModelCodeCorpus.Mask(body.Body), method) ?? indexed
+                : indexed;
 
         public void PrePostHandler(string subject, string attribute, string args)
         {
@@ -281,6 +360,7 @@ public static partial class ExtensionHealthAnalysis
                 {
                     if (AncestryKnown(cls))
                         Missing("handler", "method-missing", subject, $"{source}.{method}", $"{source} no longer declares {method}, so the {attribute} handler never runs.");
+                    else Unverified.Add($"{subject} -> {source}.{method}");
                     return;
                 }
                 var declaring = found.DeclaringClass ?? source;
@@ -290,6 +370,10 @@ public static partial class ExtensionHealthAnalysis
             }
             else if (kind == "table" && !Kinds(source).Any(k => TableLike.Contains(k)))
                 Missing("handler", "source-missing", subject, source, $"Table {source} is not in the index: it was removed or renamed.");
+            else if (kind == "form" && !Kinds(source).Contains("form"))
+                Missing("handler", "source-missing", subject, source, $"Form {source} is not in the index: it was removed or renamed.");
+            else if (kind is not ("table" or "form"))
+                Unverified.Add($"{subject} -> {kind}Str({source})");
         }
 
         public void ObjectExtension(ObjectExtensionRow e)
@@ -383,14 +467,28 @@ public static partial class ExtensionHealthAnalysis
         return head.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(t => t.ToLowerInvariant()).ToHashSet();
     }
 
-    /// <summary>The header of a method body: the text up to the first opening brace, on one line.</summary>
-    private static string? FirstLine(string source, string name)
+    /// <summary>
+    /// The header of a masked method body on one line: modifiers, type, name and the balanced parameter
+    /// list, without attributes and macro lines. Null when the name and its list are not found.
+    /// </summary>
+    internal static string? HeaderOf(string code, string name)
     {
-        var brace = source.IndexOf('{');
-        var head = brace < 0 ? source : source[..brace];
-        // Skip attributes and doc comments above the header.
-        var at = Regex.Match(head, @"[^\r\n\]]*\b" + Regex.Escape(name) + @"\s*\([^)]*\)", RegexOptions.IgnoreCase);
-        return at.Success ? Regex.Replace(at.Value, @"\s+", " ").Trim() : null;
+        code = Regex.Replace(code, @"^[ \t]*#[^\n]*", "", RegexOptions.Multiline);
+        var at = Regex.Match(code, @"\b" + Regex.Escape(name) + @"\s*\(", RegexOptions.IgnoreCase);
+        // The same name inside an attribute's arguments is not the declaration.
+        while (at.Success && code.LastIndexOf('[', at.Index) > code.LastIndexOf(']', at.Index)) at = at.NextMatch();
+        if (!at.Success) return null;
+        var depth = 0;
+        for (var i = at.Index + at.Length - 1; i < code.Length; i++)
+        {
+            if (code[i] == '(') depth++;
+            else if (code[i] == ')' && --depth == 0)
+            {
+                var start = code.LastIndexOf(']', at.Index) + 1;
+                return Regex.Replace(code[start..(i + 1)], @"\s+", " ").Trim();
+            }
+        }
+        return null;
     }
 
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
@@ -406,7 +504,9 @@ public static partial class ExtensionHealthAnalysis
     {
         if (string.IsNullOrWhiteSpace(rawArgs)) return (null, false);
         var message = Regex.Match(rawArgs, @"(['""])(?<m>.*?)\1");
-        var error = Regex.IsMatch(rawArgs, @",\s*true\b", RegexOptions.IgnoreCase);
+        // The flag is an argument, not a ", true" inside the message.
+        var rest = message.Success ? rawArgs.Remove(message.Index, message.Length) : rawArgs;
+        var error = Regex.IsMatch(rest, @",\s*true\b", RegexOptions.IgnoreCase);
         return (message.Success ? message.Groups["m"].Value : null, error);
     }
 }

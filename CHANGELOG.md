@@ -28,7 +28,9 @@ was ported from.
 - A wrapper is a method that calls `next` on its own name, so new methods in an extension class are
   not checked. Rules follow Microsoft's "Method wrapping and Chain of Command" page.
 - Names match without case, kernel types are never reported missing, and missing targets are
-  warnings when the model depends on a model the index does not hold. On a current platform,
+  warnings when the model depends on a model the index does not hold, or when its references cannot
+  be read. They come from the package's descriptor, since `index extract` records no model
+  dependencies. What cannot be judged is listed under `unverified`. On a current platform,
   ApplicationPlatform, ApplicationFoundation and ApplicationCommon report no findings.
 - Delegate subscriptions are read from the `[SubscribesTo]` attribute, because the index's
   `EventSubscribers.SourceMember` holds the class name for `delegateStr(Class, name)`.

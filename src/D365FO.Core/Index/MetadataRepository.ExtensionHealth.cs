@@ -79,6 +79,24 @@ public sealed partial class MetadataRepository
             WHERE f.Name = @form COLLATE NOCASE", new { form }).ToList();
     }
 
+    /// <summary>The file an object of a <see cref="ModelSourceFile"/> kind was read from (name case ignored), or null.</summary>
+    public string? FindSourcePath(string kind, string name)
+    {
+        var table = SourceTables.FirstOrDefault(t => t.Kind == kind).Table;
+        if (table is null) return null;
+        using var conn = OpenReadOnly();
+        return conn.QueryFirstOrDefault<string?>($"SELECT SourcePath FROM {table} WHERE Name = @name COLLATE NOCASE LIMIT 1", new { name });
+    }
+
+    /// <summary>The files of the extensions of one form, across all models.</summary>
+    public IReadOnlyList<string> ListFormExtensionPaths(string form)
+    {
+        using var conn = OpenReadOnly();
+        return conn.Query<string>(@"
+            SELECT SourcePath FROM ObjectExtensions
+            WHERE Kind = 'Form' AND TargetName = @form COLLATE NOCASE AND COALESCE(SourcePath, '') <> ''", new { form }).ToList();
+    }
+
     /// <summary>Attributes on one method of a class, with their raw arguments.</summary>
     public IReadOnlyList<(string Name, string? RawArgs)> ListMethodAttributes(string className, string methodName)
     {
@@ -111,7 +129,7 @@ public sealed partial class MetadataRepository
             SELECT c.Name, a.MethodName, a.AttributeName, a.RawArgs
             FROM ClassAttributes a JOIN Classes c ON c.ClassId = a.ClassId JOIN Models m ON m.ModelId = c.ModelId
             WHERE m.Name = @model COLLATE NOCASE AND a.MethodName IS NOT NULL
-              AND a.AttributeName IN ('PreHandlerFor', 'PostHandlerFor', 'PreHandlerForAttribute', 'PostHandlerForAttribute',
+              AND a.AttributeName COLLATE NOCASE IN ('PreHandlerFor', 'PostHandlerFor', 'PreHandlerForAttribute', 'PostHandlerForAttribute',
                                       'SubscribesTo', 'SubscribesToAttribute')
             ORDER BY c.Name, a.MethodName", new { model }).ToList();
     }
