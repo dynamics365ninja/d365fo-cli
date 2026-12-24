@@ -209,8 +209,12 @@ public sealed class ModifyFieldPropertyCommand : Command<ModifyFieldPropertyComm
         public string Property { get; init; } = "";
 
         [CommandOption("--value <VALUE>")]
-        [System.ComponentModel.Description("New value. Required. NoYes properties take Yes/No (true/false also accepted).")]
+        [System.ComponentModel.Description("New value. Required, unless --clear is given. NoYes properties take Yes/No (true/false also accepted).")]
         public string? Value { get; init; }
+
+        [CommandOption("--clear")]
+        [System.ComponentModel.Description("Remove the property instead of setting it, which puts it back to its default (for example a Label that copies the EDT's). Not with --value.")]
+        public bool Clear { get; init; }
 
         [CommandOption("--kind <KIND>")]
         [System.ComponentModel.Description("table or entity. Default: table, or entity when the index has a data entity of that name and no table.")]
@@ -226,6 +230,7 @@ public sealed class ModifyFieldPropertyCommand : Command<ModifyFieldPropertyComm
             Member = settings.Field,
             Property = settings.Property,
             Value = settings.Value,
+            Clear = settings.Clear,
             Model = settings.Model,
             ExtensionSuffix = settings.ResolvedExtensionSuffix,
             ExtensionModel = settings.ExtensionModel,
@@ -295,15 +300,16 @@ public sealed class ModifyAddMenuElementCommand : Command<ModifyAddMenuElementCo
 }
 
 /// <summary>
-/// <c>d365fo modify relation-property</c> — set one property (Validate, RelatedTableCardinality,
-/// Cardinality, RelationshipType, …) on an existing table relation.
+/// <c>d365fo modify relation-property</c> — set or clear one property (Validate,
+/// RelatedTableCardinality, OnDelete, …) of an existing relation of a table, or (Role,
+/// RelatedDataEntityRole, …) of a data entity.
 /// </summary>
 public sealed class ModifyRelationPropertyCommand : Command<ModifyRelationPropertyCommand.Settings>
 {
     public sealed class Settings : ModifyObjectSettings
     {
         [CommandArgument(0, "<TABLE>")]
-        [System.ComponentModel.Description("Table holding the relation.")]
+        [System.ComponentModel.Description("Table or data entity holding the relation.")]
         public string Table { get; init; } = "";
 
         [CommandArgument(1, "<RELATION>")]
@@ -311,23 +317,78 @@ public sealed class ModifyRelationPropertyCommand : Command<ModifyRelationProper
         public string Relation { get; init; } = "";
 
         [CommandArgument(2, "<PROPERTY>")]
-        [System.ComponentModel.Description("Relation property, e.g. Validate, RelatedTableCardinality, Cardinality, RelationshipType, OnDelete. Checked against the AxTableRelation contract.")]
+        [System.ComponentModel.Description("Relation property: on a table e.g. Validate, RelatedTableCardinality, Cardinality, RelationshipType, OnDelete, EDTRelation; on a data entity e.g. Role, RelatedDataEntityRole. Checked against the relation's contract.")]
         public string Property { get; init; } = "";
 
         [CommandOption("--value <VALUE>")]
-        [System.ComponentModel.Description("New value. Required. NoYes properties take Yes/No (true/false also accepted).")]
+        [System.ComponentModel.Description("New value. Required, unless --clear is given. NoYes properties take Yes/No (true/false also accepted).")]
         public string? Value { get; init; }
+
+        [CommandOption("--clear")]
+        [System.ComponentModel.Description("Remove the property instead of setting it, which puts it back to its default. Not with --value.")]
+        public bool Clear { get; init; }
+
+        [CommandOption("--kind <KIND>")]
+        [System.ComponentModel.Description("table or entity. Default: table, or entity when the index has a data entity of that name and no table.")]
+        public string? Kind { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings) =>
         ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
         {
             Operation = ObjectModifyEngine.Operation.SetRelationProperty,
-            Kind = "table",
+            Kind = ModifyKinds.TableOrEntity(settings.Kind, settings.Table),
             ObjectName = settings.Table,
             Member = settings.Relation,
             Property = settings.Property,
             Value = settings.Value,
+            Clear = settings.Clear,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
+}
+
+/// <summary>
+/// <c>d365fo modify delete-action-property</c> — set or clear one property (Relation,
+/// DeleteAction, …) of an existing delete action of a table.
+/// </summary>
+public sealed class ModifyDeleteActionPropertyCommand : Command<ModifyDeleteActionPropertyCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<TABLE>")]
+        [System.ComponentModel.Description("Table holding the delete action.")]
+        public string Table { get; init; } = "";
+
+        [CommandArgument(1, "<DELETE-ACTION>")]
+        [System.ComponentModel.Description("Delete action name (usually the related table's).")]
+        public string DeleteAction { get; init; } = "";
+
+        [CommandArgument(2, "<PROPERTY>")]
+        [System.ComponentModel.Description("Delete action property: Relation (the relation of the related table it follows; BPUpgradeMetadataDeleteAction asks for it), DeleteAction, Table. Checked against the AxTableDeleteAction contract.")]
+        public string Property { get; init; } = "";
+
+        [CommandOption("--value <VALUE>")]
+        [System.ComponentModel.Description("New value. Required, unless --clear is given.")]
+        public string? Value { get; init; }
+
+        [CommandOption("--clear")]
+        [System.ComponentModel.Description("Remove the property instead of setting it. Not with --value.")]
+        public bool Clear { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetDeleteActionProperty,
+            Kind = "table",
+            ObjectName = settings.Table,
+            Member = settings.DeleteAction,
+            Property = settings.Property,
+            Value = settings.Value,
+            Clear = settings.Clear,
             Model = settings.Model,
             ExtensionSuffix = settings.ResolvedExtensionSuffix,
             ExtensionModel = settings.ExtensionModel,

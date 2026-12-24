@@ -131,6 +131,53 @@ public sealed class RnrProjRegistryTests : IDisposable
         "      <Name>Existing</Name>\r\n      <Link>Classes\\Existing</Link>\r\n    </Content>\r\n  </ItemGroup>\r\n" +
         "</Project>\r\n";
 
+    // Automatic registration on create (a project beside the model folder) appended a bare
+    // <Compile Include="AxClass\Name.xml"/> to the FIRST item group, which in a Visual Studio
+    // project is the folder list, and re-saved the document, rewriting every self-closing tag.
+    [Fact]
+    public void TryRegisterCreate_writes_the_visual_studio_item_shape_and_only_its_lines()
+    {
+        var modelFolder = Path.Combine(_dir, "ContosoModel", "ContosoModel");
+        Directory.CreateDirectory(modelFolder);
+        var rnrproj = Path.Combine(modelFolder, "ContosoModel.rnrproj");
+        File.WriteAllText(rnrproj, VisualStudioProject);
+
+        var delta = RnrProjRegistry.TryRegisterCreate(modelFolder, "AxClass", "ContosoHelper");
+
+        Assert.NotNull(delta);
+        Assert.Equal("Content", delta!.ItemElementName);
+        Assert.Equal(@"AxClass\ContosoHelper", delta.Include);
+        var expected = VisualStudioProject.Replace("    </Content>\r\n  </ItemGroup>\r\n</Project>",
+            "    </Content>\r\n    <Content Include=\"AxClass\\ContosoHelper\">\r\n      <SubType>Content</SubType>\r\n" +
+            "      <Name>ContosoHelper</Name>\r\n      <Link>Classes\\ContosoHelper</Link>\r\n    </Content>\r\n  </ItemGroup>\r\n</Project>");
+        Assert.Equal(expected, File.ReadAllText(rnrproj));
+
+        // Undo takes out exactly those lines.
+        Assert.True(RnrProjRegistry.Invert(delta));
+        Assert.Equal(VisualStudioProject, File.ReadAllText(rnrproj));
+    }
+
+    [Fact]
+    public void TryRegisterDelete_and_its_undo_keep_the_visual_studio_shape()
+    {
+        var modelFolder = Path.Combine(_dir, "ContosoModel", "ContosoModel");
+        Directory.CreateDirectory(modelFolder);
+        var rnrproj = Path.Combine(modelFolder, "ContosoModel.rnrproj");
+        File.WriteAllText(rnrproj, VisualStudioProject);
+
+        var delta = RnrProjRegistry.TryRegisterDelete(modelFolder, "AxClass", "Existing");
+
+        Assert.NotNull(delta);
+        Assert.False(delta!.WasAdded);
+        var removed = File.ReadAllText(rnrproj);
+        Assert.DoesNotContain("AxClass\\Existing", removed);
+        Assert.Contains("<Folder Include=\"Classes\\\"/>", removed); // not rewritten as "<Folder … />"
+
+        // Undo puts the object back as Visual Studio lists it, not as a bare <Content Include>.
+        Assert.True(RnrProjRegistry.Invert(delta));
+        Assert.Equal(VisualStudioProject, File.ReadAllText(rnrproj));
+    }
+
     [Fact]
     public void RegisterInProject_writes_the_item_shape_visual_studio_writes()
     {

@@ -32,6 +32,7 @@ public sealed partial class MetadataRepository
         "SELECT 'securitypolicy' AS Kind, o.Name, m.Name AS Model, NULL AS SourcePath FROM SecurityPolicies o",
         "SELECT 'configurationkey' AS Kind, o.Name, m.Name AS Model, NULL AS SourcePath FROM ConfigurationKeys o",
         "SELECT 'tile' AS Kind, o.Name, m.Name AS Model, NULL AS SourcePath FROM Tiles o",
+        "SELECT lower(o.Kind) AS Kind, o.Name, m.Name AS Model, o.SourcePath FROM AotObjects o",
         "SELECT lower(o.Kind) || 'extension' AS Kind, o.ExtensionName AS Name, m.Name AS Model, o.SourcePath FROM ObjectExtensions o",
     ];
 

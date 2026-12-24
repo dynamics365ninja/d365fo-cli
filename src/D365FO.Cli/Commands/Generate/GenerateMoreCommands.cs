@@ -835,8 +835,8 @@ public sealed class GeneratePrivilegeCommand : Command<GeneratePrivilegeCommand.
         [System.ComponentModel.Description("Grant OData/DMF permissions on this data entity (emits <DataEntityPermissions>).")]
         public string? DataEntity { get; init; }
 
-        [CommandOption("--data-entity-access <LEVEL>")]
-        [System.ComponentModel.Description("view (Read only, default) | maintain (Correct/Create/Delete/Read/Update).")]
+        [CommandOption("--data-entity-access <ACCESS>")]
+        [System.ComponentModel.Description("view (Read only, default) | maintain (Correct/Create/Delete/Read/Update) | one level, cumulative (Update = Read, Update) | a list of permissions (Read,Update).")]
         public string DataEntityAccess { get; init; } = "view";
 
         [CommandOption("--data-entity-method <NAME>")]
@@ -873,9 +873,8 @@ public sealed class GeneratePrivilegeCommand : Command<GeneratePrivilegeCommand.
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "Privilege name required."));
         if (string.IsNullOrWhiteSpace(settings.EntryPoint) && string.IsNullOrWhiteSpace(settings.DataEntity))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--entry-point or --data-entity required."));
-        if (!string.Equals(settings.DataEntityAccess, "view", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(settings.DataEntityAccess, "maintain", StringComparison.OrdinalIgnoreCase))
-            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--data-entity-access must be view or maintain."));
+        if (!EntityAccess.TryParse(settings.DataEntityAccess, out var entityPermissions, out var accessError))
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"--data-entity-access: {accessError}"));
         if (settings.DataEntityMethods.Length > 0 && string.IsNullOrWhiteSpace(settings.DataEntity))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 "--data-entity-method needs --data-entity: a method grant sits under the grant of its entity.",
@@ -926,6 +925,7 @@ public sealed class GeneratePrivilegeCommand : Command<GeneratePrivilegeCommand.
                 access = settings.Access,
                 dataEntity = settings.DataEntity,
                 dataEntityAccess = settings.DataEntity is null ? null : settings.DataEntityAccess,
+                dataEntityPermissions = settings.DataEntity is null ? null : entityPermissions,
                 dataEntityMethods = methods,
                 path = res.Path,
                 bytes = res.Bytes,
