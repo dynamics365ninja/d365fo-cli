@@ -13,68 +13,13 @@ namespace D365FO.Core.Extract;
 internal static class XppSourceScan
 {
     /// <summary>
-    /// <paramref name="source"/> with every comment (<c>//</c>, <c>/* */</c>) and every string
-    /// literal (<c>"…"</c>, <c>'…'</c>, <c>@"…"</c>) replaced by spaces. Line breaks are kept and
-    /// the length is unchanged, so an offset in the mask is the same offset in the source.
+    /// <paramref name="source"/> with the content of every comment and string literal replaced by
+    /// spaces. Line breaks and quotes are kept and the length is unchanged, so an offset in the
+    /// mask is the same offset in the source, and a call with a literal argument
+    /// (<c>x.insert('')</c>) still has one. <see cref="Validation.XppLexer"/> knows where a
+    /// literal ends, a multi-line <c>@'…'</c> included.
     /// </summary>
-    public static string Mask(string source)
-    {
-        var chars = source.ToCharArray();
-        var i = 0;
-        while (i < chars.Length)
-        {
-            var c = chars[i];
-            var next = i + 1 < chars.Length ? chars[i + 1] : '\0';
-            if (c == '/' && next == '/')
-            {
-                while (i < chars.Length && chars[i] != '\n') Blank(chars, i++);
-            }
-            else if (c == '/' && next == '*')
-            {
-                Blank(chars, i++);
-                Blank(chars, i++);
-                while (i < chars.Length && !(chars[i] == '*' && i + 1 < chars.Length && chars[i + 1] == '/')) Blank(chars, i++);
-                if (i < chars.Length) { Blank(chars, i++); Blank(chars, i++); }
-            }
-            else if (c == '@' && next == '"')
-            {
-                // Verbatim string: no escapes, "" is a quote.
-                Blank(chars, i++);
-                Blank(chars, i++);
-                while (i < chars.Length)
-                {
-                    if (chars[i] == '"')
-                    {
-                        if (i + 1 < chars.Length && chars[i + 1] == '"') { Blank(chars, i++); Blank(chars, i++); continue; }
-                        Blank(chars, i++);
-                        break;
-                    }
-                    Blank(chars, i++);
-                }
-            }
-            else if (c is '"' or '\'')
-            {
-                var quote = c;
-                Blank(chars, i++);
-                while (i < chars.Length && chars[i] != quote && chars[i] != '\n')
-                {
-                    if (chars[i] == '\\' && i + 1 < chars.Length && chars[i + 1] != '\n') Blank(chars, i++);
-                    Blank(chars, i++);
-                }
-                if (i < chars.Length && chars[i] == quote) Blank(chars, i++);
-            }
-            else
-            {
-                i++;
-            }
-        }
-        return new string(chars);
-    }
-
-    private static void Blank(char[] chars, int i)
-    {
-        if (chars[i] is not '\n' and not '\r') chars[i] = ' ';
-    }
+    public static string Mask(string source) => Validation.XppLexer.Mask(source);
 
     /// <summary>
     /// The index of the bracket that closes the one at <paramref name="open"/> (<c>{</c> or
@@ -119,13 +64,14 @@ internal static class XppSourceScan
     }
 
     private static readonly System.Text.RegularExpressions.Regex LoopRx = new(
-        @"\b(?:while|for|do)\b",
+        @"\b(?:while|for|do(?!\s*\())\b",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>
     /// The body span of every <c>while</c>, <c>while select</c>, <c>for</c> and <c>do</c> loop in
     /// <paramref name="masked"/>. The <c>while (…);</c> that closes a <c>do</c> loop yields an
-    /// empty statement span, which contains no code.
+    /// empty statement span, which contains no code. A method named <c>do</c>
+    /// (<c>void do()</c>, <c>this.do()</c>) is not a loop.
     /// </summary>
     public static IReadOnlyList<(int Keyword, int Start, int End)> LoopBodies(string masked)
     {
