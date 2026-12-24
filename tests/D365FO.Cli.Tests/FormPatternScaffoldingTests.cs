@@ -378,4 +378,23 @@ public class FormPatternScaffoldingTests
         }
         finally { File.Delete(path); }
     }
+
+    /// <summary>A table related to itself as header and lines: each datasource keeps its own name.</summary>
+    [Theory]
+    [InlineData(FormPattern.TaskParentChild)]
+    [InlineData(FormPattern.DetailsTransaction)]
+    public void Header_and_lines_over_one_table_get_two_datasource_names(FormPattern pattern)
+    {
+        var doc = XDocument.Parse(FormPatternTemplates.Build(pattern, new FormTemplateOptions
+        {
+            FormName = "F", DsName = "FmTask", DsTable = "FmTask", LinesDsName = "FmTask", LinesDsTable = "FmTask",
+            GridFields = ["TaskId"], LinesFields = ["ParentId"],
+        }));
+
+        var sources = doc.Descendants().Where(e => e.Name.LocalName == "AxFormDataSource").ToList();
+        Assert.Equal(["FmTask", "FmTaskLines"], sources.Select(s => s.Elements().First(e => e.Name.LocalName == "Name").Value));
+        Assert.All(sources, s => Assert.Equal("FmTask", s.Elements().First(e => e.Name.LocalName == "Table").Value));
+        var line = doc.Descendants().Single(e => e.Name.LocalName == "DataField" && e.Value == "ParentId").Parent!;
+        Assert.Equal("FmTaskLines", line.Elements().First(e => e.Name.LocalName == "DataSource").Value);
+    }
 }

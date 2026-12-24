@@ -331,6 +331,9 @@ public static class FormPatternTemplates
     {
         var ds = string.IsNullOrEmpty(opt.LinesDsName) ? $"{headerDs}Lines" : opt.LinesDsName!;
         var t  = string.IsNullOrEmpty(opt.LinesDsTable) ? ds : opt.LinesDsTable!;
+        // Header and lines over one table (a self relation): two datasources of one name would bind
+        // the lines grid to the header and join the header to itself.
+        if (string.Equals(ds, headerDs, StringComparison.OrdinalIgnoreCase)) ds = $"{headerDs}Lines";
         return (ds, t);
     }
 
