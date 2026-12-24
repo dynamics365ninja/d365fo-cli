@@ -743,8 +743,8 @@ public sealed partial class MetadataRepository
         var sql = @"
             SELECT c.TargetClass, c.TargetMethod, c.ExtensionClass, m.Name AS Model
             FROM CocExtensions c JOIN Models m ON m.ModelId = c.ModelId
-            WHERE c.TargetClass = @cls
-              AND (@method IS NULL OR c.TargetMethod = @method)
+            WHERE c.TargetClass = @cls COLLATE NOCASE
+              AND (@method IS NULL OR c.TargetMethod = @method COLLATE NOCASE)
             ORDER BY c.TargetMethod, c.ExtensionClass";
         return conn.Query<CocExtensionInfo>(sql, new { cls = targetClass, method = targetMethod }).ToList();
     }
@@ -1104,7 +1104,7 @@ public sealed partial class MetadataRepository
         var routes = conn.Query<SecurityRoute>(@"
             WITH Granting AS (
                 SELECT Privilege, ObjectName FROM SecurityPrivilegeEntryPoints
-                WHERE ObjectName = @n AND ObjectType = @t),
+                WHERE ObjectName = @n COLLATE NOCASE AND ObjectType = @t COLLATE NOCASE),
             DutyPrivilege(Duty, Privilege) AS (
                 SELECT Duty, Privilege FROM SecurityDutyPrivileges
                 WHERE Privilege COLLATE NOCASE IN (SELECT Privilege FROM Granting)
@@ -1293,7 +1293,7 @@ public sealed partial class MetadataRepository
         return conn.Query<ObjectExtensionInfo>(@"
             SELECT e.Kind, e.TargetName, e.ExtensionName, m.Name AS Model, e.SourcePath
             FROM ObjectExtensions e JOIN Models m ON m.ModelId = e.ModelId
-            WHERE e.TargetName = @t AND (@k IS NULL OR e.Kind = @k)
+            WHERE e.TargetName = @t COLLATE NOCASE AND (@k IS NULL OR e.Kind = @k COLLATE NOCASE)
             ORDER BY e.Kind, e.ExtensionName",
             new { t = targetName, k = kind }).ToList();
     }
@@ -1306,8 +1306,8 @@ public sealed partial class MetadataRepository
             SELECT s.SubscriberClass, s.SubscriberMethod, s.SourceKind, s.SourceObject,
                    s.SourceMember, s.EventType, m.Name AS Model
             FROM EventSubscribers s JOIN Models m ON m.ModelId = s.ModelId
-            WHERE s.SourceObject = @o
-              AND (@k IS NULL OR s.SourceKind = @k)
+            WHERE s.SourceObject = @o COLLATE NOCASE
+              AND (@k IS NULL OR s.SourceKind = @k COLLATE NOCASE)
             ORDER BY s.SourceKind, s.SubscriberClass, s.SubscriberMethod",
             new { o = sourceObject, k = sourceKind }).ToList();
     }

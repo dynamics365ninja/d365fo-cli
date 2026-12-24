@@ -31,11 +31,15 @@ public sealed class CaseInsensitiveLookupRestTests : IDisposable
                 },
             ],
             MenuItems = [new ExtractedMenuItem("ContosoFleetTable", "Display", "ContosoFleetForm", "Form", null)],
+            Roles = [new ExtractedSecurityRole("ContosoFleetClerk", null, [], ["ContosoFleetView"])],
             Privileges =
             [
                 new ExtractedSecurityPrivilege("ContosoFleetView", null,
                     [new ExtractedSecurityEntryPoint("ContosoFleetTable", "MenuItemDisplay", null, "Read")]),
             ],
+            CocExtensions = [new ExtractedCoc("ContosoFleetTable", "insert", "ContosoFleetTable_Extension")],
+            Extensions = [new ExtractedObjectExtension("Table", "ContosoFleetTable", "ContosoFleetTable.Ext", null)],
+            EventSubscribers = [new ExtractedEventSubscriber("ContosoFleetHandler", "onInserted", "Table", "ContosoFleetTable", null, "Inserted")],
             BusinessEvents = [new ExtractedBusinessEvent("ContosoFleetBusinessEvent", "Fleet", "ContosoFleetContract", null)],
             SecurityPolicies =
             [
@@ -78,6 +82,25 @@ public sealed class CaseInsensitiveLookupRestTests : IDisposable
         Assert.Equal("coverage", found!.ResolvedAs);
         Assert.Contains(found.Coverage, c => c.ObjectType == "Table" && c.ObjectName == "ContosoFleetTable");
         Assert.Contains(found.Coverage, c => c.ObjectType == "MenuItemDisplay" && c.ObjectName == "ContosoFleetTable");
+    }
+
+    [Fact]
+    public void Coc_extensions_and_handlers_ignore_case()
+    {
+        Assert.Equal("ContosoFleetTable_Extension", Assert.Single(_repo.FindCocExtensions("contosofleettable", "INSERT")).ExtensionClass);
+        Assert.Equal("ContosoFleetTable.Ext", Assert.Single(_repo.FindExtensions("contosofleettable", "table")).ExtensionName);
+        Assert.Equal("ContosoFleetHandler", Assert.Single(_repo.FindEventSubscribers("contosofleettable", "table")).SubscriberClass);
+    }
+
+    [Fact]
+    public void Security_coverage_ignores_case()
+    {
+        // An empty route list reads as "nobody has access".
+        static string[] Privileges(SecurityCoverage c) => c.Routes.Select(r => r.Privilege).ToArray();
+        var exact = Privileges(_repo.GetSecurityCoverage("ContosoFleetTable", "MenuItemDisplay"));
+
+        Assert.NotEmpty(exact);
+        Assert.Equal(exact, Privileges(_repo.GetSecurityCoverage("contosofleettable", "menuitemdisplay")));
     }
 
     [Fact]

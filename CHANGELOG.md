@@ -20,8 +20,9 @@ was ported from.
 
 ### Fixed — the last case-sensitive name lookups
 
-- A table's methods, indexes and delete actions (`find tablemethods`, `tableindexes`,
-  `tabledeleteactions`, MCP `get_table` with `methods`, `indexes` or `deleteActions`),
+- A table's methods, indexes and delete actions (`find related tablemethods`,
+  `tableindexes`, `tabledeleteactions`, MCP `get_object_info` with `methods`, `indexes` or
+  `deleteActions`), `find coc`, `find extensions`, `find handlers`, `security coverage`,
   `get business-event`, `get security-policy` and the coverage side of `get security` now match
   the name in any casing, like the other `get` lookups. The exact spelling still wins. No reindex
   is needed.
