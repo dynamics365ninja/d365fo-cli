@@ -5,7 +5,7 @@
 
 Every tool the bundled `d365fo-cli-mcp` adapter advertises, and the `d365fo` commands that reach the same handler. Both columns are read from the running code — the command manifest (`d365fo schema --full`) and the adapter's own `tools/list` — so a tool that stops matching a command fails the generator rather than quietly outliving the mapping.
 
-**32 tools · 236 command routes · 25 commands with no MCP route.**
+**32 tools · 238 command routes · 25 commands with no MCP route.**
 
 The adapter is consolidated on purpose: one tool dispatches on a `type` / `objectType` / `mode` / `action` discriminator instead of shipping one tool per object kind. That keeps the schema payload a host injects every turn from growing with the object model — see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md) for what that payload actually measures.
 
@@ -87,7 +87,9 @@ Scaffold an AOT object from `objectType`. WRITE to disk (needs `installTo` model
 
 | CLI command | Discriminator |
 |---|---|
+| `d365fo generate aggregate-dimension` | `objectType=aggregate-dimension` |
 | `d365fo generate aggregate-entity` | `objectType=aggregate-entity` |
+| `d365fo generate aggregate-measurement` | `objectType=aggregate-measurement` |
 | `d365fo generate business-event` | `objectType=business-event` |
 | `d365fo generate class` | `objectType=class` |
 | `d365fo generate coc` | `objectType=coc` |
