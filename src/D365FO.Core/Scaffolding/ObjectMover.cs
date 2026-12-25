@@ -95,6 +95,13 @@ public static class ObjectMover
         if (newName is not null && repo?.SymbolKinds(newName) is { Count: > 0 } taken)
             return ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists, $"'{newName}' is already a {string.Join("/", taken)} in the index.");
 
+        foreach (var path in new[] { fromPath, toPath })
+        {
+            if (Guardrails.PathGuard.ReadOnlyRootOf(path, D365FoSettings.FromEnvironment()) is { } readOnlyRoot)
+                return ToolResult<object>.Fail(D365FoErrorCodes.ModelReadOnly,
+                    new Guardrails.ReadOnlyRootException(path, readOnlyRoot).Message, "A move writes in both models.");
+        }
+
         // The text to write, worked out before anything moves.
         var original = File.ReadAllText(fromPath);
         // Read now: once the file has moved, fromPath no longer exists.
