@@ -37,11 +37,13 @@ public static class WorkflowScaffolder
         var effectiveQuery = queryName ?? documentClassName.Replace("Document", "") + "Query";
 
         var declaration =
+            XppDocComment.Class($"Supplies the workflow with its documents, through the <c>{effectiveQuery}</c> query.") +
             $"class {documentClassName} extends WorkflowDocument\n" +
             "{\n" +
             "}\n";
 
         var getQuerySrc =
+            XppDocComment.Method("Names the query that selects the documents of this workflow.", returns: "The name of the document query.") +
             "public QueryName getQueryName()\n" +
             "{\n" +
             $"    return queryStr({effectiveQuery});\n" +
@@ -188,6 +190,7 @@ public static class WorkflowScaffolder
         var extensionName = tableName + "_Workflow_Extension";
 
         var declaration =
+            XppDocComment.Class($"Extends <c>{tableName}</c> with the check that a record can be submitted to the workflow.") +
             $"[ExtensionOf(tableStr({tableName}))]\n" +
             $"final class {extensionName}\n" +
             "{\n" +
@@ -197,6 +200,9 @@ public static class WorkflowScaffolder
         // "Default parameter values on chain of command methods may not be provided on
         // the corresponding extension methods."
         var canSubmitSrc =
+            XppDocComment.Method("Determines whether this record can be submitted to the workflow.",
+                [("_workflowType", "The workflow type the record would be submitted to.")],
+                "true if the record can be submitted; otherwise, false.") +
             "public boolean canSubmitToWorkflow(str _workflowType)\n" +
             "{\n" +
             "    boolean canSubmit = next canSubmitToWorkflow(_workflowType);\n" +

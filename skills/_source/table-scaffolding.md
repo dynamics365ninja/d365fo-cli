@@ -90,8 +90,11 @@ d365fo generate table FmVehicle \
     --install-to FleetManagement
 ```
 
-`--primary-key <Field>` is repeatable. Falls back to "all mandatory fields",
-then "first field" so `BPCheckAlternateKeyAbsent` never trips. It makes
+`--primary-key <Field>` is repeatable. With `--pattern` it falls back to "all
+mandatory fields", then "first field". Without `--pattern` and without
+`--primary-key` no unique index and no `find()`/`exist()` are written, and a
+`NO_ALTERNATE_KEY` warning says so: name the whole key of a line table
+(`--primary-key HeaderId --primary-key LineNum`). `--primary-key` makes
 `PrimaryIdx` the unique alternate key only: `ClusteredIndex` stays unset, so the
 table is clustered on RecId, as 69% of shipped tables are. Pass
 `--clustered-index <Index>` (`PrimaryIdx` or an `--index` name) only when you

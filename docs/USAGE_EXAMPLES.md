@@ -179,6 +179,9 @@ kind of zero is how a method disappears from a build three weeks later.
 ```sh
 d365fo explain-error BPErrorPrivilegeNotCoveredByDuty
 d365fo bp-moniker search "not covered"       # case-sensitive, like xppbp itself
+d365fo modify add-bp-suppression FleetManagement BPErrorPrivilegeNotCoveredByDuty \
+  --path dynamics://SecurityPrivilege/FMCustomerEntityView --justification "Granted by the fleet role directly."
+d365fo bp-moniker suppressions FleetManagement --stale   # unknown moniker, object or method gone, a second copy
 ```
 
 `explain-error` maps a compiler or best-practice code to what it actually means and the fix; the moniker
@@ -221,7 +224,7 @@ your edit will answer about your file with complete confidence and yesterday's c
 d365fo verify ConFleet                  # every object on disk is listed in the .rnrproj
 d365fo lint                             # best practice over the index — custom models only, by default
 d365fo build --project ./ConFleet.rnrproj
-d365fo test run --suite ConFleet.Tests
+d365fo test run --test ConFleetVehicleServiceTest
 ```
 
 `verify` is the cheap one to run first: an object the project file does not list does not compile

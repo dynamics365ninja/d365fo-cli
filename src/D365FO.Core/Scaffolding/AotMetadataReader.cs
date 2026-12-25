@@ -132,6 +132,34 @@ public static class AotMetadataReader
             .ToList();
     }
 
+    /// <summary>
+    /// Every XML file in the <paramref name="axFolder"/> folder (such as <c>AxMenu</c>) of every model
+    /// under the metadata roots, one per file name: the first root in priority order wins.
+    /// </summary>
+    public static IReadOnlyList<string> ListMetadataFiles(string axFolder) => ListMetadataFiles(axFolder, MetadataRoots());
+
+    internal static IReadOnlyList<string> ListMetadataFiles(string axFolder, IEnumerable<string> roots)
+    {
+        var files = new List<string>();
+        foreach (var root in roots)
+        {
+            try
+            {
+                foreach (var directory in ModelDirectories(root))
+                {
+                    var folder = Path.Combine(directory, axFolder);
+                    if (Directory.Exists(folder))
+                        files.AddRange(Directory.EnumerateFiles(folder, "*.xml", SearchOption.TopDirectoryOnly));
+                }
+            }
+            catch (UnauthorizedAccessException ex) { throw new IOException($"Could not enumerate {axFolder} in '{root}': {ex.Message}", ex); }
+        }
+        return files
+            .DistinctBy(f => Path.GetFileNameWithoutExtension(f), StringComparer.OrdinalIgnoreCase)
+            .OrderBy(f => Path.GetFileNameWithoutExtension(f), StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
     private static IEnumerable<string> MetadataRoots()
     {
         var settings = D365FoSettings.FromEnvironment();

@@ -29,6 +29,11 @@ applies_when: User intent involves X++ control flow, switch statements, casting,
   own line.
   `a % b` and `x %= y` do not compile either (*"Invalid token '%'"*): use `mod`.
   `d365fo validate xpp` reports both as **OP002**.
+- A statement cannot call a method on a **field or property**: `order.Items.Add(item);` and
+  `this.list.addEnd(1);` fail with *"Invalid token '('"*. Use a local variable:
+  `var items = order.Items; items.Add(item);`. In an expression the same call
+  compiles (`if (order.Items.Contains(item))`), and so does a call on a call (`this.list().addEnd(1);`).
+  `d365fo validate xpp` reports it as **STM001**.
 - Assignment operators: `=` `+=` `-=` `*=` `/=` (xppc-verified — `*=` and `/=`
   do compile, contrary to the language reference). There is no `%=`, no `<<=`
   and no `??=`.

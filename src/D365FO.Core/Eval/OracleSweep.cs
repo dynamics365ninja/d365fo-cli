@@ -93,7 +93,7 @@ public static class OracleSweep
                 // The XML half: the document's own shape.
                 try
                 {
-                    foreach (var v in XppValidator.Validate(text, XppValidator.CodeTypeXmlAny, stats, file.Path))
+                    foreach (var v in XppValidator.Validate(text, XppValidator.CodeTypeXmlAny, stats, file.Path, includeEmbeddedXpp: false))
                         Keep(tallies, v, "xml", file, opts.SamplesPerRule);
                 }
                 catch (Exception ex)

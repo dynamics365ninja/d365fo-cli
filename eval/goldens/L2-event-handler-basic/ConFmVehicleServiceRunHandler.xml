@@ -2,15 +2,22 @@
 <AxClass>
   <Name>ConFmVehicleServiceRunHandler</Name>
   <SourceCode>
-    <Declaration><![CDATA[public static class ConFmVehicleServiceRunHandler
+    <Declaration><![CDATA[/// <summary>
+/// Event handlers for <c>FmVehicleService</c>.
+/// </summary>
+public static class ConFmVehicleServiceRunHandler
 {
 }
 ]]></Declaration>
     <Methods>
       <Method>
         <Name>run</Name>
-        <Source><![CDATA[    [SubscribesTo(classStr(FmVehicleService), delegateStr(FmVehicleService, OnInitialized))]
-    public static void run(XppPrePostArgs args)
+        <Source><![CDATA[    /// <summary>
+    /// Handles the <c>OnInitialized</c> event of <c>FmVehicleService</c>.
+    /// </summary>
+    /// <param name="args">The arguments the event was raised with.</param>
+    [SubscribesTo(classStr(FmVehicleService), delegateStr(FmVehicleService, OnInitialized))]
+    public static void run(XppPrePostArgs _args)
     {
         // handler logic here
     }

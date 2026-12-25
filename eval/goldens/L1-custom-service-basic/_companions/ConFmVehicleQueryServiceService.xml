@@ -2,14 +2,21 @@
 <AxClass>
   <Name>ConFmVehicleQueryServiceService</Name>
   <SourceCode>
-    <Declaration><![CDATA[public class ConFmVehicleQueryServiceService
+    <Declaration><![CDATA[/// <summary>
+/// Implements the operations that the service exposes to external callers.
+/// </summary>
+public class ConFmVehicleQueryServiceService
 {
 }
 ]]></Declaration>
     <Methods>
       <Method>
         <Name>lookup</Name>
-        <Source><![CDATA[public str lookup()
+        <Source><![CDATA[/// <summary>
+/// Performs the <c>lookup</c> operation of the service.
+/// </summary>
+/// <returns>The result of the operation.</returns>
+public str lookup()
 {
     // TODO: implement
     return '';

@@ -135,93 +135,18 @@ public static partial class MethodModifyEngine
         // A method of an object in a Microsoft or ISV model is changed through an extension,
         // never in place. add-method, declaration, remove-method and rename already refused
         // such an object; this path wrote the new source into the owning model (PR #333 review).
-        if (NotCustomModel(kind, request.ObjectName, model!, repo) is { } notCustom)
-        {
-            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"{kind} '{request.ObjectName}' belongs to model '{notCustom}', which is not a configured custom model, " +
-                $"so its method '{request.MethodName}' cannot be changed in place.",
-                kind is "class" or "table" or "form"
-                    ? $"Wrap the method with Chain of Command in an extension class in your model instead " +
-                      $"(`d365fo generate coc {request.ObjectName}` creates one), or add the model to D365FO_CUSTOM_MODELS if you own it."
-                    : $"Change the behaviour from an extension class in your model instead, " +
-                      "or add the model to D365FO_CUSTOM_MODELS if you own it.");
-        }
+        if (RefuseChangeInPlace(kind, request.ObjectName, request.MethodName, model!, repo) is { } notCustomFailure)
+            return notCustomFailure;
 
         // ---- 2-3. Read the live object via the bridge, then locate the target method ----
         var (xml, doc, readFailure) = ReadLive(client, kind, request.ObjectName);
         if (readFailure is not null) return readFailure;
-        var shapeRepair = RepairSourceCode(kind, doc!.Root!, request.ObjectName);
-
-        var methodsContainer = LocateMethodsContainer(doc!.Root);
-        if (methodsContainer is null)
-        {
-            return ToolResult<object>.Fail(D365FoErrorCodes.MethodNotFound,
-                $"{kind} '{request.ObjectName}' has no top-level <Methods> container — nothing to modify.");
-        }
-
-        var existing = methodsContainer.Elements()
-            .FirstOrDefault(e => e.Name.LocalName == "Method" &&
-                                  string.Equals(Local(e, "Name"), request.MethodName, StringComparison.OrdinalIgnoreCase));
-        if (existing is null)
-        {
-            var known = methodsContainer.Elements()
-                .Where(e => e.Name.LocalName == "Method")
-                .Select(e => Local(e, "Name"))
-                .Where(n => !string.IsNullOrEmpty(n))
-                .ToList();
-            return ToolResult<object>.Fail(D365FoErrorCodes.MethodNotFound,
-                $"Method '{request.MethodName}' does not exist on {kind} '{request.ObjectName}'.",
-                known.Count > 0
-                    ? $"Existing methods: {string.Join(", ", known)}."
-                    : $"{request.ObjectName} declares no methods. Use `d365fo generate` commands to scaffold a new object instead.");
-        }
-
-        var oldBody = Local(existing, "Source") ?? string.Empty;
-
-        // ---- 3b. Build the new <Source> before anything is validated or journaled ----
-        // --body is spliced between the outer braces, so the doc comment, attributes and
-        // signature survive (issue #231). It used to become the whole <Source>.
-        string newSource;
-        if (hasBody)
-        {
-            if (kind == "class" && IsInterface(doc.Root))
-            {
-                return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                    $"'{request.ObjectName}' is an interface, and an interface method has no body to replace.",
-                    "Implement the method in a class that implements the interface.");
-            }
-
-            var spliced = MethodSourceSplicer.Splice(oldBody, request.NewBody!, request.MethodName);
-            if (spliced.Error is not null)
-                return ToolResult<object>.Fail(spliced.Code!, spliced.Error, spliced.Hint);
-            newSource = spliced.Source!;
-        }
-        else
-        {
-            newSource = IndentForStorage(request.NewSource!);
-        }
-
-        // ---- 4. Grounding + fail-closed validation gate ----
         var warnings = new List<string>();
-        if (shapeRepair is not null) warnings.Add(shapeRepair);
-        var siblings = methodsContainer.Elements()
-            .Where(e => e.Name.LocalName == "Method")
-            .Select(e => Local(e, "Name") ?? string.Empty)
-            .ToList();
-        var (grounding, gateFailure) = CheckGrounding(request, repo, warnings, oldBody, siblings, OwnDeclaration(doc.Root, methodsContainer));
-        if (gateFailure is not null) return gateFailure;
-
-        // ---- 5. Structured replace: only the <Source> CDATA of the matched <Method> ----
-        var srcEl = existing.Elements().FirstOrDefault(e => e.Name.LocalName == "Source");
-        if (srcEl is null)
-        {
-            srcEl = new XElement(existing.Name.Namespace + "Source");
-            existing.Add(srcEl);
-        }
-        srcEl.ReplaceAll(new XCData(newSource));
+        var (replaced, editFailure) = ReplaceInDocument(doc!, request, repo, repo, [], warnings);
+        if (editFailure is not null) return editFailure;
 
         // ---- 6. Write back via the bridge (IMetadataProvider, never disk) ----
-        var newXml = doc.ToString(SaveOptions.DisableFormatting);
+        var newXml = doc!.ToString(SaveOptions.DisableFormatting);
 
         // Journal the exact pre-image before the write. This path used to read the live
         // XML, edit it, and drop the original on the floor — making `modify method` the
@@ -250,10 +175,113 @@ public static partial class MethodModifyEngine
             model,
             source = "bridge",
             mode = hasBody ? "body" : "source",
-            oldBody,
-            newBody = newSource,
-            grounding,
+            oldBody = replaced!.OldBody,
+            newBody = replaced.NewSource,
+            grounding = replaced.Grounding,
         }, warnings);
+    }
+
+    /// <summary>What <see cref="ReplaceInDocument"/> did.</summary>
+    private sealed record Replaced(string OldBody, string NewSource, object Grounding);
+
+    /// <summary>Validate a method's new body or source and put it in the document. Writes nothing.</summary>
+    /// <param name="doc">The object as the bridge returned it, or as earlier batch steps left it.</param>
+    /// <param name="request">The edit, with a canonical kind.</param>
+    /// <param name="repo">Index for the property statistics; null skips the self-check.</param>
+    /// <param name="references">What references resolve against: the index, or the index plus a batch's new methods.</param>
+    /// <param name="pendingMethods">Methods later steps of the same batch add to this object.</param>
+    /// <param name="warnings">Receives every non-blocking finding.</param>
+    private static (Replaced? Result, ToolResult<object>? Failure) ReplaceInDocument(
+        XDocument doc, ModifyRequest request, MetadataRepository? repo, IReferenceIndex? references,
+        IReadOnlyCollection<string> pendingMethods, List<string> warnings)
+    {
+        var kind = request.Kind;
+        var hasBody = !string.IsNullOrWhiteSpace(request.NewBody);
+        var shapeRepair = RepairSourceCode(kind, doc.Root!, request.ObjectName);
+
+        var methodsContainer = LocateMethodsContainer(doc.Root);
+        if (methodsContainer is null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.MethodNotFound,
+                $"{kind} '{request.ObjectName}' has no top-level <Methods> container — nothing to modify."));
+        }
+
+        var existing = methodsContainer.Elements()
+            .FirstOrDefault(e => e.Name.LocalName == "Method" &&
+                                  string.Equals(Local(e, "Name"), request.MethodName, StringComparison.OrdinalIgnoreCase));
+        if (existing is null)
+        {
+            var known = methodsContainer.Elements()
+                .Where(e => e.Name.LocalName == "Method")
+                .Select(e => Local(e, "Name"))
+                .Where(n => !string.IsNullOrEmpty(n))
+                .ToList();
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.MethodNotFound,
+                $"Method '{request.MethodName}' does not exist on {kind} '{request.ObjectName}'.",
+                known.Count > 0
+                    ? $"Existing methods: {string.Join(", ", known)}."
+                    : $"{request.ObjectName} declares no methods. Use `d365fo generate` commands to scaffold a new object instead."));
+        }
+
+        var oldBody = Local(existing, "Source") ?? string.Empty;
+
+        // ---- 3b. Build the new <Source> before anything is validated or journaled ----
+        // --body is spliced between the outer braces, so the doc comment, attributes and
+        // signature survive (issue #231). It used to become the whole <Source>.
+        string newSource;
+        if (hasBody)
+        {
+            if (kind == "class" && IsInterface(doc.Root))
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"'{request.ObjectName}' is an interface, and an interface method has no body to replace.",
+                    "Implement the method in a class that implements the interface."));
+            }
+
+            var spliced = MethodSourceSplicer.Splice(oldBody, request.NewBody!, request.MethodName);
+            if (spliced.Error is not null)
+                return (null, ToolResult<object>.Fail(spliced.Code!, spliced.Error, spliced.Hint));
+            newSource = spliced.Source!;
+        }
+        else
+        {
+            newSource = IndentForStorage(request.NewSource!);
+        }
+
+        // ---- 4. Grounding + fail-closed validation gate ----
+        if (shapeRepair is not null) warnings.Add(shapeRepair);
+        var siblings = methodsContainer.Elements()
+            .Where(e => e.Name.LocalName == "Method")
+            .Select(e => Local(e, "Name") ?? string.Empty)
+            .Concat(pendingMethods)
+            .ToList();
+        var (grounding, gateFailure) = CheckGrounding(request, repo, warnings, oldBody, siblings, OwnDeclaration(doc.Root, methodsContainer), references);
+        if (gateFailure is not null) return (null, gateFailure);
+
+        // ---- 5. Structured replace: only the <Source> CDATA of the matched <Method> ----
+        var srcEl = existing.Elements().FirstOrDefault(e => e.Name.LocalName == "Source");
+        if (srcEl is null)
+        {
+            srcEl = new XElement(existing.Name.Namespace + "Source");
+            existing.Add(srcEl);
+        }
+        srcEl.ReplaceAll(new XCData(newSource));
+        return (new Replaced(oldBody, newSource, grounding), null);
+    }
+
+    /// <summary>A method of an object this installation does not own is not changed in place; null when it may be.</summary>
+    private static ToolResult<object>? RefuseChangeInPlace(
+        string kind, string objectName, string methodName, string model, MetadataRepository? repo)
+    {
+        if (NotCustomModel(kind, objectName, model, repo) is not { } notCustom) return null;
+        return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+            $"{kind} '{objectName}' belongs to model '{notCustom}', {ObjectModifyEngine.NotOwned(notCustom)}, " +
+            $"so its method '{methodName}' cannot be changed in place.",
+            kind is "class" or "table" or "form"
+                ? $"Wrap the method with Chain of Command in an extension class in your model instead " +
+                  $"(`d365fo generate coc {objectName}` creates one), or add the model to D365FO_CUSTOM_MODELS if you own it."
+                : $"Change the behaviour from an extension class in your model instead, " +
+                  "or add the model to D365FO_CUSTOM_MODELS if you own it.");
     }
 
     // ------------------------------------------------------------------ add a method (#256)
@@ -319,73 +347,20 @@ public static partial class MethodModifyEngine
         // A new method on an object of a Microsoft or ISV model is an overlayering change. The
         // modify family redirects such writes to an extension, but a method added there is a
         // member of the extension class, written in a different way: refuse rather than guess.
-        if (NotCustomModel(kind, request.ObjectName, model!, repo) is { } notCustom)
-        {
-            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"{kind} '{request.ObjectName}' belongs to model '{notCustom}', which is not a configured custom model, " +
-                "so a method cannot be added to it.",
-                request.ODataAction is not null
-                    ? ODataExtensionHint
-                    : kind == "class"
-                    ? $"Add the method to an extension class in your model instead (`d365fo generate coc {request.ObjectName}` " +
-                      "creates one), or add the model to D365FO_CUSTOM_MODELS if you own it."
-                    : $"Add the method to an extension class of the {kind} in your model instead, " +
-                      "or add the model to D365FO_CUSTOM_MODELS if you own it.");
-        }
+        if (RefuseAddInPlace(kind, request, model!, repo) is { } notCustomFailure)
+            return notCustomFailure;
 
         // ---- 2. Read the live object ----
         var (xml, doc, readFailure) = ReadLive(client, kind, request.ObjectName);
         if (readFailure is not null) return readFailure;
 
-        var root = doc!.Root!;
-        var shapeRepair = RepairSourceCode(kind, root, request.ObjectName);
-        var container = LocateMethodsContainer(root);
-        var existing = container?.Elements()
-            .Where(e => e.Name.LocalName == "Method")
-            .Select(e => Local(e, "Name"))
-            .FirstOrDefault(n => string.Equals(n, request.MethodName, StringComparison.OrdinalIgnoreCase));
-        if (existing is not null)
-        {
-            return ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
-                $"{kind} '{request.ObjectName}' already has a method '{existing}'.",
-                $"To change it, use `d365fo modify method {kind} {request.ObjectName} {existing} --source ...` (or --body).");
-        }
-
-        // ---- 3. Grounding + fail-closed validation gate (the same one `modify method` runs) ----
+        // ---- 3-4. Refuse a name it has, validate the source, append one <Method> ----
         var warnings = new List<string>();
-        if (shapeRepair is not null) warnings.Add(shapeRepair);
-        if (CheckODataAction(root, request, warnings) is { } actionFailure) return actionFailure;
-        var (grounding, gateFailure) = CheckGrounding(
-            new ModifyRequest(kind, request.ObjectName, request.MethodName, null, model, request.GroundingToken, request.Source),
-            repo, warnings, oldCode: null,
-            ownMembers: (container?.Elements()
-                    .Where(e => e.Name.LocalName == "Method")
-                    .Select(e => Local(e, "Name") ?? string.Empty) ?? Enumerable.Empty<string>())
-                .Append(request.MethodName).ToList(),
-            ownDeclaration: OwnDeclaration(root, container));
-        if (gateFailure is not null) return gateFailure;
-
-        // ---- 4. Append one <Method>; create <Methods> only when the object has none ----
-        var createdContainer = false;
-        if (container is null)
-        {
-            var parent = root.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode")
-                         ?? AddChild(root, "SourceCode");
-            container = AddChild(parent, "Methods");
-            createdContainer = true;
-        }
-        var ns = container.Name.Namespace;
-        var storedSource = IndentForStorage(request.Source);
-        container.Add(new XElement(ns + "Method",
-            new XElement(ns + "Name", request.MethodName),
-            new XElement(ns + "Source", new XCData(storedSource))));
-
-        // A container appended after a later-ordered sibling is dropped by the AOT reader;
-        // ObjectModifyEngine canonicalises for the same reason.
-        if (createdContainer) D365FO.Core.Scaffolding.ContractOrderCanonicalizer.Apply(doc);
+        var (added, editFailure) = AppendToDocument(doc!, request, kind, model!, repo, repo, [], warnings);
+        if (editFailure is not null) return editFailure;
 
         // ---- 5. Journal the pre-image, then write back through the bridge ----
-        var newXml = doc.ToString(SaveOptions.DisableFormatting);
+        var newXml = doc!.ToString(SaveOptions.DisableFormatting);
         ObjectModifyEngine.RecordJournalEntry(
             new ObjectModifyEngine.WriteTarget(kind, request.ObjectName, model!, IsExtension: false, Exists: true),
             xml!,
@@ -409,9 +384,82 @@ public static partial class MethodModifyEngine
             odataAction = request.ODataAction is { } action
                 ? new { name = action.Name, boundTo = action.Bound ? "record" : "collection" }
                 : null,
-            newBody = storedSource,
-            grounding,
+            newBody = added!.Source,
+            grounding = added.Grounding,
         }, warnings);
+    }
+
+    /// <summary>What <see cref="AppendToDocument"/> did.</summary>
+    private sealed record Added(string Source, object Grounding);
+
+    /// <summary>Validate a new method and append it to the document. Writes nothing.</summary>
+    /// <inheritdoc cref="ReplaceInDocument"/>
+    private static (Added? Result, ToolResult<object>? Failure) AppendToDocument(
+        XDocument doc, AddRequest request, string kind, string model, MetadataRepository? repo, IReferenceIndex? references,
+        IReadOnlyCollection<string> pendingMethods, List<string> warnings)
+    {
+        var root = doc.Root!;
+        var shapeRepair = RepairSourceCode(kind, root, request.ObjectName);
+        var container = LocateMethodsContainer(root);
+        var existing = container?.Elements()
+            .Where(e => e.Name.LocalName == "Method")
+            .Select(e => Local(e, "Name"))
+            .FirstOrDefault(n => string.Equals(n, request.MethodName, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                $"{kind} '{request.ObjectName}' already has a method '{existing}'.",
+                $"To change it, use `d365fo modify method {kind} {request.ObjectName} {existing} --source ...` (or --body)."));
+        }
+
+        // Grounding + fail-closed validation gate (the same one `modify method` runs)
+        if (shapeRepair is not null) warnings.Add(shapeRepair);
+        if (CheckODataAction(root, request, warnings) is { } actionFailure) return (null, actionFailure);
+        var (grounding, gateFailure) = CheckGrounding(
+            new ModifyRequest(kind, request.ObjectName, request.MethodName, null, model, request.GroundingToken, request.Source),
+            repo, warnings, oldCode: null,
+            ownMembers: (container?.Elements()
+                    .Where(e => e.Name.LocalName == "Method")
+                    .Select(e => Local(e, "Name") ?? string.Empty) ?? Enumerable.Empty<string>())
+                .Append(request.MethodName).Concat(pendingMethods).ToList(),
+            ownDeclaration: OwnDeclaration(root, container), references: references);
+        if (gateFailure is not null) return (null, gateFailure);
+
+        // Create <Methods> only when the object has none.
+        var createdContainer = false;
+        if (container is null)
+        {
+            var parent = root.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode")
+                         ?? AddChild(root, "SourceCode");
+            container = AddChild(parent, "Methods");
+            createdContainer = true;
+        }
+        var ns = container.Name.Namespace;
+        var storedSource = IndentForStorage(request.Source);
+        container.Add(new XElement(ns + "Method",
+            new XElement(ns + "Name", request.MethodName),
+            new XElement(ns + "Source", new XCData(storedSource))));
+
+        // A container appended after a later-ordered sibling is dropped by the AOT reader;
+        // ObjectModifyEngine canonicalises for the same reason.
+        if (createdContainer) D365FO.Core.Scaffolding.ContractOrderCanonicalizer.Apply(doc);
+        return (new Added(storedSource, grounding), null);
+    }
+
+    /// <summary>A method is not added to an object this installation does not own; null when it may be.</summary>
+    private static ToolResult<object>? RefuseAddInPlace(string kind, AddRequest request, string model, MetadataRepository? repo)
+    {
+        if (NotCustomModel(kind, request.ObjectName, model, repo) is not { } notCustom) return null;
+        return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+            $"{kind} '{request.ObjectName}' belongs to model '{notCustom}', {ObjectModifyEngine.NotOwned(notCustom)}, " +
+            "so a method cannot be added to it.",
+            request.ODataAction is not null
+                ? ODataExtensionHint
+                : kind == "class"
+                ? $"Add the method to an extension class in your model instead (`d365fo generate coc {request.ObjectName}` " +
+                  "creates one), or add the model to D365FO_CUSTOM_MODELS if you own it."
+                : $"Add the method to an extension class of the {kind} in your model instead, " +
+                  "or add the model to D365FO_CUSTOM_MODELS if you own it.");
     }
 
     /// <summary>
@@ -696,9 +744,11 @@ public static partial class MethodModifyEngine
     /// <param name="ownMembers">Methods the object has, plus the one being added, so a call to
     /// itself or to a sibling added since the last index refresh is not "unknown".</param>
     /// <param name="ownDeclaration">The object's declaration: its imports and constants are in scope.</param>
+    /// <param name="references">What references resolve against when it is not <paramref name="repo"/> itself.</param>
     private static (object Grounding, ToolResult<object>? Failure) CheckGrounding(
         ModifyRequest request, MetadataRepository? repo, List<string> warnings,
-        string? oldCode = null, IReadOnlyCollection<string>? ownMembers = null, string? ownDeclaration = null)
+        string? oldCode = null, IReadOnlyCollection<string>? ownMembers = null, string? ownDeclaration = null,
+        IReferenceIndex? references = null)
     {
         int refErrors = 0, refWarnings = 0, bpErrors = 0, bpWarnings = 0, verified = 0;
         var violationDetails = new List<string>();
@@ -708,11 +758,11 @@ public static partial class MethodModifyEngine
             try
             {
                 var code = (string.IsNullOrWhiteSpace(request.NewBody) ? request.NewSource : request.NewBody) ?? string.Empty;
-                var resolved = ReferenceResolver.Resolve(code, repo, request.ObjectName, ownMembers, ownDeclaration);
+                var resolved = ReferenceResolver.Resolve(code, references ?? repo, request.ObjectName, ownMembers, ownDeclaration);
                 verified = resolved.VerifiedCount;
                 var inherited = string.IsNullOrWhiteSpace(oldCode)
                     ? new HashSet<(string, string)>()
-                    : ReferenceResolver.Resolve(oldCode, repo, request.ObjectName, ownMembers, ownDeclaration).Violations
+                    : ReferenceResolver.Resolve(oldCode, references ?? repo, request.ObjectName, ownMembers, ownDeclaration).Violations
                         .Select(v => (v.Kind, v.Identifier.ToLowerInvariant())).ToHashSet();
                 foreach (var v in resolved.Violations)
                 {
