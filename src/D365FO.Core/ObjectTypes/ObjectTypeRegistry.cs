@@ -260,8 +260,6 @@ namespace D365FO.Core.ObjectTypes
                 New("menu", "AxMenu", "Menus", "menu", null, "Menu", indexed: false, ns: NsV1),
                 New("compositedataentityview", "AxCompositeDataEntityView", "CompositeDataEntityViews", "composite-entity", null, "CompositeDataEntityView", indexed: false),
                 New("aggregatedataentity", "AxAggregateDataEntity", "AggregateDataEntities", "aggregate-entity", null, "AggregateDataEntity", indexed: false),
-                New("licensecode", "AxLicenseCode", "LicenseCodes", "license-code", null, "LicenseCode", indexed: false),
-                New("macrodictionary", "AxMacroDictionary", "MacroDictionaries", "macro-dictionary", null, "MacroDictionary", indexed: false),
                 New("formpart", "AxFormPart", "FormParts", "form-part", null, "FormPart", indexed: false),
                 New("resource", "AxResource", "Resources", "resource", null, "Resource"),
 
@@ -269,8 +267,8 @@ namespace D365FO.Core.ObjectTypes
                 New("kpi", "AxKPI", null, null, null, "KPI"),
                 New("aggregatemeasurement", "AxAggregateMeasurement", null, null, null, "AggregateMeasurement", ns: NsV2),
                 New("aggregatedimension", "AxAggregateDimension", null, null, null, "AggregateDimension", ns: NsV2),
-                New("licensecode", "AxLicenseCode", null, null, null, "LicenseCode"),
-                New("macrodictionary", "AxMacroDictionary", null, null, null, "MacroDictionary"),
+                New("licensecode", "AxLicenseCode", "LicenseCodes", "license-code", null, "LicenseCode"),
+                New("macrodictionary", "AxMacroDictionary", "MacroDictionaries", "macro-dictionary", null, "MacroDictionary"),
 
                 // ── Names that exist in this codebase but not on any AOS ────────────
                 // Kept so the parity test can assert nothing reads them: an extractor
