@@ -535,6 +535,7 @@ public sealed partial class ToolHandlers
         {
             packagesPath = cfg.PackagesPath,
             workspacePath = cfg.WorkspacePath,
+            readOnlyPackagesPaths = cfg.ReadOnlyPackagesPaths.Count > 0 ? cfg.ReadOnlyPackagesPaths : null,
             databasePath = cfg.DatabasePath,
             databaseExists = File.Exists(cfg.DatabasePath),
             customModelPatterns = cfg.CustomModels,
@@ -1881,8 +1882,7 @@ public sealed partial class ToolHandlers
             new { table, pattern = fp.ToString() }, groundingToken: groundingToken);
     }
 
-    private static bool FormPatternEnforced() =>
-        !string.Equals(D365FoSettings.Resolve("D365FO_FORM_PATTERN_ENFORCE"), "false", StringComparison.OrdinalIgnoreCase);
+    private static bool FormPatternEnforced() => D365FO.Core.FormPatterns.FormPatternValidator.EnforcementEnabled;
 
     /// <summary>Up to 10 objects per call — parity with upstream <c>batch_get_info</c>.</summary>
     public ToolResult<object> BatchGetInfo(string[]? objects, bool design = false, bool merged = false)

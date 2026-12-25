@@ -17,6 +17,23 @@ public sealed record D365FoSettings(
     IReadOnlyList<string> LabelLanguages,
     IReadOnlyList<string> CustomPackagesPaths)
 {
+    /// <summary>
+    /// Setting that lists metadata roots to read and never write: other teams' repos this one
+    /// builds on. The d365fo MCP server reads the same variable.
+    /// </summary>
+    public const string ReadOnlyPackagesKey = "D365FO_ADDITIONAL_METADATA_PATHS";
+
+    /// <summary>
+    /// The roots of <see cref="ReadOnlyPackagesKey"/>. They are also in
+    /// <see cref="CustomPackagesPaths"/>, after the writable ones, so everything that reads sees
+    /// them. <see cref="Guardrails.PathGuard.ReadOnlyRootOf"/> keeps writes out.
+    /// </summary>
+    public IReadOnlyList<string> ReadOnlyPackagesPaths { get; init; } = [];
+
+    /// <summary><see cref="CustomPackagesPaths"/> without the read-only roots.</summary>
+    public IReadOnlyList<string> WritablePackagesPaths =>
+        CustomPackagesPaths.Where(p => !ReadOnlyPackagesPaths.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList();
+
     public const string DefaultDatabaseFile = "d365fo-index.sqlite";
     public const string ConfigFileName      = "settings.json";
 
@@ -76,11 +93,11 @@ public sealed record D365FoSettings(
 
     /// <summary>
     /// Directories a write may land under: the standard packages root, the workspace and every
-    /// custom-model root. The one list every write path hands to
-    /// <see cref="Guardrails.PathGuard.EnsureWithinBoundary"/>.
+    /// writable custom-model root. Write paths check them through
+    /// <see cref="Guardrails.PathGuard.EnsureWritable"/>, which also refuses the read-only roots.
     /// </summary>
     public string?[] WriteRoots =>
-        new[] { PackagesPath, WorkspacePath }.Concat(CustomPackagesPaths).ToArray();
+        new[] { PackagesPath, WorkspacePath }.Concat(WritablePackagesPaths).ToArray();
 
     /// <summary>
     /// settings.json and profile-file contents, loaded once per process and
@@ -264,13 +281,21 @@ public sealed record D365FoSettings(
         // and the new name wins over the deprecated one when both are set.
         var customPackages = ResolveDeprecatedAlias("D365FO_CUSTOM_PACKAGES_PATH", "D365FO_EXTRA_PACKAGES_PATH");
 
+        var readOnly = Split(Env(ReadOnlyPackagesKey));
+        // A root in both lists is read-only.
+        var writable = Split(customPackages ?? string.Empty)
+            .Where(p => !readOnly.Any(r => Guardrails.PathGuard.SamePath(p, r)));
+
         return new D365FoSettings(
             PackagesPath: NullIfEmpty(Env("D365FO_PACKAGES_PATH")),
             WorkspacePath: NullIfEmpty(Env("D365FO_WORKSPACE_PATH")),
             DatabasePath: db,
             CustomModels: models,
             LabelLanguages: langs,
-            CustomPackagesPaths: Split(customPackages ?? string.Empty));
+            CustomPackagesPaths: [.. writable, .. readOnly])
+        {
+            ReadOnlyPackagesPaths = readOnly,
+        };
     }
 
     /// <summary>
