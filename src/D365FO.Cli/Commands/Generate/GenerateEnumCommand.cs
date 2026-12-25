@@ -36,6 +36,9 @@ public sealed class GenerateEnumCommand : Command<GenerateEnumCommand.Settings>
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "Enum name required."));
 
         var values = settings.Values.Select(ParseValue).ToList();
+        if (values.FirstOrDefault(v => v.IntValue == XppScaffolder.ReservedEnumValue) is { } reserved)
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"Enum value '{reserved.Name}' cannot be {XppScaffolder.ReservedEnumValue}: xppc reserves that number. Use 254, or 256 and higher."));
         var doc = XppScaffolder.Enum(settings.Name, values, !settings.NonExtensible, settings.Label);
 
         var gate = GenerateInstaller.Gate(settings, settings.Name, doc);

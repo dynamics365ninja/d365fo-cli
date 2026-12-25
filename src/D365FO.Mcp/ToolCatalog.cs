@@ -242,12 +242,16 @@ public static class ToolCatalog
         // ---- Object info ----
 
         new Descriptor("get_object_info", ToolEffect.Read,
-            "Read one object's full metadata by `objectType`: table | class | edt | enum | form | query | view | " +
+            "Read one object's full metadata by `objectType`: table | class | map | edt | enum | form | query | view | " +
             "entity | report | service | service-group | menu | tile | privilege | menu-item | business-event | security-policy. " +
+            "Names are case-insensitive; the answer has the AOT casing. A kernel type (RecId, CreatedDateTime, NoYes, Common, " +
+            "xSession) has no AOT element: the answer is `kernel: true` with its base type where known, not NOT_FOUND. " +
+            "A map gives its fields with `baseType`, its mapped tables and its methods. " +
             "`design=true` returns a form's design control tree and is only valid for forms; `merged=true` is only valid for menus. For tables, set exactly one of " +
             "`relations` | `methods` | `indexes` | `deleteActions` to return just that slice instead of the full table, or " +
             "`detail=brief` for a summary (properties, field name/type/EDT, index names and fields, relation names and " +
             "related table) at a fraction of the size — read it first when you only need to know what the table holds. " +
+            "`detail=brief` with `methods=true` adds each method's name, static flag, return type and the return type's kind and base type. " +
             "`detail=brief` also works for class (method signatures, inherited methods counted) and form (data sources and their tables). " +
             "An entity's `name` may be its AOT name, PublicEntityName or PublicCollectionName (the OData entity set in a " +
             "URL or an integration error); `matchedOn` says which matched.",
@@ -269,16 +273,17 @@ public static class ToolCatalog
                         return D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
                             $"detail=brief is available for objectType=table, class and form only, not '{Str(p, "objectType")}'.",
                             "Drop detail for this objectType.");
-                    if (Bool(p, "relations") || Bool(p, "methods") || Bool(p, "indexes") || Bool(p, "deleteActions")
+                    var briefMethods = briefType == "table" && Bool(p, "methods");
+                    if (Bool(p, "relations") || (Bool(p, "methods") && !briefMethods) || Bool(p, "indexes") || Bool(p, "deleteActions")
                         || Bool(p, "design") || Bool(p, "merged"))
                         return D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
-                            "detail=brief is a fixed summary shape and does not combine with a slice, design or merged flag.",
+                            "detail=brief is a fixed summary shape and combines only with methods=true (tables), not with another slice, design or merged flag.",
                             "Drop detail=brief to read one slice, or drop the other flag to read the summary.");
                     return briefType switch
                     {
                         "class" => h.GetClassBrief(name),
                         "form" => h.GetFormBrief(name),
-                        _ => h.GetTableBrief(name),
+                        _ => h.GetTableBrief(name, briefMethods),
                     };
                 }
                 if (Bool(p, "design") || Bool(p, "merged"))
@@ -291,6 +296,7 @@ public static class ToolCatalog
                              : Bool(p, "deleteActions") ? h.GetTableDeleteActions(name)
                              : h.GetTable(name),
                     "class"                   => h.GetClass(name),
+                    "map"                     => h.GetObjectMetadata("map", name),
                     "edt"                     => h.GetEdt(name),
                     "enum"                    => h.GetEnum(name),
                     "form"                    => h.GetForm(name),
@@ -307,7 +313,7 @@ public static class ToolCatalog
                     "security-policy"         => h.GetSecurityPolicy(name),
                     _ => D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
                             $"Unknown objectType '{Str(p, "objectType")}'.",
-                            "Use one of: table, class, edt, enum, form, query, view, entity, report, service, service-group, menu, tile, privilege, menu-item, business-event, security-policy."),
+                            "Use one of: table, class, map, edt, enum, form, query, view, entity, report, service, service-group, menu, tile, privilege, menu-item, business-event, security-policy."),
                 };
             }),
 
@@ -415,11 +421,13 @@ public static class ToolCatalog
         new Descriptor("extension_info", ToolEffect.Read,
             "D365FO extensibility analyzer. Pick a `mode`: " +
             "coc (Chain-of-Command extensions for `target` class, optionally scoped to `method`) · " +
-            "events (DataEventHandler / SubscribesTo handlers bound to `target`; set `objectType` to its kind) · " +
+            "events (handlers bound to `target`: SubscribesTo, DataEventHandler, Form/FormDataSource/FormDataField/FormControlEventHandler, " +
+            "PreHandlerFor and PostHandlerFor, any casing; set `objectType` to the kind: Delegate, Table, Form, FormDataSource, " +
+            "FormDataField, FormControl or Method) · " +
             "table-merge (all TableExtensions targeting `target` table + the effective merged schema: base fields, " +
             "indexes, relations and field groups with every extension folded in, each member labelled with the " +
             "object that contributes it; reports any extension whose file could not be read rather than dropping it) · " +
-            "points (Table/Form/Enum/EDT _Extension objects targeting `target`; filter with `kind`) · " +
+            "points (the extensions targeting `target`: Table, Form, Edt, Enum, View, Map, Menu, Query, DataEntityView, MenuItemDisplay/Action/Output, WorkflowTemplate/Approval/Task; filter with `kind`) · " +
             "strategy (enumerate existing extensions/handlers/CoC on `target` and recommend the least-invasive change). " +
             "Use before writing any extension to check for conflicts and pick the right mechanism. " +
             "`target` may be the base object (CustTable) or the full extension name (CustTable.Extension) — both resolve to the base. " +
@@ -825,25 +833,31 @@ public static class ToolCatalog
             "the object already has is refused (ALREADY_EXISTS). Use generate_object to create new objects. " +
             "`action` reaches the class-level edits: `declaration` replaces the declaration of a class/table/form/entity " +
             "with `source` (doc comment, attributes, header, member variables; `d365fo modify declaration`), " +
+            "`odata-action` adds an OData action to the data entity `name`: `odataAction` is its OData name, `source` the whole " +
+            "public method without OData attributes (instance = bound to a record, static = to the collection), `collections` " +
+            "the element type of each List/Set/Array, e.g. `return=String` (`modify add-odata-action`), " +
             "`remove` removes `method` from a class/table/form in a custom model (`modify remove-method`), and " +
             "`rename` renames the class, table, EDT or base enum `name` to `newName` in a custom model (`modify rename`): " +
             "its own self-references (a table's own methods and self-relations too) are rewritten, other objects that use " +
             "the old name are listed in `references` and `codeReferences`, not changed; extensions are refused. `method` is " +
-            "required except for declaration and rename.",
+            "required except for declaration, odata-action and rename.",
             Schema(("kind", "string", true), ("name", "string", true), ("method", "string", false),
                    ("body", "string", false), ("source", "string", false), ("model", "string", false),
                    ("groundingToken", "string", false), ("add", "boolean", false),
-                   ("action", "string", false), ("newName", "string", false)),
+                   ("action", "string", false), ("newName", "string", false),
+                   ("odataAction", "string", false), ("collections", "array", false)),
             (h, p) => StrOr(p, "action", "").ToLowerInvariant() switch
             {
                 "" or "method" => h.ModifyMethod(Str(p, "kind"), Str(p, "name"), Str(p, "method"), StrOrNull(p, "body"),
                         StrOrNull(p, "model"), StrOrNull(p, "groundingToken"), StrOrNull(p, "source"), Bool(p, "add")),
                 "declaration" => h.ModifyDeclaration(Str(p, "kind"), Str(p, "name"), StrOrNull(p, "source"),
                         StrOrNull(p, "model"), StrOrNull(p, "groundingToken")),
+                "odata-action" => h.AddODataAction(Str(p, "name"), Str(p, "odataAction"), StrOrNull(p, "source"),
+                        StrArray(p, "collections"), StrOrNull(p, "model"), StrOrNull(p, "groundingToken")),
                 "remove" => h.RemoveMethod(Str(p, "kind"), Str(p, "name"), Str(p, "method"), StrOrNull(p, "model")),
                 "rename" => h.RenameObject(Str(p, "kind"), Str(p, "name"), Str(p, "newName"), StrOrNull(p, "model")),
                 _ => ToolResult<object>.Fail("BAD_INPUT", $"Unknown action '{Str(p, "action")}' for modify_method.",
-                        "Use declaration, remove or rename, or omit action to replace/add a method."),
+                        "Use declaration, odata-action, remove or rename, or omit action to replace/add a method."),
             }),
 
         new Descriptor("modify_object", ToolEffect.Destructive,
@@ -852,10 +866,14 @@ public static class ToolCatalog
             + "element. `action` is one of the CLI's `d365fo modify` sub-commands: property · add-field / "
             + "remove-field / rename-field · field-property · add-index / remove-index · add-relation / "
             + "remove-relation · relation-property · add-field-group / remove-field-group · add-delete-action / "
-            + "remove-delete-action · add-enum-value / remove-enum-value · add-control / remove-control · "
+            + "remove-delete-action · delete-action-property · add-enum-value / remove-enum-value · add-control / remove-control · "
             + "control-property · add-data-source · add-query-range / remove-query-range · add-entry-point / "
-            + "remove-entry-point · add-entity-method-grant / remove-entity-method-grant · add-menu-element · "
-            + "move-control. `operations: [{operation, member, …}]` batches edits, all-or-nothing per object, "
+            + "remove-entry-point · add-entity-method-grant / remove-entity-method-grant · add-entity-permission · "
+            + "add-privilege / remove-privilege · add-duty / remove-duty · "
+            + "add-service-operation / remove-service-operation · add-group-service / remove-group-service · "
+            + "add-query-data-source / remove-query-data-source · add-query-field / remove-query-field · "
+            + "add-full-text-index / remove-full-text-index · add-mapping / remove-mapping · index-property · "
+            + "enum-value-property · add-menu-element · move-control. `operations: [{operation, member, …}]` batches edits, all-or-nothing per object, "
             + "`dryRun: true` reports without writing. An object outside D365FO_CUSTOM_MODELS is edited through its "
             + "extension in a custom model instead. Every write is journaled — undo_last_modification "
             + "reverts it. Each action reads different parameters with its own rules: fetch them before the call "
@@ -872,12 +890,15 @@ public static class ToolCatalog
                    ("fields", "array", false), ("relatedTable", "string", false), ("relatedField", "string", false),
                    ("fixed", "array", false), ("relatedFixed", "array", false), ("cardinality", "string", false),
                    ("relatedCardinality", "string", false), ("relationshipType", "string", false), ("noValidate", "boolean", false),
+                   ("constraints", "array", false), ("relationName", "string", false), ("onDelete", "string", false),
+                   ("foreignKey", "boolean", false),
                    ("deleteAction", "string", false), ("allowDuplicates", "boolean", false),
                    ("alternateKey", "boolean", false), ("newName", "string", false),
                    ("dataSourceName", "string", false), ("rangeValue", "string", false),
                    ("entryPointType", "string", false), ("access", "string", false),
                    ("target", "string", false), ("menuItemType", "string", false), ("after", "string", false), ("before", "string", false),
                    ("dataEntity", "string", false), ("entityAccess", "string", false),
+                   ("method", "string", false),
                    ("properties", "object", false),
                    ("operations", "object-array", false),
                    ("extensionSuffix", "string", false), ("extensionModel", "string", false),
@@ -1288,6 +1309,10 @@ public static class ToolCatalog
             RelatedCardinality = StrOrNull(p, "relatedCardinality"),
             RelationshipType = StrOrNull(p, "relationshipType"),
             NoValidate = Bool(p, "noValidate"),
+            RelationConstraints = StrArray(p, "constraints"),
+            RelationName = StrOrNull(p, "relationName"),
+            OnDelete = StrOrNull(p, "onDelete"),
+            ForeignKey = Bool(p, "foreignKey"),
             DeleteAction = StrOrNull(p, "deleteAction"),
             AllowDuplicates = Bool(p, "allowDuplicates"),
             AlternateKey = Bool(p, "alternateKey"),
@@ -1302,6 +1327,7 @@ public static class ToolCatalog
             Before = StrOrNull(p, "before"),
             Access = StrOrNull(p, "access") ?? StrOrNull(p, "entityAccess"),
             DataEntity = StrOrNull(p, "dataEntity"),
+            ServiceMethod = StrOrNull(p, "method"),
             Properties = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("properties", out var props)
                          && props.ValueKind == JsonValueKind.Object
                 ? props.EnumerateObject().ToDictionary(
