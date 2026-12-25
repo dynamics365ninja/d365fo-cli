@@ -170,15 +170,15 @@ a name.
 | Table | `d365fo generate table <Name> --pattern main --field VIN:VinEdt:mandatory --label "@Fleet:Vehicle" --install-to <Model>` |
 | Class | `d365fo generate class <Name> [--extends Base] --install-to <Model>` |
 | CoC | `d365fo generate coc <Target> --method <m1> --install-to <Model>` |
-| Form (9 patterns) | `d365fo generate form <Name> --pattern <P> --table <T> --field … --install-to <Model>` |
+| Form (10 patterns) | `d365fo generate form <Name> --pattern <P> --table <T> --field … --install-to <Model>` |
 | Entity | `d365fo generate entity <Name> --table <T> --all-fields --install-to <Model>` |
 | Object extension | `d365fo generate extension <Kind> <Target> <Suffix> --install-to <Model>` |
 | Event handler | `d365fo generate event-handler --source-kind <K> --source <Object> --event <E> --install-to <Model>` |
 | Privilege/Duty/Role | `d365fo generate {privilege|duty|role} <Name> --install-to <Model>` |
 
 Form patterns: `SimpleList`, `SimpleListDetails`, `DetailsMaster`,
-`DetailsTransaction`, `Dialog`, `TableOfContents`, `Lookup`, `ListPage`,
-`Workspace`. Aliases (`master`, `transaction`, `toc`, `panorama`,
+`DetailsTransaction`, `TaskParentChild`, `Dialog`, `TableOfContents`, `Lookup`,
+`ListPage`, `Workspace`. Aliases (`master`, `transaction`, `toc`, `panorama`,
 `drop-dialog`, …) are normalised.
 
 Form writes are pattern-gated: `generate form` validates the result against

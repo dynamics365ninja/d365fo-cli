@@ -45,6 +45,12 @@ public class ObjectTypeRegistryAotTests
         }
     }
 
+    /// <summary>
+    /// Types newer platforms added. An installation that predates them has no such folder, which
+    /// proves nothing about the name (AxSkill is in no metadata assembly of platform 7.0.7996).
+    /// </summary>
+    private static readonly string[] NewerPlatformFolders = ["AxSkill"];
+
     [Fact]
     public void Registry_folder_names_match_a_real_installation()
     {
@@ -55,7 +61,7 @@ public class ObjectTypeRegistryAotTests
         if (actual.Count == 0) return; // Path exists but holds no AOT — nothing proven either way.
 
         var wrong = ObjectTypeRegistry.All
-            .Where(t => t.ExistsInStandardAot && !actual.Contains(t.AotSubfolder))
+            .Where(t => t.ExistsInStandardAot && !actual.Contains(t.AotSubfolder) && !NewerPlatformFolders.Contains(t.AotSubfolder))
             .Select(t => $"{t.Kind} → {t.AotSubfolder}")
             .ToList();
 

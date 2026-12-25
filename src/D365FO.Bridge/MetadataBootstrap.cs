@@ -4,6 +4,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.Json.Nodes;
 
@@ -28,6 +29,10 @@ namespace D365FO.Bridge
         // Cached reflection artefacts per logical provider instance.
         private static object _provider; // IMetadataProvider
         private static string _lastError;
+        private static string[] _readOnlyPackagesPaths = new string[0];
+        private static Assembly _storage;
+        // Only used when read-only roots are configured, see GetWriteProvider.
+        private static object _writeProvider;
 
         internal static string BinPath { get { return _binPath; } }
         internal static string PackagesPath { get { return _packagesPath; } }
@@ -49,7 +54,10 @@ namespace D365FO.Bridge
                 _lastError = null;
 
                 _binPath = ResolveBinPath(out _packagesPath);
-                _customPackagesPaths = ResolveCustomPackagesPaths();
+                _readOnlyPackagesPaths = SplitPaths(Environment.GetEnvironmentVariable("D365FO_ADDITIONAL_METADATA_PATHS"));
+                _customPackagesPaths = ResolveCustomPackagesPaths()
+                    .Where(p => !IsReadOnlyRoot(p))
+                    .ToArray();
                 if (string.IsNullOrEmpty(_binPath) || !Directory.Exists(_binPath))
                 {
                     _lastError = "D365FO_BIN_PATH (or D365FO_PACKAGES_PATH\\bin) is not set or does not exist.";
@@ -65,7 +73,8 @@ namespace D365FO.Bridge
                 try
                 {
                     var storage = Assembly.LoadFrom(Path.Combine(_binPath, "Microsoft.Dynamics.AX.Metadata.Storage.dll"));
-                    _provider = CreateProvider(storage);
+                    _storage = storage;
+                    _provider = CreateProvider(storage, EnumerateMetadataRoots(), _readOnlyPackagesPaths.Length > 0);
                     if (_provider == null)
                     {
                         _lastError = "MetadataProviderFactory did not return a provider.";
@@ -80,6 +89,34 @@ namespace D365FO.Bridge
                     return false;
                 }
             }
+        }
+
+        /// <summary>
+        /// The provider writes go through: the reading one, unless read-only roots are configured.
+        /// </summary>
+        /// <remarks>
+        /// A provider opened for writing creates an empty <c>XppMetadata</c> folder in every package
+        /// of its roots. So with read-only roots, reads use a provider in read-only mode over
+        /// everything, and writes use a second one that does not have those roots.
+        /// </remarks>
+        private static object GetWriteProvider()
+        {
+            if (!TryInitialize()) return null;
+            if (_readOnlyPackagesPaths.Length == 0) return _provider;
+            lock (_lock)
+            {
+                if (_writeProvider == null)
+                {
+                    _writeProvider = CreateProvider(_storage, EnumerateMetadataRoots().Where(r => !IsReadOnlyRoot(r)), readOnly: false);
+                }
+                return _writeProvider;
+            }
+        }
+
+        private static bool IsReadOnlyRoot(string path)
+        {
+            return _readOnlyPackagesPaths.Any(r => string.Equals(
+                r.TrimEnd('\\', '/'), path.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>Return the cached <c>IMetadataProvider</c> or null.</summary>
@@ -101,6 +138,7 @@ namespace D365FO.Bridge
                 ["binPath"] = _binPath ?? string.Empty,
                 ["packagesPath"] = _packagesPath ?? string.Empty,
                 ["customPackagesPaths"] = string.Join(";", _customPackagesPaths),
+                ["readOnlyPackagesPaths"] = string.Join(";", _readOnlyPackagesPaths),
                 ["error"] = _lastError ?? string.Empty,
             };
         }
@@ -130,6 +168,11 @@ namespace D365FO.Bridge
             var raw = Environment.GetEnvironmentVariable("D365FO_CUSTOM_PACKAGES_PATH");
             if (string.IsNullOrWhiteSpace(raw))
                 raw = Environment.GetEnvironmentVariable("D365FO_EXTRA_PACKAGES_PATH");
+            return SplitPaths(raw);
+        }
+
+        private static string[] SplitPaths(string raw)
+        {
             if (string.IsNullOrWhiteSpace(raw)) return new string[0];
             var parts = raw.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries);
             var list = new System.Collections.Generic.List<string>(parts.Length);
@@ -143,7 +186,8 @@ namespace D365FO.Bridge
 
         /// <summary>
         /// All metadata roots to register with the provider, in priority order:
-        /// the primary <c>D365FO_PACKAGES_PATH</c> first, then each custom root.
+        /// the primary <c>D365FO_PACKAGES_PATH</c> first, then each custom root,
+        /// then each read-only one.
         /// Empty entries and case-insensitive duplicates are skipped.
         /// </summary>
         private static System.Collections.Generic.IEnumerable<string> EnumerateMetadataRoots()
@@ -153,7 +197,7 @@ namespace D365FO.Bridge
             {
                 yield return _packagesPath;
             }
-            foreach (var custom in _customPackagesPaths)
+            foreach (var custom in _customPackagesPaths.Concat(_readOnlyPackagesPaths))
             {
                 if (!string.IsNullOrEmpty(custom) && seen.Add(custom))
                 {
@@ -191,7 +235,7 @@ namespace D365FO.Bridge
         /// Falls back through a few factory method names to cope with minor
         /// API drift between D365FO platform updates.
         /// </summary>
-        private static object CreateProvider(Assembly storage)
+        private static object CreateProvider(Assembly storage, System.Collections.Generic.IEnumerable<string> roots, bool readOnly)
         {
             var factoryType = storage.GetType("Microsoft.Dynamics.AX.Metadata.Storage.MetadataProviderFactory");
             var configType = storage.GetType("Microsoft.Dynamics.AX.Metadata.Storage.DiskProvider.DiskProviderConfiguration");
@@ -214,7 +258,17 @@ namespace D365FO.Bridge
                 metadataPathsList = prop != null ? prop.GetValue(config) : null;
             }
 
-            foreach (var root in EnumerateMetadataRoots())
+            if (readOnly)
+            {
+                var flag = configType.GetProperty("ReadOnly");
+                if (flag == null || !flag.CanWrite)
+                {
+                    throw new MissingMemberException("DiskProviderConfiguration has no ReadOnly property, so the read-only roots cannot be opened without writing to them.");
+                }
+                flag.SetValue(config, true);
+            }
+
+            foreach (var root in roots)
             {
                 if (addMethod != null)
                 {
@@ -549,7 +603,7 @@ namespace D365FO.Bridge
             {
                 return (false, "Unknown kind: " + kind);
             }
-            var provider = GetProvider();
+            var provider = GetWriteProvider();
             if (provider == null) return (false, _lastError ?? "provider unavailable");
             var coll = provider.GetType().GetProperty(collectionName)?.GetValue(provider);
             if (coll == null) return (false, collectionName + " provider not exposed");
@@ -574,6 +628,11 @@ namespace D365FO.Bridge
             try
             {
                 m.Invoke(coll, callArgs);
+                if (_writeProvider != null)
+                {
+                    // The reading provider did not make this change, so it may answer from its cache.
+                    lock (_lock) _provider = CreateProvider(_storage, EnumerateMetadataRoots(), readOnly: true);
+                }
                 return (true, null);
             }
             catch (TargetInvocationException tex)

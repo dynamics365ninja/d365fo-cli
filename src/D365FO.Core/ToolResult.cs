@@ -16,6 +16,13 @@ public sealed record ToolResult<T>(
     /// </summary>
     public ReadFreshness? Freshness { get; init; }
 
+    /// <summary>
+    /// The profile the answer came from, when one is active: its name, and whether the
+    /// <c>--profile</c> flag, the environment, a working folder's <c>.d365fo/settings.json</c> or
+    /// the global settings chose it. Null, and so left out of the JSON, with no profile.
+    /// </summary>
+    public ProfileStamp? Profile { get; init; }
+
     public static ToolResult<T> Success(T data, IReadOnlyList<string>? warnings = null)
         => new(true, data, null, warnings);
 

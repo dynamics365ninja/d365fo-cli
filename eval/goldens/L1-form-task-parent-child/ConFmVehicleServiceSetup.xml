@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V6">
+  <Name>ConFmVehicleServiceSetup</Name>
+  <SourceCode>
+    <Methods xmlns="">
+      <Method>
+        <Name>classDeclaration</Name>
+        <Source><![CDATA[
+[Form]
+public class ConFmVehicleServiceSetup extends FormRun
+{
+}
+
+]]></Source>
+      </Method>
+    </Methods>
+    <DataSources xmlns="" />
+    <DataControls xmlns="" />
+    <Members xmlns="" />
+  </SourceCode>
+  <DataSources>
+    <AxFormDataSource xmlns="">
+      <Name>FmVehicle</Name>
+      <Table>FmVehicle</Table>
+      <Fields />
+      <ReferencedDataSources />
+      <InsertIfEmpty>No</InsertIfEmpty>
+      <DataSourceLinks />
+      <DerivedDataSources />
+    </AxFormDataSource>
+    <AxFormDataSource xmlns="">
+      <Name>FmVehicleLine</Name>
+      <Table>FmVehicleLine</Table>
+      <Fields />
+      <ReferencedDataSources />
+      <JoinSource>FmVehicle</JoinSource>
+      <InsertIfEmpty>No</InsertIfEmpty>
+      <DataSourceLinks />
+      <DerivedDataSources />
+    </AxFormDataSource>
+  </DataSources>
+  <!--
+    Shaped after the AOT registry's TaskParentChild 1.2, the version all shipped forms
+    of this pattern declare. The lines datasource leaves LinkType out (Delayed), as most
+    of them do, so the lines reload when the selected header changes.
+  -->
+  <Design>
+    <ArrangeMethod xmlns="">Vertical</ArrangeMethod>
+    <Caption xmlns="">Vehicle service setup</Caption>
+    <Columns xmlns="">1</Columns>
+    <ColumnsMode xmlns="">Fixed</ColumnsMode>
+    <DataSource xmlns="">FmVehicle</DataSource>
+    <Pattern xmlns="">TaskParentChild</Pattern>
+    <PatternVersion xmlns="">1.2</PatternVersion>
+    <TitleDataSource xmlns="">FmVehicle</TitleDataSource>
+    <Controls xmlns="">
+      <AxFormControl xmlns="" i:type="AxFormActionPaneControl">
+        <Name>ActionPane</Name>
+        <Type>ActionPane</Type>
+        <FormControlExtension i:nil="true" />
+        <Controls>
+          <AxFormControl xmlns="" i:type="AxFormButtonGroupControl">
+            <Name>ButtonGroup</Name>
+            <Type>ButtonGroup</Type>
+            <FormControlExtension i:nil="true" />
+            <Controls />
+          </AxFormControl>
+        </Controls>
+        <Style>Standard</Style>
+      </AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormGroupControl">
+        <Name>CustomFilterGroup</Name>
+        <Pattern>CustomFilters</Pattern>
+        <PatternVersion>1.1</PatternVersion>
+        <Type>Group</Type>
+        <Width>-1</Width>
+        <WidthMode>SizeToAvailable</WidthMode>
+        <FormControlExtension i:nil="true" />
+        <Controls>
+          <!-- Unique control name; the extension name is what identifies the type. -->
+          <AxFormControl>
+            <Name>HeaderQuickFilter</Name>
+            <FormControlExtension>
+              <Name>QuickFilterControl</Name>
+              <ExtensionComponents />
+              <ExtensionProperties>
+                <AxFormControlExtensionProperty>
+                  <Name>targetControlName</Name>
+                  <Type>String</Type>
+                  <Value>HeaderGrid</Value>
+                </AxFormControlExtensionProperty>
+                <AxFormControlExtensionProperty>
+                  <Name>defaultColumnName</Name>
+                  <Type>String</Type>
+                  <Value>HeaderGrid_VIN</Value>
+                </AxFormControlExtensionProperty>
+                <AxFormControlExtensionProperty>
+                  <Name>placeholderText</Name>
+                  <Type>String</Type>
+                </AxFormControlExtensionProperty>
+              </ExtensionProperties>
+            </FormControlExtension>
+          </AxFormControl>
+        </Controls>
+        <ArrangeMethod>HorizontalLeft</ArrangeMethod>
+        <FrameType>None</FrameType>
+        <Style>CustomFilter</Style>
+        <ViewEditMode>Edit</ViewEditMode>
+      </AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormTabControl">
+        <Name>HeaderTab</Name>
+        <Height>-1</Height>
+        <HeightMode>SizeToAvailable</HeightMode>
+        <Type>Tab</Type>
+        <Width>-1</Width>
+        <WidthMode>SizeToAvailable</WidthMode>
+        <FormControlExtension i:nil="true" />
+        <Controls>
+          <AxFormControl xmlns="" i:type="AxFormTabPageControl">
+            <Name>HeaderOverviewTabPage</Name>
+            <Pattern>ToolbarList</Pattern>
+            <PatternVersion>1.2</PatternVersion>
+            <Type>TabPage</Type>
+            <FormControlExtension i:nil="true" />
+            <Controls>
+              <AxFormControl xmlns="" i:type="AxFormGridControl">
+                <Name>HeaderGrid</Name>
+                <Type>Grid</Type>
+                <FormControlExtension i:nil="true" />
+                <Controls>
+                  <AxFormControl xmlns="" i:type="AxFormStringControl">
+                    <Name>HeaderGrid_VIN</Name>
+                    <Type>String</Type>
+                    <FormControlExtension i:nil="true" />
+                    <DataField>VIN</DataField>
+                    <DataSource>FmVehicle</DataSource>
+                  </AxFormControl>
+                </Controls>
+                <DataSource>FmVehicle</DataSource>
+                <Style>Tabular</Style>
+              </AxFormControl>
+            </Controls>
+            <ArrangeMethod>Vertical</ArrangeMethod>
+            <Columns>1</Columns>
+            <ColumnsMode>Fixed</ColumnsMode>
+            <Caption>@SYS9039</Caption>
+          </AxFormControl>
+        </Controls>
+        <Style>Tabs</Style>
+      </AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormGroupControl">
+        <Name>Splitter</Name>
+        <Type>Group</Type>
+        <WidthMode>SizeToAvailable</WidthMode>
+        <FormControlExtension i:nil="true" />
+        <Controls />
+        <FrameType>None</FrameType>
+        <Style>SplitterHorizontalContainer</Style>
+      </AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormTabControl">
+        <Name>LinesTab</Name>
+        <Height>-1</Height>
+        <HeightMode>SizeToAvailable</HeightMode>
+        <Type>Tab</Type>
+        <Width>-1</Width>
+        <WidthMode>SizeToAvailable</WidthMode>
+        <FormControlExtension i:nil="true" />
+        <Controls>
+          <AxFormControl xmlns="" i:type="AxFormTabPageControl">
+            <Name>LinesOverviewTabPage</Name>
+            <Pattern>ToolbarList</Pattern>
+            <PatternVersion>1.2</PatternVersion>
+            <Type>TabPage</Type>
+            <FormControlExtension i:nil="true" />
+            <Controls>
+              <AxFormControl xmlns="" i:type="AxFormActionPaneControl">
+                <Name>LinesToolbar</Name>
+                <Height>-1</Height>
+                <HeightMode>SizeToContent</HeightMode>
+                <Type>ActionPane</Type>
+                <Width>-1</Width>
+                <WidthMode>SizeToAvailable</WidthMode>
+                <FormControlExtension i:nil="true" />
+                <Controls>
+                  <AxFormControl xmlns="" i:type="AxFormButtonGroupControl">
+                    <Name>LinesButtonGroup</Name>
+                    <Type>ButtonGroup</Type>
+                    <FormControlExtension i:nil="true" />
+                    <Controls>
+                      <AxFormControl xmlns="" i:type="AxFormCommandButtonControl">
+                        <Name>LinesAddButton</Name>
+                        <NeededPermission>Create</NeededPermission>
+                        <Type>CommandButton</Type>
+                        <FormControlExtension i:nil="true" />
+                        <ButtonDisplay>TextWithImageLeft</ButtonDisplay>
+                        <Command>New</Command>
+                        <NormalImage>New</NormalImage>
+                        <Text>@SYS60080</Text>
+                      </AxFormControl>
+                      <AxFormControl xmlns="" i:type="AxFormCommandButtonControl">
+                        <Name>LinesRemoveButton</Name>
+                        <NeededPermission>Delete</NeededPermission>
+                        <Type>CommandButton</Type>
+                        <FormControlExtension i:nil="true" />
+                        <ButtonDisplay>TextWithImageLeft</ButtonDisplay>
+                        <Command>DeleteRecord</Command>
+                        <NormalImage>Delete</NormalImage>
+                        <SaveRecord>No</SaveRecord>
+                        <Text>@SYS26394</Text>
+                      </AxFormControl>
+                    </Controls>
+                    <DataSource>FmVehicleLine</DataSource>
+                  </AxFormControl>
+                </Controls>
+                <DataSource>FmVehicleLine</DataSource>
+                <Style>Strip</Style>
+              </AxFormControl>
+              <AxFormControl xmlns="" i:type="AxFormGridControl">
+                <Name>LinesGrid</Name>
+                <Type>Grid</Type>
+                <FormControlExtension i:nil="true" />
+                <Controls>
+                  <AxFormControl xmlns="" i:type="AxFormStringControl">
+                    <Name>LinesGrid_LineNum</Name>
+                    <Type>String</Type>
+                    <FormControlExtension i:nil="true" />
+                    <DataField>LineNum</DataField>
+                    <DataSource>FmVehicleLine</DataSource>
+                  </AxFormControl>
+                </Controls>
+                <DataSource>FmVehicleLine</DataSource>
+                <Style>Tabular</Style>
+              </AxFormControl>
+            </Controls>
+            <ArrangeMethod>Vertical</ArrangeMethod>
+            <Columns>1</Columns>
+            <ColumnsMode>Fixed</ColumnsMode>
+            <Caption>@SYS15451</Caption>
+          </AxFormControl>
+        </Controls>
+        <Style>Tabs</Style>
+      </AxFormControl>
+    </Controls>
+  </Design>
+  <Parts />
+</AxForm>

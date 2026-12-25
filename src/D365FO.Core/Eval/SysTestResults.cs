@@ -39,6 +39,20 @@ public sealed record SysTestRunResults(
     /// </remarks>
     public bool Clean => Cases.Count > 0 && Failed == 0 && Pending == 0;
 
+    /// <summary>
+    /// Names of the <c>test-suite</c> elements that hold at least one case. A requested suite class
+    /// shows up here, while its cases carry the names of the classes it collects.
+    /// </summary>
+    public IReadOnlyList<string> SuitesWithCases { get; init; } = [];
+
+    /// <summary>One result for two runs.</summary>
+    public SysTestRunResults Add(SysTestRunResults other) =>
+        new([.. Cases, .. other.Cases], Passed + other.Passed, Failed + other.Failed,
+            Skipped + other.Skipped, Pending + other.Pending)
+        {
+            SuitesWithCases = [.. SuitesWithCases, .. other.SuitesWithCases],
+        };
+
     /// <summary>Cases that failed, for a caller that wants to name them.</summary>
     public IEnumerable<SysTestCaseResult> Failures => Cases.Where(c => !c.Passed && !c.Skipped && !c.Pending);
 }
@@ -112,7 +126,31 @@ public static class SysTestResults
             Passed: cases.Count(c => c.Passed),
             Failed: cases.Count(c => !c.Passed && !c.Skipped && !c.Pending),
             Skipped: cases.Count(c => c.Skipped),
-            Pending: cases.Count(c => c.Pending));
+            Pending: cases.Count(c => c.Pending))
+        {
+            SuitesWithCases = doc.Root.Descendants()
+                .Where(e => e.Name.LocalName == "test-suite" && e.Descendants().Any(d => d.Name.LocalName == CaseElement))
+                .Select(e => Attr(e, "name")).OfType<string>().ToList(),
+        };
+    }
+
+    /// <summary>
+    /// Adds the suites of the document at <paramref name="extraPath"/> to the one at
+    /// <paramref name="path"/>, which is created when it does not exist.
+    /// </summary>
+    public static void AppendFile(string path, string extraPath)
+    {
+        if (!File.Exists(path))
+        {
+            File.Copy(extraPath, path);
+            return;
+        }
+        var doc = XDocument.Load(path);
+        var extra = XDocument.Load(extraPath);
+        doc.Root!.Add(extra.Root!.Elements());
+        if (doc.Root.Attribute("success") is { } success && string.Equals(Attr(extra.Root, "success"), "false", StringComparison.OrdinalIgnoreCase))
+            success.Value = "false";
+        doc.Save(path);
     }
 
     /// <summary>Parse the document at <paramref name="path"/>, or null when it cannot be read.</summary>

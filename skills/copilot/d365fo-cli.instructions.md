@@ -185,7 +185,10 @@ from the `d365fo agent-prompt` / MCP server instructions.
 6. EDT-label exception: when adding a field whose EDT carries a label, do NOT
    set `--label` on the field — it inherits.
 7. ALWAYS write meaningful `/// <summary>` on public/protected members.
-8. NEVER call `[SysObsolete]` methods.
+8. NEVER call `[SysObsolete]` methods. `d365fo analyze obsolete --model <MODEL>` lists the
+   classes and methods marked `[SysObsolete]` that a model still uses, each with its message
+   (which names the replacement) and `error: true` when the use is a compile error. Fix the
+   `error` ones first.
 9. NEVER make instance fields `public` — default `protected`; expose via `parmFoo`.
 10. NEVER `doInsert`/`doUpdate`/`doDelete` for normal logic — migration only.
 11. Standard data events: `[DataEventHandler]`, NOT `[SubscribesTo + delegateStr]`.
@@ -268,7 +271,7 @@ yourself for tasks where no such file is (bug investigation, questions, reviews)
 | [`discovery-and-failure-recovery`](discovery-and-failure-recovery.instructions.md) | discover before use, recovering from METHOD_NOT_FOUND / *_NOT_FOUND / BAD_INPUT, which failures genuinely block |
 | [`document-attachments`](document-attachments.instructions.md) | DocuRef, DocuValue, DocuType, DocumentManagement::attachFile, attachment retrieval |
 | [`event-handler-authoring`](event-handler-authoring.instructions.md) | `[DataEventHandler]`, `[SubscribesTo]`, pre/post handlers, declaring delegates, subscriber order |
-| [`form-pattern-scaffolding`](form-pattern-scaffolding.instructions.md) | FormRun lifecycle, 9 form patterns, Display/Action/Output menu items |
+| [`form-pattern-scaffolding`](form-pattern-scaffolding.instructions.md) | FormRun lifecycle, 10 form patterns, Display/Action/Output menu items |
 | [`forms-and-navigation`](forms-and-navigation.instructions.md) | Form lifecycle extension points, menus and submenu nesting |
 | [`global-class-statics`](global-class-statics.instructions.md) | Global statics, bare vs qualified calls, overlap with predefined functions |
 | [`integration-dmf-dualwrite`](integration-dmf-dualwrite.instructions.md) | DMF, dual-write, virtual entities, uploaded-file readers |

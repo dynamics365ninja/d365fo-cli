@@ -78,6 +78,10 @@ public static class PropertyHonesty
     private static readonly HashSet<string> ContentOptions = new(StringComparer.OrdinalIgnoreCase)
     {
         "--entry",
+        // generate skill: the SKILL.md file and the resources go into the skill folder, and the
+        // element holds only their paths.
+        "--instructions-file",
+        "--resource",
     };
 
     /// <summary>
