@@ -917,8 +917,8 @@ public static class ToolCatalog
             + "add-query-data-source / remove-query-data-source · add-query-field / remove-query-field · "
             + "add-full-text-index / remove-full-text-index · add-mapping / remove-mapping · index-property · "
             + "enum-value-property · add-menu-element · move-control · add-method / method / remove-method. `operations: [{operation, member, …}]` batches edits, all-or-nothing per object, "
-            + "`dryRun: true` reports without writing. An object outside D365FO_CUSTOM_MODELS is edited through its "
-            + "extension in a custom model instead. Every write is journaled — undo_last_modification "
+            + "`dryRun: true` reports without writing. An object outside D365FO_CUSTOM_MODELS is changed in its "
+            + "extension in a custom model. Every write is journaled — undo_last_modification "
             + "reverts it. Each action reads different parameters with its own rules: fetch them before the call "
             + "with get_knowledge(kind=tool, topic=modify_object, section=<action>) (section=batching and "
             + "section=extension-fallback for the two rules above).",
