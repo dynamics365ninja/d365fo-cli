@@ -219,7 +219,7 @@ public sealed class FindRefsCommand : Command<FindRefsCommand.Settings>
         public string? Model { get; init; }
 
         [CommandOption("-l|--limit <N>")]
-        [System.ComponentModel.Description("Most objects returned (default 200); with --lines, most methods (xref: references).")]
+        [System.ComponentModel.Description("Most objects returned (default 200); with --lines, most methods (xref: references). In the text scan 0 = all and custom models come first; --xref and --structural read 0 as 200. A cut answer says truncated: true.")]
         public int Limit { get; init; } = 200;
 
         [CommandOption("--lines <N>")]

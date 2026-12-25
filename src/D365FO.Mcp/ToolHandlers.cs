@@ -535,6 +535,7 @@ public sealed partial class ToolHandlers
         {
             packagesPath = cfg.PackagesPath,
             workspacePath = cfg.WorkspacePath,
+            readOnlyPackagesPaths = cfg.ReadOnlyPackagesPaths.Count > 0 ? cfg.ReadOnlyPackagesPaths : null,
             databasePath = cfg.DatabasePath,
             databaseExists = File.Exists(cfg.DatabasePath),
             customModelPatterns = cfg.CustomModels,
@@ -633,6 +634,10 @@ public sealed partial class ToolHandlers
         return ToolResult<object>.Success(new { count = results.Count, kinds = kinds ?? ["all"], results });
     }
 
+    /// <summary>The suppressions of <paramref name="model"/>, each stale one with its reason, as <c>bp-moniker suppressions</c>.</summary>
+    public ToolResult<object> BpSuppressions(string model, bool staleOnly = false)
+        => D365FO.Core.Knowledge.BpSuppressionWriter.List(_repo, model, staleOnly);
+
     /// <summary>Findings the MCP <c>lint</c> tool lists per category unless <c>limit</c> says otherwise.</summary>
     public const int DefaultLintLimit = 20;
 
@@ -669,7 +674,7 @@ public sealed partial class ToolHandlers
             objects = objects is { Length: > 0 } ? objects : null,
             categories = run,
             totalFindings = hits.Values.Sum(h => h.Count),
-            sections = run.Select(cat => D365FO.Core.Analysis.LintRules.Section(cat, hits[cat], limit, packs.Find(cat))).ToList(),
+            sections = run.Select(cat => D365FO.Core.Analysis.LintRules.Section(cat, hits[cat], limit, packs.Find(cat), packs.OverrideOf(cat))).ToList(),
             hint = cut
                 ? $"Sections with more than {limit} findings list the first {limit}. Pass `categories` or `model` to narrow, or `limit: 0` for all."
                 : null,
@@ -1444,13 +1449,41 @@ public sealed partial class ToolHandlers
 
     public ToolResult<object> GenerateExtension(string extensionKind, string target, string? suffix,
         string[]? submenus = null, string[]? items = null, string[]? tiles = null, string[]? menuRefs = null,
-        bool inContentArea = false, string? position = null, string? after = null)
+        bool inContentArea = false, string? position = null, string? after = null,
+        string[]? propertyModifications = null)
     {
         if (string.IsNullOrWhiteSpace(target))
             return ToolResult<object>.Fail("BAD_INPUT", "target is required: the object being extended.");
         try
         {
-            var effectiveSuffix = string.IsNullOrWhiteSpace(suffix) ? "Extension" : suffix!;
+            if (ExtensionSuffix.Problem(suffix) is { } suffixProblem)
+                return ToolResult<object>.Fail("BAD_INPUT", suffixProblem);
+            var effectiveSuffix = ExtensionSuffix.Normalize(suffix) ?? ExtensionSuffix.Configured() ?? "Extension";
+            var normalizedKind = (extensionKind ?? "").Replace("-", "").Replace("_", "").Trim();
+            var menuItemType = normalizedKind.StartsWith("menuitem", StringComparison.OrdinalIgnoreCase)
+                ? normalizedKind["menuitem".Length..]
+                : null;
+            if (menuItemType is not null)
+            {
+                var mods = new List<D365FO.Core.Scaffolding.XppScaffolder.PropertyModificationSpec>();
+                foreach (var spec in (propertyModifications ?? []).Where(p => !string.IsNullOrWhiteSpace(p)))
+                {
+                    var kv = spec.Split('=', 2, StringSplitOptions.TrimEntries);
+                    if (kv.Length != 2 || kv[0].Length == 0)
+                        return ToolResult<object>.Fail("BAD_INPUT", $"Invalid propertyModifications entry '{spec}'. Expected <Member>=<Value>.");
+                    mods.Add(new D365FO.Core.Scaffolding.XppScaffolder.PropertyModificationSpec(kv[0], kv[1]));
+                }
+                var itemDoc = D365FO.Core.Scaffolding.XppScaffolder.MenuItemExtension(menuItemType, target, effectiveSuffix, mods);
+                return ToolResult<object>.Success(new
+                {
+                    name = $"{target}.{effectiveSuffix}", kind = itemDoc.Root!.Name.LocalName,
+                    unknownMenuItems = SafeMenuItemExists(target) ? null : new[] { target },
+                    xml = Aot(itemDoc),
+                });
+            }
+            if (propertyModifications is { Length: > 0 })
+                return ToolResult<object>.Fail("BAD_INPUT",
+                    "propertyModifications applies to menu item extensions (extensionKind menuItemDisplay, menuItemAction or menuItemOutput).");
             if (string.Equals((extensionKind ?? "").Replace("-", ""), "menu", StringComparison.OrdinalIgnoreCase))
             {
                 // A menu extension is its additions: the same spellings `generate menu` takes,
@@ -1752,6 +1785,9 @@ public sealed partial class ToolHandlers
     public ToolResult<object> AuditLabels(string? model, string? path, string? checks, bool allModels, int limit, string? baseRef = null)
         => D365FO.Core.Index.LabelAudit.Run(_repo, model, path, checks, allModels, limit, baseRef);
 
+    public ToolResult<object> PruneLabels(string? model, string? path, string? labelFile, bool apply, int limit)
+        => D365FO.Core.Labels.LabelPrune.Run(_repo, model, path, labelFile, apply, limit);
+
     public ToolResult<object> ModifyObject(D365FO.Core.Bridge.ObjectModifyEngine.ModifyRequest request)
         => D365FO.Core.Bridge.ObjectModifyEngine.Modify(request, _repo);
 
@@ -1878,8 +1914,7 @@ public sealed partial class ToolHandlers
             new { table, pattern = fp.ToString() }, groundingToken: groundingToken);
     }
 
-    private static bool FormPatternEnforced() =>
-        !string.Equals(D365FoSettings.Resolve("D365FO_FORM_PATTERN_ENFORCE"), "false", StringComparison.OrdinalIgnoreCase);
+    private static bool FormPatternEnforced() => D365FO.Core.FormPatterns.FormPatternValidator.EnforcementEnabled;
 
     /// <summary>Up to 10 objects per call — parity with upstream <c>batch_get_info</c>.</summary>
     public ToolResult<object> BatchGetInfo(string[]? objects, bool design = false, bool merged = false)
@@ -2098,11 +2133,17 @@ public sealed partial class ToolHandlers
         try { if (_repo.HasPropertyStats()) stats = _repo; }
         catch { /* no index — the property rules fall back to static defaults */ }
 
-        var violations = D365FO.Core.Validation.XppValidator.Validate(code, normalized, stats);
+        // The team rule packs load as they do for `lint`, and a bad one is refused.
+        if (D365FO.Core.Analysis.LintRulePacks.TryLoad(out var packs) is { } badPack) return badPack;
+        var packWarnings = new List<string>();
+        var violations = D365FO.Core.Validation.XppPackRules.Apply(
+            D365FO.Core.Validation.XppValidator.Validate(code, normalized, stats), code, packs, packWarnings);
         return ValidationEnvelope(context, normalized, violations.Select(v =>
             (object)new { rule = v.Rule, severity = v.Severity, line = v.Line, excerpt = v.Excerpt, fix = v.Fix }),
             violations.Count(v => v.Severity == "error"),
-            violations.Count(v => v.Severity == "warning"));
+            violations.Count(v => v.Severity == "warning"),
+            packs.Files.Count > 0 ? new { packs = packs.Files } : null,
+            packWarnings);
     }
 
     /// <summary>
@@ -2157,7 +2198,8 @@ public sealed partial class ToolHandlers
     }
 
     private static ToolResult<object> ValidationEnvelope(
-        string? context, string mode, IEnumerable<object> violations, int errors, int warnings, object? extra = null)
+        string? context, string mode, IEnumerable<object> violations, int errors, int warnings, object? extra = null,
+        IReadOnlyList<string>? notChecked = null)
         => ToolResult<object>.Success(new
         {
             context,
@@ -2168,8 +2210,9 @@ public sealed partial class ToolHandlers
             extra,
             verdict = errors > 0
                 ? "Fix every error before writing — the artifact is wrong as it stands."
-                : warnings > 0 ? "No errors; review the warnings." : "Clean.",
-        });
+                : warnings > 0 ? "No errors; review the warnings."
+                : violations.Any() ? "Only notes: nothing here blocks the write." : "Clean.",
+        }, notChecked is { Count: > 0 } ? notChecked : null);
 
     /// <summary>
     /// The metadata provider's own verdict on one document: what it deserialises to, and every
@@ -3083,7 +3126,9 @@ public sealed partial class ToolHandlers
                 "allModels and model contradict each other.",
                 "Name one model with --model (MCP: model), or search every model with --all-models (MCP: allModels).");
         if (!ModelFilter.TryResolve(_repo, model, out model, out var badModel)) return badModel!;
-        if (limit <= 0) limit = 200;
+        // 0 (or less) means every hit. It used to fall back to the default of 200, so asking for
+        // everything quietly gave the same cut answer.
+        if (limit <= 0) limit = int.MaxValue;
 
         if (lines > 0)
         {
@@ -3115,13 +3160,13 @@ public sealed partial class ToolHandlers
                 propertyCount = result.Properties?.Count,
                 propertiesTruncated = result.Properties is null ? (bool?)null : result.PropertiesTruncated,
                 properties = MethodSourceSearch.PropertiesPayload(result),
-            }, result.Caveat is null ? null : [result.Caveat]);
+            }, RefsWarnings(result.Caveat, result.Truncated, items.Count, "methods"));
         }
 
         // Names only: no sample lines, so the FTS path opens no source file at all. More hits
         // are read than objects returned, so the object list is not cut short by objects with
         // many matching methods.
-        var hitLimit = (int)Math.Min((long)limit * HitsPerObject, 10000);
+        var hitLimit = limit == int.MaxValue ? int.MaxValue : (int)Math.Min((long)limit * HitsPerObject, 10000);
         var scan = MethodSourceSearch.Find(_repo, name, kind, model, hitLimit, sampleLinesPerHit: 0, allModels: allModels);
         var objects = scan.Hits
             .GroupBy(h => (h.Kind, h.Name, h.Model))
@@ -3154,7 +3199,21 @@ public sealed partial class ToolHandlers
             propertyCount = scan.Properties is null ? (int?)null : Math.Min(scan.Properties.Count, limit),
             propertiesTruncated = scan.Properties is null ? (bool?)null : scan.PropertiesTruncated || scan.Properties.Count > limit,
             properties = MethodSourceSearch.PropertiesPayload(scan, limit),
-        }, scan.Caveat is null ? null : [scan.Caveat]);
+        }, RefsWarnings(scan.Caveat, scan.Truncated || objects.Count > limit, Math.Min(objects.Count, limit), "objects"));
+    }
+
+    /// <summary>
+    /// The caveat, and a cut answer said in words: <c>truncated</c> alone was easy to miss, and an
+    /// answer cut at the limit reads like the whole list.
+    /// </summary>
+    private static string[]? RefsWarnings(string? caveat, bool truncated, int returned, string unit)
+    {
+        var warnings = new List<string>();
+        if (caveat is not null) warnings.Add(caveat);
+        if (truncated)
+            warnings.Add($"The answer was cut at {returned} {unit}: there are more. Custom models come first. "
+                + "Pass --limit 0 (MCP: limit 0) for every hit, or narrow with --model or --kind.");
+        return warnings.Count == 0 ? null : warnings.ToArray();
     }
 
     /// <summary>

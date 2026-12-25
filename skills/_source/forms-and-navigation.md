@@ -179,6 +179,15 @@ XML file. `--rebind <OldTable>=<NewTable>` is repeatable and moves the data
 sources; everything the clone keeps is what the original had, so start from a
 form whose pattern is the one you want rather than from the nearest one.
 
+A rebind drops the data source fields the new table does not have and lists the
+controls still bound to them in `staleControls`; `--remove-stale-controls`
+removes those controls (and their override methods) instead. A quick filter whose
+default column is gone is moved to the grid's first column (`quickFilters`).
+`--caption` sets the design caption. Then finish the clone with
+`d365fo modify datasource-property <Form> <DS> AllowCreate --value No` and
+`d365fo modify rename-control <Form> <Old> --new-name <New>` (which also updates
+the control's override methods, quick filter targets and `formControlStr`).
+
 ## 3. Menus and menu items
 
 An `AxMenu` is an `<Elements>` collection of `AxMenuElement` entries, and a
@@ -254,6 +263,12 @@ d365fo get menu-item CustTable --output json
 ```
 
 Over MCP the same lookup is `search` with `type=menu-items` and `query=<Object>`.
+
+To see where a menu item already sits, or to choose the sub-menu for a new one, ask
+`d365fo find menu-placement <MenuItem> --output json` (MCP `search type=menu-placement`).
+It reads every menu with its extensions merged and answers each placement's sub-menu path
+and the labelled routes from MainMenu. `reachableFromMainMenu: false` means no menu
+reference leads to that menu. Pass an object name to place every menu item that opens it.
 A menu item's XML omits `<ObjectType>` when it is `Form`, the default; the answer
 reports `Form` with `objectTypeIsDefault: true` rather than leaving it empty.
 
