@@ -74,10 +74,18 @@ public sealed class DoctorCommand : Command<DoctorCommand.Settings>
             cfg.PackagesPath ?? "Set D365FO_PACKAGES_PATH or use --packages.");
 
         Add("config.customPackagesPaths",
-            cfg.CustomPackagesPaths.Count == 0 ? DoctorSeverity.Warn : DoctorSeverity.Ok,
-            cfg.CustomPackagesPaths.Count == 0
+            cfg.WritablePackagesPaths.Count == 0 ? DoctorSeverity.Warn : DoctorSeverity.Ok,
+            cfg.WritablePackagesPaths.Count == 0
                 ? "not set (optional — set D365FO_CUSTOM_PACKAGES_PATH to your git repo for `generate --install-to`)."
-                : string.Join(", ", cfg.CustomPackagesPaths));
+                : string.Join(", ", cfg.WritablePackagesPaths));
+
+        if (cfg.ReadOnlyPackagesPaths.Count > 0)
+        {
+            var gone = cfg.ReadOnlyPackagesPaths.Where(p => !Directory.Exists(p)).ToList();
+            Add("config.readOnlyPackagesPaths", gone.Count > 0 ? DoctorSeverity.Warn : DoctorSeverity.Ok,
+                string.Join(", ", cfg.ReadOnlyPackagesPaths) + " (read, never written)"
+                + (gone.Count > 0 ? $". Not found: {string.Join(", ", gone)}." : ""));
+        }
 
         // Surface usage of the deprecated pre-rename env var so users migrate.
         var legacyCustom = D365FoSettings.Resolve("D365FO_EXTRA_PACKAGES_PATH");

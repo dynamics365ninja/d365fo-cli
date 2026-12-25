@@ -476,14 +476,14 @@ public sealed class GenerateExtensionCommand : Command<GenerateExtensionCommand.
     public sealed class Settings : GenerateSettings
     {
         [CommandArgument(0, "<KIND>")]
-        [System.ComponentModel.Description("Extension kind: Table, Form, Edt, Enum, View, Query, DataEntityView, Map, Menu, SecurityDuty, SecurityRole.")]
+        [System.ComponentModel.Description("Extension kind: Table, Form, Edt, Enum, View, Query, DataEntityView, Map, Menu, SecurityDuty, SecurityRole, MenuItemDisplay, MenuItemAction, MenuItemOutput.")]
         public string Kind { get; init; } = "";
 
         [CommandArgument(1, "<TARGET>")]
         public string Target { get; init; } = "";
 
         [CommandOption("--suffix <SUFFIX>")]
-        [System.ComponentModel.Description("Extension suffix. Defaults to the InstallTo model name or 'Extension'.")]
+        [System.ComponentModel.Description("Extension suffix. Defaults to D365FO_EXTENSION_SUFFIX, then the InstallTo model name, then 'Extension'.")]
         public string? Suffix { get; init; }
 
         [CommandOption("--field <SPEC>")]
@@ -499,7 +499,7 @@ public sealed class GenerateExtensionCommand : Command<GenerateExtensionCommand.
         public string[] Duties { get; init; } = Array.Empty<string>();
 
         [CommandOption("--set-property <SPEC>")]
-        [System.ComponentModel.Description("Repeatable; SecurityDuty/SecurityRole only: <Member>=<Value>. Overrides a property of the base object (Enabled, Label, Description, ContextString…) without overlaying it.")]
+        [System.ComponentModel.Description("Repeatable; SecurityDuty/SecurityRole/MenuItem* only: <Member>=<Value>. Overrides a property of the base object (Enabled, Label, Description, ContextString… on a duty or role; Object, Label, HelpText, ConfigurationKey… on a menu item) without overlaying it. A menu item member is checked against the base menu item type.")]
         public string[] PropertyModifications { get; init; } = Array.Empty<string>();
 
         [CommandOption("--submenu <SPEC>")]
@@ -585,8 +585,9 @@ public sealed class GenerateExtensionCommand : Command<GenerateExtensionCommand.
         if (!hasInstall && !hasOut)
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--out or --install-to is required."));
 
-        var suffix = settings.Suffix
-            ?? (hasInstall ? settings.InstallTo! : "Extension");
+        if (ExtensionSuffix.Problem(settings.Suffix) is { } suffixProblem)
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, suffixProblem));
+        var suffix = GenerateSuffix.Resolve(settings.Suffix, settings.InstallTo, "Extension", out var suffixWarning);
         var normalizedKind = settings.Kind.Replace("-", "").Replace("_", "");
         var axFolder = normalizedKind.ToLowerInvariant() switch
         {
@@ -603,11 +604,14 @@ public sealed class GenerateExtensionCommand : Command<GenerateExtensionCommand.
             "menu" => "AxMenuExtension",
             "securityduty" => "AxSecurityDutyExtension",
             "securityrole" => "AxSecurityRoleExtension",
+            "menuitemdisplay" => "AxMenuItemDisplayExtension",
+            "menuitemaction" => "AxMenuItemActionExtension",
+            "menuitemoutput" => "AxMenuItemOutputExtension",
             _ => null,
         };
         if (axFolder is null)
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"Unsupported extension kind: {settings.Kind}. Expected Table|Form|Edt|Enum|View|Query|DataEntityView|Map|Menu|SecurityDuty|SecurityRole."));
+                $"Unsupported extension kind: {settings.Kind}. Expected Table|Form|Edt|Enum|View|Query|DataEntityView|Map|Menu|SecurityDuty|SecurityRole|MenuItemDisplay|MenuItemAction|MenuItemOutput."));
 
         // A dotted target already names an extension (AOT object names never contain a dot) —
         // compose against its base so "CustTable.Ext" does not become "CustTable.Ext.Ext".
@@ -629,10 +633,14 @@ public sealed class GenerateExtensionCommand : Command<GenerateExtensionCommand.
 
         if (!TryParsePropertyModifications(settings.PropertyModifications, out var propertyMods, out var pmErr))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, pmErr!));
-        if (propertyMods.Count > 0 && axFolder is not ("AxSecurityDutyExtension" or "AxSecurityRoleExtension"))
+        var menuItemType = axFolder is { } f && f.StartsWith("AxMenuItem", StringComparison.Ordinal)
+            ? f["AxMenuItem".Length..^"Extension".Length]
+            : null;
+        if (propertyMods.Count > 0 && menuItemType is null
+            && axFolder is not ("AxSecurityDutyExtension" or "AxSecurityRoleExtension"))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(
                 D365FoErrorCodes.BadInput,
-                $"--set-property applies to SecurityDuty and SecurityRole extensions only; {axFolder} has no PropertyModifications member, " +
+                $"--set-property applies to SecurityDuty, SecurityRole and menu item extensions only; {axFolder} has no PropertyModifications member, " +
                 "so the overrides would be dropped on read."));
 
         // Menu additions: parsed once, the same spelling `generate menu` takes.
@@ -674,6 +682,7 @@ public sealed class GenerateExtensionCommand : Command<GenerateExtensionCommand.
                 settings.InContentArea, new MenuExtensionPlacement(settings.Position ?? "End", settings.After)),
             "AxSecurityDutyExtension" => XppScaffolder.SecurityDutyExtension(targetBase, suffix, settings.Privileges, propertyMods),
             "AxSecurityRoleExtension" => XppScaffolder.SecurityRoleExtension(targetBase, suffix, settings.Duties, settings.Privileges, propertyMods),
+            _ when menuItemType is not null => XppScaffolder.MenuItemExtension(menuItemType, targetBase, suffix, propertyMods),
             // The scaffolder takes the base kind, not the type name — and the two differ for
             // queries, whose extension is AxQuerySimpleExtension.
             "AxQuerySimpleExtension" => XppScaffolder.Extension("query", targetBase, suffix),
@@ -719,12 +728,28 @@ public sealed class GenerateExtensionCommand : Command<GenerateExtensionCommand.
                 backup = res.BackupPath,
                 model = settings.InstallTo,
                 grounding = gate.Grounding,
-            }, typeResolver.Warning() is { } typeWarning ? [typeWarning] : null);
+            }, new[] { typeResolver.Warning(), suffixWarning }.OfType<string>().ToArray() is { Length: > 0 } extra ? extra : null);
         }
         catch (Exception ex)
         {
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.WriteFailed, ex.Message));
         }
+    }
+}
+
+/// <summary>The extension suffix of a <c>generate</c> command that takes <c>--suffix</c> and <c>--install-to</c>.</summary>
+internal static class GenerateSuffix
+{
+    /// <summary><c>--suffix</c>, else the setting, else the model name, else <paramref name="noModelFallback"/>.</summary>
+    internal static string Resolve(string? suffix, string? installTo, string noModelFallback, out string? warning)
+    {
+        var model = string.IsNullOrWhiteSpace(installTo) ? null : installTo.Trim();
+        D365FO.Core.Index.MetadataRepository? repo = null;
+        if (model is not null)
+        {
+            try { repo = RepoFactory.Create(); } catch { /* the index only adds a hint */ }
+        }
+        return ExtensionSuffix.Resolve(suffix, model ?? noModelFallback, repo, model, out warning);
     }
 }
 

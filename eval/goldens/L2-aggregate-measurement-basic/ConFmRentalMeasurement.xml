@@ -1,0 +1,43 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxAggregateMeasurement xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="Microsoft.Dynamics.AX.Metadata.V2">
+  <Name>ConFmRentalMeasurement</Name>
+  <MeasureGroups>
+    <AxMeasureGroup xmlns="">
+      <Name>FmCharges</Name>
+      <Table>FMRentalChargeExtendedView</Table>
+      <Attributes />
+      <CalculatedMeasures />
+      <Dimensions>
+        <AxDimension>
+          <Name>TransationDate</Name>
+          <DimensionName>Date_</DimensionName>
+          <UseTableRelations>No</UseTableRelations>
+          <DimensionRelations>
+            <AxDimensionRelation>
+              <Name>DimensionRelation1</Name>
+              <DimensionAttribute>DateKey</DimensionAttribute>
+              <Constraints>
+                <AxDimensionRelationConstraint>
+                  <Name>TranDate</Name>
+                  <Field>Date</Field>
+                  <RelatedField>TranDate</RelatedField>
+                </AxDimensionRelationConstraint>
+              </Constraints>
+            </AxDimensionRelation>
+          </DimensionRelations>
+        </AxDimension>
+      </Dimensions>
+      <Measures>
+        <AxMeasure>
+          <Name>NoRentals</Name>
+          <Field>RentalId</Field>
+        </AxMeasure>
+        <AxMeasure>
+          <Name>TotalRevenue</Name>
+          <DefaultAggregate>Sum</DefaultAggregate>
+          <Field>ExtendedAmount</Field>
+        </AxMeasure>
+      </Measures>
+    </AxMeasureGroup>
+  </MeasureGroups>
+</AxAggregateMeasurement>

@@ -13,17 +13,44 @@ public enum ProfileSource
     Environment,
     /// <summary>The <c>D365FO_PROFILE</c> key in the global settings.json (written by <c>d365fo config use</c>).</summary>
     Settings,
+    /// <summary>
+    /// The <c>D365FO_PROFILE</c> key in a <c>.d365fo/settings.json</c> found from the working
+    /// folder upwards. Ranks between <see cref="Environment"/> and <see cref="Settings"/>.
+    /// </summary>
+    WorkingFolder,
 }
 
 /// <summary>
 /// The profile selected for this process. <see cref="FilePath"/> is null when
 /// <see cref="Name"/> is not a valid profile name — an invalid name is never
 /// turned into a path, so a hostile <c>D365FO_PROFILE=..\..\x</c> cannot point
-/// the resolver outside the profiles directory.
+/// the resolver outside the profiles directory. <see cref="SelectedIn"/> is, for
+/// <see cref="ProfileSource.WorkingFolder"/>, the <c>.d365fo/settings.json</c> that named it.
 /// </summary>
-public sealed record ActiveProfile(string Name, ProfileSource Source, bool IsValidName, string? FilePath, bool Exists)
+public sealed record ActiveProfile(string Name, ProfileSource Source, bool IsValidName, string? FilePath, bool Exists,
+    string? SelectedIn = null)
 {
-    public string SourceLabel => D365FoProfiles.DescribeSource(Source);
+    public string SourceLabel => D365FoProfiles.DescribeSource(Source, SelectedIn);
+}
+
+/// <summary>
+/// The profile an answer came from, as the envelope's <c>profile</c> field shows it: the name, and
+/// where the choice came from (<c>flag</c>, <c>env</c>, <c>folder</c> or <c>settings</c>).
+/// </summary>
+public sealed record ProfileStamp(string Name, string From)
+{
+    /// <summary>The active profile's stamp, or null when none is selected.</summary>
+    public static ProfileStamp? Current()
+    {
+        var active = D365FoProfiles.GetActive();
+        return active is null ? null : new ProfileStamp(active.Name, active.Source switch
+        {
+            ProfileSource.Flag => "flag",
+            ProfileSource.Environment => "env",
+            ProfileSource.WorkingFolder => "folder",
+            _ => "settings",
+        });
+    }
 }
 
 /// <summary>
@@ -96,13 +123,15 @@ public static class D365FoProfiles
 
     /// <summary>
     /// Determine the active profile: <c>--profile</c> flag → <c>D365FO_PROFILE</c>
-    /// env var → <c>D365FO_PROFILE</c> in the global settings.json. Returns null when
+    /// env var → <c>D365FO_PROFILE</c> in a <c>.d365fo/settings.json</c> found from the working
+    /// folder upwards → <c>D365FO_PROFILE</c> in the global settings.json. Returns null when
     /// none is selected, which keeps the pre-profile behavior exactly.
     /// </summary>
     public static ActiveProfile? GetActive()
     {
         string? name;
         ProfileSource source;
+        string? selectedIn = null;
         if (!string.IsNullOrWhiteSpace(FlagProfile))
         {
             name = FlagProfile;
@@ -111,6 +140,12 @@ public static class D365FoProfiles
         else if (!string.IsNullOrWhiteSpace(name = Environment.GetEnvironmentVariable(ProfileKey)))
         {
             source = ProfileSource.Environment;
+        }
+        else if (D365FoSettings.WorkingFolderProfile() is { } folder)
+        {
+            name = folder.Name;
+            source = ProfileSource.WorkingFolder;
+            selectedIn = folder.File;
         }
         else if (!string.IsNullOrWhiteSpace(name = D365FoSettings.ReadGlobalJsonValue(ProfileKey)))
         {
@@ -124,14 +159,47 @@ public static class D365FoProfiles
         name = name!.Trim();
         var valid = IsValidName(name);
         var path = valid ? GetProfilePath(name) : null;
-        return new ActiveProfile(name, source, valid, path, path is not null && File.Exists(path));
+        return new ActiveProfile(name, source, valid, path, path is not null && File.Exists(path), selectedIn);
     }
 
-    public static string DescribeSource(ProfileSource source) => source switch
+    /// <summary>The folder a repository keeps its own settings in: <c>.d365fo/settings.json</c>.</summary>
+    public const string WorkingFolderSettingsDirectory = ".d365fo";
+
+    /// <summary>Where the working-folder lookup starts. Null: the current directory. For tests.</summary>
+    internal static string? WorkingFolderStartForTests { get; set; }
+
+    /// <summary>
+    /// Every <c>.d365fo/settings.json</c> from the working folder upwards, nearest first, the way
+    /// git finds its folder. The walk stops below the user's home folder, so a home-level
+    /// <c>~/.d365fo</c> that another tool keeps is never taken for a repository's settings.
+    /// </summary>
+    internal static IEnumerable<string> FindWorkingFolderSettings(string start)
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        static string Norm(string p) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p));
+        var stopAt = string.IsNullOrEmpty(home) ? null : Norm(home);
+        for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
+        {
+            if (stopAt is not null && string.Equals(Norm(dir.FullName), stopAt, StringComparison.OrdinalIgnoreCase))
+                yield break;
+            var candidate = Path.Combine(dir.FullName, WorkingFolderSettingsDirectory, D365FoSettings.ConfigFileName);
+            if (File.Exists(candidate)) yield return candidate;
+        }
+    }
+
+    /// <summary>The folder the lookup starts in, or null when the current directory is gone.</summary>
+    internal static string? WorkingFolderStart()
+    {
+        try { return WorkingFolderStartForTests ?? Directory.GetCurrentDirectory(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    public static string DescribeSource(ProfileSource source, string? selectedIn = null) => source switch
     {
         ProfileSource.Flag => "--profile flag",
         ProfileSource.Environment => $"{ProfileKey} environment variable",
         ProfileSource.Settings => $"{ProfileKey} in {D365FoSettings.GetDefaultConfigPath()}",
+        ProfileSource.WorkingFolder => $"{ProfileKey} in {selectedIn ?? WorkingFolderSettingsDirectory + "/" + D365FoSettings.ConfigFileName}",
         _ => "none",
     };
 

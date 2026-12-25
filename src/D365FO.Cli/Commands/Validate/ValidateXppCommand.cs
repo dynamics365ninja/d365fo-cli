@@ -27,7 +27,7 @@ public sealed class ValidateXppCommand : Command<ValidateXppCommand.Settings>
         public string? FileOption { get; init; }
 
         [CommandOption("--code-type <TYPE>")]
-        [System.ComponentModel.Description("xpp (default) for X++ source, xml-table for AxTable XML, xml-report for AxReport XML, xml-any for other XML. Auto-detected from file extension/content when omitted.")]
+        [System.ComponentModel.Description("xpp (default) for X++ source, xml-table for AxTable XML, xml-report for AxReport XML, xml-any for other XML (the X++ in its Declaration and Source blocks is checked too). Auto-detected from file extension/content when omitted.")]
         public string? CodeType { get; init; }
 
         [CommandOption("--context <NAME>")]
@@ -49,6 +49,10 @@ public sealed class ValidateXppCommand : Command<ValidateXppCommand.Settings>
 
         var codeType = XppValidator.NormalizeCodeType(settings.CodeType ?? DetectCodeType(file, code!));
 
+        // The team rule packs load as they do for `lint`: a pack can set the severity of a
+        // validator rule, and its rules check the document. A pack that cannot be read is refused.
+        if (D365FO.Core.Analysis.LintRulePacks.TryLoad(out var packs) is { } badPack) return RenderHelpers.Render(kind, badPack);
+
         // Property rules read mined statistics when an index exists; validation
         // itself never requires one (static defaults apply otherwise).
         IPropertyStatsProvider? stats = null;
@@ -61,7 +65,8 @@ public sealed class ValidateXppCommand : Command<ValidateXppCommand.Settings>
 
         // The path is passed through so XML013 can judge the folder the file sits in — it has
         // nothing to say when the document arrived on stdin.
-        var violations = XppValidator.Validate(code!, codeType, stats, file);
+        var packWarnings = new List<string>();
+        var violations = XppPackRules.Apply(XppValidator.Validate(code!, codeType, stats, file), code!, packs, packWarnings);
         var errors = violations.Count(v => v.Severity == "error");
         var warnings = violations.Count(v => v.Severity == "warning");
 
@@ -70,6 +75,7 @@ public sealed class ValidateXppCommand : Command<ValidateXppCommand.Settings>
             context = settings.Context,
             codeType,
             propertyRulesDataDriven = stats is not null,
+            packs = packs.Files.Count > 0 ? packs.Files : null,
             errors,
             warnings,
             violations = violations.Select(v => new
@@ -84,8 +90,10 @@ public sealed class ValidateXppCommand : Command<ValidateXppCommand.Settings>
                 ? "Fix all errors before writing the file."
                 : warnings > 0
                     ? "Address warnings where practical, then proceed."
-                    : "No violations found.",
-        });
+                    : violations.Count > 0
+                        ? "Only notes: nothing here blocks the write."
+                        : "No violations found.",
+        }, packWarnings.Count > 0 ? packWarnings : null);
 
         var rc = RenderHelpers.Render(kind, result, _ =>
         {

@@ -43,17 +43,18 @@ public static class GenerateSurface
         new("find-methods", "Standard static find()/exist()/findRecId() from a table's unique index, mergeable into the table XML", [Root.Table]),
         new("class", "AxClass skeleton", [Root.Class]),
         new("coc", "Chain-of-Command wrapper class", [Root.Class]),
-        new("form", "AxForm in one of nine patterns", [Root.Form]),
+        new("form", "AxForm in one of ten patterns", [Root.Form]),
         new("datasource-method", "Method override on a form datasource", [Root.Form]),
         new("control-method", "Method override on a form control", [Root.Form]),
         new("form-clone", "Copy of an existing AxForm under a new name, datasources optionally re-bound", [Root.Form]),
         new("simple-list", "Alias for `form --pattern SimpleList`", [Root.Form], Deprecated: true),
         new("entity", "AxDataEntityView over a table", [Root.DataEntityView]),
-        new("extension", "Table/Form/Edt/Enum/View/Query/Entity/Map/Menu/Duty/Role extension",
+        new("extension", "Table/Form/Edt/Enum/View/Query/Entity/Map/Menu/Duty/Role/menu item extension",
         [
             Root.TableExtension, Root.FormExtension, Root.EdtExtension, Root.EnumExtension,
             Root.ViewExtension, Root.QuerySimpleExtension, Root.DataEntityViewExtension,
             Root.MapExtension, Root.MenuExtension, Root.SecurityDutyExtension, Root.SecurityRoleExtension,
+            Root.MenuItemDisplayExtension, Root.MenuItemActionExtension, Root.MenuItemOutputExtension,
         ]),
         new("event-handler", "Event subscriber class", [Root.Class]),
         new("privilege", "Security privilege over an entry point", [Root.SecurityPrivilege]),
@@ -84,10 +85,16 @@ public static class GenerateSurface
         new("label-file", "AxLabelFile manifest for one language plus its .label.txt", [Root.LabelFile]),
         new("menu", "AxMenu with sub-menus, menu items, tiles and menu references", [Root.Menu]),
         new("resource", "AxResource manifest for a file shipped in the model", [Root.Resource]),
+        new("skill", "AxSkill built-in business skill with its SKILL.md and resources", [Root.Skill]),
         new("tile", "AxTile bound to a menu item: Standard, Count, KPI or Link", [Root.Tile]),
         new("workflow-category", "AxWorkflowCategory under a ModuleAxapta module", [Root.WorkflowCategory]),
         new("composite-entity", "AxCompositeDataEntityView bundling root and embedded entities", [Root.CompositeDataEntityView]),
         new("aggregate-entity", "AxAggregateDataEntity projecting an aggregate measurement", [Root.AggregateDataEntity]),
+        new("license-code", "AxLicenseCode an ISV solution's configuration keys hang under", [Root.LicenseCode]),
+        new("macro-dictionary", "AxMacroDictionary of #define lines", [Root.MacroDictionary]),
+        new("aggregate-measurement", "AxAggregateMeasurement with measure groups, measures and dimensions", [Root.AggregateMeasurement]),
+        new("aggregate-dimension", "AxAggregateDimension with its key and regular attributes", [Root.AggregateDimension]),
+        new("kpi", "AxKPI scoring one measure of an aggregate measurement against a goal", [Root.Kpi]),
     ];
 
     /// <summary>Every generate subcommand, in the order <c>CliApp</c> registers them.</summary>
@@ -125,6 +132,9 @@ public static class GenerateSurface
         public const string MenuItemDisplay = ObjectTypeRegistry.Folders.MenuItemDisplay;
         public const string MenuItemAction = ObjectTypeRegistry.Folders.MenuItemAction;
         public const string MenuItemOutput = ObjectTypeRegistry.Folders.MenuItemOutput;
+        public const string MenuItemDisplayExtension = ObjectTypeRegistry.Folders.MenuItemDisplayExtension;
+        public const string MenuItemActionExtension = ObjectTypeRegistry.Folders.MenuItemActionExtension;
+        public const string MenuItemOutputExtension = ObjectTypeRegistry.Folders.MenuItemOutputExtension;
 
         public const string Report = ObjectTypeRegistry.Folders.Report;
         public const string Service = ObjectTypeRegistry.Folders.Service;
@@ -144,10 +154,16 @@ public static class GenerateSurface
         public const string LabelFile = ObjectTypeRegistry.Folders.LabelFile;
         public const string Resource = ObjectTypeRegistry.Folders.Resource;
         public const string Tile = ObjectTypeRegistry.Folders.Tile;
+        public const string Skill = ObjectTypeRegistry.Folders.Skill;
         public const string Menu = ObjectTypeRegistry.Folders.Menu;
         public const string FormPart = ObjectTypeRegistry.Folders.FormPart;
         public const string CompositeDataEntityView = ObjectTypeRegistry.Folders.CompositeDataEntityView;
         public const string AggregateDataEntity = ObjectTypeRegistry.Folders.AggregateDataEntity;
+        public const string LicenseCode = ObjectTypeRegistry.Folders.LicenseCode;
+        public const string MacroDictionary = ObjectTypeRegistry.Folders.MacroDictionary;
+        public const string AggregateMeasurement = ObjectTypeRegistry.Folders.AggregateMeasurement;
+        public const string AggregateDimension = ObjectTypeRegistry.Folders.AggregateDimension;
+        public const string Kpi = ObjectTypeRegistry.Folders.Kpi;
         public const string MapExtension = ObjectTypeRegistry.Folders.MapExtension;
         public const string MenuExtension = ObjectTypeRegistry.Folders.MenuExtension;
     }

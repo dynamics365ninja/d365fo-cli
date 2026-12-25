@@ -16,10 +16,10 @@ public class ConFmVehicleList extends FormRun
     </Methods>
     <DataSources xmlns="" />
     <DataControls xmlns=""><Control><Name>Grid_VIN</Name><Methods><Method><Name>clicked</Name><Source><![CDATA[
-    public void clicked()
-    {
-        super();
-    }
+        public void clicked()
+        {
+            super();
+        }
 ]]></Source></Method></Methods></Control></DataControls>
     <Members xmlns="" />
   </SourceCode>

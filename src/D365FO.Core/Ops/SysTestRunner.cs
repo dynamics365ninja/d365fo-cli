@@ -158,6 +158,11 @@ public static class SysTestRunner
             return "The runner could not load System.ValueTuple. Copy System.ValueTuple.dll from AosService\\webroot\\bin to the runner's folder.";
         if (output.Contains("Cannot read keys", StringComparison.OrdinalIgnoreCase))
             return "The runner waited for a key press. This runner does not accept /unattended; run it in an interactive console.";
+        var unknown = System.Text.RegularExpressions.Regex.Match(output, @"There is no class with the name (\w+)");
+        if (unknown.Success)
+            return $"There is no class {unknown.Groups[1].Value} in the built assemblies. Check the name and build its model. The runner stops at an unknown class, so no Class.method test ran.";
+        if (System.Text.RegularExpressions.Regex.IsMatch(output, @"Invalid option:\s*/?tst", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            return "This runner cannot run single methods (/tst:). Give whole class names.";
         return null;
     }
 }

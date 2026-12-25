@@ -50,6 +50,13 @@ public sealed class FormPatternReport
 /// </summary>
 public static class FormPatternValidator
 {
+    /// <summary>
+    /// Whether pattern errors block <c>generate form</c>: on unless <c>D365FO_FORM_PATTERN_ENFORCE</c>
+    /// resolves to <c>false</c> through the settings chain (environment, profile or config file).
+    /// </summary>
+    public static bool EnforcementEnabled =>
+        !string.Equals(D365FoSettings.Resolve("D365FO_FORM_PATTERN_ENFORCE")?.Trim(), "false", StringComparison.OrdinalIgnoreCase);
+
     private static readonly HashSet<string> ContainerTypes = new() { "Group", "TabPage", "Tab" };
 
     // ── Helpers ──────────────────────────────────────────────────────────────
@@ -175,7 +182,9 @@ public static class FormPatternValidator
             else
             {
                 for (var i = 0; i < actual.Count; i++)
-                    if (!consumed[i] && TypeMatches(actual[i], spec.ControlTypes)) indices.Add(i);
+                    if (!consumed[i] && TypeMatches(actual[i], spec.ControlTypes)
+                        && !BelongsToLaterSlot(actual[i], specs, s, TypeMatches, n => n.Properties.GetValueOrDefault("Style")))
+                        indices.Add(i);
             }
 
             if (indices.Count == 0)
@@ -250,7 +259,10 @@ public static class FormPatternValidator
     {
         var spec = specs[at];
         var candidates = Enumerable.Range(0, actual.Count)
-            .Where(i => !consumed(i) && typeMatches(actual[i], spec.ControlTypes)).ToList();
+            .Where(i => !consumed(i) && typeMatches(actual[i], spec.ControlTypes)
+                        && !BelongsToLaterSlot(actual[i], specs, at, typeMatches, styleOf)).ToList();
+        if (spec.Occurrence == Occurrence.Optional)
+            candidates.RemoveAll(i => IsPastSlot(actual, i, consumed, specs, at, typeMatches, styleOf));
         if (candidates.Count == 0) return null;
         if (spec.Properties?.GetValueOrDefault("Style") is { } style
             && candidates.FirstOrDefault(i => styleOf(actual[i]) == style, -1) is var styled and >= 0)
@@ -263,6 +275,43 @@ public static class FormPatternValidator
             && typeMatches(actual[first], later.ControlTypes)
             && !Enumerable.Range(0, actual.Count).Any(i => i != first && !consumed(i) && typeMatches(actual[i], later.ControlTypes)));
         return starves ? null : first;
+    }
+
+    /// <summary>
+    /// Whether a child carries the Style of a later slot of its type, and not this slot's: the
+    /// splitter of a TaskParentChild form is not the optional footer group listed before it, and
+    /// its lines toolbar (Strip) is not one more application bar (Standard).
+    /// </summary>
+    internal static bool BelongsToLaterSlot<T>(
+        T child, IReadOnlyList<NodeSpec> specs, int at,
+        Func<T, IReadOnlyList<string>, bool> typeMatches, Func<T, string?> styleOf)
+        => styleOf(child) is { } style
+           && specs[at].Properties?.GetValueOrDefault("Style") != style
+           && specs.Skip(at + 1).Any(later =>
+               later.Properties?.GetValueOrDefault("Style") == style
+               && !later.ControlTypes.Contains("*")
+               && typeMatches(child, later.ControlTypes));
+
+    /// <summary>
+    /// Whether a child sits after the control of the next required slot while a slot further on
+    /// takes its type: then the optional slot is empty, and the child is the later one (a footer
+    /// below the header tab is not the filter group that belongs above it).
+    /// </summary>
+    private static bool IsPastSlot<T>(
+        IReadOnlyList<T> actual, int child, Func<int, bool> consumed, IReadOnlyList<NodeSpec> specs, int at,
+        Func<T, IReadOnlyList<string>, bool> typeMatches, Func<T, string?> styleOf)
+    {
+        var next = Enumerable.Range(at + 1, specs.Count - at - 1)
+            .FirstOrDefault(s => specs[s].Occurrence == Occurrence.Required, -1);
+        if (next < 0 || !specs.Skip(next + 1).Any(later =>
+                !later.ControlTypes.Contains("*") && typeMatches(actual[child], later.ControlTypes))) return false;
+
+        var holders = Enumerable.Range(0, actual.Count)
+            .Where(i => i != child && !consumed(i) && typeMatches(actual[i], specs[next].ControlTypes)).ToList();
+        if (holders.Count == 0) return false;
+        var style = specs[next].Properties?.GetValueOrDefault("Style");
+        var holder = style is null ? holders[0] : holders.FirstOrDefault(i => styleOf(actual[i]) == style, holders[0]);
+        return child > holder;
     }
 
     /// <summary>Recursively apply a matched spec node to its actual control.</summary>
@@ -295,7 +344,9 @@ public static class FormPatternValidator
             {
                 var declared = FormPatternCatalog.ResolveSubPattern(node.Pattern);
                 // The registry lists Custom on nearly every slot; it is reported as FP001 (warning) instead.
-                var allowed = IsCustom(node.Pattern) || spec.AllowedSubPatterns.Any(name =>
+                // A registry name the catalog does not model was dropped from the allowed list
+                // (RegistrySpecFactory.KnownSubPatterns), so its absence there proves nothing; FP001 warns.
+                var allowed = IsCustom(node.Pattern) || (declared is null && InRegistryOnly(node.Pattern)) || spec.AllowedSubPatterns.Any(name =>
                     string.Equals(name, node.Pattern, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(declared?.Id, name, StringComparison.OrdinalIgnoreCase));
                 if (!allowed)

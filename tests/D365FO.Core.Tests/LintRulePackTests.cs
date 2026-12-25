@@ -136,7 +136,7 @@ public sealed class LintRulePackTests : IDisposable
     [Theory]
     [InlineData("{ \"rules\": [ { \"id\": ", "")]
     [InlineData("{ \"rules\": [], \"rulez\": [] }", "rulez")]
-    [InlineData("{ }", "no \"rules\" array")]
+    [InlineData("{ }", "neither a \"rules\" nor an \"overrides\" array")]
     public void A_pack_that_is_not_valid_json_or_has_an_unknown_property_is_refused(string json, string reason)
     {
         var pack = Path.Combine(_root, "bad.json");
