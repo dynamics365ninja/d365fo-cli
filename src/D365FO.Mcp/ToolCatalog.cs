@@ -647,7 +647,7 @@ public static class ToolCatalog
 
         new Descriptor("generate_object", ToolEffect.Destructive,
             "Scaffold an AOT object from `objectType`. WRITE to disk (needs `installTo` model or `out` path): "
-            + "table · class · coc · form. XML-only, no file written: edt · enum · query · sysoperation · "
+            + "table · class · coc · form · skill (AxSkill with its SKILL.md). XML-only, no file written: edt · enum · query · sysoperation · "
             + "business-event · runbase · security-policy · menu-item · privilege · duty · role · entity · extension · "
             + "event-handler · view · map · systest · migration-script · custom-service · number-sequence · workflow · "
             + "report · report-extension · find-methods · table-relation · form-clone · datasource-method · "
@@ -692,7 +692,7 @@ public static class ToolCatalog
                    ("controller", "string", false), ("keys", "array", false),
                    ("noExists", "boolean", false), ("noFindRecId", "boolean", false),
                    ("existName", "string", false), ("var", "string", false),
-                   ("from", "string", false), ("rebind", "array", false), ("form", "string", false),
+                   ("from", "string", false), ("rebind", "array", false), ("removeStaleControls", "boolean", false), ("form", "string", false),
                    ("dataSource", "string", false), ("control", "string", false), ("returnType", "string", false),
                    ("body", "string", false),
                    ("parentKey", "string", false), ("licenseCode", "string", false), ("description", "string", false),
@@ -707,6 +707,8 @@ public static class ToolCatalog
                    ("position", "string", false), ("after", "string", false),
                    ("embedded", "array", false), ("tags", "string", false), ("modules", "string", false),
                    ("measurement", "string", false), ("measures", "array", false), ("dimensions", "array", false),
+                   ("instructions", "string", false), ("instructionsFile", "string", false),
+                   ("resources", "object-array", false), ("featureClass", "string", false), ("package", "string", false),
                    ("installTo", "string", false), ("out", "string", false), ("overwrite", "boolean", false),
                    ("groundingToken", "string", false)),
             (h, p) => StrOr(p, "objectType", "").ToLowerInvariant() switch
@@ -764,6 +766,9 @@ public static class ToolCatalog
                 "workflow"        => h.GenerateWorkflow(Str(p, "name"), StrOrNull(p, "table"), StrOrNull(p, "approvalName"),
                                         StrOrNull(p, "taskName"), StrOrNull(p, "category"), StrOrNull(p, "documentMenuItem"),
                                         StrOrNull(p, "submitMenuItem"), StrOrNull(p, "documentClass"), StrOrNull(p, "query")),
+                "skill" => h.GenerateSkill(Str(p, "name"), StrOrNull(p, "instructions"), StrOrNull(p, "instructionsFile"),
+                            SkillResources(p), StrOrNull(p, "featureClass"), StrOrNull(p, "model"), StrOrNull(p, "package"),
+                            StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"), StrOrNull(p, "groundingToken")),
                 "report"          => h.GenerateReport(Str(p, "name"), StrOrNull(p, "dpClass"), StrOrNull(p, "tmpTable"),
                                         StrOrNull(p, "datasetName"), StrOrNull(p, "caption"), StrArray(p, "fields"),
                                         StrArray(p, "parameters"), Bool(p, "preProcess"), StrOrNull(p, "controllerType"),
@@ -776,7 +781,7 @@ public static class ToolCatalog
                                         !Bool(p, "noExists"), !Bool(p, "noFindRecId"),
                                         StrOrNull(p, "existName"), StrOrNull(p, "var")),
                 "table-relation"  => h.GenerateTableRelation(StrOr(p, "table", Str(p, "name")), StrArray(p, "fields")),
-                "form-clone"      => h.GenerateFormClone(Str(p, "name"), StrOrNull(p, "from"), StrArray(p, "rebind"), StrOrNull(p, "caption")),
+                "form-clone"      => h.GenerateFormClone(Str(p, "name"), StrOrNull(p, "from"), StrArray(p, "rebind"), StrOrNull(p, "caption"), Bool(p, "removeStaleControls")),
                 "datasource-method" => h.GenerateFormMethod(StrOr(p, "form", Str(p, "name")), StrOrNull(p, "dataSource"),
                                         null, StrOrNull(p, "method"), StrOrNull(p, "returnType"), StrOrNull(p, "body")),
                 "control-method"  => h.GenerateFormMethod(StrOr(p, "form", Str(p, "name")), null, StrOrNull(p, "control"),
@@ -804,7 +809,7 @@ public static class ToolCatalog
                                         StrArray(p, "dimensions"), StrOrNull(p, "label")),
                 _ => D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
                         $"Unknown objectType '{Str(p, "objectType")}' for generate_object.",
-                        "Write: table, class, coc, form. XML-only: edt, enum, query, sysoperation, business-event, runbase, "
+                        "Write: table, class, coc, form, skill. XML-only: edt, enum, query, sysoperation, business-event, runbase, "
                         + "security-policy, menu-item, privilege, duty, role, entity, extension, event-handler, view, map, "
                         + "systest, migration-script, custom-service, number-sequence, workflow, report, report-extension, "
                         + "find-methods, table-relation, form-clone, datasource-method, control-method, configuration-key, "
@@ -861,7 +866,7 @@ public static class ToolCatalog
             + "remove-field / rename-field · field-property · add-index / remove-index · add-relation / "
             + "remove-relation · relation-property · add-field-group / remove-field-group · add-delete-action / "
             + "remove-delete-action · delete-action-property · add-enum-value / remove-enum-value · add-control / remove-control · "
-            + "control-property · add-data-source · add-query-range / remove-query-range · add-entry-point / "
+            + "control-property · datasource-property · rename-control · add-data-source · add-query-range / remove-query-range · add-entry-point / "
             + "remove-entry-point · add-entity-method-grant / remove-entity-method-grant · add-entity-permission · "
             + "add-privilege / remove-privilege · add-duty / remove-duty · "
             + "add-service-operation / remove-service-operation · add-group-service / remove-group-service · "
@@ -1437,6 +1442,26 @@ public static class ToolCatalog
             JsonValueKind.False => false,
             _ => dflt,
         };
+    }
+
+    /// <summary>
+    /// Read generate_object's <c>resources:[{relativePath, content}, …]</c> for a skill. An entry
+    /// without a string relativePath is kept with an empty one so the skill check names it rather
+    /// than the resource vanishing.
+    /// </summary>
+    private static List<(string, string)>? SkillResources(JsonElement p)
+    {
+        if (p.ValueKind != JsonValueKind.Object || !p.TryGetProperty("resources", out var v) || v.ValueKind != JsonValueKind.Array)
+            return null;
+        var list = new List<(string, string)>();
+        foreach (var r in v.EnumerateArray())
+        {
+            if (r.ValueKind != JsonValueKind.Object) { list.Add(("", "")); continue; }
+            var rel = r.TryGetProperty("relativePath", out var rp) && rp.ValueKind == JsonValueKind.String ? rp.GetString()! : "";
+            var content = r.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString()! : "";
+            list.Add((rel, content));
+        }
+        return list;
     }
 
     private static string[]? StrArray(JsonElement p, string name)
