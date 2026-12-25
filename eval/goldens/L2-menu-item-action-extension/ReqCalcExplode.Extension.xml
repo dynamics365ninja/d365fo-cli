@@ -1,0 +1,10 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxMenuItemActionExtension xmlns="Microsoft.Dynamics.AX.Metadata.V1">
+  <Name>ReqCalcExplode.Extension</Name>
+  <PropertyModifications>
+    <AxPropertyModification xmlns="">
+      <Name>Object</Name>
+      <Value>ConPlanningRunner</Value>
+    </AxPropertyModification>
+  </PropertyModifications>
+</AxMenuItemActionExtension>

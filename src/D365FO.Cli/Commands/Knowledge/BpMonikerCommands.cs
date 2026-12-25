@@ -153,3 +153,25 @@ public sealed class BpMonikerExtractCommand : Command<BpMonikerExtractCommand.Se
         }, warnings.Count > 0 ? warnings : null));
     }
 }
+
+/// <summary>
+/// <c>d365fo bp-moniker suppressions</c> — the suppressions of a model, each with why it is
+/// stale when it is: an unknown moniker, an object or method that is gone, a second copy.
+/// </summary>
+public sealed class BpMonikerSuppressionsCommand : Command<BpMonikerSuppressionsCommand.Settings>
+{
+    public sealed class Settings : D365OutputSettings
+    {
+        [CommandArgument(0, "<MODEL>")]
+        [System.ComponentModel.Description("Model whose AxIgnoreDiagnosticList/<Model>_BPSuppressions.xml is read.")]
+        public string Model { get; init; } = "";
+
+        [CommandOption("--stale")]
+        [System.ComponentModel.Description("List only the stale suppressions.")]
+        public bool Stale { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        RenderHelpers.Render(OutputMode.Resolve(settings.Output),
+            BpSuppressionWriter.List(RepoFactory.Create(), settings.Model, settings.Stale));
+}

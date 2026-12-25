@@ -1199,6 +1199,21 @@ public sealed partial class MetadataRepository
     }
 
     /// <summary>
+    /// The menu items named <paramref name="name"/> (case ignored). Display, Action and Output items
+    /// are separate name spaces, so one name can be up to three items.
+    /// </summary>
+    public IReadOnlyList<MenuItemInfo> FindMenuItemsByName(string name)
+    {
+        using var conn = OpenReadOnly();
+        return conn.Query<MenuItemInfo>($@"
+            SELECT {MenuItemColumns}
+            FROM MenuItems mi JOIN Models m ON m.ModelId = mi.ModelId
+            WHERE mi.Name = @name COLLATE NOCASE
+            ORDER BY m.IsCustom DESC, mi.Kind, mi.Name", new { name })
+            .Select(WithDefaultObjectType).ToList();
+    }
+
+    /// <summary>
     /// Menu items of every kind (Display, Action, Output) whose <c>Object</c> is exactly
     /// <paramref name="objectName"/> — "which menu items open form X". Case-insensitive, as X++
     /// names are. Custom models first, then by kind and name.

@@ -74,8 +74,10 @@ public static class ToolReference
         new(["entity"],
             "XML-only. `name`, `table` (required), `fields` \"<entityField>[:<tableField>]\", `entityCategory`."),
         new(["extension"],
-            "XML-only. `extensionKind` table|form|edt|enum|view|query|dataEntityView|map|menu, `target`, `suffix` "
-            + "(default D365FO_EXTENSION_SUFFIX, else Extension). "
+            "XML-only. `extensionKind` table|form|edt|enum|view|query|dataEntityView|map|menu|menuItemDisplay|"
+            + "menuItemAction|menuItemOutput, `target`, `suffix` (default D365FO_EXTENSION_SUFFIX, else Extension). "
+            + "A menu item extension carries `propertyModifications` "
+            + "\"<Member>=<Value>\" (Object, Label, HelpText, …), each checked against the base menu item type. "
             + "A menu extension takes the menu spellings — `submenus`, `items` \"[<parent>/]<menuItem>\" where "
             + "<parent> is a new submenu or an existing element of the base menu, `tiles`, `menuRefs`, "
             + "`inContentArea`, `position` Begin|End|AfterItem, `after`."),
@@ -128,8 +130,9 @@ public static class ToolReference
             + "IgnoreEDTRelation=Yes are skipped."),
         new(["form-clone"],
             "XML-only. `name`, `from` an indexed form name or an XML path, `rebind` \"<OldTable>=<NewTable>\" "
-            + "also drops datasource fields the new table lacks and reports controls bound to them, `caption` "
-            + "sets the design caption."),
+            + "also drops datasource fields the new table lacks and reports controls bound to them "
+            + "(`removeStaleControls: true` removes them and their override methods), `caption` sets the design "
+            + "caption. A quick filter default column the clone does not have is moved to the grid's first column."),
         new(["datasource-method", "control-method"],
             "XML-only. `form` (or `name`) plus `dataSource` (datasource-method) or `control` (control-method). "
             + "Omit `method` to list what is overridable, pass it to get the whole form back with the method "
@@ -148,6 +151,14 @@ public static class ToolReference
             + "`configurationKey`."),
         new(["resource"],
             "XML-only. `name`, `fileName`, `model`, `resourceType`, `label`. The content file is yours to place."),
+        new(["skill"],
+            "WRITES (`installTo` or `out`). `name` is the element name. `instructions` the whole SKILL.md (front "
+            + "matter: `name` lowercase letters, digits and hyphens, `description`, optional `fno-is-listed` and "
+            + "`metadata.version` MAJOR.MINOR.PATCH) or `instructionsFile` an absolute path to it. `resources` "
+            + "[{relativePath, content}] written into the skill folder and listed on the element. `featureClass` an "
+            + "IFeature class gating the skill. `model`/`package` for the Instructions path when `out` is not inside "
+            + "<package>/<model>/AxSkill/. A SKILL.md the skill sync would refuse is refused before anything is written. "
+            + "Journaled: undo_last_modification removes the element and its SKILL.md folder."),
         new(["tile"],
             "XML-only. `name`, `tileType` Standard|Count|KPI|Link and the target it implies — `menuItem` for "
             + "Standard/Count (`menuItemType` Display|Action|Output), `kpi` for KPI, `url` for Link. Plus "
@@ -160,6 +171,29 @@ public static class ToolReference
             "XML-only. `name`, `roots` \"<entity>[:<ref>]\" (required), `embedded` "
             + "\"<entity>:<relation>[:<parentRef>]\", `label`, `tags`, `modules` (the module(s) the entity is "
             + "filed under), `entityCategory`."),
+        new(["license-code"],
+            "XML-only. `name`, `label`, `certificate` (the AxResource holding the certificate's public key .cer, the "
+            + "ISV route) or `publicKey` (a number), `licenseGroup` (System, the default, Module, Access, Language, "
+            + "Partner, Web), `package`, `licenseType` (Boolean, the default, or Number), `prerequisites` (up to five "
+            + "license codes)."),
+        new(["macro-dictionary"],
+            "XML-only. `name`, `defines` \"<Name>=<Value>\", written to Source as #define.<Name>(<Value>) lines. A "
+            + "class constant is usually the better choice for a value used in code."),
+        new(["aggregate-measurement"],
+            "XML-only. `name`, `measureGroups` \"<Group>:<Table>\", `measures` \"<Group>:<Measure>:<Field>[:<Aggregate>]\" "
+            + "(Count when left out, or Sum, Min, Max, DistinctCount, AverageOfChildren, …), `dimensions` "
+            + "\"<Group>:<Dimension>:<AggregateDimension>:<Attribute>:<DimensionField>=<GroupField>\", `label`. Each group "
+            + "needs a measure. The aggregate dimensions are not indexed, so they are not checked."),
+        new(["aggregate-dimension"],
+            "XML-only. `name`, `table` (table or view), `attributes` \"<Field>\" or \"<Name>:<Field>[:key]\" (the first "
+            + "is the key when none is marked, one key only), `label`."),
+        new(["kpi"],
+            "XML-only. `name`, `measurement` (the AxAggregateMeasurement), `measureGroup` and `measure` (the value), "
+            + "then one goal: `goal` (a number) or `goalMeasure` (+ `goalMeasureGroup`, defaults to `measureGroup`). "
+            + "Optional `label`, `helpText`, `scoringPattern` (MoreIsBetter, LessIsBetter, CloserToGoalIsBetter), "
+            + "`thresholdType` (Value, Percentage) with `goodThreshold`/`badThreshold`, `refreshFrequency`, `ranges` and "
+            + "`goalRanges` \"<Dimension>:<Attribute>=<value>\" or \"<Dimension>:<Attribute>:<offset>\", `trends` "
+            + "\"<Dimension>:<Attribute>[:TopTrend|BottomTrend]\". The measurement is not indexed, so its names are not checked."),
         new(["aggregate-entity"],
             "XML-only. `name`, `measurement`, `measures` \"<field>:<group>:<measure>:<edt>\", `dimensions` "
             + "\"<field>:<group>:<dimension>:<attribute>:<edt>\", `label`."),
@@ -226,7 +260,15 @@ public static class ToolReference
         new(["control-property"],
             "Set `property` of control `member` on form `name` to `value` (Caption, Text, Style, Pattern, "
             + "NeedsRecord, Skip, WidthMode, MenuItemName, …); checked against the control type's AOT contract. "
+            + "`tile` and `targetName` bind TileButtonControl and FormPartControl extension properties. "
             + "Form writes report the form-pattern rules they newly break in `warnings`."),
+        new(["datasource-property"],
+            "Set `property` of data source `member` on form `name` to `value` (AllowCreate, AllowDelete, AllowEdit, "
+            + "InsertIfEmpty, LinkType, …); checked against the AxFormDataSource contract. Fields and Table are refused."),
+        new(["rename-control"],
+            "Rename control `member` on form `name` to `newName`. Its override methods, DefaultAction / NewRecordAction / "
+            + "LabelAction, quick filter targetControlName / defaultColumnName and formControlStr(Form, Control) "
+            + "follow; other X++ mentions are listed in `xppMentions` and a warning."),
         new(["add-data-source"],
             "Datasource `member` over `table` on form `name`, joined with `joinSource` and `linkType` (InnerJoin, "
             + "OuterJoin, Delayed, …). On a data entity (`kind` entity) it joins `table` into the entity's query "

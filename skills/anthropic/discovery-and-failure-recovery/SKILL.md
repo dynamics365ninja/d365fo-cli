@@ -28,6 +28,7 @@ operation stops.
 | Use a form control or data source | `d365fo get form <Name> --output json` |
 | Rely on what a method does or returns | `d365fo read class <Name> --method <M>` (declaration and source) |
 | Refer to an object you only half remember | `d365fo search any <fragment> --output json` |
+| Change a method and need what it calls and who calls it | `d365fo analyze calls <METHOD> --output json` (the class and method joined by `::`) — callees read from the X++ and resolved to the declaring class, callers found by source search |
 
 Never invent a method name or a signature. If it is not in a CLI result, it
 is a guess, and `d365fo validate references` will say so.
