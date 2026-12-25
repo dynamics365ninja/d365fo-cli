@@ -104,7 +104,7 @@ public static class SqlStatementRules
     }
 
     /// <summary>Method bodies (or the whole text when there are none), as (open, close) offsets.</summary>
-    private static List<(int Open, int Close)> Bodies(string masked)
+    internal static List<(int Open, int Close)> Bodies(string masked)
     {
         var bodies = new List<(int, int)>();
         var depth = 0;
@@ -142,7 +142,7 @@ public static class SqlStatementRules
         return bodies;
     }
 
-    private static int Matching(string text, int open)
+    internal static int Matching(string text, int open)
     {
         var depth = 0;
         for (var i = open; i < text.Length; i++)
@@ -172,6 +172,6 @@ public static class SqlStatementRules
         return parts;
     }
 
-    private static int LineNumber(string text, int index)
+    internal static int LineNumber(string text, int index)
         => text.AsSpan(0, Math.Min(index, text.Length)).Count('\n') + 1;
 }

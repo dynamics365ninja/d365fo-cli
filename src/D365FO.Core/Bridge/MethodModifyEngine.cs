@@ -208,7 +208,7 @@ public static partial class MethodModifyEngine
             .Where(e => e.Name.LocalName == "Method")
             .Select(e => Local(e, "Name") ?? string.Empty)
             .ToList();
-        var (grounding, gateFailure) = CheckGrounding(request, repo, warnings, oldBody, siblings);
+        var (grounding, gateFailure) = CheckGrounding(request, repo, warnings, oldBody, siblings, OwnDeclaration(doc.Root, methodsContainer));
         if (gateFailure is not null) return gateFailure;
 
         // ---- 5. Structured replace: only the <Source> CDATA of the matched <Method> ----
@@ -273,7 +273,13 @@ public static partial class MethodModifyEngine
         string MethodName,
         string Source,
         string? Model = null,
-        string? GroundingToken = null);
+        string? GroundingToken = null)
+    {
+        /// <summary>Set by <c>modify add-odata-action</c>, whose source holds the attribute.</summary>
+        public ODataActionInfo? ODataAction { get; init; }
+
+        internal string Command => ODataAction is null ? "modify add-method" : "modify add-odata-action";
+    }
 
     /// <summary>
     /// Entry point for <c>d365fo modify add-method</c> and MCP <c>modify_method</c> with
@@ -287,7 +293,7 @@ public static partial class MethodModifyEngine
         var options = bridgeOptions ?? DefaultBridgeOptions();
         var switchedOff = BridgeGate.ExplicitlyDisabled();
         if (switchedOff || !BridgeClient.IsAvailable(options))
-            return BridgeUnavailable("modify add-method", switchedOff);
+            return BridgeUnavailable(request.Command, switchedOff);
 
         using var client = new BridgeClient(options);
         return AddCore(request, repo, client);
@@ -318,7 +324,9 @@ public static partial class MethodModifyEngine
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 $"{kind} '{request.ObjectName}' belongs to model '{notCustom}', which is not a configured custom model, " +
                 "so a method cannot be added to it.",
-                kind == "class"
+                request.ODataAction is not null
+                    ? ODataExtensionHint
+                    : kind == "class"
                     ? $"Add the method to an extension class in your model instead (`d365fo generate coc {request.ObjectName}` " +
                       "creates one), or add the model to D365FO_CUSTOM_MODELS if you own it."
                     : $"Add the method to an extension class of the {kind} in your model instead, " +
@@ -346,13 +354,15 @@ public static partial class MethodModifyEngine
         // ---- 3. Grounding + fail-closed validation gate (the same one `modify method` runs) ----
         var warnings = new List<string>();
         if (shapeRepair is not null) warnings.Add(shapeRepair);
+        if (CheckODataAction(root, request, warnings) is { } actionFailure) return actionFailure;
         var (grounding, gateFailure) = CheckGrounding(
             new ModifyRequest(kind, request.ObjectName, request.MethodName, null, model, request.GroundingToken, request.Source),
             repo, warnings, oldCode: null,
             ownMembers: (container?.Elements()
                     .Where(e => e.Name.LocalName == "Method")
                     .Select(e => Local(e, "Name") ?? string.Empty) ?? Enumerable.Empty<string>())
-                .Append(request.MethodName).ToList());
+                .Append(request.MethodName).ToList(),
+            ownDeclaration: OwnDeclaration(root, container));
         if (gateFailure is not null) return gateFailure;
 
         // ---- 4. Append one <Method>; create <Methods> only when the object has none ----
@@ -379,7 +389,7 @@ public static partial class MethodModifyEngine
         ObjectModifyEngine.RecordJournalEntry(
             new ObjectModifyEngine.WriteTarget(kind, request.ObjectName, model!, IsExtension: false, Exists: true),
             xml!,
-            $"modify add-method {kind} {request.ObjectName} {request.MethodName}",
+            $"{request.Command} {kind} {request.ObjectName} {request.MethodName}",
             journalDbOverride);
 
         if (WriteBack(client, kind, request.ObjectName, model!, newXml) is { } writeFailure)
@@ -396,6 +406,9 @@ public static partial class MethodModifyEngine
             source = "bridge",
             mode = "add",
             isStatic = AotMethodSourceRules.DeclaresStatic(request.Source),
+            odataAction = request.ODataAction is { } action
+                ? new { name = action.Name, boundTo = action.Bound ? "record" : "collection" }
+                : null,
             newBody = storedSource,
             grounding,
         }, warnings);
@@ -659,6 +672,15 @@ public static partial class MethodModifyEngine
         return string.Concat(lines.Select(l => l.Trim().Length == 0 ? l : "    " + l));
     }
 
+    /// <summary>The object's declaration source: <c>SourceCode/Declaration</c>, or a form's <c>classDeclaration</c> method.</summary>
+    private static string? OwnDeclaration(XElement? root, XElement? methods)
+        => root?.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode")
+               ?.Elements().FirstOrDefault(e => e.Name.LocalName == "Declaration")?.Value
+           ?? methods?.Elements()
+               .FirstOrDefault(e => e.Name.LocalName == "Method"
+                   && string.Equals(Local(e, "Name"), "classDeclaration", StringComparison.OrdinalIgnoreCase))
+               ?.Elements().FirstOrDefault(e => e.Name.LocalName == "Source")?.Value;
+
     /// <summary>
     /// Grounding token (opt-in enforcement, same convention as
     /// <c>D365FO.Cli.Commands.Generate.GroundingGate</c>) plus an <b>unconditional</b>
@@ -673,9 +695,10 @@ public static partial class MethodModifyEngine
     /// reported as a warning, not a block, because the edit did not introduce it.</param>
     /// <param name="ownMembers">Methods the object has, plus the one being added, so a call to
     /// itself or to a sibling added since the last index refresh is not "unknown".</param>
+    /// <param name="ownDeclaration">The object's declaration: its imports and constants are in scope.</param>
     private static (object Grounding, ToolResult<object>? Failure) CheckGrounding(
         ModifyRequest request, MetadataRepository? repo, List<string> warnings,
-        string? oldCode = null, IReadOnlyCollection<string>? ownMembers = null)
+        string? oldCode = null, IReadOnlyCollection<string>? ownMembers = null, string? ownDeclaration = null)
     {
         int refErrors = 0, refWarnings = 0, bpErrors = 0, bpWarnings = 0, verified = 0;
         var violationDetails = new List<string>();
@@ -685,11 +708,11 @@ public static partial class MethodModifyEngine
             try
             {
                 var code = (string.IsNullOrWhiteSpace(request.NewBody) ? request.NewSource : request.NewBody) ?? string.Empty;
-                var resolved = ReferenceResolver.Resolve(code, repo, request.ObjectName, ownMembers);
+                var resolved = ReferenceResolver.Resolve(code, repo, request.ObjectName, ownMembers, ownDeclaration);
                 verified = resolved.VerifiedCount;
                 var inherited = string.IsNullOrWhiteSpace(oldCode)
                     ? new HashSet<(string, string)>()
-                    : ReferenceResolver.Resolve(oldCode, repo, request.ObjectName, ownMembers).Violations
+                    : ReferenceResolver.Resolve(oldCode, repo, request.ObjectName, ownMembers, ownDeclaration).Violations
                         .Select(v => (v.Kind, v.Identifier.ToLowerInvariant())).ToHashSet();
                 foreach (var v in resolved.Violations)
                 {
