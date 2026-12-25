@@ -39,7 +39,7 @@ public static class GenerateSurface
     private static readonly GenerateCapability[] AllCapabilities =
     [
         new("table", "AxTable from a business-role pattern preset", [Root.Table]),
-        new("table-relation", "Explicit AxTableRelation fragments from a table's EDT references, mergeable into the table XML", [Root.Table]),
+        new("table-relation", "AxTableRelation fragments from a table's EDT references, marked as migrated EDT relations, mergeable into the table XML", [Root.Table]),
         new("find-methods", "Standard static find()/exist()/findRecId() from a table's unique index, mergeable into the table XML", [Root.Table]),
         new("class", "AxClass skeleton", [Root.Class]),
         new("coc", "Chain-of-Command wrapper class", [Root.Class]),

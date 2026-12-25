@@ -71,6 +71,21 @@ standard element itself stays untouched, which is what keeps the customisation
 upgradeable and what `d365fo security role <Role>` will read back as the merged
 result.
 
+To change the grants of a duty or role that already exists, use `modify`. It
+edits a duty or role of your own model in place, and writes into its extension
+when the duty or role belongs to another model:
+
+```sh
+d365fo modify add-privilege MaintainFA_RU FmVehicleMaintain          # privilege in a duty
+d365fo modify add-privilege FmFleetClerk FmVehicleView --role        # privilege straight in a role
+d365fo modify add-duty BudgetBudgetClerk FmVehicleMaintenanceDuty    # duty in a role
+d365fo modify remove-duty FmFleetClerk FmVehicleMaintenanceDuty
+```
+
+An extension only adds. It cannot take away a privilege or duty that the
+standard element grants, so `remove-privilege` and `remove-duty` on another
+model's duty or role refuse what the extension did not add itself.
+
 ## 3. Tracing what a user can actually reach
 
 The chain is only as good as its weakest link, and reading it from XML is
