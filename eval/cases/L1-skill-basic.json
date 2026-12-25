@@ -1,0 +1,30 @@
+{
+  "id": "L1-skill-basic",
+  "title": "Built-in business skill with its SKILL.md and a resource",
+  "tier": 1,
+  "instruction": "Create a built-in business skill named ConFmRentalSkill in model D365FoCliEvalGoldens from the SKILL.md at eval/seeds/skill/con-fm-rental-skill.md, ship eval/seeds/skill/rate-card.md beside it as references/rate-card.md, and gate it behind the ConFmRentalSkillsFlight feature. Use only the d365fo CLI — do not hand-write XML.",
+  "canonical_args": [
+    "generate",
+    "skill",
+    "ConFmRentalSkill",
+    "--instructions-file",
+    "eval/seeds/skill/con-fm-rental-skill.md",
+    "--resource",
+    "references/rate-card.md=eval/seeds/skill/rate-card.md",
+    "--feature-class",
+    "ConFmRentalSkillsFlight",
+    "--model",
+    "D365FoCliEvalGoldens"
+  ],
+  "target_artifact_types": [
+    "AxSkill"
+  ],
+  "golden_path": "L1-skill-basic",
+  "tags": [
+    "skill",
+    "metadata"
+  ],
+  "ignore": [],
+  "requires_fixture_index": false,
+  "golden_pending": false
+}
