@@ -16,6 +16,8 @@ was ported from.
 
 ---
 
+
+
 ## [Unreleased]
 
 ### Fixed — `find coc` tells wrappers from added methods, and lists a class with no methods
@@ -190,6 +192,32 @@ was ported from.
 - `modify add-enum-value`, `generate enum` and MCP `generate_object` no longer write enum value 255,
   which xppc reserves. Automatic numbering steps over it, an explicit 255 is refused.
 
+### Added — bp check returns the findings
+
+- `bp check` reads xppbp's XML log and returns `counts` (per severity), `byMoniker` and
+  `diagnostics` (severity, moniker, object, path, line, column, message), with the log path in
+  `xmlLog`. `--project <rnrproj>` keeps the findings on that project's objects; `--moniker`,
+  `--severity` and `--limit` (default 100) narrow the list. MCP `sdlc` (`action: bp-check`) takes
+  `project`, `monikers`, `severity` and `limit`.
+
+### Fixed — small CLI gaps
+
+- `bp check` passes `-packagesRoot` with `-metadata`. Without it xppbp needs the source of every
+  referenced module, and a model that references a binary-only package failed with "The source for
+  referenced module '<M>' is missing from the model store".
+- `modify add-menu-element` writes the element in no XML namespace (`<AxMenuElement xmlns="">`), as
+  Visual Studio does. In the menu's namespace the provider skipped it, and every call on a real menu
+  failed with `CHANGE_NOT_APPLIED` ("not present in the loaded object").
+- The reference check reads a class member with modifiers (`private const InventSizeId x = '17';`).
+  It took `private` as the type and so never checked the member's type. An unknown type that is a
+  table field name now names the EDT such fields use. This covers `generate class --member` and
+  `modify declaration`.
+- `label update --text <VALUE>` works with one language, as `label create` does. With several
+  languages each `--text` still names its language.
+- A failure found before a command runs (an unknown command or option, a profile or config error)
+  is written to stdout, like a command's own `{ ok: false }`. On stderr, PowerShell's `2>&1` wrapped
+  it in an error record and `ConvertFrom-Json` failed.
+
 ### Fixed — `table-no-index` skips InMemory tables
 
 - An InMemory table lives in the AOS memory and is never synchronised to the database, so the
@@ -231,6 +259,28 @@ was ported from.
   Comments and string literals (`//`, `/* */`, `"…"`, `'…'`) are blanked first.
 - The flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model)
   to replace the flags an older build stored. No schema change.
+
+### Added — form edits for cloned forms
+
+- `modify datasource-property <FORM> <DS> <PROPERTY> --value` sets `AllowCreate`, `AllowDelete`,
+  `AllowEdit`, `InsertIfEmpty`, `LinkType` and the other `AxFormDataSource` properties, checked
+  against the contract. Also a batch step and an MCP `modify_object` action.
+- `modify rename-control <FORM> <CONTROL> --new-name <NAME>` renames a control. Its override methods,
+  `DefaultAction` / `NewRecordAction` / `LabelAction`, the quick filter `targetControlName` /
+  `defaultColumnName` and `formControlStr(<Form>, <Control>)` follow. Other X++ mentions are listed
+  in `xppMentions`.
+- `generate form-clone --remove-stale-controls` removes the controls bound to a field the rebound
+  table does not have, and their override methods (MCP: `removeStaleControls`).
+- `generate form-clone` checks the quick filters: a default column the clone does not have moves to
+  the first field column of the target grid, and a missing target is reported (`quickFilters`).
+
+### Fixed — form data source and control methods are indented as Visual Studio writes them
+
+- `generate datasource-method` and `generate control-method` wrote the method in column 5 with
+  the body in column 9, which xppbp reports as BPIndentationError. They now use columns 9 and 13,
+  as shipped forms do for these nested-class methods. `--overwrite` corrects an older method.
+- `generate form-clone` no longer warns "property-honesty" for `--from` and `--rebind`: they name what
+  the clone is copied from, which is not in the clone by design.
 
 ### Fixed — `today-usage` matches calls to `today()`, not names that end in `Today()`
 
@@ -517,45 +567,286 @@ was ported from.
   when the project already lists objects that way), and only the item's lines change. A delete
   and its undo work the same way, and undo of a delete puts the item back in its own shape.
 
-### Added — `bp check --object`, `--changed`, `--baseline` and SARIF
+### Added — typed tiles and tile/form-part bindings in form edits
 
-- `bp check --object <NAME>` (repeatable) and `--changed <REF>` report only the findings on those
-  objects, or on the model's objects changed against a git ref (untracked included). With nothing
-  changed xppbp is not run, which saves the minutes it takes.
-- `--write-baseline <PATH>` saves the findings in scope, and `--baseline <PATH>` reports only the
-  new ones, matched on moniker, path and message so a line shift does not make a finding new. A bad
-  ref or baseline is refused before xppbp runs. The file names the tool that wrote it
-  (`tool: "bp check"`), so a baseline of another command is refused.
-- `--format sarif` writes SARIF 2.1.0 for CI code scanning: a rule per moniker, the levels, the
-  dynamics:// path and the object's file. xppbp's line counts the object's X++ source and not its
-  XML file, so it is in the result's `properties` (`sourceLine`, `sourceColumn`).
-- MCP `sdlc` (`action: bp-check`) takes `objects`, `changed`, `baseline` and `writeBaseline`.
+- `modify add-control --type TileButtonControl` writes a tile as the platform does: an
+  `AxFormMenuFunctionButtonControl` (`<Type>MenuFunctionButton</Type>`) carrying the
+  `TileButtonControl` extension, instead of an untyped control whose type the metadata provider
+  resets to `None`. `--type FormPartControl` is written as an `AxFormContainerControl` for the same
+  reason, the shape of every shipped form part. The pattern validator and `form-pattern repair` read
+  these two by their extension name, the name the patterns use; every other typed control keeps its
+  kernel type.
+- `modify control-property` writes `tile` (TileButtonControl) and `targetName` (FormPartControl)
+  as entries of the control's extension properties, and refuses them on a control without that
+  extension. Setting a previously unset binding preserves the existing entry's metadata.
+- CLI `generate form` and `validate form-pattern` resolve `D365FO_FORM_PATTERN_ENFORCE` from the
+  environment, profile or settings file, as the MCP form tools and `modify` do. Previously these CLI commands read only the environment.
 
-### Added — bp check returns the findings
+### Added — read-only metadata roots
 
-- `bp check` reads xppbp's XML log and returns `counts` (per severity), `byMoniker` and
-  `diagnostics` (severity, moniker, object, path, line, column, message), with the log path in
-  `xmlLog`. `--project <rnrproj>` keeps the findings on that project's objects; `--moniker`,
-  `--severity` and `--limit` (default 100) narrow the list. MCP `sdlc` (`action: bp-check`) takes
-  `project`, `monikers`, `severity` and `limit`.
+- `D365FO_ADDITIONAL_METADATA_PATHS` lists metadata roots to read and never write, for a repo that
+  builds on other teams' repos. They are indexed, read by the bridge and passed to xppc like
+  `D365FO_CUSTOM_PACKAGES_PATH`, which until now made every root writable. Writes and builds aimed
+  at them are refused, also through a junction, and `modify` uses an extension in your own model.
+- With read-only roots configured, the bridge reads through a provider in read-only mode and writes
+  through one without those roots. The provider creates empty `Ax*` and `XppMetadata` folders in
+  every package it opens for writing, so a plain `get table` left them in repos nobody changed.
+- A failed `build` names referenced packages that have source and no compiled assembly. xppc only
+  reports the types it misses.
 
-### Fixed — small CLI gaps
+### Added — `generate skill` writes built-in business skills (AxSkill)
 
-- `bp check` passes `-packagesRoot` with `-metadata`. Without it xppbp needs the source of every
-  referenced module, and a model that references a binary-only package failed with "The source for
-  referenced module '<M>' is missing from the model store".
-- `modify add-menu-element` writes the element in no XML namespace (`<AxMenuElement xmlns="">`), as
-  Visual Studio does. In the menu's namespace the provider skipped it, and every call on a real menu
-  failed with `CHANGE_NOT_APPLIED` ("not present in the loaded object").
-- The reference check reads a class member with modifiers (`private const InventSizeId x = '17';`).
-  It took `private` as the type and so never checked the member's type. An unknown type that is a
-  table field name now names the EDT such fields use. This covers `generate class --member` and
-  `modify declaration`.
-- `label update --text <VALUE>` works with one language, as `label create` does. With several
-  languages each `--text` still names its language.
-- A failure found before a command runs (an unknown command or option, a profile or config error)
-  is written to stdout, like a command's own `{ ok: false }`. On stderr, PowerShell's `2>&1` wrapped
-  it in an error record and `ConvertFrom-Json` failed.
+- `d365fo generate skill <Name> --instructions-file <SKILL.md> [--resource <relativePath>=<file>]…
+  [--feature-class <IFeature class>]` writes the `AxSkill` element, `AxSkill\<Name>\SKILL.md` (UTF-8
+  without a BOM, CRLF) and the resources beside it. `Instructions` is set to the SKILL.md path from the
+  packages root. `AxSkill` needs a recent platform: the metadata assembly of 7.0.7996 does not have the type.
+  With `--out` outside `<package>/<model>/AxSkill/`, `--model` and `--package` supply it.
+  Ported from the sibling MCP server's `d365fo_file(objectType="skill")`.
+- A SKILL.md the platform's skill sync would refuse is refused before anything is written (`SKILL_REFUSED`):
+  no front matter, a `name` that is not lowercase letters, digits and hyphens (64 at most), no
+  `description` or one over 1,000 characters, a `metadata.version` that is not MAJOR.MINOR.PATCH, an
+  `fno-is-listed` that is not true or false, a resource path that leaves the skill folder.
+- The element and its files are one journaled write. A journal entry can now carry the files written
+  beside an object (`JournalEntry.Companions`, with their exact earlier bytes), so one `d365fo undo` step
+  removes the skill folder with the element (a file added to it since stays), or puts the previous SKILL.md back after an `--overwrite`.
+  `d365fo delete --kind skill --path …` takes the folder too, and undo restores it byte for byte.
+- MCP: `generate_object(objectType="skill")` writes the same files (`instructions` or `instructionsFile`,
+  `resources[{relativePath, content}]`, `featureClass`, `installTo` or `out`).
+- Visual Studio projects file skills under "Skills". The contract catalog gained `AxSkill`,
+  `AxSkillExtension` and `AxSkillResource`, taken from a fresh `emit-metadata-contracts.ps1` run (only
+  those three types were merged in, since the newer assembly no longer has the `AxPage*` types older
+  platforms still read). Eval case `L1-skill-basic` covers the element, SKILL.md and resource.
+
+### Fixed — `validate name` reads the kind in any spelling
+
+- `validate name` (and the MCP `validate_object_naming`) compared the kind case-sensitively, so
+  `validate name coc ContosoHelper` or `validate name tableextension CustTable` skipped the kind
+  rules and reported no violations. The kind is now normalised first: case, dashes, an `Ax`
+  prefix and the common aliases (`extended-data-type`, `data-entity`, `base-enum`) all map to the
+  canonical kind. `ObjectNamingRules.NormalizeKind` exposes the mapping.
+- `EXTENSION_SUFFIX` now applies to every element extension kind (view, map, query, menu, menu
+  item, data entity and security extensions), not only table, form, EDT and enum extensions, the
+  same set that already accepts the dot in the name.
+
+### Fixed — `validate xpp` checks the X++ inside AOT XML
+
+- `validate xpp` on an AxClass, AxForm, AxMap, AxView, AxDataEntityView or any other AOT
+  document (`--code-type xml-any`, the auto-detected type for them) checked only the XML around
+  the code, so a class whose methods break the X++ rules came back "No violations found". The
+  X++ in the document's `Declaration` and `Source` blocks is now checked as well, with each line
+  number mapped back to the line in the file. The MCP `validate` tool gets the same. The oracle
+  sweep, which checks those blocks on its own, opts out with `includeEmbeddedXpp: false`.
+
+### Added — `labels audit --check duplicates` and `labels prune --unused`
+
+- `labels audit` has a fourth check, `duplicates`: keys of one label file with the same text in the
+  same language (a translator translates the text twice and the copies drift apart), and
+  `duplicateKeys`, a key defined twice in one file where only one text is ever shown. Texts that
+  differ in case count as two labels. It runs by default with the other three. MCP:
+  `labels (action=audit, checks=duplicates)`.
+- `labels prune --model <M> --unused` removes the keys no indexed model uses, from every language.
+  It is a dry run unless `--apply` is passed. It needs the index, because a label file is shared by
+  every model that references it. A key mentioned anywhere in the files of the model or of a model
+  on disk that references it, or that an id built at run time could name, is kept and listed. It
+  refuses to remove more entries than the undo journal keeps. Label file extensions and Microsoft models are left alone, and every
+  removed entry is journaled, so `d365fo undo --steps N` restores them. MCP:
+  `labels (action=prune)`, a dry run unless `dryRun=false`.
+
+### Added — `labels export` and `labels import` for translation
+
+- `labels export --model <M> --out <file>` writes the model's label texts as CSV (`File,Key,Comment`
+  and a column per language, UTF-8 with a byte order mark) or as XLIFF 1.2 (one source and one
+  target language, the comment under a key as a `note`, `needs-translation` on a missing target).
+  `--untranslated-only` exports only what a translator still has to do.
+- `labels import --model <M> --in <file>` reads the translations back into the model's existing
+  label files, journaled for undo. A language without a label file is skipped rather than created
+  (it also needs its descriptor, from `generate label-file`), and a key whose current text differs
+  is a conflict unless `--overwrite`, so a stale export never undoes a newer edit. `--dry-run`
+  writes nothing. Both commands are CLI-only: they move a local file between a model and a
+  translator.
+
+### Added — menu item extensions
+
+- `generate extension MenuItemDisplay|MenuItemAction|MenuItemOutput <MENU_ITEM> --set-property
+  <Member>=<Value>` writes `AxMenuItemDisplayExtension`, `AxMenuItemActionExtension` and
+  `AxMenuItemOutputExtension`, the shape of the shipped `ReqCalcExplode.MasterPlanningService`. A
+  menu item of another model could only be changed by overlaying it. Each override is checked
+  against the base menu item type, because the reader drops a member the type does not have and
+  the change silently does nothing. `Name`, a member that holds child elements, an enum value the
+  member does not take and an extension with no override are refused. MCP `generate_object`
+  (`objectType=extension`) takes the same overrides as `propertyModifications`.
+- `modify property` on an object that is changed through its extension writes the value as an
+  `AxPropertyModification` of that extension, checked against the base type. It used to write the
+  property as an element on the extension's root, which the provider drops, and a menu item of
+  another model was edited in place because its type had no extension.
+
+### Added — `ude deploy`
+
+- `ude deploy --package <zip> | --solution-root <dir>` deploys X++ packages to a unified developer
+  environment through `pac package deploy --package-type erp`. It deploys only when `--confirm`
+  names the target environment (its host, the host's first label, its URL or its id), so a deploy to
+  the wrong environment takes a deliberate wrong name, not a missing flag. `--dry-run` shows the
+  target, the database sync and the exact pac command line. The target is always passed to pac
+  explicitly, database sync is `None` unless asked for (`Full`, or `Module` with `--modules`), and a
+  failure names where the environment keeps its operation logs. CLI-only.
+
+### Added — `ude status`
+
+- `ude status` shows the environment the Power Platform CLI is connected to (`pac env who`), this
+  machine's newest XPP config, whether the two are the same environment, and whether the
+  environment's Web API endpoint answers an unauthenticated request (a 401 with its tenant is
+  reachable). A deploy goes to pac's environment, which need not be the one the code was compiled
+  for, and this is the one command that says so before it happens. It reads only, `--no-network`
+  skips the probe, and `pac` is found through `--pac`, `D365FO_PAC_PATH` or PATH.
+
+### Added — `axdb query`, read-only SQL on the development database
+
+- `axdb query "SELECT …"` (or `--file x.sql`) runs one SELECT against the business database of a
+  development machine with the caller's Windows identity, taking the server and database from the
+  AOS `web.config`, else `localhost` / `AxDB`. It stays read-only three ways: the statement is
+  checked before connecting (one statement, `SELECT` or `WITH`, no word that writes, changes the
+  schema or session, runs code or ends a transaction, outside literals, comments and quoted names),
+  the connection is `ApplicationIntent=ReadOnly`, and the statement runs in a transaction that is
+  always rolled back. Rows are capped by `--limit` (default 100). CLI-only.
+
+### Added — `analyze obsolete`: the `[SysObsolete]` classes and methods a model still uses
+
+- `d365fo analyze obsolete --model <MODEL>` (MCP `analyze mode=obsolete`) reads the model's method
+  bodies, comments and strings blanked, and reports every use of a class or class method marked
+  `[SysObsolete]` in any model: grouped by member, with the attribute's message, `error` when the
+  use is a compile error, the use count and the lines. `declared` lists what the model retires
+  itself. On a current platform, ApplicationFoundation still makes 190 uses of 70 obsolete members.
+- A method is resolved up the extends chain, so a call through a subclass counts and an override
+  that is not obsolete hides the obsolete base method. Methods of data entities, views, maps and
+  queries are read too. A warning names the referenced models the index does not hold.
+- `x.method()` is pinned exactly when `x` is `this`, an X++ global or a variable whose type the code
+  declares. `--include-name-only` adds unknown receivers when every indexed method of that name is
+  obsolete, off by default because kernel classes are not indexed.
+- A class-level row whose `[SysObsolete]` really sits on a constant or field of the declaration
+  block (the index records those against the class) is checked against the class file and dropped.
+  `Global` and `FormRunConfigurationClass` were reported as obsolete classes before this check.
+- `ModelCodeCorpus` reads a model's method bodies from the files the index names and reports the
+  files it could not read, so an empty answer from an unread corpus says so.
+
+### Added — `analyze unused`: the classes and methods of a model that nothing names
+
+- `d365fo analyze unused --model <MODEL>` (MCP `analyze mode=unused`) reads the X++ of the model and
+  of the indexed models that depend on it, comments and strings blanked, and lists the classes and
+  methods whose name appears nowhere but in their own declaration. Report only, it never deletes.
+- Kept, and counted in `summary.excluded`: classes that metadata references, chain-of-command,
+  event-handler and test classes, attribute classes named without the suffix, framework entry
+  points, methods with an attribute, and overrides or implementations of an ancestor's or
+  interface's method. A dead class's methods are not listed again.
+- `confidence: low` marks candidates reached by name (a class extending or implementing another
+  model's type, carrying an attribute or declaring a static `main`, a method of a class with an
+  unknown ancestor or interface), shown only with `--include-low`. Methods of data entities, views,
+  maps and queries count as uses. Dependent models are read from the packages' descriptors, since
+  `index extract` records no model dependencies. Warnings say when the searched code is short.
+- `ModelCodeCorpus` reads a model's method bodies from the files the index names and reports the
+  files it could not read, so an empty answer from an unread corpus says so.
+
+### Added — `analyze calls`: a tree of one method's callers and callees
+
+- `d365fo analyze calls <Owner::method>` (MCP `analyze mode=calls`) reads the method's X++ and
+  resolves each call to the class that declares it: static calls, `new`, `super()`, `this.`
+  calls up the extends chain, and calls on locals, parameters, members and X++ globals whose
+  type the code names. It follows callees `--depth` levels (1 to 5, default 2).
+- Callers come from the same source search as `find references`, `--caller-depth` levels
+  (1 to 3, default 1), each with its matching lines. `--model` and `--all-models` set the scope.
+- Calls on a receiver of unknown type (`resolved: false`) and methods the index does not declare
+  (`declared: false`, kernel) are shown and not followed. Recursion is marked. `--limit` caps the
+  nodes (default 200).
+- `ModelCodeCorpus` reads a model's method bodies from the files the index names and reports the
+  files it could not read, so an empty answer from an unread corpus says so.
+
+### Added — TST001, TST002, TST003 and RPT103 from the MCP server
+
+- `validate xpp` reports the SysTest shapes that build cleanly and test nothing: a call to
+  `assertExpectedException`, which X++ does not have (**TST001**, error), a class with
+  `[SysTestMethod]` methods that extends nothing, so the runner finds no test (**TST002**, error),
+  and a `[SysTestMethod]` method with no `assert…()`, `fail()` or `parmExceptionExpected`
+  (**TST003**, warning). TST002 asks for any `extends`, because most test classes reach
+  `SysTestCase` through a base of their own. Names inside strings and comments fire nothing.
+- `validate xpp` warns **RPT103** on a report parameter whose `UserVisibility`
+  is not `Visible` (the default), `Hidden` or `Internal` (AxReport XML). The report does not load with
+  any other value, which **XML008** reports as an error too.
+- Ported from the upstream MCP server's `validate_code` rules of the same ids. The four are on
+  the `XppRuleSources` pending list.
+
+### Added — `lint --category label-is-text`
+
+- A new file-based lint category, **`label-is-text`** (error): a `Label`, `HelpText` or `Caption`
+  property, or a form control's `Text`, whose value is plain text and not a label id. xppbp
+  reports it as `BPErrorLabelIsText` or `BPErrorHelpIsText`, and users of another language see
+  the text untranslated. It reads every AOT file of the models in scope except reports (their
+  values are RDL expressions such as `=Labels!@SYS123`), label files and resources. A finding on
+  a field or control is named `Object.Element`, so `--object` keeps it with its object.
+- Measured on three shipped models (ApplicationFoundation, ApplicationPlatform, FleetManagement):
+  about 2% of field labels and 12% of enum value labels there are text. xppbp reports the field
+  labels, but it does not read the labels of enum values, submenus and menu items, so a finding there names
+  no moniker. Lint runs on custom models by default.
+- `lint --object` and `--changed` keep the findings on the fields and controls of an extension
+  object (`CustTable.Fleet.Field`), whose own name has a dot.
+- The rule counts are gone from the lint headings in `ARCHITECTURE.md`, `CAPABILITIES.md` and the
+  best-practice skill. Each new rule had to change them, and they had drifted apart.
+
+### Added — lint the pipeline's OperationalDomain and SubscriberAccessLevel rules
+
+- Two file-based lint categories, **`operational-domain-property`** and
+  **`subscriber-access-level-property`** (warning), reproduce the eight `BPCheckTable…` and
+  `BPCheckMenuItem…` `OperationalDomainProperty` / `SubscriberAccessLevelProperty` rules. The BP
+  extensions of the newer build packages an Azure DevOps build pipeline restores report them. The
+  xppbp of a development environment on an older platform has no such rule, so a clean local
+  `bp check` met them first in the pull request build. Each finding names the moniker, the
+  pipeline's message and the `modify property` call that sets the value.
+- Tables: both properties set, `OperationalDomain` Local for TempDB, InMemory and Staging tables
+  (with No Access). A missing domain names the expected one, Company or Shared from
+  `SaveDataPerCompany`. A regular table that states another domain is not judged: about 220
+  shipped framework and DMF tables state Local on purpose. A table that extends another is skipped.
+- Menu items: both set, an Action item on a class No Access, a Display item on a class
+  some right, and a Display item on a form whose data source tables are all Local (read through
+  the index) Local with No Access.
+- The BP moniker catalog knows the eight monikers when the captured install lacks them, so
+  `bp-moniker` lookups and suppressions of them are not refused. An empty catalog stays empty.
+- Ported from the upstream MCP server's `bpPipelineParity` rules.
+
+### Added — `lint --baseline`, new findings only
+
+- `lint --write-baseline <PATH>` writes every finding of the run to a baseline file. `lint
+  --baseline <PATH>` then reports only the findings the file does not hold, in the sections and
+  in SARIF output, so a gate can run on a model that already has findings. A finding is matched by
+  category, target and text with line numbers left out, and matching counts, so a second identical
+  finding is new. The answer's `baseline` block gives `known` and `notFound` (fixed or moved).
+- A missing file, a file that is not a baseline and a baseline of another command are refused
+  with `BAD_INPUT`. Read as empty, they would report every finding as new.
+- The file format lives in Core (`FindingBaseline`), so other commands can keep their baselines the same way.
+
+### Added — rule packs set built-in severities, and `validate xpp` reads them
+
+- A rule pack's `overrides` set the severity of a built-in lint category or a `validate xpp` rule
+  id (`note`, `warning` or `error`), so a team can treat `today-usage` or SEL001 as an error. Lint
+  sections, `--list-rules` and SARIF report the team's level and name the pack in
+  `severitySetIn`. An unknown rule, a pack rule id and a rule set in two packs are refused.
+- `validate xpp` (CLI and the MCP `validate` tool, mode `xpp`) loads the packs as lint does. The
+  overrides set its violations' severity, and the pack rules of the document's kind run: an AOT
+  document by its root kind, each method with its line, and plain X++ by the `source` rules of
+  kind `AxClass`. A bad pack is refused with `BAD_INPUT`, as in lint. Before, a team rule ran
+  only in lint, after the file was written.
+
+### Added — `modify add-bp-suppression`, `remove-bp-suppression` and stale suppressions
+
+- `modify add-bp-suppression <MODEL> <MONIKER> --path <URI> --justification <TEXT>` writes the
+  `<Diagnostic>` that `bp-moniker suppress` only rendered, into the custom model's
+  `AxIgnoreDiagnosticList/<Model>_BPSuppressions.xml`. It creates the file in the shipped shape
+  when there is none and leaves the rest of an existing file byte for byte. An unknown moniker,
+  a missing justification, a standard model and a second copy are refused. The write is
+  journaled for `undo`. `modify remove-bp-suppression` takes one out.
+- `bp-moniker suppressions <MODEL> [--stale]` (MCP `get_knowledge` `kind=bp-moniker`
+  `action=suppressions`) lists a model's suppressions and marks the stale ones: the object or
+  method is in no model any more, no rule set declares the best-practice moniker, the path is not
+  a `dynamics://` URI, or the same moniker, path and message come twice. On a recent install it
+  finds 0 of 19 in FleetManagement, 55 of 2,046 in ApplicationPlatform and 418 of 3,725 in
+  ApplicationFoundation, objects and methods that were removed and kept their suppressions.
 
 ### Added — a recorded source for each validator rule
 

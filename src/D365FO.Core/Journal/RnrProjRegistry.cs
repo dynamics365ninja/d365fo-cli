@@ -109,6 +109,7 @@ public static class RnrProjRegistry
             // Only ever a project file: a delta read back from a hand-edited journal must not
             // let undo edit some other file.
             if (!IsProjectFile(delta.RnrProjPath)) return false;
+            Guardrails.PathGuard.EnsureNotReadOnly(delta.RnrProjPath);
             if (delta.WasAdded && TryRemoveItemText(delta)) return true;
 
             var doc = XDocument.Load(delta.RnrProjPath, LoadOptions.PreserveWhitespace);
@@ -187,6 +188,7 @@ public static class RnrProjRegistry
         if (!IsProjectFile(rnrprojPath))
             throw new ArgumentException($"'{rnrprojPath}' is not an existing .rnrproj file.", nameof(rnrprojPath));
 
+        Guardrails.PathGuard.EnsureNotReadOnly(rnrprojPath);
         var doc = XDocument.Load(rnrprojPath, LoadOptions.PreserveWhitespace);
         var root = doc.Root ?? throw new InvalidDataException($"{rnrprojPath} has no root element.");
         var ns = root.Name.Namespace;
@@ -340,6 +342,7 @@ public static class RnrProjRegistry
         if (!IsProjectFile(rnrprojPath))
             throw new ArgumentException($"'{rnrprojPath}' is not an existing .rnrproj file.", nameof(rnrprojPath));
 
+        Guardrails.PathGuard.EnsureNotReadOnly(rnrprojPath);
         var doc = XDocument.Load(rnrprojPath, LoadOptions.PreserveWhitespace);
         var itemGroups = doc.Root?.Elements(doc.Root.Name.Namespace + "ItemGroup").ToList() ?? new List<XElement>();
         var match = FindInclude(itemGroups, axSubfolder + "\\" + objectName);
@@ -481,6 +484,7 @@ public static class RnrProjRegistry
         ["AxLabelFile"] = "Label Files",
         ["AxTile"] = "Tiles",
         ["AxResource"] = "Resources",
+        ["AxSkill"] = "Skills",
         ["AxWorkflowCategory"] = "Workflow Categories",
         ["AxWorkflowTemplate"] = "Workflow Types",
         ["AxWorkflowApproval"] = "Workflow Approvals",
