@@ -14,7 +14,7 @@ Every column is derived — families from `ObjectTypeRegistry`, capabilities fro
 file cannot claim coverage that no longer exists. Regenerate with
 `d365fo eval coverage --write`; CI runs `--check`.
 
-**86 of 91 leaves complete.**
+**86 of 90 leaves complete.**
 
 ## AOT families
 
@@ -36,7 +36,6 @@ file cannot claim coverage that no longer exists. Regenerate with
 | `AxFormExtension` | formextension | ✅ | ✅ | ✅ | `form-pattern-scaffolding`, `object-extension-authoring`, `review-and-checkpoint-workflow` | `L2-form-extension-basic` | generate extension |
 | `AxFormPart` | formpart | ✅ | ✅ | ✅ | `forms-and-navigation` | `L1-form-part-basic` | generate form-part |
 | `AxKPI` | kpi | ✅ | ✅ | ✅ | `analytics-and-er`, `forms-and-navigation` | `L2-kpi-basic` | generate kpi |
-| `AxKPI` | kpi | ✅ | ✅ | — | `analytics-and-er`, `forms-and-navigation` | `L2-kpi-basic` | — |
 | `AxLabelFile` | labelfile | ✅ | ✅ | ✅ | `label-translation` | `L1-label-file-basic` | generate label-file |
 | `AxLicenseCode` | licensecode | — | — | — | — | — | — |
 | `AxMacroDictionary` | macrodictionary | ✅ | — | — | `xpp-runtime-types` | — | — |
