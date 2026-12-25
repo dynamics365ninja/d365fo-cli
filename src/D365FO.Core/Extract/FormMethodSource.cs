@@ -9,7 +9,7 @@ namespace D365FO.Core.Extract;
 /// <para>
 /// A form carries methods at four levels, all under <c>&lt;SourceCode&gt;</c>: the form itself
 /// (<c>Methods</c>), its data sources (<c>DataSources/DataSource</c>), their fields
-/// (<c>DataSource/Fields/DataField</c>) and its controls (<c>DataControls/Control</c>). The bare
+/// (<c>DataSource/Fields/Field</c>) and its controls (<c>DataControls/Control</c>). The bare
 /// method name does not say which: <c>init</c> is the form's, every data source's and often a
 /// control's at once, so a hit reported as <c>init</c> sends the reader to the wrong one.
 /// </para>
@@ -72,7 +72,7 @@ public static class FormMethodSource
                 AddMethods(ds, dsName + ".");
                 foreach (var field in Child(ds, "Fields")?.Elements() ?? Enumerable.Empty<XElement>())
                 {
-                    // <DataField><DataField>AccountNum</DataField><Methods>…</Methods></DataField>
+                    // <Field><DataField>AccountNum</DataField><Methods>…</Methods></Field>
                     var fieldName = (Child(field, "DataField") ?? Child(field, "Name"))?.Value.Trim();
                     if (string.IsNullOrEmpty(fieldName)) continue;
                     AddMethods(field, dsName + "." + fieldName + ".");

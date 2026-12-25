@@ -1739,7 +1739,7 @@ public static partial class ObjectModifyEngine
             Operation.AddDataSource when request.Kind == "dataentityview" => AddEntityDataSource(doc, request, repo, warnings),
             Operation.AddDataSource => AddDataSource(doc, request, target, repo, warnings, client),
             Operation.AddIndex => AddIndex(doc, request, target, repo),
-            Operation.AddRelation => AddRelation(doc, request),
+            Operation.AddRelation => AddRelation(doc, request, target, repo),
             Operation.AddFieldGroup => AddFieldGroup(doc, request, target, warnings, client),
             Operation.RemoveField => RemoveField(doc, request, warnings),
             Operation.AddDeleteAction => AddDeleteAction(doc, request),
@@ -1905,7 +1905,53 @@ public static partial class ObjectModifyEngine
         "modifiedBy", "modifiedDateTime", "createdTransactionId", "modifiedTransactionId",
     };
 
-    private static (object?, ToolResult<object>?) AddRelation(XDocument doc, ModifyRequest request)
+    /// <summary>
+    /// Refuse a relation constraint on a field its table does not have, which the compiler
+    /// rejects ("Field 'X' does not exist") only at the next build. Null when every field is
+    /// known, or when the table's fields cannot be determined.
+    /// </summary>
+    /// <remarks>
+    /// Wider than the check of an index, because shipped relations name more than declared
+    /// fields: <c>TableId</c> (<c>CustInvoiceTable</c>), one element of an array field
+    /// (<c>sortingId[1]</c> on <c>ProjTable</c>), and a derived table has its base tables' fields.
+    /// </remarks>
+    private static ToolResult<object>? UnknownRelationFields(
+        XElement root, ModifyRequest request, WriteTarget target, MetadataRepository? repo, IEnumerable<string> fields)
+    {
+        var known = KnownIndexableFields(root, request, target, repo);
+        if (known is null) return null;
+
+        var baseTable = target.IsExtension ? request.ObjectName : LocalValue(root, "Extends");
+        if (!string.IsNullOrWhiteSpace(baseTable))
+        {
+            var inherited = FieldsThroughInheritance(baseTable!, repo);
+            if (inherited is null) return null;
+            known.UnionWith(inherited);
+        }
+
+        var missing = fields
+            .Where(f => !known.Contains(WithoutArrayElement(f)) && !SystemFields.Contains(f))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return missing.Count == 0
+            ? null
+            : ToolResult<object>.Fail(D365FoErrorCodes.FieldNotFound,
+                $"{request.ObjectName} has no field named {string.Join(", ", missing.Select(m => $"'{m}'"))}. Nothing was written.",
+                $"See the real field list with `d365fo get table {request.ObjectName}`, or add the field first: " +
+                $"`d365fo modify add-field {request.ObjectName} {missing[0]} --edt <EDT>`.");
+    }
+
+    /// <summary><c>sortingId[1]</c> as <c>sortingId</c>; any other name as it is.</summary>
+    private static string WithoutArrayElement(string field)
+    {
+        var open = field.IndexOf('[');
+        return open > 0 && field.EndsWith(']') && int.TryParse(field.AsSpan(open + 1, field.Length - open - 2), out _)
+            ? field[..open]
+            : field;
+    }
+
+    private static (object?, ToolResult<object>?) AddRelation(
+        XDocument doc, ModifyRequest request, WriteTarget target, MetadataRepository? repo)
     {
         var root = doc.Root!;
         var ns = root.Name.Namespace;
@@ -1986,6 +2032,7 @@ public static partial class ObjectModifyEngine
                 new XElement(ns + "Field", p.Field),
                 new XElement(ns + "RelatedField", p.Related))));
         var names = new HashSet<string>(pairs.Select(p => p.Field), StringComparer.OrdinalIgnoreCase);
+        var ownFields = pairs.Select(p => p.Field).ToList();
 
         var fixedFields = new List<object>();
         foreach (var (raw, related) in (request.FixedConstraints ?? []).Select(f => (f, false))
@@ -1996,6 +2043,7 @@ public static partial class ObjectModifyEngine
             if (fail is not null) return (null, fail);
             var constraintName = names.Add(name!) ? name! : name + (related ? "_Related" : "_Fixed");
             names.Add(constraintName);
+            if (!related) ownFields.Add(name!);
             constraints.Add(new XElement(ns + "AxTableRelationConstraint",
                 new XAttribute(xsi + "type", related ? "AxTableRelationConstraintRelatedFixed" : "AxTableRelationConstraintFixed"),
                 new XElement(ns + "Name", constraintName),
@@ -2003,6 +2051,8 @@ public static partial class ObjectModifyEngine
                 valueElement));
             fixedFields.Add(new { kind = related ? "relatedFixed" : "fixed", field = name, value = valueElement!.Value });
         }
+
+        if (UnknownRelationFields(root, request, target, repo, ownFields) is { } unknown) return (null, unknown);
 
         // Elements in the order Visual Studio writes them: Name, Cardinality, OnDelete,
         // RelatedTable, RelatedTableCardinality, RelationshipType, Validate, Constraints.

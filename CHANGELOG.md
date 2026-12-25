@@ -41,6 +41,16 @@ was ported from.
 - Every JSON envelope from the CLI and the MCP server carries `profile` (`name` and `from`), so the
   caller sees which environment answered. No reindex is needed.
 
+### Fixed — `modify add-relation` refuses a field the table does not have
+
+- A relation on a field the table lacks was written and failed only at the next compile ("Field
+  'X' does not exist"). `<FIELD>`, `--constraint` and `--fixed` now fail `FIELD_NOT_FOUND` before
+  anything is written. The fields of the base table and of its extensions, inherited fields,
+  system fields including `TableId`, and an element of an array field (`Dim[1]`) are accepted. When
+  the fields cannot be determined, nothing is checked. No reindex is needed.
+- The sample form `FmVehicleList` held its data source field methods under `<DataField>` instead of
+  `<Field>`, so a write through the real bridge dropped them. Shipped forms were not affected.
+
 ### Fixed — generated X++ classes say what they are for
 
 - Many classes `d365fo generate` wrote had no `/// <summary>` on the class declaration, so xppbp
