@@ -671,6 +671,25 @@ public class ReferenceResolverTests : IDisposable
     // ── Declared types ───────────────────────────────────────────────────────
 
     [Theory]
+    [InlineData("private const MadeUpSizeId TestSize = '17';")]
+    [InlineData("public static MadeUpSizeId cached;")]
+    [InlineData("protected readonly MadeUpSizeId a, b;")]
+    public void A_member_with_modifiers_has_its_type_checked(string declaration)
+    {
+        var r = Resolve($"class FmHolder\n{{\n    {declaration}\n}}");
+        Assert.Contains(r.Violations, v => v.Kind == "unknown-type" && v.Identifier == "MadeUpSizeId");
+    }
+
+    [Fact]
+    public void An_unknown_type_that_is_a_field_name_points_to_the_fields_edt()
+    {
+        // CustTable.AccountNum uses the EDT CustAccount in the seeded index.
+        var r = Resolve("class FmHolder\n{\n    private const AccountNum TestAccount = 'C1';\n}");
+        var hit = Assert.Single(r.Violations, v => v.Kind == "unknown-type" && v.Identifier == "AccountNum");
+        Assert.Contains("EDT CustAccount", hit.Detail);
+    }
+
+    [Theory]
     [InlineData("str e = System.Text.RegularExpressions.Regex::Escape(_text);")]
     [InlineData("boolean ok = System.Text.RegularExpressions.Regex::IsMatch(_text, _pattern);")]
     [InlineData("System.Text.StringBuilder sb = new System.Text.StringBuilder();")]

@@ -205,6 +205,22 @@ public sealed class BpCheckCommand : Command<BpCheckCommand.Settings>
         [CommandOption("--metadata <PATH>")]
         [System.ComponentModel.Description("Custom model metadata root (ModelStoreFolder on UDE). Defaults to --packages when not set.")]
         public string? MetadataPath { get; init; }
+
+        [CommandOption("--project <RNRPROJ>")]
+        [System.ComponentModel.Description("Count and list only the findings on the objects of this Visual Studio project.")]
+        public string? Project { get; init; }
+
+        [CommandOption("--moniker <MONIKER>")]
+        [System.ComponentModel.Description("Repeatable: list only findings with this moniker, e.g. BPErrorLabelIsText. Counts are not filtered.")]
+        public string[] Moniker { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--severity <LEVEL>")]
+        [System.ComponentModel.Description("List only Error, Warning or Informational findings. Counts are not filtered.")]
+        public string? Severity { get; init; }
+
+        [CommandOption("--limit <N>")]
+        [System.ComponentModel.Description("Most findings to list (default 100). The counts cover all of them; the full log is at xmlLog.")]
+        public int Limit { get; init; } = 100;
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -214,6 +230,7 @@ public sealed class BpCheckCommand : Command<BpCheckCommand.Settings>
         if (guard is not null) return RenderHelpers.Render(kind, guard);
 
         return RenderHelpers.Render(kind, SdlcRunner.BpCheck(
-            settings.Model, settings.BpToolPath, settings.PackagesPath, settings.MetadataPath));
+            settings.Model, settings.BpToolPath, settings.PackagesPath, settings.MetadataPath,
+            settings.Project, settings.Moniker, settings.Severity, settings.Limit));
     }
 }

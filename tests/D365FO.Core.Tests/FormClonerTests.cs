@@ -238,4 +238,118 @@ public class FormClonerTests
 
         Assert.Equal("AxForm", XDocument.Parse(result.Xml).Root!.Name.LocalName);
     }
+
+    // ---- stale controls and quick filters (gaps 18, 51) ----
+
+    private const string GridForm = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <AxForm xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+        	<Name>FmCustomer</Name>
+        	<SourceCode>
+        		<Methods />
+        		<DataControls xmlns="">
+        			<Control>
+        				<Name>Grid_Name</Name>
+        				<Methods />
+        			</Control>
+        		</DataControls>
+        	</SourceCode>
+        	<DataSources>
+        		<AxFormDataSource>
+        			<Name>FmCustomer</Name>
+        			<Table>FmCustomer</Table>
+        		</AxFormDataSource>
+        	</DataSources>
+        	<Design>
+        		<Controls xmlns="">
+        			<AxFormControl i:type="AxFormGroupControl">
+        				<Name>Filter</Name>
+        				<Controls>
+        					<AxFormControl>
+        						<Name>QuickFilterControl</Name>
+        						<FormControlExtension>
+        							<Name>QuickFilterControl</Name>
+        							<ExtensionProperties>
+        								<AxFormControlExtensionProperty>
+        									<Name>targetControlName</Name>
+        									<Type>String</Type>
+        									<Value>Grid</Value>
+        								</AxFormControlExtensionProperty>
+        								<AxFormControlExtensionProperty>
+        									<Name>defaultColumnName</Name>
+        									<Type>String</Type>
+        									<Value>Grid_Name</Value>
+        								</AxFormControlExtensionProperty>
+        							</ExtensionProperties>
+        						</FormControlExtension>
+        					</AxFormControl>
+        				</Controls>
+        			</AxFormControl>
+        			<AxFormControl i:type="AxFormGridControl">
+        				<Name>Grid</Name>
+        				<Controls>
+        					<AxFormControl i:type="AxFormStringControl">
+        						<Name>Grid_Name</Name>
+        						<FormControlExtension i:nil="true" />
+        						<DataField>Name</DataField>
+        						<DataSource>FmCustomer</DataSource>
+        					</AxFormControl>
+        					<AxFormControl i:type="AxFormStringControl">
+        						<Name>Grid_Code</Name>
+        						<DataField>Code</DataField>
+        						<DataSource>FmCustomer</DataSource>
+        					</AxFormControl>
+        				</Controls>
+        			</AxFormControl>
+        		</Controls>
+        	</Design>
+        </AxForm>
+        """;
+
+    private static IReadOnlySet<string>? SizeFields(string table) =>
+        string.Equals(table, "FmSize", StringComparison.OrdinalIgnoreCase)
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Code" }
+            : null;
+
+    [Fact]
+    public void Stale_controls_are_reported_and_kept_unless_asked_to_remove_them()
+    {
+        var kept = FormCloner.Clone(GridForm, "FmSize", Rebind("FmCustomer", "FmSize"), SizeFields);
+        Assert.Equal(["Grid_Name (FmSize.Name)"], kept.StaleControls);
+        Assert.Empty(kept.RemovedControls!);
+        Assert.Contains("<Name>Grid_Name</Name>", kept.Xml);
+
+        var removed = FormCloner.Clone(GridForm, "FmSize", Rebind("FmCustomer", "FmSize"), SizeFields, removeStaleControls: true);
+        Assert.Equal(["Grid_Name (FmSize.Name)"], removed.RemovedControls);
+        Assert.Empty(removed.StaleControls!);
+        Assert.DoesNotContain("<Name>Grid_Name</Name>", removed.Xml);
+        Assert.Contains("<Name>Grid_Code</Name>", removed.Xml);
+        Assert.DoesNotContain("<Control>", removed.Xml);
+        Assert.Contains(removed.Warnings, w => w.Contains("override methods of Grid_Name", StringComparison.Ordinal));
+
+        var doc = System.Xml.Linq.XDocument.Parse(removed.Xml);
+        Assert.Single(doc.Descendants("AxFormControl"), e => (string?)e.Element("Name") == "Grid_Code");
+    }
+
+    [Fact]
+    public void A_removed_default_column_moves_to_the_first_field_column_of_the_grid()
+    {
+        var result = FormCloner.Clone(GridForm, "FmSize", Rebind("FmCustomer", "FmSize"), SizeFields, removeStaleControls: true);
+
+        Assert.Equal(["QuickFilterControl.defaultColumnName: Grid_Name -> Grid_Code"], result.QuickFilters);
+        Assert.Contains("<Value>Grid_Code</Value>", result.Xml);
+        Assert.Contains("<Value>Grid</Value>", result.Xml);
+    }
+
+    [Fact]
+    public void A_quick_filter_target_the_form_lacks_is_reported_and_left_alone()
+    {
+        var source = GridForm.Replace("<Value>Grid</Value>", "<Value>OldGrid</Value>");
+
+        var result = FormCloner.Clone(source, "FmCopy");
+
+        Assert.Equal(["QuickFilterControl.targetControlName: OldGrid"], result.QuickFilters);
+        Assert.Contains("<Value>OldGrid</Value>", result.Xml);
+        Assert.Contains(result.Warnings, w => w.Contains("OldGrid", StringComparison.Ordinal));
+    }
 }
