@@ -23,6 +23,7 @@ having no generator now each have one, an eval case and a compiled golden:
 | `AxWorkflowCategory` | `generate workflow-category` |
 | `AxMenu` | `generate menu` (and `generate extension Menu` for a menu another model owns) |
 | `AxTile` | `generate tile` |
+| `AxSkill` | `generate skill` (writes `SKILL.md` and resources beside the element) |
 | `AxFormPart` | `generate form-part` |
 | `AxResource` | `generate resource` (`--source` copies the payload file into the model) |
 | `AxLabelFile` | `generate label-file` |

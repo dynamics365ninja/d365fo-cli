@@ -55,7 +55,7 @@ public static class BpMonikerCatalog
     /// <summary>Point at a snapshot captured from this instance's own D365FO version.</summary>
     public const string PathEnvVar = "D365FO_BP_CATALOG_PATH";
 
-    private static readonly Lazy<BpMonikerSnapshot> Loaded = new(Load, isThreadSafe: true);
+    private static readonly Lazy<BpMonikerSnapshot> Loaded = new(() => WithSupplement(Load()), isThreadSafe: true);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -87,6 +87,38 @@ public static class BpMonikerCatalog
         }
 
         return LoadEmbedded() ?? EmptySnapshot;
+    }
+
+    /// <summary>
+    /// Monikers a captured install can lack: the OperationalDomain and SubscriberAccessLevel rules
+    /// of the BP extensions in the newer Microsoft build packages an Azure DevOps build pipeline
+    /// restores. A development environment on an older platform has no such rule, so its
+    /// extraction does not list them, yet the pipeline reports them and a suppression of one is
+    /// real. Each is added only when the snapshot does not already have it. The message texts are
+    /// the ones the pipeline prints.
+    /// </summary>
+    public static readonly IReadOnlyList<BpMoniker> PipelineSupplement =
+    [
+        Pipeline("BPCheckTableOperationalDomainPropertyNotSpecified", "The OperationalDomain property is not set."),
+        Pipeline("BPCheckTableOperationalDomainPropertyUnexpected", "The Expected value for OperationalDomain property is {0}, because the value for property {1}."),
+        Pipeline("BPCheckTableSubscriberAccessLevelPropertyNotSpecified", "The SubscriberAccessLevel property is not set."),
+        Pipeline("BPCheckTableSubscriberAccessLevelPropertyUnexpected", "The Expected value for SubscriberAccessLevel property is {0}, because the value for property {1}."),
+        Pipeline("BPCheckMenuItemOperationalDomainPropertyNotSpecified", "The OperationalDomain property is not set."),
+        Pipeline("BPCheckMenuItemOperationalDomainPropertyUnexpected", "The Expected value for OperationalDomain property is {0}, because {1}."),
+        Pipeline("BPCheckMenuItemSubscriberAccessLevelPropertyNotSpecified", "The SubscriberAccessLevel property is not set."),
+        Pipeline("BPCheckMenuItemSubscriberAccessLevelPropertyUnexpected", "The Expected value for SubscriberAccessLevel property is {0}, because {1}."),
+    ];
+
+    private static BpMoniker Pipeline(string name, string message) => new(name, Canonical: true, message,
+        "Reported by the BP extensions of the newer build packages a build pipeline restores. Older development platforms do not ship it. `d365fo lint` reproduces it (operational-domain-property, subscriber-access-level-property).");
+
+    private static BpMonikerSnapshot WithSupplement(BpMonikerSnapshot snapshot)
+    {
+        // An empty catalog stays empty: it cannot refute a moniker, and eight entries would make it seem to.
+        if (snapshot.Monikers.Count == 0) return snapshot;
+        var have = snapshot.Monikers.Select(m => m.Name).ToHashSet(StringComparer.Ordinal);
+        var missing = PipelineSupplement.Where(m => !have.Contains(m.Name)).ToList();
+        return missing.Count == 0 ? snapshot : snapshot with { Monikers = [.. snapshot.Monikers, .. missing] };
     }
 
     private static BpMonikerSnapshot? LoadEmbedded()

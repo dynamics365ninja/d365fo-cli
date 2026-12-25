@@ -20,24 +20,37 @@ public sealed record LintElementCheck(string Folder, string Path, IReadOnlyList<
 /// <summary>A source rule: <see cref="Pattern"/> matches a method of a file in <see cref="Folder"/>, and so does <see cref="Requires"/> when set.</summary>
 public sealed record LintSourceCheck(string Folder, Regex Pattern, Regex? Requires);
 
+/// <summary>A pack's severity for a built-in rule: a lint category or a <c>validate xpp</c> rule id.</summary>
+public sealed record LintSeverityOverride(string Rule, string Severity, string Pack);
+
 /// <summary>The rules of the rule packs found for one lint run, and the files they came from.</summary>
 public sealed class LintRulePackSet
 {
     public static readonly LintRulePackSet Empty = new([], []);
 
-    public LintRulePackSet(IReadOnlyList<string> files, IReadOnlyList<LintPackRule> rules)
+    public LintRulePackSet(IReadOnlyList<string> files, IReadOnlyList<LintPackRule> rules,
+        IReadOnlyList<LintSeverityOverride>? overrides = null)
     {
         Files = files;
         Rules = rules;
+        Overrides = overrides ?? [];
         _byId = rules.ToDictionary(r => r.Id, StringComparer.OrdinalIgnoreCase);
+        _overrides = Overrides.ToDictionary(o => o.Rule, StringComparer.OrdinalIgnoreCase);
     }
 
     private readonly Dictionary<string, LintPackRule> _byId;
+    private readonly Dictionary<string, LintSeverityOverride> _overrides;
 
     public IReadOnlyList<string> Files { get; }
     public IReadOnlyList<LintPackRule> Rules { get; }
 
+    /// <summary>The severities the packs set for built-in rules.</summary>
+    public IReadOnlyList<LintSeverityOverride> Overrides { get; }
+
     public LintPackRule? Find(string id) => _byId.GetValueOrDefault(id);
+
+    /// <summary>The pack's severity for the built-in rule <paramref name="rule"/>, or null when no pack sets one.</summary>
+    public LintSeverityOverride? OverrideOf(string rule) => _overrides.GetValueOrDefault(rule);
 }
 
 /// <summary>A rule pack file that cannot be used, and why.</summary>
@@ -68,6 +81,9 @@ public static class LintRulePacks
 
     private static readonly string[] Conditions = ["required", "forbidden", "equals", "notEquals"];
     private static readonly string[] Severities = ["warning", "error"];
+
+    // A built-in rule can also be lowered to a note (the SARIF level lint already uses).
+    private static readonly string[] OverrideSeverities = ["note", "warning", "error"];
 
     // A team prefix, a slash, a name: fleet/table-needs-label. Lower case, because lint matches
     // category names lower-cased. Built-in categories have no slash, so the two never meet.
@@ -143,6 +159,7 @@ public static class LintRulePacks
     public static LintRulePackSet Load(IReadOnlyList<string> files)
     {
         var rules = new List<LintPackRule>();
+        var overrides = new List<LintSeverityOverride>();
         foreach (var file in files)
         {
             PackDto? pack;
@@ -150,17 +167,26 @@ public static class LintRulePacks
             catch (JsonException ex) { throw new LintRulePackException(file, ex.Message); }
             catch (IOException ex) { throw new LintRulePackException(file, ex.Message); }
             catch (UnauthorizedAccessException ex) { throw new LintRulePackException(file, ex.Message); }
-            if (pack?.Rules is null) throw new LintRulePackException(file, "it has no \"rules\" array.");
+            if (pack is null || (pack.Rules is null && pack.Overrides is null))
+                throw new LintRulePackException(file, "it has neither a \"rules\" nor an \"overrides\" array.");
 
-            for (var i = 0; i < pack.Rules.Count; i++)
+            for (var i = 0; i < (pack.Overrides?.Count ?? 0); i++)
             {
-                var rule = Check(file, i, pack.Rules[i]);
+                var o = CheckOverride(file, i, pack.Overrides![i]);
+                if (overrides.FirstOrDefault(x => string.Equals(x.Rule, o.Rule, StringComparison.OrdinalIgnoreCase)) is { } twin)
+                    throw new LintRulePackException(file, $"the severity of '{o.Rule}' is already set in {twin.Pack}. Set it in one pack.");
+                overrides.Add(o);
+            }
+
+            for (var i = 0; i < (pack.Rules?.Count ?? 0); i++)
+            {
+                var rule = Check(file, i, pack.Rules![i]);
                 if (rules.FirstOrDefault(r => string.Equals(r.Id, rule.Id, StringComparison.OrdinalIgnoreCase)) is { } twin)
                     throw new LintRulePackException(file, $"rule '{rule.Id}' is already defined in {twin.Pack}. Rule ids must be unique.");
                 rules.Add(rule);
             }
         }
-        return new LintRulePackSet(files, rules);
+        return new LintRulePackSet(files, rules, overrides);
     }
 
     /// <summary>The findings of one pack rule over the folders of the models in scope.</summary>
@@ -246,10 +272,10 @@ public static class LintRulePacks
     private static string WithoutComments(string source)
         => CommentsOrStrings.Replace(source, m => m.Groups["c"].Success ? " " : m.Value);
 
-    private static string Detail(LintPackRule rule, string? fact)
+    internal static string Detail(LintPackRule rule, string? fact)
         => $"{rule.Message.TrimEnd('.')}{(fact is null ? "" : $" ({fact})")}. {rule.Fix}";
 
-    private static XElement? Child(XElement e, string name) => e.Elements().FirstOrDefault(c => c.Name.LocalName == name);
+    internal static XElement? Child(XElement e, string name) => e.Elements().FirstOrDefault(c => c.Name.LocalName == name);
 
     private static IEnumerable<string> JsonFiles(string dir)
         => Directory.EnumerateFiles(dir, "*.json").Order(StringComparer.OrdinalIgnoreCase);
@@ -301,6 +327,23 @@ public static class LintRulePacks
         return new LintPackRule(id, severity.ToLowerInvariant(), dto.Message.Trim(), dto.Fix.Trim(), file, element, source);
     }
 
+    private static LintSeverityOverride CheckOverride(string file, int index, OverrideDto? dto)
+    {
+        LintRulePackException Bad(string reason)
+            => new(file, $"overrides[{index}]{(dto?.Rule is { Length: > 0 } r ? $" ('{r}')" : "")}: {reason}");
+
+        if (dto is null) throw Bad("is null.");
+        var rule = dto.Rule?.Trim() ?? "";
+        // A lint category is lower case, a validator rule id upper case (SEL001): each in its own spelling.
+        var category = LintRules.All.FirstOrDefault(c => string.Equals(c, rule, StringComparison.OrdinalIgnoreCase));
+        var validator = Validation.XppRuleSources.All.FirstOrDefault(v => string.Equals(v, rule, StringComparison.OrdinalIgnoreCase));
+        if (category is null && validator is null)
+            throw Bad("\"rule\" must name a built-in lint category (see `d365fo lint --list-rules`) or a `validate xpp` rule id such as SEL001. A pack's own rules take their severity in \"rules\".");
+        if (dto.Severity is not { } severity || !OverrideSeverities.Contains(severity.Trim(), StringComparer.OrdinalIgnoreCase))
+            throw Bad("\"severity\" must be \"note\", \"warning\" or \"error\".");
+        return new LintSeverityOverride(category ?? validator!, severity.Trim().ToLowerInvariant(), file);
+    }
+
     private static string Folder(string? kind, Func<string, LintRulePackException> bad)
         => ObjectTypeRegistry.Find(kind)?.AotSubfolder
            ?? throw bad($"kind '{kind}' is not an AOT object type. Use the root element, for example AxTable or AxClass.");
@@ -316,6 +359,13 @@ public static class LintRulePacks
         [JsonPropertyName("$schema")] public string? Schema { get; set; }
         public string? Description { get; set; }
         public List<RuleDto?>? Rules { get; set; }
+        public List<OverrideDto?>? Overrides { get; set; }
+    }
+
+    private sealed class OverrideDto
+    {
+        public string? Rule { get; set; }
+        public string? Severity { get; set; }
     }
 
     private sealed class RuleDto

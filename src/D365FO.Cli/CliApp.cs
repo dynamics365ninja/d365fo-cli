@@ -128,6 +128,7 @@ public static class CliApp
                 b.AddCommand<FindRelatedCommand>("related").WithDescription("Generic relation lookup by relation/name for agent workflows.");
                 b.AddCommand<FindBatchJobsCommand>("batch-jobs").WithDescription("Find all RunBaseBatch / SysOperationServiceController subclasses.");
                 b.AddCommand<FindWhereUsedCommand>("where-used").WithDescription("Where an object is referenced in metadata (data sources, relations, EDTs, menu items, security, extensions), from the index with no build. Same as `find refs --structural`.");
+                b.AddCommand<FindMenuPlacementCommand>("menu-placement").WithDescription("Where a menu item, or the menu items of a form, class or report, sit in the navigation: menus merged with their extensions, routes from MainMenu.");
                 b.AddCommand<FindMenuItemsCommand>("menu-items").WithDescription("Find the Display/Action/Output menu items that open a form, class or report (exact Object match).");
                 // Parity aliases matching the unified MCP surface (extension_info mode=events / find_references).
                 b.AddCommand<FindHandlersCommand>("event-handlers").WithDescription("Alias of `find handlers` — event handlers subscribed to a form/table/delegate.");
@@ -170,7 +171,10 @@ public static class CliApp
                 b.AddCommand<D365FO.Cli.Commands.Label.LabelUpdateCommand>("update").WithDescription("Correct the text of a label that already exists — never creates, so a mistyped key is refused rather than added.");
                 b.AddCommand<D365FO.Cli.Commands.Label.LabelRenameCommand>("rename").WithDescription("Rename a label key.");
                 b.AddCommand<D365FO.Cli.Commands.Label.LabelDeleteCommand>("delete").WithDescription("Delete a label entry.");
-                b.AddCommand<D365FO.Cli.Commands.Label.LabelAuditCommand>("audit").WithDescription("Audit a model's labels: used but defined nowhere, missing in some languages, used by nothing.");
+                b.AddCommand<D365FO.Cli.Commands.Label.LabelAuditCommand>("audit").WithDescription("Audit a model's labels: used but defined nowhere, missing in some languages, used by nothing, the same text twice.");
+                b.AddCommand<D365FO.Cli.Commands.Label.LabelPruneCommand>("prune").WithDescription("Remove the label keys no indexed model uses. Dry run unless --apply.");
+                b.AddCommand<D365FO.Cli.Commands.Label.LabelExportCommand>("export").WithDescription("Write a model's label texts to a CSV (a column per language) or an XLIFF 1.2 file for translation.");
+                b.AddCommand<D365FO.Cli.Commands.Label.LabelImportCommand>("import").WithDescription("Read translated texts from a CSV or XLIFF file into the model's existing label files. Conflicts are reported unless --overwrite.");
             });
 
             cfg.AddBranch("resolve", b =>
@@ -262,7 +266,7 @@ public static class CliApp
                 b.AddCommand<GenerateFormCloneCommand>("form-clone").WithDescription("Clone an existing AxForm under a new name, optionally re-binding its datasources.");
                 b.AddCommand<GenerateSimpleListCommand>("simple-list").WithDescription("(Deprecated) Alias for `generate form --pattern SimpleList`.");
                 b.AddCommand<GenerateEntityCommand>("entity").WithDescription("Create an AxDataEntityView over a table.");
-                b.AddCommand<GenerateExtensionCommand>("extension").WithDescription("Create a Table/Form/Edt/Enum/View/Query/DataEntityView/Map/Menu/SecurityDuty/SecurityRole extension.");
+                b.AddCommand<GenerateExtensionCommand>("extension").WithDescription("Create a Table/Form/Edt/Enum/View/Query/DataEntityView/Map/Menu/SecurityDuty/SecurityRole/MenuItemDisplay/MenuItemAction/MenuItemOutput extension.");
                 b.AddCommand<GenerateEventHandlerCommand>("event-handler").WithDescription("Create an event subscriber class.");
                 b.AddCommand<GeneratePrivilegeCommand>("privilege").WithDescription("Create a security privilege over an entry point.");
                 b.AddCommand<GenerateDutyCommand>("duty").WithDescription("Create a security duty grouping privileges.");
@@ -289,6 +293,7 @@ public static class CliApp
                 b.AddCommand<GenerateLabelFileCommand>("label-file").WithDescription("Create an AxLabelFile manifest for one language and its .label.txt content file.");
                 b.AddCommand<GenerateMenuCommand>("menu").WithDescription("Create an AxMenu with sub-menus, menu items, tiles and menu references.");
                 b.AddCommand<GenerateResourceCommand>("resource").WithDescription("Create an AxResource manifest for a file shipped in the model (image, XmlDoc, data ...).");
+                b.AddCommand<GenerateSkillCommand>("skill").WithDescription("Create an AxSkill built-in business skill: the element, its SKILL.md and resources.");
                 b.AddCommand<GenerateTileCommand>("tile").WithDescription("Create an AxTile bound to a menu item (Standard, Count, KPI or Link).");
                 b.AddCommand<GenerateWorkflowCategoryCommand>("workflow-category").WithDescription("Create an AxWorkflowCategory under a ModuleAxapta module.");
                 b.AddCommand<GenerateCompositeEntityCommand>("composite-entity").WithDescription("Create an AxCompositeDataEntityView bundling root and embedded data entities.");
@@ -309,6 +314,8 @@ public static class CliApp
                 b.AddCommand<ModifyAddFieldCommand>("add-field").WithDescription("Add a field to a live table — concrete AxTableField subtype resolved from the EDT — or a mapped or virtual field to a live data entity.");
                 b.AddCommand<ModifyAddEnumValueCommand>("add-enum-value").WithDescription("Add a value to a live base enum; numbered after the highest value unless the enum is positional (UseEnumValue=No).");
                 b.AddCommand<ModifyAddControlCommand>("add-control").WithDescription("Add a control to a live form's design, optionally bound to a datasource field or display method.");
+                b.AddCommand<ModifyDataSourcePropertyCommand>("datasource-property").WithDescription("Set a property (AllowCreate, AllowDelete, AllowEdit, InsertIfEmpty, LinkType, …) on one data source of a live form, checked against the AxFormDataSource contract.");
+                b.AddCommand<ModifyRenameControlCommand>("rename-control").WithDescription("Rename a control of a live form, with its override methods, quick filter and default action references, and formControlStr() in the form's X++; other X++ mentions are reported.");
                 b.AddCommand<ModifyControlPropertyCommand>("control-property").WithDescription("Set a property (Caption, Style, Pattern, MenuItemName, …) on one control of a live form, checked against the control type's AOT contract.");
                 b.AddCommand<ModifyAddDataSourceCommand>("add-data-source").WithDescription("Add a datasource to a live form, optionally joined to an existing one.");
                 b.AddCommand<ModifyAddIndexCommand>("add-index").WithDescription("Add an index to a live table; unique unless --allow-duplicates.");
@@ -341,6 +348,8 @@ public static class CliApp
                 b.AddCommand<ModifyAddEntityPermissionCommand>("add-entity-permission").WithDescription("Grant a data entity in a security privilege, or change its permissions (view, maintain, Read,Update, …).");
                 b.AddCommand<ModifyRemoveEntityMethodGrantCommand>("remove-entity-method-grant").WithDescription("Remove a data entity method grant from a security privilege.");
                 b.AddCommand<ModifyRemoveEntryPointCommand>("remove-entry-point").WithDescription("Revoke an entry point from a security privilege.");
+                b.AddCommand<ModifyAddBpSuppressionCommand>("add-bp-suppression").WithDescription("Add a suppression to a custom model's _BPSuppressions.xml, creating the file when it has none. The moniker must be real and the justification is required.");
+                b.AddCommand<ModifyRemoveBpSuppressionCommand>("remove-bp-suppression").WithDescription("Remove a suppression, named by moniker and path, from a custom model's _BPSuppressions.xml.");
                 b.AddCommand<ModifyAddFullTextIndexCommand>("add-full-text-index").WithDescription("Add a full-text index to a live table, or to its extension.");
                 b.AddCommand<ModifyRemoveFullTextIndexCommand>("remove-full-text-index").WithDescription("Remove a full-text index from a live table.");
                 b.AddCommand<ModifyAddMappingCommand>("add-mapping").WithDescription("Map a live table to a map, field by field, or add connections to its mapping.");
@@ -364,6 +373,10 @@ public static class CliApp
                 b.AddCommand<AnalyzeImpactCommand>("impact").WithDescription("Change-impact analysis: list all downstream consumers of an AOT object, or with --git <base> or <base>..<head> classify a change set (objects, DB sync level, dependents, tests).");
                 b.AddCommand<AnalyzePatternsCommand>("patterns").WithDescription("How a scenario is usually done HERE: the APIs the code around it reaches for, ranked by how many objects use each.");
                 b.AddCommand<AnalyzeImplementationsCommand>("implementations").WithDescription("Who else implements this method, with the signature each declared — read before writing an override or a CoC wrapper.");
+                b.AddCommand<AnalyzeExtensionHealthCommand>("extension-health").WithDescription("After a platform or application update: which of a model's chain-of-command wrappers, event handlers and object extensions point at something gone or changed.");
+                b.AddCommand<AnalyzeCallsCommand>("calls").WithDescription("A tree of one method's callees, read from its X++, and its callers, found by source search, a few levels deep.");
+                b.AddCommand<AnalyzeUnusedCommand>("unused").WithDescription("Classes and methods of a model that nothing names: not called, constructed, extended, referenced by metadata or wired as an entry point. Report only, never deletes.");
+                b.AddCommand<AnalyzeObsoleteCommand>("obsolete").WithDescription("Where a model's X++ still uses classes and methods marked with the SysObsolete attribute, grouped by member with its message, errors first.");
                 b.AddCommand<AnalyzeApiUsageCommand>("api-usage").WithDescription("How an API is actually reached: constructed, called statically, or declared — with the lines that do it.");
             });
 
@@ -468,6 +481,7 @@ public static class CliApp
                 b.AddCommand<BpMonikerValidateCommand>("validate").WithDescription("Is this an exact, real moniker? Case-sensitive, as xppbp is.");
                 b.AddCommand<BpMonikerSearchCommand>("search").WithDescription("Find the rule covering a scenario, by words in its name, message or description.");
                 b.AddCommand<BpMonikerSuppressCommand>("suppress").WithDescription("Render a _BPSuppressions.xml <Diagnostic> block; refuses a moniker the catalog does not know.");
+                b.AddCommand<BpMonikerSuppressionsCommand>("suppressions").WithDescription("List a model's BP suppressions, each stale one with why: unknown moniker, object or method gone, a second copy.");
                 b.AddCommand<BpMonikerExtractCommand>("extract").WithDescription("Rebuild the catalog from this installation's rule sets and BP rule assemblies.");
             });
 
@@ -512,6 +526,19 @@ public static class CliApp
                 b.SetDescription("Bind the active profile to the platform version of a unified developer environment (UDE), read from its XPP config.");
                 b.AddCommand<PlatformStatusCommand>("status").WithDescription("The newest XPP config of the UDE against what the active profile points at, and the XRef database. Reads only.");
                 b.AddCommand<PlatformBindCommand>("bind").WithDescription("Write the packages, bin, model store and XRef paths of an XPP config (the newest by default) into the active profile, plus a version stamp. --dry-run shows the diff.");
+            });
+            // Read-only SQL against the business database of a development machine.
+            cfg.AddBranch("axdb", b =>
+            {
+                b.SetDescription("The business database (AxDB) of a development machine, read-only.");
+                b.AddCommand<AxDbQueryCommand>("query").WithDescription("Run one SELECT with ApplicationIntent=ReadOnly, inside a transaction that is rolled back. Anything but SELECT is refused.");
+            });
+            // UDE environment: what pac deploys to, from this machine.
+            cfg.AddBranch("ude", b =>
+            {
+                b.SetDescription("The unified developer environment (UDE) seen from this machine: which environment the Power Platform CLI (pac) is connected to, and whether it matches the XPP config.");
+                b.AddCommand<UdeStatusCommand>("status").WithDescription("pac's connected environment, this machine's XPP config, whether they match, and whether the endpoint answers. Reads only.");
+                b.AddCommand<UdeDeployCommand>("deploy").WithDescription("Deploy X++ packages with pac package deploy --package-type erp. Runs only with --confirm naming the target; --dry-run shows the plan.");
             });
             cfg.AddCommand<StatsCommand>("stats").WithDescription("Aggregate counters over the index (top tables / classes / CoC targets).");
             cfg.AddCommand<LintCommand>("lint").WithDescription("In-process Best-Practice gate over the index.");
