@@ -24,6 +24,7 @@ public final class AssetBarCodeDPConFleet_EventHandler
 /// a buffer merely declared here would be a different, empty table, and this
 /// handler would appear to work while updating nothing.
 /// </remarks>
+/// <param name = "_args">The <c>processReport</c> call this handler runs after.</param>
 [PostHandlerFor(classStr(AssetBarCodeDP), methodStr(AssetBarCodeDP, processReport))]
 public static void AssetBarCodeDP_Post_processReport(XppPrePostArgs _args)
 {

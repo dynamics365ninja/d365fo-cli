@@ -222,10 +222,16 @@ public static class CocPlanner
         var parameters = string.Join(", ", target.Parameters.Select(p => $"{p.Type} {p.Name}"));
         var arguments = string.Join(", ", target.Parameters.Select(p => p.Name));
         var declaration = $"{string.Join(' ', modifiers)} {target.ReturnType} {target.Name}({parameters})";
-        var body = string.Equals(target.ReturnType, "void", StringComparison.OrdinalIgnoreCase)
+        var isVoid = string.Equals(target.ReturnType, "void", StringComparison.OrdinalIgnoreCase);
+        var body = isVoid
             ? $"next {target.Name}({arguments});\n// extension logic here\n"
             : $"{target.ReturnType} ret = next {target.Name}({arguments});\n// extension logic here\nreturn ret;\n";
-        return new Wrapper(target.Name, MethodSource(declaration, body), declaration);
+        var doc = XppDocComment.Method(
+            $"Extends <c>{target.Name}</c>: runs the logic of this extension after the next method in the chain.",
+            target.Parameters.Select(p => (p.Name, $"The <c>{p.Type}</c> argument, passed on to the next method in the chain.")),
+            isVoid ? null : "The value returned by the next method in the chain.",
+            indent: "    ");
+        return new Wrapper(target.Name, doc + MethodSource(declaration, body), declaration);
     }
 
     /// <summary>
@@ -234,7 +240,7 @@ public static class CocPlanner
     /// </summary>
     /// <param name="declaration">The method's declaration line.</param>
     /// <param name="body">Body lines, unindented.</param>
-    internal static string MethodSource(string declaration, string body)
+    private static string MethodSource(string declaration, string body)
     {
         var lines = body.TrimEnd('\n').Split('\n').Select(l => l.Length == 0 ? l : "        " + l);
         return $"    {declaration}\n    {{\n{string.Join("\n", lines)}\n    }}\n";

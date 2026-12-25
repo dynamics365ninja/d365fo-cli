@@ -91,23 +91,31 @@ public static class FormDesignWalker
         return value.Length > 0 ? value : null;
     }
 
-    /// <summary>Resolve the display type of a control node: i:type → &lt;Type&gt; element → extension name → 'Control'.</summary>
-    private static (string Type, string? AxType) ResolveControlType(XElement node)
+    /// <summary>
+    /// Resolve the display type of a control node: i:type → &lt;Type&gt; element → extension name → 'Control'.
+    /// An extension control the factory types as its kernel control (a tile is an
+    /// <c>AxFormMenuFunctionButtonControl</c>, a form part an <c>AxFormContainerControl</c>) resolves to the
+    /// extension, because that is the name the patterns use. Every other typed control keeps its kernel
+    /// type: the patterns name <c>SegmentedEntry</c>, not the <c>SegmentedEntryControl</c> extension every
+    /// shipped ledger account control carries.
+    /// </summary>
+    internal static (string Type, string? AxType) ResolveControlType(XElement node)
     {
         var axType = (string?)node.Attribute(Xsi + "type");
+        var extension = Child(node, "FormControlExtension");
+        var extName = extension is not null && (string?)extension.Attribute(Xsi + "nil") != "true"
+            ? ElementText(extension, "Name")
+            : null;
+        if (extName is not null && axType is { Length: > 0 } && FormControlFactory.AxTypeFor(extName) == axType)
+            return (extName, axType);
+
         var fromAxType = NormalizeControlType(axType);
         if (fromAxType.Length > 0) return (fromAxType, axType);
 
         var typeElement = ElementText(node, "Type");
         if (typeElement is not null) return (typeElement, axType);
 
-        var extension = Child(node, "FormControlExtension");
-        if (extension is not null && (string?)extension.Attribute(Xsi + "nil") != "true")
-        {
-            var extName = ElementText(extension, "Name");
-            if (extName is not null) return (extName, axType);
-        }
-        return ("Control", axType);
+        return (extName ?? "Control", axType);
     }
 
     private static FormControlNode ExtractControlNode(XElement node)

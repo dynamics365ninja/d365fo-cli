@@ -12,7 +12,10 @@ final class FmVehicleService_Extension
     <Methods>
       <Method>
         <Name>run</Name>
-        <Source><![CDATA[    public void run()
+        <Source><![CDATA[    /// <summary>
+    /// Extends <c>run</c>: runs the logic of this extension after the next method in the chain.
+    /// </summary>
+    public void run()
     {
         next run();
         // extension logic here

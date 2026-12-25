@@ -76,7 +76,7 @@ public static partial class MethodModifyEngine
         if (!ObjectModifyEngine.IsCustomModel(model!, repo))
         {
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"{kind} '{request.ObjectName}' belongs to model '{model}', which is not a configured custom model, so its declaration cannot be replaced.",
+                $"{kind} '{request.ObjectName}' belongs to model '{model}', {ObjectModifyEngine.NotOwned(model)}, so its declaration cannot be replaced.",
                 "Add the model to D365FO_CUSTOM_MODELS if you own it; otherwise add members in an extension class.");
         }
 
@@ -203,7 +203,7 @@ public static partial class MethodModifyEngine
         => ObjectModifyEngine.IsCustomModel(model, repo)
             ? null
             : ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"{kind} '{objectName}' belongs to model '{model}', which is not a configured custom model, so its methods cannot be removed.",
+                $"{kind} '{objectName}' belongs to model '{model}', {ObjectModifyEngine.NotOwned(model)}, so its methods cannot be removed.",
                 "Add the model to D365FO_CUSTOM_MODELS if you own it.");
 
     /// <summary>Take a method out of the document. Writes nothing.</summary>
@@ -307,7 +307,7 @@ public static partial class MethodModifyEngine
         if (NotCustomModel(kind, oldName, model!, repo) is { } locked)
         {
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"{noun} '{oldName}' belongs to model '{locked}', which is not a configured custom model, so it cannot be renamed.",
+                $"{noun} '{oldName}' belongs to model '{locked}', {ObjectModifyEngine.NotOwned(locked)}, so it cannot be renamed.",
                 $"Only an object you own is renamed. If {locked} is yours: `d365fo config set D365FO_CUSTOM_MODELS --add {locked}`. " +
                 $"Otherwise create your own {kind} under the new name.");
         }

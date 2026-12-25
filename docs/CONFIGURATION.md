@@ -22,12 +22,14 @@ With no profile selected, step 3 does not exist and resolution is exactly what i
 |---|---|---|
 | `D365FO_PACKAGES_PATH` | Primary `PackagesLocalDirectory` root | *(required for indexing)* |
 | `D365FO_CUSTOM_PACKAGES_PATH` | Additional `PackagesLocalDirectory` roots (semicolon/comma separated). Indexed for reads, searched on disk first when `generate --install-to <Model>` resolves the model folder (so a custom model outside the primary packages path installs without the bridge, as in UDE dual-folder setups), allowed as a write root, and passed to xppc as an extra `-referencefolder=` by `d365fo build --model/--project` so modules that exist only as compiled binaries there resolve. Formerly named `D365FO_EXTRA_PACKAGES_PATH` — the old name is still honored as a fallback when the new one is unset, but is deprecated; `d365fo doctor` warns when it is in use. | — |
+| `D365FO_ADDITIONAL_METADATA_PATHS` | Metadata roots to read and never write (semicolon/comma separated): other teams' repos yours builds on. They are indexed, read by the bridge and passed to xppc like the custom roots, after them. Every write or build aimed at one is refused. A root in both lists is read-only. The d365fo MCP server reads the same variable. See [CUSTOM_EXTENSIONS.md](CUSTOM_EXTENSIONS.md#several-repos-one-you-may-change) | — |
 | `D365FO_LABEL_LANGUAGES` | Label languages to extract, e.g. `en-us,cs,de` | `en-us` |
 | `D365FO_INDEX_DB` | Path to the SQLite index file | `%LOCALAPPDATA%\d365fo-cli\d365fo-index.sqlite`; with a profile active, `%LOCALAPPDATA%\d365fo-cli\profiles\<name>\d365fo-index.sqlite` |
 | `D365FO_PROFILE` | Selects a [named profile](#named-profiles). Read from the process env or `settings.json` (where `d365fo config use` writes it), never from a profile file | — |
 | `D365FO_CONFIG_DIR` | Relocates the whole config root (`settings.json`, `profiles\`, default index DB). Process env only. Useful for throw-away or portable configs — Windows ignores a changed `LOCALAPPDATA` env var | `%LOCALAPPDATA%\d365fo-cli` |
 | `D365FO_WORKSPACE_PATH` | Root of your X++ solution (enables scaffold output) | — |
 | `D365FO_CUSTOM_MODELS` | Comma-separated list of custom model names. A change applies to the index the next time a command opens it, without a re-extract; `index status` reports the models it corrected (`custom-flags-updated`). An empty value changes no flag. | — |
+| `D365FO_EXTENSION_SUFFIX` | Suffix of a new extension when the call names none, e.g. `CNT` for `CustTable.CNT` (a leading dot is dropped; anything but letters, digits, underscores and inner dots is refused). Used by `generate extension`, `generate report-extension` and `modify` (CLI and MCP). `--suffix` / `--extension <SUFFIX>` wins, and `modify` first reuses the suffix of the target model's own extension of the same object. Set it with `d365fo config set D365FO_EXTENSION_SUFFIX CNT`, per profile with `--profile` | — (the model name or `Extension`) |
 | `D365FO_AUTO_REFRESH` | `0` / `false` / `off` stops writes (CLI and MCP) from re-indexing the model they touched. The CLI also takes a global `--no-refresh` for one call (it sets this variable for the process, so `d365fo --no-refresh mcp serve` / `daemon start` honour it too) | on |
 | `D365FO_READ_FRESHNESS_TTL` | Seconds between two read-through checks of one index: before a read, custom models changed on disk since their last sync are re-synced. `0` turns the check off. `D365FO_AUTO_REFRESH=0` turns it off too | `10` |
 | `D365FO_RELATIVE_PATHS` | `1` / `true` makes the list answers that take `--relative-paths` (CLI) or `relativePaths` (MCP `search`, `find_references`, `extension_info`) give each hit's file relative to its packages root, with the roots once in `data.sourceRoots`. Set it in an MCP host's `env` to save the repeated root on every search. `relativePaths: false` on a call still gets absolute paths | off |
@@ -45,7 +47,7 @@ With no profile selected, step 3 does not exist and resolution is exactly what i
 | `D365FO_HOME` | Root for the provenance/grounding token store | `%USERPROFILE%\.d365fo` |
 | `D365FO_GROUNDING_ENFORCE` | `true` = `generate` rejects writes without a valid grounding token or with unresolved references / BP errors | `false` (warn only) |
 | `D365FO_FORM_PATTERN_ENFORCE` | `false` = disable the form-pattern write gate; by default `generate form` rejects structural pattern violations (FP001–FP005, FP007). `modify` form writes always report the violations they introduce as warnings, and refuse them (`FORM_PATTERN_VIOLATION`) only when this is set to `true` explicitly, because a pattern is often completed over several calls. `build` (xppc) reports the built forms' pattern findings as warnings, and as build errors only when this is `true` explicitly | `true` |
-| `D365FO_LINT_RULES_PATH` | Team rule packs for `lint` (CLI and MCP), semicolon-separated: `.json` files, or folders whose `*.json` files are packs. Loaded on top of the nearest `.d365fo/rules` folder above the current folder and above `D365FO_WORKSPACE_PATH`. A path that does not exist is refused. See [CAPABILITIES.md — Team rule packs](CAPABILITIES.md#team-rule-packs) | — |
+| `D365FO_LINT_RULES_PATH` | Team rule packs for `lint` and `validate xpp` (CLI and MCP), semicolon-separated: `.json` files, or folders whose `*.json` files are packs. Loaded on top of the nearest `.d365fo/rules` folder above the current folder and above `D365FO_WORKSPACE_PATH`. A path that does not exist is refused. See [CAPABILITIES.md — Team rule packs](CAPABILITIES.md#team-rule-packs) | — |
 | `D365FO_INDEX_FORM_ADAPTORS` | `1`/`true` puts the `*FormAdaptor` packages (`ApplicationSuiteFormAdaptor`, …) in the index, so `search` and `get` find the form adaptor classes UI tests use (`SalesTableFormAdaptor`). Run `d365fo index refresh` after you change it. Off by default: production code does not use them, and `ApplicationSuiteFormAdaptor` alone adds about 5,700 classes | `false` |
 | `D365FO_KERNEL_TYPES` | Extra kernel (binary) types and enums, comma/semicolon separated, e.g. `MyKernelEnum;OtherKernelClass`. They live in the AOS binaries, not in the metadata XML, so the index cannot prove them; listed names count as verified in `validate references` (MCP `validate_code` references), `modify method` and the `generate` grounding gate, on top of the built-in allow-list. For a kernel type the built-in list misses — please also report it | — |
 
@@ -121,7 +123,8 @@ First match wins:
 
 1. the global `--profile <name>` option (anywhere on the command line, also `--profile=<name>`; everything after a literal `--` is left alone),
 2. the `D365FO_PROFILE` environment variable,
-3. `D365FO_PROFILE` in the global `settings.json` (written by `d365fo config use <name>`).
+3. `D365FO_PROFILE` in a `.d365fo/settings.json` found from the working folder upwards (see below),
+4. `D365FO_PROFILE` in the global `settings.json` (written by `d365fo config use <name>`).
 
 `d365fo config current` and `d365fo config list` say which one is active and which of these selected it; `d365fo doctor` reports it as the first check.
 
@@ -147,9 +150,17 @@ All of them accept `--output json`.
 
 `d365fo-cli-mcp` resolves settings through the same chain, so a profile can be pinned per MCP client — either `"env": { "D365FO_PROFILE": "contoso" }` in the client's server config or `"args": ["--profile", "contoso"]`. A missing profile makes the server exit at start-up with the same `PROFILE_NOT_FOUND` error instead of serving another environment's index.
 
-### Not (yet) supported
+### A profile per working folder
 
-Per-repository configuration (a `.d365fo/settings.json` discovered from the working directory, the way git and npm find theirs) is a possible follow-up; today, pick the profile explicitly.
+Put a `.d365fo/settings.json` in a repository (or any folder above where you work) to pick its profile:
+
+```json
+{ "D365FO_PROFILE": "contoso" }
+```
+
+The CLI and the MCP server look for it from the working folder upwards, the way git finds `.git`, and take the first one that sets `D365FO_PROFILE`. The walk stops below your home folder, so `~/.d365fo` (the global configuration folder on some systems) is never read as a working-folder file. Only `D365FO_PROFILE` is read from this file. Every other setting still comes from the profile itself. The flag and the environment variable win over it, and it wins over `d365fo config use`. A missing profile named there is the same hard `PROFILE_NOT_FOUND` error, and the message names the file. A file that cannot be read is `CONFIG_UNREADABLE`, unless the flag or the variable chooses the profile. The files are read once per process, so a running MCP server keeps the profile it started with.
+
+Every JSON answer carries `"profile": { "name": "contoso", "from": "folder" }` (`from` is `flag`, `env`, `folder` or `settings`), so an agent can see which environment answered.
 
 ---
 

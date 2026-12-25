@@ -5,13 +5,17 @@ namespace D365FO.Core.Scaffolding;
 /// compile-safe <c>super()</c> stub. <see cref="ReturnType"/> drives whether
 /// the stub captures and returns a <c>ret</c> value; <see cref="Parameters"/>
 /// is the verbatim parameter list (X++ syntax) and <see cref="SuperArgs"/> the
-/// argument list forwarded to <c>super(...)</c>.
+/// argument list forwarded to <c>super(...)</c>. <see cref="Summary"/>,
+/// <see cref="Returns"/> and <see cref="ParameterDocs"/> are the text of the stub's doc comment.
 /// </summary>
 public sealed record FormMethodSignature(
     string Name,
     string ReturnType,
     string Parameters = "",
-    string SuperArgs = "");
+    string SuperArgs = "",
+    string? Summary = null,
+    string? Returns = null,
+    IReadOnlyList<(string Name, string Text)>? ParameterDocs = null);
 
 /// <summary>
 /// Curated catalog of the commonly-overridden D365FO <c>FormDataSource</c> and
@@ -38,36 +42,44 @@ public static class FormMethodCatalog
     // FormDataSource — verified canonical signatures.
     private static readonly FormMethodSignature[] DataSourceMethods =
     {
-        new("active",         "int"),
-        new("init",           "void"),
-        new("executeQuery",   "void"),
-        new("delete",         "void"),
-        new("write",          "void"),
-        new("create",         "void",    "boolean _append = false", "_append"),
-        new("validateWrite",  "boolean"),
-        new("validateDelete", "boolean"),
-        new("initValue",      "void"),
-        new("linkActive",     "void"),
-        new("markChanged",    "void"),
-        new("refresh",        "void"),
-        new("reread",         "void"),
-        new("first",          "void"),
-        new("last",           "void"),
+        new("active",         "int", Summary: "Runs when another record becomes the current one.",
+            Returns: "The result of activating the record, as <c>super</c> returned it."),
+        new("init",           "void", Summary: "Initializes the data source when the form opens."),
+        new("executeQuery",   "void", Summary: "Runs the query of the data source and loads its records."),
+        new("delete",         "void", Summary: "Deletes the current record."),
+        new("write",          "void", Summary: "Writes the current record to the database."),
+        new("create",         "void",    "boolean _append = false", "_append",
+            Summary: "Creates a new record.",
+            ParameterDocs: [("_append", "true to add the record after the current one; false to insert it before.")]),
+        new("validateWrite",  "boolean", Summary: "Validates the current record before it is written.",
+            Returns: "true if the record can be written; otherwise, false."),
+        new("validateDelete", "boolean", Summary: "Validates that the current record can be deleted.",
+            Returns: "true if the record can be deleted; otherwise, false."),
+        new("initValue",      "void", Summary: "Sets the default values of a new record."),
+        new("linkActive",     "void", Summary: "Refreshes the data source when the record it is linked to changes."),
+        new("markChanged",    "void", Summary: "Runs when the set of marked records changes."),
+        new("refresh",        "void", Summary: "Redraws the current record with the values held in the form cache."),
+        new("reread",         "void", Summary: "Reads the current record from the database again."),
+        new("first",          "void", Summary: "Moves to the first record."),
+        new("last",           "void", Summary: "Moves to the last record."),
     };
 
     // FormControl — verified canonical signatures.
     private static readonly FormMethodSignature[] ControlMethods =
     {
-        new("modified",   "boolean"),
-        new("validate",   "boolean"),
-        new("leave",      "boolean"),
-        new("clicked",    "void"),
-        new("enter",      "void"),
-        new("gotFocus",   "void"),
-        new("lostFocus",  "void"),
-        new("jumpRef",    "void"),
-        new("lookup",     "void"),
-        new("textChange", "void"),
+        new("modified",   "boolean", Summary: "Runs when the user has changed the value of the control.",
+            Returns: "true if the change is accepted; otherwise, false."),
+        new("validate",   "boolean", Summary: "Validates the value the user entered in the control.",
+            Returns: "true if the value is valid; otherwise, false."),
+        new("leave",      "boolean", Summary: "Runs when the user moves away from the control.",
+            Returns: "true if the control can lose the focus; otherwise, false."),
+        new("clicked",    "void", Summary: "Runs when the user clicks the control."),
+        new("enter",      "void", Summary: "Runs when the user moves into the control."),
+        new("gotFocus",   "void", Summary: "Runs when the control has received the focus."),
+        new("lostFocus",  "void", Summary: "Runs when the control has lost the focus."),
+        new("jumpRef",    "void", Summary: "Opens the form that shows the record the control refers to."),
+        new("lookup",     "void", Summary: "Opens the lookup of the control."),
+        new("textChange", "void", Summary: "Runs each time the text in the control changes."),
     };
 
     private static FormMethodSignature[] For(Target target) =>

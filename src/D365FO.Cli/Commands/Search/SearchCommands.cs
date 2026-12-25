@@ -291,7 +291,7 @@ public sealed class SearchAnyCommand : Command<SearchAnyCommand.Settings>
         public int Limit { get; init; } = 100;
 
         [CommandOption("--kind <KINDS>")]
-        [System.ComponentModel.Description("Comma-separated kind filter, e.g. 'table,class,edt' or 'role,duty,privilege,extension'. Also kpi, aggregatemeasurement, aggregatedimension, licensecode, macro and resource. Omit to search all kinds.")]
+        [System.ComponentModel.Description("Comma-separated kind filter, e.g. 'table,class,edt' or 'role,duty,privilege,extension'. Also kpi, aggregatemeasurement, aggregatedimension, licensecode, macro and resource. Omit to search all object kinds. 'method' finds class and table methods by name (Owner.method) and is searched only when named here.")]
         public string? Kind { get; init; }
     }
 
@@ -315,7 +315,7 @@ public sealed class SearchAnyCommand : Command<SearchAnyCommand.Settings>
             count = rows.Count,
             byKind,
             items = rows,
-        }, rows.Count == 0 ? [D365FO.Mcp.ToolHandlers.SearchAnyEmptyHint(settings.Query, settings.Kind)] : null));
+        }, rows.Count == 0 ? D365FO.Mcp.ToolHandlers.SearchAnyEmptyHints(repo, settings.Query, settings.Kind) : null));
     }
 }
 

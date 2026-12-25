@@ -134,9 +134,8 @@ public sealed class SyncCommand : Command<SyncCommand.Settings>
 /// noticed: the command was never run against a real installation.
 /// </para>
 /// <para>
-/// <c>--results</c> asks the runner for its XML result document, which is the input an L4
-/// oracle needs. Without it the only output is a tail of console text, which is a log, not a
-/// result.
+/// The verdict always comes from the runner's XML result document, which is the input an L4
+/// oracle needs; <c>--results</c> says where to keep it.
 /// </para>
 /// </remarks>
 public sealed class TestRunCommand : Command<TestRunCommand.Settings>
@@ -147,8 +146,8 @@ public sealed class TestRunCommand : Command<TestRunCommand.Settings>
         [System.ComponentModel.Description("Path to the runner. Defaults to D365FO_SYSTESTCONSOLE_PATH, then SysTestConsole.exe or SysTestConsole.<version>.exe in <packages>\\bin (OneBox roots too), then PATH.")]
         public string? RunnerPath { get; init; }
 
-        [CommandOption("--test <CLASS>")]
-        [System.ComponentModel.Description("Repeatable: test class to run. Maps to the runner's /test: option.")]
+        [CommandOption("--test <NAME>")]
+        [System.ComponentModel.Description("Repeatable: a test class, or one test as Class.method. A requested test that did not run makes the result not clean (exit code 2).")]
         public string[] TestClasses { get; init; } = Array.Empty<string>();
 
         [CommandOption("--suite <NAME>")]
@@ -160,7 +159,7 @@ public sealed class TestRunCommand : Command<TestRunCommand.Settings>
         public string? Granularity { get; init; }
 
         [CommandOption("--results <PATH>")]
-        [System.ComponentModel.Description("Write the runner's XML result document here (/xml:). Required for any structured verdict.")]
+        [System.ComponentModel.Description("Keep the runner's XML result document here (/xml:). Without it a temporary document gives the verdict.")]
         public string? ResultsPath { get; init; }
 
         [CommandOption("--parallel")]
@@ -205,6 +204,42 @@ public sealed class BpCheckCommand : Command<BpCheckCommand.Settings>
         [CommandOption("--metadata <PATH>")]
         [System.ComponentModel.Description("Custom model metadata root (ModelStoreFolder on UDE). Defaults to --packages when not set.")]
         public string? MetadataPath { get; init; }
+
+        [CommandOption("--project <RNRPROJ>")]
+        [System.ComponentModel.Description("Count and list only the findings on the objects of this Visual Studio project.")]
+        public string? Project { get; init; }
+
+        [CommandOption("--moniker <MONIKER>")]
+        [System.ComponentModel.Description("Repeatable: list only findings with this moniker, e.g. BPErrorLabelIsText. Counts are not filtered.")]
+        public string[] Moniker { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--severity <LEVEL>")]
+        [System.ComponentModel.Description("List only Error, Warning or Informational findings. Counts are not filtered.")]
+        public string? Severity { get; init; }
+
+        [CommandOption("--limit <N>")]
+        [System.ComponentModel.Description("Most findings to list (default 100). The counts cover all of them; the full log is at xmlLog.")]
+        public int Limit { get; init; } = 100;
+
+        [CommandOption("--object <NAME>")]
+        [System.ComponentModel.Description("Repeatable: count and list only the findings on this object (any kind). xppbp still checks the whole model.")]
+        public string[] Objects { get; init; } = Array.Empty<string>();
+
+        [CommandOption("--changed <REF>")]
+        [System.ComponentModel.Description("Count and list only the findings on the model's objects changed against this git ref (HEAD, main, a commit), untracked ones included. Nothing changed: xppbp is not run.")]
+        public string? Changed { get; init; }
+
+        [CommandOption("--baseline <PATH>")]
+        [System.ComponentModel.Description("Report only the findings this baseline file (from --write-baseline) does not hold: the new ones. Matched on moniker, path and message, not on line.")]
+        public string? Baseline { get; init; }
+
+        [CommandOption("--write-baseline <PATH>")]
+        [System.ComponentModel.Description("Write every finding in scope to this file, to pass as --baseline on later runs.")]
+        public string? WriteBaseline { get; init; }
+
+        [CommandOption("--format <FMT>")]
+        [System.ComponentModel.Description("'sarif' for SARIF 2.1.0 on stdout (CI code scanning), else the default envelope.")]
+        public string? Format { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -213,7 +248,27 @@ public sealed class BpCheckCommand : Command<BpCheckCommand.Settings>
         var guard = SdlcRunner.WindowsGuard("d365fo bp check");
         if (guard is not null) return RenderHelpers.Render(kind, guard);
 
-        return RenderHelpers.Render(kind, SdlcRunner.BpCheck(
-            settings.Model, settings.BpToolPath, settings.PackagesPath, settings.MetadataPath));
+        var sarif = string.Equals(settings.Format, "sarif", StringComparison.OrdinalIgnoreCase);
+        if (settings.Format is not null && !sarif)
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"--format '{settings.Format}' is not known.", "Use --format sarif, or --output for the envelope."));
+
+        var result = SdlcRunner.BpCheck(
+            settings.Model, settings.BpToolPath, settings.PackagesPath, settings.MetadataPath,
+            settings.Project, settings.Moniker, settings.Severity, settings.Limit,
+            new BpCheckScope(settings.Objects, settings.Changed, settings.Baseline, settings.WriteBaseline, sarif));
+
+        // SARIF replaces the envelope, as `lint --format sarif` does: stdout is the document.
+        if (sarif && result.Ok)
+        {
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(result.Data, new System.Text.Json.JsonSerializerOptions
+            {
+                WriteIndented = true,
+                DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            }));
+            foreach (var warning in result.Warnings ?? []) Console.Error.WriteLine($"warning: {warning}");
+            return 0;
+        }
+        return RenderHelpers.Render(kind, result);
     }
 }

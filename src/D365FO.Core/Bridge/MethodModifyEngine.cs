@@ -275,7 +275,7 @@ public static partial class MethodModifyEngine
     {
         if (NotCustomModel(kind, objectName, model, repo) is not { } notCustom) return null;
         return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-            $"{kind} '{objectName}' belongs to model '{notCustom}', which is not a configured custom model, " +
+            $"{kind} '{objectName}' belongs to model '{notCustom}', {ObjectModifyEngine.NotOwned(notCustom)}, " +
             $"so its method '{methodName}' cannot be changed in place.",
             kind is "class" or "table" or "form"
                 ? $"Wrap the method with Chain of Command in an extension class in your model instead " +
@@ -451,7 +451,7 @@ public static partial class MethodModifyEngine
     {
         if (NotCustomModel(kind, request.ObjectName, model, repo) is not { } notCustom) return null;
         return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-            $"{kind} '{request.ObjectName}' belongs to model '{notCustom}', which is not a configured custom model, " +
+            $"{kind} '{request.ObjectName}' belongs to model '{notCustom}', {ObjectModifyEngine.NotOwned(notCustom)}, " +
             "so a method cannot be added to it.",
             request.ODataAction is not null
                 ? ODataExtensionHint

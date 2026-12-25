@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using D365FO.Core.Analysis;
 using D365FO.Core.Eval;
 using D365FO.Core.Validation;
 
@@ -103,6 +104,23 @@ public static class SdlcRunner
                 return ToolResult<object>.Fail("NO_XPP_PROJECT",
                     $"No X++ project found in '{projectPath ?? Environment.CurrentDirectory}'.",
                     "Pass --project <Model.rnrproj | Solution.sln> or --model <Model>.");
+            }
+        }
+
+        // PlanXppBuild makes this check for xppc; an MSBuild build writes into the project's folder
+        // and its model's package just the same.
+        var cfg = D365FoSettings.FromEnvironment();
+        var buildPath = string.IsNullOrWhiteSpace(projectPath) ? Environment.CurrentDirectory : projectPath!;
+        foreach (var file in XppModelBuild.ProjectFiles(buildPath).Prepend(buildPath))
+        {
+            var held = Guardrails.PathGuard.ReadOnlyRootOf(file, cfg)
+                       ?? (file.EndsWith(".rnrproj", StringComparison.OrdinalIgnoreCase)
+                           ? Guardrails.PathGuard.ReadOnlyRootOfModel(XppModelBuild.ReadModel(file), cfg) : null);
+            if (held is not null)
+            {
+                return ToolResult<object>.Fail(D365FoErrorCodes.ModelReadOnly,
+                    $"'{file}' builds in '{held}', which {D365FoSettings.ReadOnlyPackagesKey} lists as read-only.",
+                    "Build it in that repo's own workspace.");
             }
         }
 
@@ -241,6 +259,14 @@ public static class SdlcRunner
                 return ([], ToolResult<object>.Fail("MODEL_NOT_FOUND",
                     $"No descriptor for model '{name}' (<package>\\Descriptor\\{name}.xml) under {string.Join(", ", roots)}.",
                     "Check the model name, or add its metadata root to D365FO_CUSTOM_PACKAGES_PATH."), "");
+            }
+            // A build writes bin, XppMetadata and its logs into the package.
+            var package = Path.Combine(target.MetadataRoot, target.Module);
+            if (Guardrails.PathGuard.ReadOnlyRootOf(package, settings) is { } readOnlyRoot)
+            {
+                return ([], ToolResult<object>.Fail(D365FoErrorCodes.ModelReadOnly,
+                    $"Model '{name}' is in '{readOnlyRoot}', which {D365FoSettings.ReadOnlyPackagesKey} lists as read-only, and a build writes into the package.",
+                    "Build it in that repo's own workspace."), "");
             }
             if (!targets.Any(t => t.Module.Equals(target.Module, StringComparison.OrdinalIgnoreCase) &&
                                   t.MetadataRoot.Equals(target.MetadataRoot, StringComparison.OrdinalIgnoreCase)))
@@ -422,12 +448,47 @@ public static class SdlcRunner
                 $"{Path.GetFileName(runner)} cannot run as it is set up: {string.Join(" ", check.Problems)}",
                 "The runner's files belong to the platform installation, so d365fo does not change them."), Clean: null);
 
-        var classes = (testClasses ?? []).Where(c => !string.IsNullOrWhiteSpace(c)).ToList();
+        // Classes and single methods need a call each; SysTestSelection says why.
+        var selection = SysTestSelection.Parse(testClasses);
+        var requested = new List<string?>();
+        if (selection.Classes.Count > 0) requested.Add("/test:" + string.Join(',', selection.Classes));
+        if (selection.Methods.Count > 0) requested.Add("/tst:" + string.Join(',', selection.Methods));
+        if (requested.Count == 0) requested.Add(null);
 
+        // The runner starts in its own folder, so a relative path would be read there.
+        var givenPath = string.IsNullOrWhiteSpace(resultsPath) ? null : Path.GetFullPath(resultsPath!);
+        var temp = Path.Combine(Path.GetTempPath(), $"d365fo-systest-run-{Guid.NewGuid():N}");
+        var runs = new List<RunnerCall>();
+        try
+        {
+            Directory.CreateDirectory(temp);
+            foreach (var option in requested)
+            {
+                // Without the document nothing can say which tests ran, so it is always asked for.
+                var document = givenPath is not null && runs.Count == 0 ? givenPath : Path.Combine(temp, $"{runs.Count}.xml");
+                runs.Add(CallTestRunner(runner, option, granularity, document, parallel));
+            }
+
+            return Outcome(runner, selection, granularity, givenPath, check.Warnings, runs);
+        }
+        finally
+        {
+            try { Directory.Delete(temp, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* temp files */ }
+        }
+    }
+
+    /// <summary>One call of the runner and what it left behind.</summary>
+    private sealed record RunnerCall(
+        int Exit, string StdOut, string StdErr, TimeSpan Elapsed, string Document,
+        bool DocumentExists, bool DocumentWritten, SysTestRunResults? Results);
+
+    private static RunnerCall CallTestRunner(string runner, string? testOption, string? granularity, string document, bool parallel)
+    {
         var args = new List<string>();
-        if (classes.Count > 0) args.Add("/test:" + string.Join(',', classes));
+        if (testOption is not null) args.Add(testOption);
         if (!string.IsNullOrWhiteSpace(granularity)) args.Add("/granularity:" + granularity);
-        if (!string.IsNullOrWhiteSpace(resultsPath)) args.Add("/xml:" + resultsPath);
+        args.Add("/xml:" + document);
         if (parallel) args.Add("/parallel");
         // Without /unattended the runner prints "Press any key to continue" and calls
         // Console.ReadKey, which throws when its input is not a console: every run failed.
@@ -435,7 +496,7 @@ public static class SdlcRunner
 
         var started = DateTime.UtcNow;
         var (exit, stdout, stderr, elapsed) = Run(runner, args, Path.GetDirectoryName(runner));
-        if (System.Text.RegularExpressions.Regex.IsMatch(stdout + stderr, @"Invalid option:\s*/?unattended", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        if (Regex.IsMatch(stdout + stderr, @"Invalid option:\s*/?unattended", RegexOptions.IgnoreCase))
         {
             args.Remove("/unattended");
             (exit, stdout, stderr, elapsed) = Run(runner, args, Path.GetDirectoryName(runner));
@@ -443,58 +504,105 @@ public static class SdlcRunner
 
         // Only a document this run wrote: one left at the same path by an earlier run would
         // report that run's verdict as this one's.
-        var resultsExist = !string.IsNullOrWhiteSpace(resultsPath) && File.Exists(resultsPath!);
-        var resultsWritten = resultsExist && File.GetLastWriteTimeUtc(resultsPath!) >= started.AddSeconds(-2);
+        var exists = File.Exists(document);
+        var written = exists && File.GetLastWriteTimeUtc(document) >= started.AddSeconds(-2);
 
         // The verdict comes from the runner's own result document, not from its exit code: it
         // exits non-zero when a test fails, and a run that dies half way still exits 0 with its
         // remaining cases marked pending.
-        var results = resultsWritten ? SysTestResults.TryParseFile(resultsPath) : null;
+        return new RunnerCall(exit, stdout, stderr, elapsed, document, exists, written,
+            written ? SysTestResults.TryParseFile(document) : null);
+    }
 
-        var hint = SysTestRunner.HintFor(stdout + "\n" + stderr);
-        if (exit != 0 && results is null)
+    private static TestRunOutcome Outcome(
+        string runner, SysTestSelection selection, string? granularity, string? givenPath,
+        IReadOnlyList<string> checkWarnings, IReadOnlyList<RunnerCall> runs)
+    {
+        static string? Hint(RunnerCall run) => SysTestRunner.HintFor(run.StdOut + "\n" + run.StdErr);
+
+        if (runs.All(r => r.Results is null) && runs.FirstOrDefault(r => r.Exit != 0) is { } failed)
         {
+            var hint = Hint(failed);
             return new TestRunOutcome(
-                ToolResult<object>.Fail("TESTS_FAILED", $"Runner exited with {exit}." + (hint is null ? "" : " " + hint),
-                    string.Join('\n', (stderr.Length > 0 ? stderr : stdout).Split('\n').TakeLast(5))),
+                ToolResult<object>.Fail("TESTS_FAILED", $"Runner exited with {failed.Exit}." + (hint is null ? "" : " " + hint),
+                    Tail(failed.StdErr.Length > 0 ? failed.StdErr : failed.StdOut, 5)),
                 Clean: null);
         }
 
-        var warnings = new List<string>(check.Warnings);
-        if (hint is not null && results is null) warnings.Add(hint);
-        if (results is { Passed: 0, Failed: 0, Skipped: 0, Pending: 0 })
-            warnings.Add(classes.Count > 0
-                ? $"No test ran. The runner skips a class it does not know without an error: check {string.Join(", ", classes)} (the class must be built and extend SysTestCase)."
-                : "No test ran.");
-        if (exit != 0)
-            warnings.Add($"The runner exited with {exit}; the results are read from the document it wrote.");
-        if (!resultsWritten && !string.IsNullOrWhiteSpace(resultsPath))
-            warnings.Add(resultsExist
-                ? $"The document at {resultsPath} is older than this run, so it was not read."
-                : $"The runner exited cleanly but wrote no result document at {resultsPath}.");
-        else if (resultsWritten && results is null)
-            warnings.Add($"{resultsPath} is not a SysTest result document (expected a <test-results> root).");
+        var warnings = new List<string>(checkWarnings);
+        SysTestRunResults? results = null;
+        foreach (var run in runs)
+        {
+            if (run.Results is not null) results = results is null ? run.Results : results.Add(run.Results);
+            else if (Hint(run) is { } hint) warnings.Add(hint);
 
+            if (run.Exit != 0)
+                warnings.Add(run.Results is null
+                    ? $"The runner exited with {run.Exit} and wrote no results for {(ReferenceEquals(run, runs[0]) ? "the test classes" : "the test methods")}."
+                    : $"The runner exited with {run.Exit}; the results are read from the document it wrote.");
+            var name = run.Document == givenPath ? givenPath : "the temporary result path";
+            if (!run.DocumentWritten && run.Exit == 0)
+                warnings.Add(run.DocumentExists
+                    ? $"The document at {name} is older than this run, so it was not read."
+                    : $"The runner exited cleanly but wrote no result document at {name}, so nothing says which tests ran.");
+            else if (run.DocumentWritten && run.Results is null)
+                warnings.Add($"{name} is not a SysTest result document (expected a <test-results> root).");
+        }
+
+        // The runner drops a class it does not know without a message, and a test that did not run
+        // looks like one that did not fail.
+        var notRun = results is null ? [] : selection.NotIn(results);
+        var filtered = !string.IsNullOrWhiteSpace(granularity);
+        if (notRun.Count > 0)
+            warnings.Add($"Requested but not in the results: {string.Join(", ", notRun)}. The runner skips a class it does not know without an error: "
+                         + "check the name, that the class is built and extends SysTestCase, and that it has test methods"
+                         + (filtered ? $" of granularity {granularity}." : "."));
+        else if (results is { Cases.Count: 0 })
+            warnings.Add("No test ran.");
+
+        // The first call wrote to the caller's path. Give that document the second call's tests too.
+        var documentReady = runs[0].DocumentWritten;
+        if (givenPath is not null)
+        {
+            foreach (var run in runs.Skip(1).Where(r => r.Results is not null))
+            {
+                try
+                {
+                    if (!documentReady) File.Delete(givenPath);
+                    SysTestResults.AppendFile(givenPath, run.Document);
+                    documentReady = true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+                {
+                    warnings.Add($"The test methods' results could not be added to {givenPath} ({ex.Message}); the counts here include them.");
+                }
+            }
+        }
+
+        var exit = runs.FirstOrDefault(r => r.Exit != 0)?.Exit ?? 0;
         var payload = ToolResult<object>.Success(new
         {
             exitCode = exit,
-            elapsedMs = (long)elapsed.TotalMilliseconds,
+            elapsedMs = (long)runs.Sum(r => r.Elapsed.TotalMilliseconds),
             runner,
-            testClasses = classes,
-            resultsPath = resultsWritten ? resultsPath : null,
+            testClasses = selection.All,
+            resultsPath = documentReady ? givenPath : null,
             results = results is null ? null : new
             {
-                clean = results.Clean,
+                clean = results.Clean && (notRun.Count == 0 || filtered),
                 passed = results.Passed,
                 failed = results.Failed,
                 skipped = results.Skipped,
                 pending = results.Pending,
                 failures = results.Failures.Select(f => new { name = f.Name, message = f.FailureMessage }).ToList(),
+                notRun,
             },
-            tail = stdout.Split('\n').TakeLast(40).ToArray(),
+            tail = runs.SelectMany(r => r.StdOut.Split('\n').TakeLast(40)).ToArray(),
         }, warnings.Count > 0 ? warnings : null);
 
-        return new TestRunOutcome(payload, exit == 0 ? results?.Clean : false);
+        // With a granularity filter a class can have no matching test, so that alone is not a failure.
+        var clean = exit != 0 || (notRun.Count > 0 && !filtered) ? false : results?.Clean;
+        return new TestRunOutcome(payload, clean);
     }
 
     // -------------------------------------------------------------- BP check
@@ -505,8 +613,11 @@ public static class SdlcRunner
         RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.Compiled);
 
     public static ToolResult<object> BpCheck(
-        string? model, string? bpToolPath, string? packagesPath, string? metadataPath)
+        string? model, string? bpToolPath, string? packagesPath, string? metadataPath,
+        string? project = null, IReadOnlyList<string>? monikers = null, string? severity = null, int limit = 100,
+        BpCheckScope? scope = null)
     {
+        scope ??= BpCheckScope.None;
         if (string.IsNullOrEmpty(model))
             return ToolResult<object>.Fail("MISSING_ARGUMENT", "A model name is required for bp check.",
                 "Example: d365fo bp check --model MyCustomModel");
@@ -522,18 +633,78 @@ public static class SdlcRunner
 
         var bp = bpToolPath ?? Path.Combine(packagesRoot, "Bin", "xppbp.exe");
 
+        IReadOnlyList<(string Type, string Name)>? projectObjects = null;
+        if (!string.IsNullOrWhiteSpace(project))
+        {
+            if (!File.Exists(project))
+                return ToolResult<object>.Fail("BAD_INPUT", $"Project not found: {project}");
+            try { projectObjects = BpDiagnostics.ProjectObjects(project); }
+            catch (Exception ex) when (ex is System.Xml.XmlException or IOException)
+            {
+                return ToolResult<object>.Fail("BAD_INPUT", $"Could not read project {project}: {ex.Message}");
+            }
+        }
+
+        // --changed and --baseline are read before xppbp runs: it takes minutes, and a bad ref or
+        // baseline file would only be found after it.
+        var modelDir = BpCheckScope.ModelDir(metadata, model);
+        IReadOnlyList<(string Type, string Name)>? changedObjects = null;
+        if (!string.IsNullOrWhiteSpace(scope.ChangedRef))
+        {
+            if (modelDir is null)
+                return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"--changed reads the model's folder, and {model} has no folder under {metadata}.",
+                    "Pass --metadata with the folder that holds the model's source (ModelStoreFolder on a UDE).");
+            var (changed, gitError) = BpCheckScope.ChangedObjects(modelDir, scope.ChangedRef);
+            if (changed is null)
+                return ToolResult<object>.Fail(D365FoErrorCodes.GitFailed, $"--changed could not list the changed objects: {gitError}.");
+            if (changed.Count == 0)
+            {
+                var none = $"No object of {model} changed against {scope.ChangedRef}, so xppbp was not run.";
+                return scope.Sarif
+                    ? ToolResult<object>.Success(BpCheckScope.ToSarif(model, []), [none])
+                    : ToolResult<object>.Success(new
+                    {
+                        model, changed = scope.ChangedRef, changedObjects = 0,
+                        counts = new { total = 0, errors = 0, warnings = 0, informational = 0 },
+                        diagnostics = Array.Empty<object>(),
+                    }, [none]);
+            }
+            changedObjects = changed;
+        }
+        FindingBaseline? baseline = null;
+        if (!string.IsNullOrWhiteSpace(scope.Baseline))
+        {
+            var (loaded, baselineError) = FindingBaseline.Load(scope.Baseline, BpCheckScope.BaselineTool);
+            if (loaded is null) return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, baselineError!,
+                $"Write one with `d365fo bp check --model {model} --write-baseline <PATH>`.");
+            baseline = loaded;
+        }
+
+        // The XML log holds every finding; the console prints only progress and a count per moniker.
+        var logDir = Path.Combine(Path.GetTempPath(), "d365fo-bp");
+        Directory.CreateDirectory(logDir);
+        var xmlLog = Path.Combine(logDir, $"{model}-{DateTime.UtcNow:yyyyMMddHHmmss}.xml");
+
         if (!File.Exists(bp))
             return ToolResult<object>.Fail("XPPBP_NOT_FOUND", $"xppbp.exe not found at: {bp}",
                 "Set D365FO_PACKAGES_PATH (or --packages) to the FrameworkDirectory that contains Bin\\xppbp.exe.");
 
         // Modern -metadata: flag, falling back to the legacy -packagesroot: when unrecognised.
-        List<string> BuildArgs(string metadataFlag) =>
-        [
-            $"{metadataFlag}{metadata}",
-            $"-module:{model}",
-            $"-model:{model}",
-            "-all",
-        ];
+        // -packagesRoot is a separate option, not only the legacy spelling: it is where the
+        // BINARIES of referenced modules are. Without it xppbp needs the source of every module
+        // the model references, and a third-party package that ships only binaries fails with
+        // "The source for referenced module '<M>' is missing from the model store".
+        List<string> BuildArgs(string metadataFlag)
+        {
+            var list = new List<string> { $"{metadataFlag}{metadata}" };
+            if (metadataFlag != "-packagesroot:") list.Add($"-packagesRoot:{packagesRoot}");
+            list.Add($"-module:{model}");
+            list.Add($"-model:{model}");
+            list.Add("-all");
+            list.Add($"-xmlLog:{xmlLog}");
+            return list;
+        }
 
         var (exit, stdout, stderr, elapsed) = Run(bp, BuildArgs("-metadata:"));
         var combined = string.Join("\n", stdout, stderr).Trim();
@@ -542,19 +713,95 @@ public static class SdlcRunner
             (exit, stdout, stderr, elapsed) = Run(bp, BuildArgs("-packagesroot:"));
 
         var tail = stdout.Split('\n').TakeLast(40).ToArray();
-        return exit == 0
-            ? ToolResult<object>.Success(new
-            {
-                exitCode = exit,
-                elapsedMs = (long)elapsed.TotalMilliseconds,
-                packagesRoot,
-                metadataPath = metadata,
-                model,
-                tail,
-            })
-            : ToolResult<object>.Fail("BP_FAILED", $"Best practice check exited with {exit}.",
+        if (exit != 0)
+            return ToolResult<object>.Fail("BP_FAILED", $"Best practice check exited with {exit}.",
                 string.Join('\n', stderr.Split('\n').TakeLast(5)));
+
+        // Without the log the findings are unknown, and zero findings would pass a gate.
+        var all = BpDiagnostics.Read(xmlLog, out var readable);
+        if (!readable)
+            return ToolResult<object>.Fail("BP_FAILED", $"xppbp exited with 0 but left no readable XML log at {xmlLog}, so its findings are unknown.",
+                string.Join('\n', tail.TakeLast(5)));
+        IEnumerable<BpDiagnostics.Diagnostic> scoped = all;
+        if (projectObjects is not null) scoped = scoped.Where(d => BpDiagnostics.InProject(d, projectObjects));
+        if (scope.Objects is { Count: > 0 } named) scoped = scoped.Where(d => BpCheckScope.OnObject(d, named));
+        if (changedObjects is not null) scoped = scoped.Where(d => BpDiagnostics.InProject(d, changedObjects));
+        var inScope = scoped.ToList();
+
+        // The baseline written holds every finding in scope; the one read leaves the new ones.
+        if (!string.IsNullOrWhiteSpace(scope.WriteBaseline))
+        {
+            try { FindingBaseline.Of(BpCheckScope.BaselineTool, inScope.Select(BpCheckScope.Describe)).Save(scope.WriteBaseline); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"--write-baseline could not write {scope.WriteBaseline}: {ex.Message}", $"The findings are in {xmlLog}.");
+            }
+        }
+        var (fresh, known) = baseline is null ? (inScope, 0) : baseline.Split(inScope, BpCheckScope.Describe);
+        var scopedList = fresh.ToList();
+        var shown = scopedList.AsEnumerable();
+        if (monikers is { Count: > 0 })
+            shown = shown.Where(d => monikers.Contains(d.Moniker, StringComparer.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(severity))
+            shown = shown.Where(d => string.Equals(d.Severity, severity, StringComparison.OrdinalIgnoreCase));
+        var matching = shown.ToList();
+
+        var baselineWarnings = baseline is { Findings.Count: > 0 } && known == 0 && inScope.Count > 0
+            ? new List<string> { $"No finding matched the {baseline.Findings.Count} of the baseline: is it from another model or scope?" }
+            : null;
+        if (scope.Sarif)
+            return ToolResult<object>.Success(BpCheckScope.ToSarif(model, matching, BpCheckScope.FileLocator(modelDir)), baselineWarnings);
+
+        return ToolResult<object>.Success(new
+        {
+            exitCode = exit,
+            elapsedMs = (long)elapsed.TotalMilliseconds,
+            packagesRoot,
+            metadataPath = metadata,
+            model,
+            project,
+            xmlLog = File.Exists(xmlLog) ? xmlLog : null,
+            counts = new
+            {
+                total = scopedList.Count,
+                errors = scopedList.Count(d => d.Severity.Equals("Error", StringComparison.OrdinalIgnoreCase)),
+                warnings = scopedList.Count(d => d.Severity.Equals("Warning", StringComparison.OrdinalIgnoreCase)),
+                informational = scopedList.Count(d => d.Severity.Equals("Informational", StringComparison.OrdinalIgnoreCase)),
+            },
+            byMoniker = scopedList.GroupBy(d => d.Moniker, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+                .Select(g => new { moniker = g.Key, count = g.Count() }).ToList(),
+            matching = matching.Count,
+            diagnostics = matching
+                .OrderBy(d => SeverityRank(d.Severity)).ThenBy(d => d.Path, StringComparer.OrdinalIgnoreCase)
+                .Take(Math.Max(0, limit))
+                .Select(d => new
+                {
+                    severity = d.Severity, moniker = d.Moniker, objectType = d.ObjectType, objectName = d.ObjectName,
+                    path = d.Path, line = d.Line, column = d.Column, message = d.Message,
+                }).ToList(),
+            truncated = matching.Count > limit ? $"{matching.Count - limit} more; raise --limit or filter with --moniker / --severity / --project." : null,
+            tail = all.Count == 0 ? tail : null,
+            objects = scope.Objects is { Count: > 0 } ? scope.Objects : null,
+            changed = scope.ChangedRef,
+            changedObjects = changedObjects?.Count,
+            baseline = baseline is null && scope.WriteBaseline is null ? null : new
+            {
+                path = scope.Baseline,
+                known,
+                notFound = baseline?.Unmatched(inScope, BpCheckScope.Describe),
+                written = scope.WriteBaseline,
+            },
+        }, baselineWarnings);
     }
+
+    private static int SeverityRank(string severity) => severity.ToLowerInvariant() switch
+    {
+        "error" => 0,
+        "warning" => 1,
+        _ => 2,
+    };
 
     // Well-known D365FO PackagesLocalDirectory locations, used only as a last-resort fallback
     // when neither an explicit path nor D365FO_PACKAGES_PATH is set. K:\ is the cloud-hosted

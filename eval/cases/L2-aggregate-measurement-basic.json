@@ -1,0 +1,30 @@
+{
+  "id": "L2-aggregate-measurement-basic",
+  "title": "Aggregate measurement with one measure group, two measures and a date dimension",
+  "tier": 2,
+  "instruction": "Create an aggregate measurement named ConFmRentalMeasurement with one measure group FmCharges over the FMRentalChargeExtendedView view: a NoRentals measure counting RentalId and a TotalRevenue measure summing ExtendedAmount, sliced by a TransationDate dimension that joins the DateKey attribute of the Date_ aggregate dimension on its Date field to the view's TranDate field. Use only the d365fo CLI — do not hand-write XML.",
+  "canonical_args": [
+    "generate",
+    "aggregate-measurement",
+    "ConFmRentalMeasurement",
+    "--measure-group",
+    "FmCharges:FMRentalChargeExtendedView",
+    "--measure",
+    "FmCharges:NoRentals:RentalId",
+    "--measure",
+    "FmCharges:TotalRevenue:ExtendedAmount:Sum",
+    "--dimension",
+    "FmCharges:TransationDate:Date_:DateKey:Date=TranDate"
+  ],
+  "target_artifact_types": [
+    "AxAggregateMeasurement"
+  ],
+  "golden_path": "L2-aggregate-measurement-basic",
+  "tags": [
+    "aggregate-measurement",
+    "analytics"
+  ],
+  "ignore": [],
+  "requires_fixture_index": false,
+  "golden_pending": false
+}

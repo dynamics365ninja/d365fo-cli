@@ -21,6 +21,7 @@ public static class SysOperationScaffolder
             : "";
 
         var declaration =
+            XppDocComment.Class("The parameters of the operation, shown to the user as dialog fields.") +
             "[DataContractAttribute]\n" +
             $"class {contractName}\n" +
             "{\n" +
@@ -31,6 +32,7 @@ public static class SysOperationScaffolder
         {
             var member = LowerFirst(p.Name);
             var src =
+                XppDocComment.Parm(member) +
                 $"[DataMemberAttribute('{p.Name}')]\n" +
                 $"public {p.Type} parm{p.Name}({p.Type} _{member} = {member})\n" +
                 "{\n" +
@@ -62,6 +64,7 @@ public static class SysOperationScaffolder
         var parms = (parameters ?? Enumerable.Empty<SysOperationParamSpec>()).ToList();
 
         var declaration =
+            XppDocComment.Class($"Runs the operation with the parameters supplied in <c>{contractName}</c>.") +
             $"class {serviceName} extends SysOperationServiceBase\n" +
             "{\n" +
             "}\n";
@@ -72,6 +75,8 @@ public static class SysOperationScaffolder
             : "";
 
         var methodSrc =
+            XppDocComment.Method("Runs the operation with the parameters of the contract.",
+                [("_contract", "The parameters of the operation.")]) +
             $"public void {serviceMethod}({contractName} _contract)\n" +
             "{\n" +
             contractUnpack +
@@ -103,17 +108,20 @@ public static class SysOperationScaffolder
         };
 
         var declaration =
+            XppDocComment.Class($"Starts the <c>{serviceName}.{serviceMethod}</c> operation.") +
             $"class {controllerName} extends SysOperationServiceController\n" +
             "{\n" +
             "}\n";
 
         var newSrc =
+            XppDocComment.Method($"Binds the controller to <c>{serviceName}.{serviceMethod}</c>.") +
             "public void new()\n" +
             "{\n" +
             $"    super(classStr({serviceName}), methodStr({serviceName}, {serviceMethod}), {modeStr});\n" +
             "}\n";
 
         var mainSrc =
+            XppDocComment.Method("Entry point: starts the operation.", [("_args", "The arguments the class was started with.")]) +
             "public static void main(Args _args)\n" +
             "{\n" +
             $"    {controllerName} controller = new {controllerName}();\n" +

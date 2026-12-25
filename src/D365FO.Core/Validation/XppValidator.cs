@@ -29,7 +29,8 @@ public interface IPropertyStatsProvider
 /// and VAR001,
 /// and OP002,
 /// SEL018 and SEL019,
-/// and COL002):
+/// and COL002,
+/// and TST001, TST002, TST003 and RPT103):
 /// checks generated code against the D365FO rule canon without requiring xppbp.exe or a
 /// Windows VM. Keyword scans run against a comment/string-masked copy of the source
 /// (<see cref="XppLexer"/>) so a keyword inside a literal cannot fire a rule, and the
@@ -99,6 +100,10 @@ public interface IPropertyStatsProvider
 ///   RPT002  DP has processReport() but no [SRSReportDataSetAttribute] getter
 ///   RPT101  AxReport XML without a design node (codeType="xml-report")
 ///   RPT102  AxReport dataset without &lt;Query&gt; (codeType="xml-report")
+///   RPT103  A report parameter's UserVisibility other than Visible, Hidden or Internal (codeType="xml-report")
+///   TST001  assertExpectedException, which X++ does not have (<see cref="TestClassRules"/>)
+///   TST002  [SysTestMethod] in a class that extends nothing (the runner finds no test)
+///   TST003  A [SysTestMethod] method that asserts nothing
 ///   XML001  AxTable XML missing an index with &lt;AlternateKey&gt;Yes&lt;/AlternateKey&gt;
 ///   XML002  AxTable missing &lt;Label&gt;            (data-driven)
 ///   XML003  AxTable missing &lt;TableGroup&gt;       (data-driven, suggests common standard values)
@@ -170,9 +175,14 @@ public static class XppValidator
     /// What the methods in <paramref name="code"/> belong to (<c>class</c>, <c>table</c>, <c>form</c>),
     /// when the caller knows. Only ATTR003 uses it.
     /// </param>
+    /// <param name="includeEmbeddedXpp">
+    /// For <see cref="CodeTypeXmlAny"/>: also run the X++ rules over the <c>Declaration</c> and
+    /// <c>Source</c> blocks the document carries. Callers that check those blocks on their own
+    /// (the oracle sweep tallies them apart) pass false.
+    /// </param>
     public static IReadOnlyList<XppViolation> Validate(
         string code, string codeType = CodeTypeXpp, IPropertyStatsProvider? stats = null, string? sourcePath = null,
-        string? ownerKind = null)
+        string? ownerKind = null, bool includeEmbeddedXpp = true)
     {
         var violations = new List<XppViolation>();
         var normalized = NormalizeCodeType(codeType);
@@ -186,6 +196,7 @@ public static class XppValidator
             // would only produce noise, so the report document gets its own rule set.
             CheckReportHasDesign(code, violations);
             CheckReportDatasetShape(code, violations);
+            CheckReportParameterVisibility(code, violations);
             RunXmlShapeRules(code, sourcePath, violations);
         }
         else if (normalized == CodeTypeXmlTable)
@@ -203,8 +214,68 @@ public static class XppValidator
             CheckTableProperties(code, stats, violations);
             CheckFieldEdt(code, stats, violations);
             RunXmlShapeRules(code, sourcePath, violations);
+
+            // An AxClass, AxForm or any other AOT document holds its X++ in Declaration and
+            // Source blocks. This branch used to check only the XML around them, so
+            // `validate xpp AxClass/Foo.xml` answered "No violations found" for a class whose
+            // methods break the X++ rules. The blocks are checked together, and each line
+            // number is mapped back to the line in the document.
+            if (includeEmbeddedXpp && EmbeddedXpp(code) is { } embedded)
+            {
+                var found = new List<XppViolation>();
+                RunXppRules(embedded.Xpp, found, ownerKind ?? OwnerKindOfRoot(code), sourcePath);
+                foreach (var f in found)
+                    violations.Add(f.Line is int l && l >= 1 && l <= embedded.LineMap.Count
+                        ? f with { Line = embedded.LineMap[l - 1] }
+                        : f);
+            }
         }
         return violations;
+    }
+
+    private static readonly Regex EmbeddedXppBlock = new(
+        @"<(Declaration|Source)>\s*<!\[CDATA\[(?<xpp>.*?)\]\]>\s*</\1>",
+        RegexOptions.Singleline | RegexOptions.Compiled);
+
+    /// <summary>
+    /// The X++ an AOT XML document carries in its <c>Declaration</c> and <c>Source</c> CDATA
+    /// blocks, joined one after the other, with the document line of every line of the
+    /// result. Null when the document has no X++.
+    /// </summary>
+    internal static (string Xpp, IReadOnlyList<int> LineMap)? EmbeddedXpp(string xml)
+    {
+        var sb = new StringBuilder();
+        var map = new List<int>();
+        var line = 1;
+        var scanned = 0;
+        foreach (Match m in EmbeddedXppBlock.Matches(xml))
+        {
+            var g = m.Groups["xpp"];
+            if (string.IsNullOrWhiteSpace(g.Value)) continue;
+            line += xml.AsSpan(scanned, g.Index - scanned).Count('\n');
+            scanned = g.Index;
+            var blockLines = g.Value.Split('\n');
+            for (var i = 0; i < blockLines.Length; i++)
+            {
+                if (map.Count > 0) sb.Append('\n');
+                sb.Append(blockLines[i]);
+                map.Add(line + i);
+            }
+        }
+        return map.Count == 0 ? null : (sb.ToString(), map);
+    }
+
+    /// <summary>What the methods of an AOT document belong to, read from its root element.</summary>
+    private static string? OwnerKindOfRoot(string xml)
+    {
+        var root = Regex.Match(xml, @"<(Ax\w+)[\s>]");
+        return root.Success ? root.Groups[1].Value switch
+        {
+            "AxClass" => "class",
+            "AxForm" => "form",
+            "AxTable" or "AxMap" or "AxView" or "AxDataEntityView" => "table",
+            _ => null,
+        } : null;
     }
 
     /// <summary>
@@ -303,6 +374,7 @@ public static class XppValidator
         OperatorCompileRules.Check(code, masked, violations);
         SqlStatementRules.Check(code, masked, violations);
         CollectionMutationRules.Check(code, masked, violations);
+        TestClassRules.Check(code, masked, violations);
         LoopBufferRules.Check(code, masked, violations);
     }
 
@@ -2673,6 +2745,28 @@ public static class XppValidator
                 "<AxReportDataSet> without <Query>",
                 "A ReportDataProvider dataset needs <Query>SELECT * FROM DPClass.TmpTable</Query> (with " +
                 "<DataSourceType>ReportDataProvider</DataSourceType>) — without it the dataset is empty at run time."));
+        }
+    }
+
+    /// <summary>
+    /// RPT103 — a report parameter whose <c>UserVisibility</c> is not a <c>ParameterVisibility</c>
+    /// value: <c>Visible</c> (the default, which shipped reports leave out), <c>Hidden</c> or
+    /// <c>Internal</c>. The serializer throws on any other (<c>True</c>, <c>Yes</c>), so the report
+    /// does not load. XML008 says so for the whole document. This names the values for the parameter.
+    /// </summary>
+    private static void CheckReportParameterVisibility(string code, List<XppViolation> v)
+    {
+        if (!XmlScan.RootIs(code, "AxReport")) return;
+        var lines = code.Split('\n');
+        foreach (Match m in Regex.Matches(code, @"<UserVisibility>\s*([^<]*?)\s*</UserVisibility>"))
+        {
+            var value = m.Groups[1].Value;
+            if (value.Equals("Hidden", StringComparison.OrdinalIgnoreCase) || value.Equals("Internal", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("Visible", StringComparison.OrdinalIgnoreCase)) continue;
+            var line = LineNumber(code, m.Index);
+            v.Add(new XppViolation("RPT103", "warning", line, line - 1 < lines.Length ? lines[line - 1].Trim() : m.Value,
+                $"UserVisibility '{value}' is not a value the report metadata knows, and the report does not load with it. " +
+                "Write Hidden or Internal, or leave the element out for a parameter the user sees (the default, Visible)."));
         }
     }
 

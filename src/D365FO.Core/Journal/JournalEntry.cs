@@ -49,6 +49,21 @@ public enum JournalTargetType
 public sealed record RnrProjDelta(string RnrProjPath, string ItemElementName, string Include, bool WasAdded);
 
 /// <summary>
+/// Files that belong to an on-disk AOT object without being its XML: an <c>AxSkill</c>'s
+/// <c>SKILL.md</c> and resources in <c>AxSkill\&lt;Name&gt;\</c>. Undo puts them back the way they
+/// were alongside the object itself, so one <c>undo</c> step reverts the whole object.
+/// </summary>
+/// <param name="Directory">The folder the files sit in.</param>
+/// <param name="DirectoryCreated">The write created <paramref name="Directory"/>: undoing it removes the folder.</param>
+/// <param name="Files">Every file the write touched, with what was there before it.</param>
+public sealed record JournalCompanions(string Directory, bool DirectoryCreated, IReadOnlyList<CompanionPreImage> Files);
+
+/// <summary>One companion file and its exact prior bytes (base64), or null when it did not exist.</summary>
+/// <param name="RelativePath">Path inside <see cref="JournalCompanions.Directory"/>, forward slashes.</param>
+/// <param name="PreImageBase64">The file's bytes before the write, base64; null when it did not exist.</param>
+public sealed record CompanionPreImage(string RelativePath, string? PreImageBase64);
+
+/// <summary>
 /// A single reversible write, captured by every write path that funnels through
 /// <c>ScaffoldFileWriter</c>, <c>LabelFileWriter</c>, or the bridge create/update/delete verbs.
 /// </summary>
@@ -75,4 +90,5 @@ public sealed record JournalEntry(
     string? PreImage,
     bool IsTombstone,
     RnrProjDelta? RnrProjDelta,
-    bool? PreImageHadBom = null);
+    bool? PreImageHadBom = null,
+    JournalCompanions? Companions = null);

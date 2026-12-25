@@ -298,7 +298,7 @@ skipped silently. The MCP adapter exposes the same engine as `undo_last_modifica
 | `build_d365fo_project` / `verify_d365fo_project` | `d365fo build` (structured `xppcDiagnostics`) |
 | `trigger_db_sync` | `d365fo sync` |
 | `run_bp_check` | `d365fo bp check` (offline subset: `d365fo validate xpp`) |
-| `run_systest_class` | `d365fo test run --suite <S>` |
+| `run_systest_class` | `d365fo test run --test <CLASS or CLASS.method>` |
 
 ### Knowledge tools → Skills
 
