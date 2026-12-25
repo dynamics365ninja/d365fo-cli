@@ -11,7 +11,7 @@ namespace D365FO.Core.Index;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Three checks, each answered where the answer is complete:
+/// Four checks, each answered where the answer is complete:
 /// </para>
 /// <list type="bullet">
 /// <item><description><b>Undefined</b>: a label token the model uses, in a metadata property or in
@@ -24,6 +24,9 @@ namespace D365FO.Core.Index;
 /// <item><description><b>Unused</b>: a key of the model's label files that nothing in the model
 /// refers to. With <c>allModels</c>, also nothing in the index: the <c>Label</c> columns of every
 /// model, and the method bodies of every model in the source index.</description></item>
+/// <item><description><b>Duplicates</b>: keys of one label file that carry the same text in the
+/// same language, so a translator translates it twice and the two drift apart, and a key defined
+/// twice in one file, where only one of the two texts is ever shown. Read from disk.</description></item>
 /// </list>
 /// <para>
 /// The model's uses come from the index when its last extract recorded them (source-indexed
@@ -110,8 +113,11 @@ public static class LabelAudit
         /// <summary>Keys nothing refers to.</summary>
         Unused = 4,
 
-        /// <summary>All three.</summary>
-        All = Undefined | Untranslated | Unused,
+        /// <summary>Keys with the same text in one file and language, and keys defined twice.</summary>
+        Duplicates = 8,
+
+        /// <summary>All four.</summary>
+        All = Undefined | Untranslated | Unused | Duplicates,
     }
 
     /// <summary>
@@ -121,7 +127,7 @@ public static class LabelAudit
     /// <param name="repo">The index, or null when there is none.</param>
     /// <param name="model">The model audited.</param>
     /// <param name="path">Its folder, when the caller names it instead of the model being looked up.</param>
-    /// <param name="checks">Comma-separated <c>undefined</c>, <c>untranslated</c>, <c>unused</c>; all when empty.</param>
+    /// <param name="checks">Comma-separated <c>undefined</c>, <c>untranslated</c>, <c>unused</c>, <c>duplicates</c>; all when empty.</param>
     /// <param name="allModels">Count a use anywhere in the index for the unused check.</param>
     /// <param name="limit">Findings listed per check.</param>
     /// <param name="baseRef">A git ref. Adds <c>parity</c>: the label changes since the merge base of the
@@ -145,10 +151,27 @@ public static class LabelAudit
                 if (!Enum.TryParse<Checks>(part, ignoreCase: true, out var one) || one == Checks.All)
                 {
                     return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Unknown check '{part}'.",
-                        "Checks: undefined, untranslated, unused (comma-separated; all when omitted).");
+                        "Checks: undefined, untranslated, unused, duplicates (comma-separated; all when omitted).");
                 }
                 selected |= one;
             }
+        }
+
+        var (name, root, failure) = ResolveModel(model, path);
+        if (failure is not null) return failure;
+        return Run(repo, name!, root!, selected, allModels, limit, baseRef);
+    }
+
+    /// <summary>
+    /// The model's name and folder: <paramref name="path"/> when given, else the folder called
+    /// <paramref name="model"/> under the configured packages roots.
+    /// </summary>
+    internal static (string? Name, string? Root, ToolResult<object>? Failure) ResolveModel(string? model, string? path)
+    {
+        if (string.IsNullOrWhiteSpace(model) && string.IsNullOrWhiteSpace(path))
+        {
+            return (null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "A model is required.",
+                "Pass --model <MODEL> (MCP: `model`), or --path <MODEL FOLDER>."));
         }
 
         string? root = path;
@@ -159,14 +182,14 @@ public static class LabelAudit
             root = IndexSync.FindModelDir(roots, model!);
             if (root is null)
             {
-                return ToolResult<object>.Fail(D365FoErrorCodes.ModelNotFound,
+                return (null, null, ToolResult<object>.Fail(D365FoErrorCodes.ModelNotFound,
                     $"No model folder called '{model}' under the configured packages roots.",
-                    "Check the name with `d365fo models list`, or pass --path <MODEL FOLDER>.");
+                    "Check the name with `d365fo models list`, or pass --path <MODEL FOLDER>."));
             }
         }
 
         var name = string.IsNullOrWhiteSpace(model) ? Path.GetFileName(Path.TrimEndingDirectorySeparator(root!)) : model!;
-        return Run(repo, name, root!, selected, allModels, limit, baseRef);
+        return (name, root, null);
     }
 
     /// <summary>Run the audit for one model.</summary>
@@ -251,37 +274,58 @@ public static class LabelAudit
         object? unusedScope = null;
         if (checks.HasFlag(Checks.Unused))
         {
-            var used = uses.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (allModels)
+            var found = Unused(repo, model, files, uses, allModels, warnings);
+            unusedScope = found.Scope;
+            unusedCount = found.Labels.Count;
+            unused.AddRange(found.Labels.Take(limit).Select(l => $"@{l.File}:{l.Key}"));
+        }
+
+        // ---- 4. Duplicates ----
+        var duplicates = new List<object>();
+        var duplicateKeys = new List<object>();
+        int duplicatesCount = 0, duplicateKeysCount = 0;
+        if (checks.HasFlag(Checks.Duplicates))
+        {
+            var entries = ReadLabelEntries(modelRoot);
+            foreach (var group in entries
+                         .GroupBy(e => (e.File, e.Language, e.Text), TextKeyComparer.Instance)
+                         .Select(g => (g.Key, Keys: g.Select(e => e.Key).Distinct(StringComparer.OrdinalIgnoreCase).ToList()))
+                         .Where(g => g.Keys.Count > 1 && g.Key.Text.Length > 0)
+                         .OrderBy(g => g.Key.File, StringComparer.OrdinalIgnoreCase)
+                         .ThenBy(g => g.Key.Language, StringComparer.OrdinalIgnoreCase)
+                         .ThenBy(g => g.Key.Text, StringComparer.Ordinal))
             {
-                if (repo is null)
+                duplicatesCount++;
+                if (duplicates.Count < limit)
                 {
-                    warnings.Add("--all-models needs the index; only the model's own uses were counted.");
-                }
-                else
-                {
-                    var (fromIndex, notSourceIndexed) = UsesElsewhere(repo, files.Files.Keys, model);
-                    used.UnionWith(fromIndex);
-                    unusedScope = new
+                    duplicates.Add(new
                     {
-                        models = "all indexed",
-                        modelsWithoutSourceIndex = notSourceIndexed.Count,
-                        note = notSourceIndexed.Count == 0
-                            ? null
-                            : $"The X++ of {notSourceIndexed.Count} model(s) is not in the source index, so a use in their code is not seen "
-                              + "(their metadata Label properties are). `d365fo index sync <Model> --index-source` adds a model's code.",
-                    };
+                        file = group.Key.File,
+                        language = group.Key.Language,
+                        text = group.Key.Text,
+                        labels = group.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
+                            .Select(k => $"@{group.Key.File}:{k}").ToList(),
+                    });
                 }
             }
 
-            foreach (var (file, langs) in files.Files.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
+            foreach (var group in entries
+                         .GroupBy(e => (e.File, e.Language, e.Key), KeyComparer.Instance)
+                         .Where(g => g.Count() > 1)
+                         .OrderBy(g => g.Key.File, StringComparer.OrdinalIgnoreCase)
+                         .ThenBy(g => g.Key.Key, StringComparer.OrdinalIgnoreCase)
+                         .ThenBy(g => g.Key.Language, StringComparer.OrdinalIgnoreCase))
             {
-                var keys = langs.Values.SelectMany(k => k).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                foreach (var key in keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+                duplicateKeysCount++;
+                if (duplicateKeys.Count < limit)
                 {
-                    if (used.Contains($"@{file}:{key}")) continue;
-                    unusedCount++;
-                    if (unused.Count < limit) unused.Add($"@{file}:{key}");
+                    duplicateKeys.Add(new
+                    {
+                        label = $"@{group.Key.File}:{group.Key.Key}",
+                        language = group.Key.Language,
+                        lines = group.Select(e => e.Line).ToList(),
+                        texts = group.Select(e => e.Text).ToList(),
+                    });
                 }
             }
         }
@@ -294,6 +338,8 @@ public static class LabelAudit
                 undefined = checks.HasFlag(Checks.Undefined) ? undefinedCount : (int?)null,
                 untranslated = checks.HasFlag(Checks.Untranslated) ? untranslatedCount : (int?)null,
                 unused = checks.HasFlag(Checks.Unused) ? unusedCount : (int?)null,
+                duplicates = checks.HasFlag(Checks.Duplicates) ? duplicatesCount : (int?)null,
+                duplicateKeys = checks.HasFlag(Checks.Duplicates) ? duplicateKeysCount : (int?)null,
             },
             scanned = new
             {
@@ -311,6 +357,8 @@ public static class LabelAudit
             untranslated = checks.HasFlag(Checks.Untranslated) ? untranslated : null,
             unused = checks.HasFlag(Checks.Unused) ? unused : null,
             unusedScope,
+            duplicates = checks.HasFlag(Checks.Duplicates) ? duplicates : null,
+            duplicateKeys = checks.HasFlag(Checks.Duplicates) ? duplicateKeys : null,
             parity = parity is null ? null : new
             {
                 @base = parity.Base,
@@ -321,11 +369,139 @@ public static class LabelAudit
                 removed = parity.Removed,
             },
             truncated = undefinedCount > undefined.Count || untranslatedCount > untranslated.Count || unusedCount > unused.Count
+                || duplicatesCount > duplicates.Count || duplicateKeysCount > duplicateKeys.Count
                 || (parity is not null && (parity.AddedCount > parity.Added.Count || parity.ChangedCount > parity.Changed.Count
                     || parity.RemovedCount > parity.Removed.Count))
                 ? true : (bool?)null,
         };
         return ToolResult<object>.Success(data, warnings.Count > 0 ? warnings : null);
+    }
+
+    /// <summary>A label key nothing uses: its file and key.</summary>
+    public sealed record UnusedLabel(string File, string Key);
+
+    /// <summary>The unused keys of the model's label files, and where uses were looked for.</summary>
+    /// <param name="Labels">Every unused key, ordered by file and key.</param>
+    /// <param name="Scope">With <c>allModels</c>: how much of the index was searched, or null.</param>
+    /// <param name="ModelsWithoutSourceIndex">Models whose X++ the index does not hold.</param>
+    internal sealed record UnusedResult(IReadOnlyList<UnusedLabel> Labels, object? Scope, IReadOnlyList<string> ModelsWithoutSourceIndex);
+
+    /// <summary>
+    /// The keys of <paramref name="files"/> that no use in <paramref name="uses"/> names, and with
+    /// <paramref name="allModels"/> none in the index either.
+    /// </summary>
+    internal static UnusedResult Unused(
+        MetadataRepository? repo, string model, LabelFiles files, IReadOnlyDictionary<string, List<Use>> uses,
+        bool allModels, List<string> warnings)
+    {
+        var used = uses.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        object? scope = null;
+        IReadOnlyList<string> notSourceIndexed = Array.Empty<string>();
+        if (allModels)
+        {
+            if (repo is null)
+            {
+                warnings.Add("--all-models needs the index; only the model's own uses were counted.");
+            }
+            else
+            {
+                var (fromIndex, notIndexed) = UsesElsewhere(repo, files.Files.Keys, model);
+                used.UnionWith(fromIndex);
+                notSourceIndexed = notIndexed;
+                scope = new
+                {
+                    models = "all indexed",
+                    modelsWithoutSourceIndex = notIndexed.Count,
+                    note = notIndexed.Count == 0
+                        ? null
+                        : $"The X++ of {notIndexed.Count} model(s) is not in the source index, so a use in their code is not seen "
+                          + "(their metadata Label properties are). `d365fo index sync <Model> --index-source` adds a model's code.",
+                };
+            }
+        }
+
+        // A legacy `@SYS12345` names file SYS, whose lines spell the key `@SYS12345` themselves.
+        foreach (var token in used.Where(t => !t.Contains(':')).ToList())
+        {
+            var (file, keys) = Parse(token);
+            used.UnionWith(keys.Select(k => $"@{file}:{k}"));
+        }
+
+        var result = new List<UnusedLabel>();
+        foreach (var (file, langs) in files.Files.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            var keys = langs.Values.SelectMany(k => k).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var key in keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!used.Contains($"@{file}:{key}")) result.Add(new UnusedLabel(file, key));
+            }
+        }
+        return new UnusedResult(result, scope, notSourceIndexed);
+    }
+
+    /// <summary>One <c>Key=Text</c> line of a label file.</summary>
+    internal sealed record LabelEntry(string File, string Language, string Key, string Text, int Line);
+
+    /// <summary>Every <c>Key=Text</c> line of the model's label files, with its line number, duplicates kept.</summary>
+    internal static List<LabelEntry> ReadLabelEntries(string modelRoot)
+    {
+        var result = new List<LabelEntry>();
+        var folder = Path.Combine(modelRoot, "AxLabelFile");
+        if (!Directory.Exists(folder)) return result;
+
+        foreach (var path in Directory.EnumerateFiles(folder, "*.label.txt", SearchOption.AllDirectories)
+                     .Order(StringComparer.OrdinalIgnoreCase))
+        {
+            var stem = Path.GetFileName(path)[..^".label.txt".Length];
+            var dot = stem.LastIndexOf('.');
+            if (dot <= 0) continue;
+            var file = stem[..dot];
+            var language = stem[(dot + 1)..];
+
+            var number = 0;
+            foreach (var line in File.ReadLines(path))
+            {
+                number++;
+                if (line.Length == 0 || char.IsWhiteSpace(line[0]) || line[0] == ';') continue;
+                var eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                var key = line[..eq].Trim().TrimStart('\uFEFF');
+                if (key.Length > 0) result.Add(new LabelEntry(file, language, key, line[(eq + 1)..].Trim(), number));
+            }
+        }
+        return result;
+    }
+
+    /// <summary>File and language without case, text exactly: two texts that differ in case are two labels.</summary>
+    private sealed class TextKeyComparer : IEqualityComparer<(string File, string Language, string Text)>
+    {
+        public static readonly TextKeyComparer Instance = new();
+
+        public bool Equals((string File, string Language, string Text) x, (string File, string Language, string Text) y) =>
+            string.Equals(x.File, y.File, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(x.Language, y.Language, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(x.Text, y.Text, StringComparison.Ordinal);
+
+        public int GetHashCode((string File, string Language, string Text) o) => HashCode.Combine(
+            StringComparer.OrdinalIgnoreCase.GetHashCode(o.File),
+            StringComparer.OrdinalIgnoreCase.GetHashCode(o.Language),
+            StringComparer.Ordinal.GetHashCode(o.Text));
+    }
+
+    /// <summary>File, language and key without case, as the label compiler compares keys.</summary>
+    private sealed class KeyComparer : IEqualityComparer<(string File, string Language, string Key)>
+    {
+        public static readonly KeyComparer Instance = new();
+
+        public bool Equals((string File, string Language, string Key) x, (string File, string Language, string Key) y) =>
+            string.Equals(x.File, y.File, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(x.Language, y.Language, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(x.Key, y.Key, StringComparison.OrdinalIgnoreCase);
+
+        public int GetHashCode((string File, string Language, string Key) o) => HashCode.Combine(
+            StringComparer.OrdinalIgnoreCase.GetHashCode(o.File),
+            StringComparer.OrdinalIgnoreCase.GetHashCode(o.Language),
+            StringComparer.OrdinalIgnoreCase.GetHashCode(o.Key));
     }
 
     /// <summary>

@@ -1,0 +1,10 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxMenuItemOutputExtension xmlns="Microsoft.Dynamics.AX.Metadata.V1">
+  <Name>SalesInvoiceOriginal.Extension</Name>
+  <PropertyModifications>
+    <AxPropertyModification xmlns="">
+      <Name>ConfigurationKey</Name>
+      <Value>ConFleetKey</Value>
+    </AxPropertyModification>
+  </PropertyModifications>
+</AxMenuItemOutputExtension>

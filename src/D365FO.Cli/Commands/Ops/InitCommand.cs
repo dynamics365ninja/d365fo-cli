@@ -75,7 +75,7 @@ public sealed class InitCommand : Command<InitCommand.Settings>
 
         var extraFromFlags = D365FO.Cli.Commands.Index.IndexExtractCommand.MergeExtraPaths(
             settings.ExtraPackagesPaths,
-            cfg.CustomPackagesPaths) ?? Array.Empty<string>();
+            cfg.WritablePackagesPaths) ?? Array.Empty<string>();
 
         // Bare 'd365fo init' in a real terminal walks the user through it
         // instead of just reporting what auto-detect found — same job as
@@ -287,6 +287,7 @@ public sealed class InitCommand : Command<InitCommand.Settings>
         var custom = Own("D365FO_CUSTOM_PACKAGES_PATH") ?? Own("D365FO_EXTRA_PACKAGES_PATH");
         return cfg with
         {
+            ReadOnlyPackagesPaths = [],
             PackagesPath = Own("D365FO_PACKAGES_PATH"),
             WorkspacePath = Own("D365FO_WORKSPACE_PATH"),
             CustomPackagesPaths = string.IsNullOrWhiteSpace(custom)
