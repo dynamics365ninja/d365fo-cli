@@ -111,7 +111,7 @@ public sealed class StructuralWhereUsedExtractTests : IDisposable
     }
 
     [Fact]
-    public void Upgrading_a_v24_index_adds_the_enum_columns_and_re_extracts_models_with_tables_only()
+    public void Upgrading_a_v24_index_adds_the_enum_columns_and_re_extracts_every_model()
     {
         using (var conn = new SqliteConnection(new MetadataRepository(DbPath).ConnectionString))
         {
@@ -128,7 +128,7 @@ public sealed class StructuralWhereUsedExtractTests : IDisposable
 
         var fingerprints = upgraded.GetModelFingerprints();
         Assert.Null(fingerprints["ContosoExt"]);
-        Assert.Equal("fp-ContosoCore", fingerprints["ContosoCore"]);
+        Assert.Null(fingerprints["ContosoCore"]); // no tables: v32 reads every model again
         Assert.Empty(Rows("ContosoVehicleStatus"));
     }
 }
