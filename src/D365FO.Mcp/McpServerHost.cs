@@ -31,6 +31,7 @@ public static class McpServerHost
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         var repo = new MetadataRepository(settings.DatabasePath);
         repo.EnsureSchema();
+        D365FO.Core.Index.CustomModelFlags.Apply(repo, settings.CustomModels);
         return RunStdioAsync(new ToolHandlers(repo), ToolFilter.FromSettings(), loggerFactory, ct);
     }
 

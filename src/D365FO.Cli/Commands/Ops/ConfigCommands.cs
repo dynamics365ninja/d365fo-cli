@@ -43,6 +43,7 @@ internal static class ConfigCommandSupport
         "D365FO_GROUNDING_ENFORCE",
         "D365FO_FORM_PATTERN_ENFORCE",
         "D365FO_KERNEL_TYPES",
+        "D365FO_INDEX_FORM_ADAPTORS",
         "D365FO_LINT_RULES_PATH",
         "D365FO_READ_FRESHNESS_TTL",
         "D365FO_READ_FRESHNESS_CLI",

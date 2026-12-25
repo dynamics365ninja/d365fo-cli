@@ -84,7 +84,7 @@ public sealed class ModelsObjectsCommand : Command<ModelsObjectsCommand.Settings
         public string Model { get; init; } = "";
 
         [CommandOption("--kind <KIND>")]
-        [System.ComponentModel.Description("Only objects of this kind: Class, Table, Form, Edt, Enum, MenuItem, DataEntity, View, Query, Map, Report, Service, ServiceGroup, SecurityRole, SecurityDuty, SecurityPrivilege, SecurityPolicy, ConfigurationKey, Tile, Workspace, BusinessEvent, WorkflowType or Extension.")]
+        [System.ComponentModel.Description("Only objects of this kind: Class, Table, Form, Edt, Enum, MenuItem, DataEntity, View, Query, Map, Report, Service, ServiceGroup, SecurityRole, SecurityDuty, SecurityPrivilege, SecurityPolicy, ConfigurationKey, Tile, Workspace, BusinessEvent, WorkflowType, Extension, Kpi, AggregateMeasurement, AggregateDimension, LicenseCode, MacroDictionary or Resource.")]
         public string? Kind { get; init; }
 
         [CommandOption("--with-methods")]
