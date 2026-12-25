@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleNoteAddedContract</Name>
   <SourceCode>
-    <Declaration><![CDATA[[DataContractAttribute]
+    <Declaration><![CDATA[/// <summary>
+/// The payload sent to the subscribers of the business event.
+/// </summary>
+[DataContractAttribute]
 public class ConFmVehicleNoteAddedContract extends BusinessEventsContract
 {
     Name noteId;
@@ -11,7 +14,12 @@ public class ConFmVehicleNoteAddedContract extends BusinessEventsContract
     <Methods>
       <Method>
         <Name>parmNoteId</Name>
-        <Source><![CDATA[[DataMember]
+        <Source><![CDATA[/// <summary>
+/// Gets or sets the value of <c>noteId</c>.
+/// </summary>
+/// <param name="_noteId">The new value; omit it to only read the current one.</param>
+/// <returns>The current value of <c>noteId</c>.</returns>
+[DataMember]
 public Name parmNoteId(Name _noteId = noteId)
 {
     noteId = _noteId;

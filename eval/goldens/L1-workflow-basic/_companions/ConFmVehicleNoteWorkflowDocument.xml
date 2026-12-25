@@ -2,14 +2,21 @@
 <AxClass>
   <Name>ConFmVehicleNoteWorkflowDocument</Name>
   <SourceCode>
-    <Declaration><![CDATA[class ConFmVehicleNoteWorkflowDocument extends WorkflowDocument
+    <Declaration><![CDATA[/// <summary>
+/// Supplies the workflow with its documents, through the <c>ConFmVehicleNoteWorkflowQuery</c> query.
+/// </summary>
+class ConFmVehicleNoteWorkflowDocument extends WorkflowDocument
 {
 }
 ]]></Declaration>
     <Methods>
       <Method>
         <Name>getQueryName</Name>
-        <Source><![CDATA[public QueryName getQueryName()
+        <Source><![CDATA[/// <summary>
+/// Names the query that selects the documents of this workflow.
+/// </summary>
+/// <returns>The name of the document query.</returns>
+public QueryName getQueryName()
 {
     return queryStr(ConFmVehicleNoteWorkflowQuery);
 }

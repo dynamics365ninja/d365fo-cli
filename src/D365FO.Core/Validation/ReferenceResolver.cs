@@ -99,6 +99,12 @@ public interface IReferenceIndex
     IDisposable? BeginEnumMemberScope() => null;
 
     /// <summary>
+    /// The EDT most table fields named <paramref name="fieldName"/> use, or null. Lets an unknown
+    /// type that is really a field name (<c>InventSizeId</c>) point to the type to use instead.
+    /// </summary>
+    string? EdtOfFieldNamed(string fieldName) => null;
+
+    /// <summary>
     /// True when <see cref="EnumMemberNames"/> answered <paramref name="enumName"/> with the field
     /// names of its CLR enum rather than an AxEnum's values. They can differ from the X++ member
     /// names, so a name missing from that list is unverified, not wrong.
@@ -558,9 +564,12 @@ public static partial class ReferenceResolver
         foreach (Match m in Regex.Matches(cleaned, @"\b(?:class|interface)\s+([A-Za-z_]\w*)"))
             scope.DeclaredNames.Add(m.Groups[1].Value);
 
-        // `Type var;`, `Type var = ...`, `Type var, var2;` — statement-leading position
+        // `Type var;`, `Type var = ...`, `Type var, var2;` — statement-leading position, after any
+        // modifiers: a class member such as `private const InventSizeId TestSize = '17';` read
+        // "private" as its type, skipped it as a keyword, and so never checked InventSizeId.
         foreach (Match m in Regex.Matches(cleaned,
-            @"(^|[;{}\n])\s*([A-Za-z_]\w*)\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?=[=;,)])"))
+            @"(^|[;{}\n])\s*(?:(?:public|private|protected|internal|static|const|readonly|final)\s+)*([A-Za-z_]\w*)\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?=[=;,)])",
+            RegexOptions.IgnoreCase))
         {
             var typeName = m.Groups[2].Value;
             // `next` is a CoC keyword (`next methodName(...)`), never a type.
@@ -1001,8 +1010,13 @@ public static partial class ReferenceResolver
             }
             else
             {
+                string? fieldEdt = null;
+                try { fieldEdt = index.EdtOfFieldNamed(typeName); } catch { /* the plain hint stays */ }
                 violations.Add(new ReferenceViolation("unknown-type", "warning", 0, typeName,
                     $"Declared type \"{typeName}\" not found in the index. " +
+                    (fieldEdt is not null
+                        ? $"\"{typeName}\" is the name of a table field, not a type: most fields of that name use the EDT {fieldEdt}. Use that type. "
+                        : "") +
                     $"If it is a kernel class this is a false positive (add it to {ExtraKernelTypesKey}); otherwise use `d365fo search any {typeName}`."));
             }
         }

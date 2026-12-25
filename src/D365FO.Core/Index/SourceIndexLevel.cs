@@ -18,6 +18,12 @@ public static class SourceIndexLevel
     /// <summary>Class and table method bodies are indexed; form methods are read from disk.</summary>
     public const int ClassesAndTables = 1;
 
-    /// <summary>Class, table and form method bodies are indexed. What every extract with source writes now.</summary>
+    /// <summary>Class, table and form method bodies are indexed; data entity, view and map methods are read from disk.</summary>
     public const int WithForms = 2;
+
+    /// <summary>
+    /// Class, table, form, data entity, view and map method bodies are indexed. What every extract
+    /// with source writes now.
+    /// </summary>
+    public const int WithEntitiesAndViews = 3;
 }

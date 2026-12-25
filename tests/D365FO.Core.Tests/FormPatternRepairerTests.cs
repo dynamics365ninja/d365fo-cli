@@ -224,6 +224,7 @@ public class FormPatternRepairerTests
     [InlineData(FormPattern.SimpleListDetails)]
     [InlineData(FormPattern.DetailsMaster)]
     [InlineData(FormPattern.DetailsTransaction)]
+    [InlineData(FormPattern.TaskParentChild)]
     [InlineData(FormPattern.Dialog)]
     [InlineData(FormPattern.TableOfContents)]
     [InlineData(FormPattern.Lookup)]

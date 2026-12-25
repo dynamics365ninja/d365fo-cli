@@ -75,6 +75,9 @@ public static class SysTestScaffolder
         var fieldDecl = atl ? "    AtlDataRootNode data;\n" : "";
 
         var declaration =
+            XppDocComment.Class(string.IsNullOrWhiteSpace(targetName)
+                ? $"Unit tests of {string.Join(", ", effectiveSubjects.Select(s => $"<c>{s}</c>"))}."
+                : $"Unit tests of <c>{targetName}</c>.") +
             attributeLines +
             $"public class {className} extends SysTestCase\n" +
             "{\n" +
@@ -86,6 +89,7 @@ public static class SysTestScaffolder
         if (atl)
         {
             var setUpTestCaseSrc =
+                XppDocComment.Method("Creates the test data root shared by the tests of this class.") +
                 "public void setUpTestCase()\n" +
                 "{\n" +
                 "    super();\n" +
@@ -101,6 +105,7 @@ public static class SysTestScaffolder
         {
             var testMethodName = $"{subject}_scenario_expectedResult";
             var testMethodSrc =
+                XppDocComment.Method($"Verifies the outcome of <c>{subject}</c> in the scenario the method name describes.") +
                 "[SysTestMethod]\n" +
                 $"public void {testMethodName}()\n" +
                 "{\n" +

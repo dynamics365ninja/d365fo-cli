@@ -57,6 +57,7 @@ public static class MigrationScriptScaffolder
         const string counter = "migratedCount";
 
         var runSrc =
+            XppDocComment.Method($"Copies the <c>{sourceTable}</c> records to <c>{targetTable}</c>, committing every <c>BatchSize</c> records.") +
             "public void run()\n" +
             "{\n" +
             $"    {sourceTable} source;\n" +
@@ -83,6 +84,7 @@ public static class MigrationScriptScaffolder
             "}\n";
 
         var mainSrc =
+            XppDocComment.Method("Entry point: runs the migration once.", [("_args", "The arguments the class was started with.")]) +
             "public static void main(Args _args)\n" +
             "{\n" +
             $"    {className} runObject = new {className}();\n" +

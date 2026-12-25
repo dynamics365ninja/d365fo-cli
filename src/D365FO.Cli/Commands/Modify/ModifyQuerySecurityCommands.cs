@@ -276,7 +276,7 @@ public sealed class ModifyBatchCommand : Command<ModifyBatchCommand.Settings>
         public string? Operations { get; init; }
 
         [CommandOption("--operations-file <PATH>")]
-        [System.ComponentModel.Description("File holding the same JSON array; `-` reads it from stdin. Shell quoting makes a long inline array painful; this avoids it.")]
+        [System.ComponentModel.Description("File holding the same JSON array; `-` reads it from stdin. Shell quoting makes a long inline array painful; this avoids it. Method steps (add-method, method) take \"source\", or \"sourceFile\" with the path of an X++ file.")]
         public string? OperationsFile { get; init; }
 
         [CommandOption("--dry-run")]
@@ -309,14 +309,14 @@ public sealed class ModifyBatchCommand : Command<ModifyBatchCommand.Settings>
                 D365FoErrorCodes.BadInput, "--operations or --operations-file is required.",
                 "Each step is {\"operation\":\"<name>\", \"member\":\"<name>\", …} — the operation names are the "
                 + "`modify` sub-commands: add-field, add-index, add-relation, add-field-group, add-delete-action, "
-                + "rename-field, property, add-enum-value, add-control, add-data-source, add-query-range, add-entry-point, and the remove-* forms."));
+                + "rename-field, property, add-enum-value, add-control, add-data-source, add-query-range, add-entry-point, add-method, method, and the remove-* forms."));
         }
 
         List<ObjectModifyEngine.ModifyRequest> steps;
         bool manyObjects;
         try
         {
-            steps = BatchStepParser.Parse(json!, settings.Kind ?? "", settings.ObjectName ?? "", settings.Model);
+            steps = BatchStepParser.Parse(json!, settings.Kind ?? "", settings.ObjectName ?? "", settings.Model, File.ReadAllText);
             manyObjects = BatchStepParser.NamesObjects(json!)
                           || string.IsNullOrWhiteSpace(settings.Kind)
                           || string.IsNullOrWhiteSpace(settings.ObjectName);

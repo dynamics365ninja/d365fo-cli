@@ -86,8 +86,11 @@ public static class ToolCatalog
             raw = D365FO.Core.Index.IndexReadFreshness.Attach(read, freshness);
         if (raw is ToolResult<object> listed && WantsRelativePaths(descriptor, args))
             raw = D365FO.Core.Index.RelativeSourcePaths.Apply(listed);
-        return scope.Flush() is { } refreshed && raw is ToolResult<object> result
-            ? D365FO.Core.Index.IndexAutoRefresh.Attach(result, refreshed)
+        if (scope.Flush() is { } refreshed && raw is ToolResult<object> result)
+            raw = D365FO.Core.Index.IndexAutoRefresh.Attach(result, refreshed);
+        // Which profile answered, the same field the CLI envelope carries.
+        return raw is ToolResult<object> { Profile: null } answered && ProfileStamp.Current() is { } stamp
+            ? answered with { Profile = stamp }
             : raw;
     }
 
@@ -193,10 +196,13 @@ public static class ToolCatalog
         new Descriptor("search", ToolEffect.Read,
             "Unified metadata search across the index. `type` selects the kind: " +
             "class | table | edt | enum | query | view | entity | report | service | workflow | " +
-            "business-event | security-policy | configuration-key | tile | workspace | batch-jobs | menu-items | object | any. " +
+            "business-event | security-policy | configuration-key | tile | workspace | batch-jobs | menu-items | menu-placement | method | object | any. " +
+            "`method` finds class and table methods by name and answers `Owner.method`; `any` does not search methods. " +
             "`object` answers \"what is X\": kind, model and file of every object named exactly `query` (an extension by its own name). " +
             "`menu-items` answers \"which menu items open form X\": the Display/Action/Output menu items whose Object is " +
             "exactly `query`, with kind, objectType, label and model. " +
+            "`menu-placement` answers \"where is menu item X in the navigation\": each menu holding it after extensions are merged, " +
+            "the sub-menu path, and the labelled routes from MainMenu (an object name places each menu item that opens it). " +
             "Pass `queries` (array) to run several searches in one call (batch). Omit `type` (or use `any`) " +
             "for a scope-agnostic search across every kind. `model` filters class/table searches; " +
             "`category` filters business-event searches." + RelativePathsHelp,
@@ -229,6 +235,8 @@ public static class ToolCatalog
                     "workspace"         => h.SearchWorkspaces(query, limit),
                     "batch-jobs"        => h.FindBatchJobs(model),
                     "menu-items"        => h.FindMenuItems(query),
+                    "menu-placement"    => h.FindMenuPlacement(query),
+                    "method"            => h.SearchMethods(query, limit),
                     "object"            => h.FindObject(query),
                     _                   => h.SearchAny(query, limit),
                 };
@@ -339,9 +347,11 @@ public static class ToolCatalog
             + "when the key is absent, so a mistyped key in a correction becomes a second label and reports "
             + "success) · rename (rename a key in place) · delete (remove a key and its comment; `installTo` removes it from every language; refused while the model references it unless `force`; `dryRun` previews) · audit (`model`: labels the model uses in "
             + "metadata or X++ that no label file defines, keys missing in some of their file's languages, keys nothing "
-            + "uses; `checks` narrows to undefined,untranslated,unused, `allModels` counts uses anywhere in the index, "
+            + "uses; `checks` narrows to undefined,untranslated,unused,duplicates, `allModels` counts uses anywhere in the index, "
             + "`limit` caps each list; counts come first; `base` (a git ref) adds `parity`: keys this branch added, changed "
-            + "or removed in some languages and not in the others, since the merge base). Values are sanitised unless raw=true.",
+            + "or removed in some languages and not in the others, since the merge base; `checks=duplicates` lists keys with the same text in one "
+            + "file and language, and keys defined twice) · prune (`model`: the keys no indexed model uses; a dry run unless dryRun=false, "
+            + "`labelFile` narrows to one file, each removed entry is journaled for undo). Values are sanitised unless raw=true.",
             Schema(("action", "string", true), ("query", "string", false), ("token", "string", false),
                    ("languages", "array", false), ("limit", "integer", false), ("raw", "boolean", false),
                    ("file", "string", false), ("language", "string", false), ("key", "string", false),
@@ -357,6 +367,8 @@ public static class ToolCatalog
             {
                 "audit"  => h.AuditLabels(StrOrNull(p, "model"), StrOrNull(p, "path"), StrOrNull(p, "checks"),
                             Bool(p, "allModels"), Int(p, "limit", 50), StrOrNull(p, "base")),
+                "prune"  => h.PruneLabels(StrOrNull(p, "model"), StrOrNull(p, "path"),
+                            StrAliasOrNull(p, "labelFile", "labelFileId"), !Bool(p, "dryRun", true), Int(p, "limit", 50)),
                 "fts"    => h.SearchLabelsFts(Str(p, "query"), StrArray(p, "languages"), Int(p, "limit", 100), Bool(p, "raw")),
                 "info" or "resolve" => StrOrNull(p, "file") is not null
                             ? h.GetLabel(Str(p, "file"), Str(p, "language"), Str(p, "key"), Bool(p, "raw"))
@@ -448,7 +460,7 @@ public static class ToolCatalog
             }),
 
         new Descriptor("find_references", ToolEffect.Read,
-            "Where a symbol is used. Default: text scan of indexed X++ source — `kind` (class/table/form) and " +
+            "Where a symbol is used. Default: text scan of indexed X++ source — `kind` (class/table/form/dataentity/view/map) and " +
             "`model` narrow it. Without `model` the scope is the models with source indexed plus the custom " +
             "models; `allModels: true` also scans every other model from disk (minutes on a full installation). " +
             "`coverage` names what was answered from the index, from disk, and not searched. `Owner.member` " +
@@ -463,7 +475,8 @@ public static class ToolCatalog
             "`kind` is a reference kind (Call/Type/Extends/Implements/Property/Attribute/…), no `model`/`allModels`; `Owner.member` " +
             "(also `Enum::Value`, `Form.DataSource.method`) scopes to one member, and `resolved: false` means the database " +
             "has no such name. Returns one row per " +
-            "referencing object (`limit` caps objects, default 200); `lines: N` returns one row per method with " +
+            "referencing object (`limit` caps objects, default 200; in the text scan 0 = all and custom models come " +
+            "first, while xref and structural read 0 as 200; a cut answer says `truncated: true`); `lines: N` returns one row per method with " +
             "up to N sample lines (xref: one row per reference with line/column)." + RelativePathsHelp,
             Schema(("name", "string", true), ("kind", "string", false), ("model", "string", false), ("limit", "integer", false),
                    ("lines", "integer", false), ("allModels", "boolean", false), ("xref", "boolean", false),
@@ -483,7 +496,8 @@ public static class ToolCatalog
             "Check an artifact before it is written. `mode`:\n" +
             "• xpp — the offline X++/XML best-practice validator (SEL/COC/BP/FN/TTS/CS/ATTR/EXT/KW/RPT + " +
             "XML001-XML015), 40+ compiler-grounded rules. `codeType` " +
-            "xpp | xml-table | xml-report | xml-any, auto-detected when omitted.\n" +
+            "xpp | xml-table | xml-report | xml-any, auto-detected when omitted. The team rule packs (`.d365fo/rules/*.json`, " +
+            "D365FO_LINT_RULES_PATH) load as for `lint`: their overrides set rule severities and their rules of the document's kind run too.\n" +
             "• references — every identifier in the code must exist in the index; the anti-hallucination gate. " +
             "Requires an index.\n" +
             "• form-pattern — structural AxForm pattern rules FP001-FP011, the same gate generate_object(form) enforces.\n" +
@@ -557,19 +571,23 @@ public static class ToolCatalog
             "contain; `canonicalOnly` drops the rule-assembly strings no rule set declares) · `action=suppress` " +
             "(render the `_BPSuppressions.xml` <Diagnostic> block for `moniker` at dynamics:// `path`, with " +
             "`justification`, `message` and `severity`; refused for a moniker the catalog does not know, because " +
-            "a suppression naming a rule that does not exist suppresses nothing while looking deliberate).\n" +
+            "a suppression naming a rule that does not exist suppresses nothing while looking deliberate) · " +
+            "`action=suppressions` (the suppressions in `model`'s _BPSuppressions.xml, each stale one with its reason: " +
+            "unknown moniker, object or method gone, a second copy; `stale=true` lists only those).\n" +
             "`kind=tool` returns the per-objectType / per-action parameter reference of generate_object and " +
             "modify_object: `topic` the tool, `section` the objectType or action (omit both for the section list).",
             Schema(("kind", "string", false), ("action", "string", false), ("topic", "string", false),
                    ("section", "string", false), ("query", "string", false), ("limit", "integer", false),
                    ("outline", "boolean", false), ("moniker", "string", false), ("path", "string", false),
                    ("justification", "string", false), ("message", "string", false),
-                   ("severity", "string", false), ("canonicalOnly", "boolean", false)),
+                   ("severity", "string", false), ("canonicalOnly", "boolean", false),
+                   ("model", "string", false), ("stale", "boolean", false)),
             (h, p) => StrOr(p, "kind", "knowledge").ToLowerInvariant() switch
             {
                 "bp-moniker" or "bp" => StrOr(p, "action", "validate").ToLowerInvariant() switch
                 {
                     "search"   => BpMonikerAnswers.Search(Str(p, "query"), Int(p, "limit", 20), Bool(p, "canonicalOnly")),
+                    "suppressions" => h.BpSuppressions(Str(p, "model"), Bool(p, "stale")),
                     "suppress" => BpMonikerAnswers.Suppress(Str(p, "moniker"), StrOrNull(p, "path"),
                                     StrOrNull(p, "message"), StrOrNull(p, "justification"),
                                     StrOr(p, "severity", "Warning")),
@@ -647,12 +665,12 @@ public static class ToolCatalog
 
         new Descriptor("generate_object", ToolEffect.Destructive,
             "Scaffold an AOT object from `objectType`. WRITE to disk (needs `installTo` model or `out` path): "
-            + "table · class · coc · form. XML-only, no file written: edt · enum · query · sysoperation · "
+            + "table · class · coc · form · skill (AxSkill with its SKILL.md). XML-only, no file written: edt · enum · query · sysoperation · "
             + "business-event · runbase · security-policy · menu-item · privilege · duty · role · entity · extension · "
             + "event-handler · view · map · systest · migration-script · custom-service · number-sequence · workflow · "
             + "report · report-extension · find-methods · table-relation · form-clone · datasource-method · "
             + "control-method · configuration-key · form-part · label-file · menu · resource · tile · "
-            + "workflow-category · composite-entity · aggregate-entity. Writes run the grounding gate (findings in "
+            + "workflow-category · composite-entity · aggregate-entity · kpi · aggregate-measurement · aggregate-dimension · license-code · macro-dictionary. Writes run the grounding gate (findings in "
             + "`grounding`; under D365FO_GROUNDING_ENFORCE=true pass a `groundingToken` from `prepare`). Each "
             + "objectType reads different parameters, several with a value format of their own (`fields` "
             + "\"<name>:<edt>[:mandatory]\" for a table): fetch them before the call with "
@@ -662,7 +680,7 @@ public static class ToolCatalog
                    ("extends", "string", false), ("nonFinal", "boolean", false), ("access", "string", false), ("abstract", "boolean", false), ("summary", "string", false),
                    ("attributes", "array", false), ("members", "array", false),
                    ("target", "string", false), ("methods", "array", false), ("allowStub", "boolean", false), ("targetKind", "string", false),
-                   ("table", "string", false), ("caption", "string", false), ("linesTable", "string", false),
+                   ("table", "string", false), ("caption", "string", false), ("linesTable", "string", false), ("linesFields", "array", false),
                    ("size", "integer", false), ("values", "array", false),
                    ("rootTable", "string", false), ("executionMode", "string", false),
                    ("contractName", "string", false), ("category", "string", false), ("batch", "boolean", false),
@@ -672,7 +690,7 @@ public static class ToolCatalog
                    ("access", "string", false), ("dataEntity", "string", false),
                    ("dataEntityAccess", "string", false), ("dataEntityMethods", "array", false), ("privileges", "array", false),
                    ("duties", "array", false), ("entityCategory", "string", false),
-                   ("extensionKind", "string", false), ("suffix", "string", false),
+                   ("extensionKind", "string", false), ("suffix", "string", false), ("propertyModifications", "array", false),
                    ("sourceKind", "string", false), ("sourceObject", "string", false), ("event", "string", false),
                    ("method", "string", false), ("computed", "array", false), ("configurationKey", "string", false),
                    ("mapTo", "array", false), ("dataAreaId", "string", false), ("atl", "boolean", false),
@@ -692,7 +710,7 @@ public static class ToolCatalog
                    ("controller", "string", false), ("keys", "array", false),
                    ("noExists", "boolean", false), ("noFindRecId", "boolean", false),
                    ("existName", "string", false), ("var", "string", false),
-                   ("from", "string", false), ("rebind", "array", false), ("form", "string", false),
+                   ("from", "string", false), ("rebind", "array", false), ("removeStaleControls", "boolean", false), ("form", "string", false),
                    ("dataSource", "string", false), ("control", "string", false), ("returnType", "string", false),
                    ("body", "string", false),
                    ("parentKey", "string", false), ("licenseCode", "string", false), ("description", "string", false),
@@ -707,6 +725,17 @@ public static class ToolCatalog
                    ("position", "string", false), ("after", "string", false),
                    ("embedded", "array", false), ("tags", "string", false), ("modules", "string", false),
                    ("measurement", "string", false), ("measures", "array", false), ("dimensions", "array", false),
+                   ("measureGroup", "string", false), ("measure", "string", false), ("goal", "string", false),
+                   ("goalMeasure", "string", false), ("goalMeasureGroup", "string", false), ("scoringPattern", "string", false),
+                   ("thresholdType", "string", false), ("goodThreshold", "string", false), ("badThreshold", "string", false),
+                   ("refreshFrequency", "string", false), ("ranges", "array", false), ("goalRanges", "array", false),
+                   ("trends", "array", false),
+                   ("instructions", "string", false), ("instructionsFile", "string", false),
+                   ("resources", "object-array", false), ("featureClass", "string", false), ("package", "string", false),
+                   ("measureGroups", "array", false),
+                   ("certificate", "string", false), ("publicKey", "string", false), ("licenseGroup", "string", false),
+                   ("package", "string", false), ("licenseType", "string", false), ("prerequisites", "array", false),
+                   ("defines", "array", false),
                    ("installTo", "string", false), ("out", "string", false), ("overwrite", "boolean", false),
                    ("groundingToken", "string", false)),
             (h, p) => StrOr(p, "objectType", "").ToLowerInvariant() switch
@@ -724,7 +753,7 @@ public static class ToolCatalog
                 "form"  => h.GenerateForm(Str(p, "name"), StrOrNull(p, "table"), StrOrNull(p, "pattern"),
                             StrOrNull(p, "caption"), StrArray(p, "fields"), StrOrNull(p, "linesTable"),
                             StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"),
-                            StrOrNull(p, "groundingToken")),
+                            StrOrNull(p, "groundingToken"), StrArray(p, "linesFields")),
                 "table" => h.GenerateTable(Str(p, "name"), StrOrNull(p, "label"), StrArray(p, "fields"),
                             StrOrNull(p, "pattern"), StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"),
                             StrOrNull(p, "groundingToken")),
@@ -746,7 +775,8 @@ public static class ToolCatalog
                 "entity"          => h.GenerateEntity(Str(p, "name"), Str(p, "table"), StrArray(p, "fields"), StrOrNull(p, "entityCategory")),
                 "extension"       => h.GenerateExtension(Str(p, "extensionKind"), Str(p, "target"), StrOrNull(p, "suffix"),
                                         StrArray(p, "submenus"), StrArray(p, "items"), StrArray(p, "tiles"), StrArray(p, "menuRefs"),
-                                        Bool(p, "inContentArea"), StrOrNull(p, "position"), StrOrNull(p, "after")),
+                                        Bool(p, "inContentArea"), StrOrNull(p, "position"), StrOrNull(p, "after"),
+                                        StrArray(p, "propertyModifications")),
                 "event-handler"   => h.GenerateEventHandler(Str(p, "name"), StrOrNull(p, "sourceKind"),
                                         StrOrNull(p, "sourceObject"), StrOrNull(p, "event"), StrOrNull(p, "method")),
                 "view"            => h.GenerateView(Str(p, "name"), StrOrNull(p, "query"), StrArray(p, "fields"),
@@ -764,6 +794,9 @@ public static class ToolCatalog
                 "workflow"        => h.GenerateWorkflow(Str(p, "name"), StrOrNull(p, "table"), StrOrNull(p, "approvalName"),
                                         StrOrNull(p, "taskName"), StrOrNull(p, "category"), StrOrNull(p, "documentMenuItem"),
                                         StrOrNull(p, "submitMenuItem"), StrOrNull(p, "documentClass"), StrOrNull(p, "query")),
+                "skill" => h.GenerateSkill(Str(p, "name"), StrOrNull(p, "instructions"), StrOrNull(p, "instructionsFile"),
+                            SkillResources(p), StrOrNull(p, "featureClass"), StrOrNull(p, "model"), StrOrNull(p, "package"),
+                            StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"), StrOrNull(p, "groundingToken")),
                 "report"          => h.GenerateReport(Str(p, "name"), StrOrNull(p, "dpClass"), StrOrNull(p, "tmpTable"),
                                         StrOrNull(p, "datasetName"), StrOrNull(p, "caption"), StrArray(p, "fields"),
                                         StrArray(p, "parameters"), Bool(p, "preProcess"), StrOrNull(p, "controllerType"),
@@ -776,7 +809,7 @@ public static class ToolCatalog
                                         !Bool(p, "noExists"), !Bool(p, "noFindRecId"),
                                         StrOrNull(p, "existName"), StrOrNull(p, "var")),
                 "table-relation"  => h.GenerateTableRelation(StrOr(p, "table", Str(p, "name")), StrArray(p, "fields")),
-                "form-clone"      => h.GenerateFormClone(Str(p, "name"), StrOrNull(p, "from"), StrArray(p, "rebind"), StrOrNull(p, "caption")),
+                "form-clone"      => h.GenerateFormClone(Str(p, "name"), StrOrNull(p, "from"), StrArray(p, "rebind"), StrOrNull(p, "caption"), Bool(p, "removeStaleControls")),
                 "datasource-method" => h.GenerateFormMethod(StrOr(p, "form", Str(p, "name")), StrOrNull(p, "dataSource"),
                                         null, StrOrNull(p, "method"), StrOrNull(p, "returnType"), StrOrNull(p, "body")),
                 "control-method"  => h.GenerateFormMethod(StrOr(p, "form", Str(p, "name")), null, StrOrNull(p, "control"),
@@ -802,13 +835,29 @@ public static class ToolCatalog
                                         StrOrNull(p, "label"), StrOrNull(p, "tags"), StrOrNull(p, "modules"), StrOrNull(p, "entityCategory")),
                 "aggregate-entity" => h.GenerateAggregateEntity(Str(p, "name"), StrOrNull(p, "measurement"), StrArray(p, "measures"),
                                         StrArray(p, "dimensions"), StrOrNull(p, "label")),
+                "kpi"             => h.GenerateKpi(Str(p, "name"), StrOrNull(p, "measurement"), StrOrNull(p, "measureGroup"),
+                                        StrOrNull(p, "measure"), StrOrNull(p, "goal"), StrOrNull(p, "goalMeasure"),
+                                        StrOrNull(p, "goalMeasureGroup"), StrOrNull(p, "label"), StrOrNull(p, "helpText"),
+                                        StrOrNull(p, "scoringPattern"), StrOrNull(p, "thresholdType"), StrOrNull(p, "goodThreshold"),
+                                        StrOrNull(p, "badThreshold"), StrOrNull(p, "refreshFrequency"), StrArray(p, "ranges"),
+                                        StrArray(p, "goalRanges"), StrArray(p, "trends")),
+                "aggregate-measurement" => h.GenerateAggregateMeasurement(Str(p, "name"), StrArray(p, "measureGroups"),
+                                        StrArray(p, "measures"), StrArray(p, "dimensions"), StrOrNull(p, "label")),
+                "aggregate-dimension" => h.GenerateAggregateDimension(Str(p, "name"), StrOrNull(p, "table"),
+                                        StrArray(p, "attributes"), StrOrNull(p, "label")),
+                "license-code"    => h.GenerateLicenseCode(Str(p, "name"), StrOrNull(p, "label"), StrOrNull(p, "certificate"),
+                                        StrOrNull(p, "publicKey"), StrOrNull(p, "licenseGroup"), StrOrNull(p, "package"),
+                                        StrOrNull(p, "licenseType"), StrArray(p, "prerequisites")),
+                "macro-dictionary" => h.GenerateMacroDictionary(Str(p, "name"), StrArray(p, "defines")),
                 _ => D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
                         $"Unknown objectType '{Str(p, "objectType")}' for generate_object.",
-                        "Write: table, class, coc, form. XML-only: edt, enum, query, sysoperation, business-event, runbase, "
+                        "Write: table, class, coc, form, skill. XML-only: edt, enum, query, sysoperation, business-event, runbase, "
                         + "security-policy, menu-item, privilege, duty, role, entity, extension, event-handler, view, map, "
                         + "systest, migration-script, custom-service, number-sequence, workflow, report, report-extension, "
                         + "find-methods, table-relation, form-clone, datasource-method, control-method, configuration-key, "
-                        + "form-part, label-file, menu, resource, tile, workflow-category, composite-entity, aggregate-entity. "
+                        + "form-part, label-file, menu, resource, tile, workflow-category, composite-entity, aggregate-entity, kpi, "
+                        + "aggregate-measurement, aggregate-dimension, "
+                        + "license-code, macro-dictionary. "
                         + "Parameters per objectType: get_knowledge(kind=tool, topic=generate_object, section=<objectType>)."),
             }),
 
@@ -855,19 +904,19 @@ public static class ToolCatalog
             }),
 
         new Descriptor("modify_object", ToolEffect.Destructive,
-            "Structured edits to an EXISTING object beyond its method bodies, via D365FO.Bridge (Windows VM, "
+            "Structured edits to an EXISTING object, several methods in one call included, via D365FO.Bridge (Windows VM, "
             + "D365FO_BRIDGE_ENABLED=1, else BRIDGE_REQUIRED). `kind` + `name` address the object, `member` the "
             + "element. `action` is one of the CLI's `d365fo modify` sub-commands: property · add-field / "
             + "remove-field / rename-field · field-property · add-index / remove-index · add-relation / "
             + "remove-relation · relation-property · add-field-group / remove-field-group · add-delete-action / "
             + "remove-delete-action · delete-action-property · add-enum-value / remove-enum-value · add-control / remove-control · "
-            + "control-property · add-data-source · add-query-range / remove-query-range · add-entry-point / "
+            + "control-property · datasource-property · rename-control · add-data-source · data-source-field-property · add-query-range / remove-query-range · add-entry-point / "
             + "remove-entry-point · add-entity-method-grant / remove-entity-method-grant · add-entity-permission · "
             + "add-privilege / remove-privilege · add-duty / remove-duty · "
             + "add-service-operation / remove-service-operation · add-group-service / remove-group-service · "
             + "add-query-data-source / remove-query-data-source · add-query-field / remove-query-field · "
             + "add-full-text-index / remove-full-text-index · add-mapping / remove-mapping · index-property · "
-            + "enum-value-property · add-menu-element · move-control. `operations: [{operation, member, …}]` batches edits, all-or-nothing per object, "
+            + "enum-value-property · add-menu-element · move-control · add-method / method / remove-method. `operations: [{operation, member, …}]` batches edits, all-or-nothing per object, "
             + "`dryRun: true` reports without writing. An object outside D365FO_CUSTOM_MODELS is edited through its "
             + "extension in a custom model instead. Every write is journaled — undo_last_modification "
             + "reverts it. Each action reads different parameters with its own rules: fetch them before the call "
@@ -892,7 +941,8 @@ public static class ToolCatalog
                    ("entryPointType", "string", false), ("access", "string", false),
                    ("target", "string", false), ("menuItemType", "string", false), ("after", "string", false), ("before", "string", false),
                    ("dataEntity", "string", false), ("entityAccess", "string", false),
-                   ("method", "string", false),
+                   ("method", "string", false), ("source", "string", false), ("body", "string", false),
+                   ("groundingToken", "string", false),
                    ("properties", "object", false),
                    ("operations", "object-array", false),
                    ("extensionSuffix", "string", false), ("extensionModel", "string", false),
@@ -928,13 +978,29 @@ public static class ToolCatalog
             + "• implementations (`method`) — who else declares it, with the signature each declared; read this "
             + "before writing an override or a CoC wrapper\n"
             + "• api-usage (`api`) — how it is really reached: constructed, called statically, declared as a "
-            + "type; says so when an API is never constructed, which means a `new` is the wrong shape",
+            + "type; says so when an API is never constructed, which means a `new` is the wrong shape\n"
+            + "• obsolete (`model`) — where the model's X++ still uses classes and methods marked [SysObsolete]: "
+            + "each member with its message, `error` when the attribute makes the use a compile error, and the "
+            + "sites (`sites` per member, default 5); `includeNameOnly` adds calls pinned by method name alone; `declared` "
+            + "lists what the model retires itself\n"
+            + "• unused (`model`) — classes and methods of the model that nothing names in the model or the models "
+            + "that depend on it: not called, constructed, extended, referenced by metadata or wired as an entry "
+            + "point. Report only; `includeLow` adds candidates reflection may reach\n"
+            + "• calls (`method` as Owner::method or Owner.method) — a tree of its callees, read from the X++ and "
+            + "resolved to the declaring class, and its callers, found by source search: `direction` both | callees | "
+            + "callers, `depth` 1-5 (default 2), `callerDepth` 1-3 (default 1), `allModels` to search standard callers, "
+            + "`limit` caps the nodes (default 200)\n"
+            + "• extension-health (`model`) — after a platform or application update, the model's chain-of-command "
+            + "wrappers, event handlers and object extensions checked against what they extend: target or method gone, "
+            + "now Hookable(false), Wrappable(false), final or obsolete, signature changed, table extension field now in "
+            + "the base table. Errors first",
             Schema(("mode", "string", true), ("object", "string", false), ("model", "string", false),
                    ("path", "string", false), ("skipLabels", "boolean", false),
                    ("skipEdts", "boolean", false), ("skipSecurity", "boolean", false),
                    ("scenario", "string", false), ("method", "string", false), ("api", "string", false),
                    ("limit", "integer", false), ("gitBase", "string", false), ("gitHead", "string", false),
-                   ("repo", "string", false)),
+                   ("repo", "string", false), ("sites", "integer", false), ("includeNameOnly", "boolean", false), ("includeLow", "boolean", false), ("direction", "string", false),
+                   ("depth", "integer", false), ("callerDepth", "integer", false), ("allModels", "boolean", false)),
             (h, p) => StrOr(p, "mode", "integration").ToLowerInvariant() switch
             {
                 "impact" => StrOrNull(p, "gitBase") is { } gitBase
@@ -949,6 +1015,12 @@ public static class ToolCatalog
                                         StrOrNull(p, "model"), Int(p, "limit", 20)),
                 "api-usage" or "api" => h.AnalyzeApiUsage(StrOr(p, "api", Str(p, "object")),
                                         StrOrNull(p, "model"), Int(p, "limit", 25)),
+                "obsolete" => h.AnalyzeObsolete(StrOrNull(p, "model"), Int(p, "limit", 50), Int(p, "sites", 5), Bool(p, "includeNameOnly")),
+                "unused" => h.AnalyzeUnused(StrOrNull(p, "model"), Bool(p, "includeLow"), Int(p, "limit", 100)),
+                "calls" => h.AnalyzeCalls(StrOrNull(p, "method") ?? StrOrNull(p, "object"), StrOr(p, "direction", "both"),
+                                          Int(p, "depth", 2), Int(p, "callerDepth", 1), StrOrNull(p, "model"),
+                                          Bool(p, "allModels"), Int(p, "limit", 200)),
+                "extension-health" => h.AnalyzeExtensionHealth(StrOrNull(p, "model"), Int(p, "limit", 200)),
                 _        => h.AnalyzeIntegration(StrOrNull(p, "model")),
             }),
 
@@ -981,7 +1053,7 @@ public static class ToolCatalog
             "insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, " +
             "cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, table-no-declaration, " +
             "entity-no-declaration, entity-no-query-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted, " +
-            "jobject-add-anytype, suppress-unknown-label, plus the rule ids (`team/name`) of the team rule packs in `.d365fo/rules/*.json` and D365FO_LINT_RULES_PATH. An unknown category is refused. " +
+            "jobject-add-anytype, suppress-unknown-label, label-is-text, operational-domain-property, subscriber-access-level-property, plus the rule ids (`team/name`) of the team rule packs in `.d365fo/rules/*.json` and D365FO_LINT_RULES_PATH. An unknown category is refused. " +
             "`model` lints one model, custom or not; `objects` keeps only the findings on those objects. " +
             "Each section counts every finding and lists the first `limit` (default 20, 0 = all). " +
             "`listRules: true` lists every rule with its origin (built-in or the pack file) and runs none.",
@@ -1102,17 +1174,21 @@ public static class ToolCatalog
             + "packages root, the OneBox PackagesLocalDirectory on C:, K: or J:, and PATH; a miss "
             + "lists every path tried. `server` / `database` default to the AOS web.config, then "
             + "localhost / AxDB (Windows authentication).\n"
-            + "• test — SysTestConsole.exe over `testClasses`, with `granularity` "
-            + "(Default|UnitTest|ScenarioTest), `parallel`, and `resultsPath` for the runner's XML "
-            + "result document. Ask for the results document: the verdict comes from it, not from "
+            + "• test — SysTestConsole.exe over `testClasses` (a class, or one test as Class.method), "
+            + "with `granularity` (Default|UnitTest|ScenarioTest), `parallel`, and `resultsPath` to "
+            + "keep the runner's XML result document. The verdict comes from that document, not from "
             + "the exit code — a run that dies half way still exits 0 with its remaining cases "
-            + "marked pending. The runner (SysTestConsole.<version>.exe on a OneBox) is found from "
+            + "marked pending. `results.notRun` lists each requested test that is not in it, and "
+            + "`clean` is then false. The runner (SysTestConsole.<version>.exe on a OneBox) is found from "
             + "`tool`, D365FO_SYSTESTCONSOLE_PATH, the packages bin folder and PATH, and runs with "
             + "/unattended. Its .config is checked first: a missing System.ValueTuple.dll or the "
             + "shipped placeholder SQL credentials fail with TEST_RUNNER_NOT_READY and the fix.\n"
             + "• bp-check — Microsoft Best Practices (xppbp.exe) over `model`; `packagesPath` / "
             + "`metadataPath` for a UDE layout where the framework and the model store are "
-            + "different directories.\n"
+            + "different directories. Returns counts per severity and moniker and the findings as JSON; "
+            + "`project` (an .rnrproj) scopes them to its objects, `monikers` / `severity` / `limit` "
+            + "(default 100) narrow the list. `objects` (names) and `changed` (a git ref: the model's objects "
+            + "changed against it) scope them too, `baseline` (a file `writeBaseline` wrote) leaves the new findings only.\n"
             + "Every action needs a Windows D365FO VM and refuses elsewhere with "
             + "UNSUPPORTED_PLATFORM. This is the answer to \"does what I just wrote compile?\", "
             + "which is the question that follows every write.",
@@ -1125,7 +1201,10 @@ public static class ToolCatalog
                    ("resultsPath", "string", false), ("parallel", "boolean", false),
                    ("model", "string", false), ("packagesPath", "string", false),
                    ("metadataPath", "string", false), ("tables", "array", false),
-                   ("server", "string", false), ("database", "string", false)),
+                   ("server", "string", false), ("database", "string", false),
+                   ("monikers", "array", false), ("severity", "string", false), ("limit", "integer", false),
+                   ("objects", "array", false), ("changed", "string", false),
+                   ("baseline", "string", false), ("writeBaseline", "string", false)),
             (h, p) =>
             {
                 var action = StrOr(p, "action", "").ToLowerInvariant();
@@ -1147,7 +1226,11 @@ public static class ToolCatalog
                         StrOrNull(p, "resultsPath"), Bool(p, "parallel"), StrOrNull(p, "packagesPath")).Result,
                     "bp-check" or "bp" => D365FO.Core.Ops.SdlcRunner.BpCheck(
                         StrOrNull(p, "model"), StrOrNull(p, "tool"),
-                        StrOrNull(p, "packagesPath"), StrOrNull(p, "metadataPath")),
+                        StrOrNull(p, "packagesPath"), StrOrNull(p, "metadataPath"),
+                        StrOrNull(p, "project"), StrArray(p, "monikers"), StrOrNull(p, "severity"),
+                        Int(p, "limit", 100),
+                        new D365FO.Core.Ops.BpCheckScope(StrArray(p, "objects"), StrOrNull(p, "changed"),
+                            StrOrNull(p, "baseline"), StrOrNull(p, "writeBaseline"))),
                     _ => D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
                             $"Unknown action '{Str(p, "action")}' for sdlc.",
                             "Use one of: build, sync, test, bp-check."),
@@ -1277,7 +1360,12 @@ public static class ToolCatalog
             Kind = kind,
             ObjectName = name,
             Member = Str(p, "member"),
-            Value = StrOrNull(p, "value"),
+            // An emptied control property is a change of its own; an absent value is a missing parameter.
+            Value = operation == ObjectModifyEngine.Operation.SetControlProperty
+                    && p.ValueKind == JsonValueKind.Object && p.TryGetProperty("value", out var given)
+                    && given.ValueKind == JsonValueKind.String
+                ? given.GetString()
+                : StrOrNull(p, "value"),
             Clear = Bool(p, "clear"),
             Type = StrOrNull(p, "type"),
             Label = StrOrNull(p, "label"),
@@ -1322,6 +1410,9 @@ public static class ToolCatalog
             Access = StrOrNull(p, "access") ?? StrOrNull(p, "entityAccess"),
             DataEntity = StrOrNull(p, "dataEntity"),
             ServiceMethod = StrOrNull(p, "method"),
+            Source = StrOrNull(p, "source"),
+            Body = StrOrNull(p, "body"),
+            GroundingToken = StrOrNull(p, "groundingToken"),
             Properties = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("properties", out var props)
                          && props.ValueKind == JsonValueKind.Object
                 ? props.EnumerateObject().ToDictionary(
@@ -1432,6 +1523,26 @@ public static class ToolCatalog
             JsonValueKind.False => false,
             _ => dflt,
         };
+    }
+
+    /// <summary>
+    /// Read generate_object's <c>resources:[{relativePath, content}, …]</c> for a skill. An entry
+    /// without a string relativePath is kept with an empty one so the skill check names it rather
+    /// than the resource vanishing.
+    /// </summary>
+    private static List<(string, string)>? SkillResources(JsonElement p)
+    {
+        if (p.ValueKind != JsonValueKind.Object || !p.TryGetProperty("resources", out var v) || v.ValueKind != JsonValueKind.Array)
+            return null;
+        var list = new List<(string, string)>();
+        foreach (var r in v.EnumerateArray())
+        {
+            if (r.ValueKind != JsonValueKind.Object) { list.Add(("", "")); continue; }
+            var rel = r.TryGetProperty("relativePath", out var rp) && rp.ValueKind == JsonValueKind.String ? rp.GetString()! : "";
+            var content = r.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString()! : "";
+            list.Add((rel, content));
+        }
+        return list;
     }
 
     private static string[]? StrArray(JsonElement p, string name)

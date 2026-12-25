@@ -77,8 +77,6 @@ public sealed class FormRepairResult
 /// </summary>
 public static class FormPatternRepairer
 {
-    private static readonly XNamespace Xsi = "http://www.w3.org/2001/XMLSchema-instance";
-
     /// <summary>
     /// Repair <paramref name="xml"/> against its declared pattern, or against
     /// <paramref name="pattern"/> when supplied (which also lets an unpatterned form be
@@ -282,7 +280,9 @@ public static class FormPatternRepairer
             }
             else
             {
-                hits.AddRange(actual.Where(el => !consumed.Contains(el) && TypeMatches(el, spec.ControlTypes)));
+                hits.AddRange(actual.Where(el => !consumed.Contains(el) && TypeMatches(el, spec.ControlTypes)
+                    && !FormPatternValidator.BelongsToLaterSlot(el, specs, s, TypeMatches,
+                        e => FormDesignWalker.Child(e, "Style")?.Value.Trim())));
             }
 
             if (hits.Count == 0)
@@ -458,22 +458,7 @@ public static class FormPatternRepairer
     }
 
     /// <summary>Normalized control type of a control element — the same resolution the walker does.</summary>
-    private static string TypeOf(XElement el)
-    {
-        var fromAxType = FormDesignWalker.NormalizeControlType((string?)el.Attribute(Xsi + "type"));
-        if (fromAxType.Length > 0) return fromAxType;
-
-        var typeEl = FormDesignWalker.Child(el, "Type");
-        if (typeEl is not null && !string.IsNullOrWhiteSpace(typeEl.Value)) return typeEl.Value.Trim();
-
-        var ext = FormDesignWalker.Child(el, "FormControlExtension");
-        if (ext is not null && (string?)ext.Attribute(Xsi + "nil") != "true")
-        {
-            var extName = FormDesignWalker.Child(ext, "Name")?.Value.Trim();
-            if (!string.IsNullOrEmpty(extName)) return extName;
-        }
-        return "Control";
-    }
+    private static string TypeOf(XElement el) => FormDesignWalker.ResolveControlType(el).Type;
 
     /// <summary>FP011: give a container the properties its sub-pattern requires.</summary>
     private static void SetRequiredProperties(XElement el, SubPatternSpec sub, string path, List<FormRepairChange> changes)

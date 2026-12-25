@@ -76,35 +76,56 @@ public static class FormMethodScaffolder
     }
 
     /// <summary>
+    /// Columns a data source or control method is indented by. Such a method belongs to a class
+    /// nested in the form's class, so Visual Studio writes its declaration in column 9 and its
+    /// body in column 13 (8 in 1,147 of 1,159 control methods and 1,136 of 1,157 data source
+    /// methods of ApplicationSuite's Foundation forms). Written in column 5, xppbp reports
+    /// BPIndentationError on every line.
+    /// </summary>
+    public const int NestedMethodIndent = 8;
+
+    /// <summary>
     /// Build a compile-safe X++ method source. When <paramref name="customBody"/>
     /// is supplied it is used verbatim (re-indented); otherwise a
     /// <c>super()</c>-returning stub is generated from <paramref name="sig"/>.
     /// </summary>
-    public static string BuildMethodSource(FormMethodSignature sig, string? customBody = null)
+    /// <param name="sig">The method's signature.</param>
+    /// <param name="customBody">The body, written flush left, or null for the stub.</param>
+    /// <param name="indent">Columns before the declaration: 4 for a method of the form itself,
+    /// <see cref="NestedMethodIndent"/> for a data source or control method.</param>
+    public static string BuildMethodSource(FormMethodSignature sig, string? customBody = null, int indent = 4)
     {
-        var header = $"    public {sig.ReturnType} {sig.Name}({sig.Parameters})";
+        var outer = new string(' ', indent);
+        var inner = new string(' ', indent + 4);
+        var header = $"{outer}public {sig.ReturnType} {sig.Name}({sig.Parameters})";
         string body;
         if (!string.IsNullOrWhiteSpace(customBody))
         {
             var indented = string.Join("\n",
-                customBody.Replace("\r\n", "\n").Split('\n').Select(l => l.Length == 0 ? l : "        " + l));
+                customBody.Replace("\r\n", "\n").Split('\n').Select(l => l.Length == 0 ? l : inner + l));
             body = indented;
         }
         else if (sig.ReturnType == "void")
         {
-            body = $"        super({sig.SuperArgs});";
+            body = $"{inner}super({sig.SuperArgs});";
         }
         else
         {
             body =
-                $"        {sig.ReturnType} ret;\n" +
+                $"{inner}{sig.ReturnType} ret;\n" +
                 "\n" +
-                $"        ret = super({sig.SuperArgs});\n" +
+                $"{inner}ret = super({sig.SuperArgs});\n" +
                 "\n" +
-                "        return ret;";
+                $"{inner}return ret;";
         }
+        var isVoid = string.Equals(sig.ReturnType, "void", StringComparison.OrdinalIgnoreCase);
+        var doc = XppDocComment.Method(
+            sig.Summary ?? $"Extends the standard <c>{sig.Name}</c> behavior.",
+            sig.ParameterDocs,
+            isVoid ? null : sig.Returns ?? $"The result of <c>{sig.Name}</c>.",
+            indent: outer);
         // Leading + trailing newline mirror the VS-emitted CDATA layout.
-        return $"\n{header}\n    {{\n{body}\n    }}\n";
+        return $"\n{doc}{header}\n{outer}{{\n{body}\n{outer}}}\n";
     }
 
     /// <summary>Inject (or overwrite) a method on a form datasource.</summary>
@@ -133,7 +154,7 @@ public static class FormMethodScaffolder
         XNamespace v6 = root.Name.Namespace;     // AxForm default namespace
         XNamespace none = XNamespace.None;       // xmlns="" subtree
 
-        var source = BuildMethodSource(sig, customBody);
+        var source = BuildMethodSource(sig, customBody, NestedMethodIndent);
 
         // <SourceCode> lives in the AxForm namespace, placed right after <Name>.
         var sourceCode = ChildByLocal(root, "SourceCode");
