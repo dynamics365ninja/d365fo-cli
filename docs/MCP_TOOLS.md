@@ -5,7 +5,7 @@
 
 Every tool the bundled `d365fo-cli-mcp` adapter advertises, and the `d365fo` commands that reach the same handler. Both columns are read from the running code — the command manifest (`d365fo schema --full`) and the adapter's own `tools/list` — so a tool that stops matching a command fails the generator rather than quietly outliving the mapping.
 
-**32 tools · 236 command routes · 25 commands with no MCP route.**
+**32 tools · 236 command routes · 26 commands with no MCP route.**
 
 The adapter is consolidated on purpose: one tool dispatches on a `type` / `objectType` / `mode` / `action` discriminator instead of shipping one tool per object kind. That keeps the schema payload a host injects every turn from growing with the object model — see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md) for what that payload actually measures.
 
@@ -480,6 +480,7 @@ Not an oversight, and not a gap in the adapter: these are operator and introspec
 | Command | What it does |
 |---|---|
 | `d365fo agent-prompt` | Emit the CLI-first LLM system prompt. |
+| `d365fo axdb query` | Run one read-only SELECT (or WITH … SELECT) against the business database of a development machine: Windows authentication, ApplicationIntent=ReadOnly, inside a transaction that is rolled back. Writes, DDL, EXEC, SELECT INTO, SET and transaction control are refused before connecting. Server and database from the AOS web.config, else localhost/AxDB. |
 | `d365fo config current` | The active profile, where it came from, and its index DB. |
 | `d365fo config list` | List named configuration profiles and which one is active (flag/env/settings). Select one per call with the global `d365fo --profile <name> <command>`. |
 | `d365fo config set` | Change one setting in settings.json (or a profile with --profile): a value, --add/--remove for list settings, or --unset. |
