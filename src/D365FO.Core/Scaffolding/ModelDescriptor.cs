@@ -110,6 +110,7 @@ public static class ModelDescriptor
         var result = new Edited(addedRefs, removedRefs, addedIvt, removedIvt, unchanged);
         if (result.Changed)
         {
+            Guardrails.PathGuard.EnsureNotReadOnly(descriptorPath);
             // Re-indent from scratch: the whitespace nodes kept on load do not fit new entries.
             var clean = XDocument.Parse(doc.ToString(SaveOptions.DisableFormatting), LoadOptions.None);
             foreach (var text in clean.DescendantNodes().OfType<XText>().Where(t => string.IsNullOrWhiteSpace(t.Value)).ToList())

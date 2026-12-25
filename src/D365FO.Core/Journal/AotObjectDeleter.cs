@@ -131,6 +131,8 @@ public static class AotObjectDeleter
                 path = res.Path,
                 source = "scaffold",
                 stagingTable = stagingDeleted,
+                // An AxSkill's SKILL.md folder, removed with the element and restored by undo.
+                companionFolder = res.CompanionDirectory,
             }, fileWarnings);
         }
         catch (FileNotFoundException)

@@ -20,6 +20,8 @@ public static class LintRules
         "interface-method-no-body", AotFileLint.TableNoDeclaration,
         AotFileLint.EntityNoDeclaration, AotFileLint.EntityNoQueryDeclaration, AotFileLint.EntityRelationNotWritten,
         AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted, AotFileLint.JObjectAddAnytype, AotFileLint.SuppressUnknownLabel,
+        AotFileLint.OperationalDomainProperty, AotFileLint.SubscriberAccessLevelProperty,
+        AotFileLint.LabelIsText,
     ];
 
     /// <summary>The categories that read the AOT files of the models rather than the index.</summary>
@@ -28,6 +30,8 @@ public static class LintRules
         "interface-method-no-body", AotFileLint.TableNoDeclaration,
         AotFileLint.EntityNoDeclaration, AotFileLint.EntityNoQueryDeclaration, AotFileLint.EntityRelationNotWritten,
         AotFileLint.StagingIndexShape, AotFileLint.EntityActionNotGranted, AotFileLint.JObjectAddAnytype, AotFileLint.SuppressUnknownLabel,
+        AotFileLint.OperationalDomainProperty, AotFileLint.SubscriberAccessLevelProperty,
+        AotFileLint.LabelIsText,
     ];
 
     /// <summary>
@@ -132,6 +136,12 @@ public static class LintRules
             "An entity OData action needs an Invoke grant (AxSecurityDataEntityMethodPermission) in a privilege. The entity grant does not cover it, and the call fails at run time with a permission error."),
         ["jobject-add-anytype"] = ("warning", "JsonAddOfAnytype",
             "An anytype value (conPeek, an enumerator's current()) passed straight to JObject.Add or JArray.Add compiles, but fails at run time with \"Unable to cast object of type 'System.String' to type 'Newtonsoft.Json.Linq.JToken'\". Assign it to a typed local first."),
+        [AotFileLint.OperationalDomainProperty] = ("warning", "PipelineOperationalDomainProperty",
+            "A table or menu item without OperationalDomain, or with one other than expected (Local for TempDB, InMemory and Staging tables, else Company or Shared from SaveDataPerCompany). The BP extensions of the newer build packages a pipeline restores report BPCheck*OperationalDomainProperty*, the xppbp of an older development platform does not."),
+        [AotFileLint.SubscriberAccessLevelProperty] = ("warning", "PipelineSubscriberAccessLevelProperty",
+            "A table or menu item without SubscriberAccessLevel, or with rights the pipeline does not expect (No Access on Local tables and on Action items for a class, some right elsewhere). The pipeline's BP extensions report BPCheck*SubscriberAccessLevelProperty*, older local xppbp does not."),
+        ["label-is-text"] = ("error", "LabelPropertyIsText",
+            "A Label, HelpText or Caption property (or a form control's Text) holds plain text instead of a label id. xppbp reports BPErrorLabelIsText or BPErrorHelpIsText, and the text is never translated. Create a label and use @<LabelFile>:<Key>."),
         ["suppress-unknown-label"] = ("warning", "MethodSuppressesUnknownLabels",
             "A method-level SuppressBPWarning('BPErrorUnknownLabel') or ('BPUnusedStrFmtArgument') hides every unknown label of the method. Reported when the method also uses a label that does not resolve or one of its own label file. Create the label, or suppress only the other package's label in the model's best practice suppressions."),
     };
@@ -177,6 +187,11 @@ public static class LintRules
             return entities.Hits[category];
         }
 
+        // The two pipeline property categories share one read of the table and menu item files.
+        Dictionary<string, IReadOnlyList<LintHit>>? properties = null;
+        IReadOnlyList<LintHit> Properties(string category)
+            => (properties ??= AotFileLint.PipelineProperties(ModelDirs(), FormAllLocal(repo)))[category];
+
         var hits = new Dictionary<string, IReadOnlyList<LintHit>>();
         foreach (var cat in categories)
         {
@@ -205,6 +220,8 @@ public static class LintRules
                     => Entities(cat),
                 AotFileLint.SuppressUnknownLabel => AotFileLint.SuppressedUnknownLabels(ModelDirs(), (file, key) => repo.LabelExists(key, file)),
                 AotFileLint.JObjectAddAnytype => AotFileLint.JsonAddsOfAnytype(ModelDirs()),
+                AotFileLint.OperationalDomainProperty or AotFileLint.SubscriberAccessLevelProperty => Properties(cat),
+                AotFileLint.LabelIsText => AotFileLint.LabelPropertiesWithText(ModelDirs()),
                 _ when packs?.Find(cat) is { } rule => LintRulePacks.Run(rule, ModelDirs(), warnings),
                 _ => throw new ArgumentException($"Unknown lint category '{cat}'.", nameof(categories)),
             };
@@ -216,9 +233,46 @@ public static class LintRules
     }
 
     /// <summary>
+    /// Whether every data source table of a form is Local (its own OperationalDomain, else the one
+    /// its TableType, TableGroup and SaveDataPerCompany give), read through the index and the
+    /// tables' files. Null when the form, a table or a file cannot be read.
+    /// </summary>
+    private static Func<string, bool?> FormAllLocal(MetadataRepository repo)
+    {
+        var tables = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        string? DomainOf(string table)
+        {
+            if (tables.TryGetValue(table, out var known)) return known;
+            string? domain = null;
+            try
+            {
+                if (repo.GetTableDetails(table)?.Table.SourcePath is { } path && File.Exists(path))
+                    domain = AotFileLint.TableDomain(System.Xml.Linq.XElement.Load(path));
+            }
+            catch { domain = null; }
+            return tables[table] = domain;
+        }
+
+        return form =>
+        {
+            var ds = repo.GetForm(form)?.DataSources.Where(d => !string.IsNullOrWhiteSpace(d.TableName)).ToList();
+            if (ds is null || ds.Count == 0) return null;
+            foreach (var d in ds)
+            {
+                var domain = DomainOf(d.TableName!);
+                if (domain is null) return null;
+                if (!string.Equals(domain, "Local", StringComparison.OrdinalIgnoreCase)) return false;
+            }
+            return true;
+        };
+    }
+
+    /// <summary>
     /// Keep the findings in <paramref name="model"/> and on <paramref name="objects"/> (each
     /// filter applies when given). A finding's object is its target up to <c>::</c> or the first
-    /// dot: <c>ConClass::run</c> and <c>ConTable.Field</c> belong to ConClass and ConTable.
+    /// dot: <c>ConClass::run</c> and <c>ConTable.Field</c> belong to ConClass and ConTable. An
+    /// extension object has a dot in its own name, so <c>CustTable.Fleet.Field</c> belongs to
+    /// CustTable.Fleet as well.
     /// </summary>
     public static Dictionary<string, IReadOnlyList<LintHit>> Filter(
         Dictionary<string, IReadOnlyList<LintHit>> hits, string? model, IReadOnlyCollection<string>? objects)
@@ -227,8 +281,20 @@ public static class LintRules
         if (string.IsNullOrWhiteSpace(model) && wanted is null) return hits;
         return hits.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<LintHit>)kv.Value
             .Where(h => string.IsNullOrWhiteSpace(model) || string.Equals(h.Model, model, StringComparison.OrdinalIgnoreCase))
-            .Where(h => wanted is null || wanted.Contains(ObjectOf(h.TargetName)))
+            .Where(h => wanted is null || IsOn(h.TargetName, wanted))
             .ToList());
+    }
+
+    // Whether the target is one of the objects or a member of one: each prefix that ends at a dot or "::".
+    private static bool IsOn(string target, HashSet<string> objects)
+    {
+        if (objects.Contains(target)) return true;
+        for (var i = 1; i < target.Length; i++)
+        {
+            if ((target[i] == '.' || (target[i] == ':' && i + 1 < target.Length && target[i + 1] == ':'))
+                && objects.Contains(target[..i])) return true;
+        }
+        return false;
     }
 
     /// <summary>The object a finding's target names.</summary>
