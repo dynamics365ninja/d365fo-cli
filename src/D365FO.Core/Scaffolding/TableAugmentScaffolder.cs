@@ -10,10 +10,17 @@ namespace D365FO.Core.Scaffolding;
 
 /// <summary>One explicit table relation derived from a field's EDT reference.</summary>
 /// <param name="Field">Field on the owning table.</param>
-/// <param name="Edt">The field's EDT (its name is the canonical PK field on the target).</param>
-/// <param name="RelatedTable">Table the EDT references.</param>
-/// <param name="RelatedField">PK field on the related table the constraint binds to.</param>
-public sealed record TableRelationInfo(string Field, string Edt, string RelatedTable, string RelatedField);
+/// <param name="Edt">The field's EDT, written as the constraint's <c>SourceEDT</c>.</param>
+/// <param name="RelatedTable">Table the EDT (or an EDT it extends) references.</param>
+/// <param name="RelatedField">Field on the related table the constraint binds to.</param>
+/// <param name="Name">Relation name: the related table, numbered when the table already has one by that name.</param>
+/// <param name="Index">The related table's index on <paramref name="RelatedField"/> (<c>RecId</c> for a surrogate key), when known.</param>
+public sealed record TableRelationInfo(
+    string Field, string Edt, string RelatedTable, string RelatedField, string? Name = null, string? Index = null)
+{
+    /// <summary>The relation's name: <see cref="Name"/>, else the related table.</summary>
+    public string RelationName => string.IsNullOrWhiteSpace(Name) ? RelatedTable : Name!;
+}
 
 /// <summary>A key field for the generated find()/exists() pair.</summary>
 public sealed record FindKeyField(string Field, string Type);
@@ -37,29 +44,83 @@ public static class TableAugmentScaffolder
 
     // ── Relations ────────────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Derive the explicit relations a table's EDT-backed fields imply. For a field whose
-    /// EDT declares a reference table, D365FO requires the implicit EDT relation to be
-    /// migrated to an explicit <c>&lt;AxTableRelation&gt;</c> (<c>BPErrorEDTNotMigrated</c>).
-    /// The related field is the one the EDT's table reference names (<c>RecId</c> for a
-    /// surrogate key); an EDT that records none joins on the field named after it
-    /// (<c>ItemId → InventTable.ItemId</c>).
-    /// </summary>
-    /// <param name="table">Owning table whose non-system, EDT-backed fields are examined.</param>
-    /// <param name="edtLookup">Resolves an EDT name to its reference table and field metadata, or null when unavailable.</param>
-    /// <param name="fieldFilter">Optional case-insensitive field names to examine; null or empty examines all non-system fields.</param>
-    /// <param name="skipped">Fields that produced no relation, with the reason — reported
-    /// only for explicitly requested fields, matching the upstream behaviour.</param>
+    /// <summary>How far up an EDT's <c>Extends</c> chain a reference is looked for.</summary>
+    private const int MaxEdtDepth = 20;
+
+    /// <summary>As the overload with an <c>existing</c> list, without that list.</summary>
+    /// <inheritdoc cref="DeriveRelations(TableDetails, Func{string, EdtInfo?}, IReadOnlyCollection{string}?, out List{string}, out List{TableRelationInfo}, Func{string, TableDetails?}?, IReadOnlyList{ExistingRelation}?, IReadOnlySet{string}?)"/>
     public static IReadOnlyList<TableRelationInfo> DeriveRelations(
         TableDetails table,
         Func<string, EdtInfo?> edtLookup,
         IReadOnlyCollection<string>? fieldFilter,
-        out List<string> skipped)
+        out List<string> skipped,
+        Func<string, TableDetails?>? tableLookup = null,
+        IReadOnlyList<ExistingRelation>? existingRelations = null,
+        IReadOnlySet<string>? ignoredFields = null)
+        => DeriveRelations(table, edtLookup, fieldFilter, out skipped, out _, tableLookup, existingRelations, ignoredFields);
+
+    /// <summary>
+    /// Derive the explicit relations a table's EDT-backed fields imply, in the shape Visual
+    /// Studio writes when it migrates an EDT relation (<c>BPErrorEDTNotMigrated</c>): a foreign
+    /// key named after the related table, <c>EDTRelation=Yes</c>, and the field's EDT as the
+    /// constraint's <c>SourceEDT</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The reference and its field come from the EDT, else from the EDTs it extends: 827 of the
+    /// 7,709 migrated relations in the shipped tables take their table from a parent EDT
+    /// (<c>QMSExternalCalibratingVendor → VendAccount → VendTable</c>). The related field is the
+    /// one a table reference names; else <c>RecId</c> for a RecId-based EDT; else the related
+    /// table's one-field unique key; else, when the related table is not indexed, the field
+    /// named after the EDT. A related field the indexed related table does not have is not
+    /// written: the field is reported in <paramref name="skipped"/> instead.
+    /// </para>
+    /// <para>
+    /// A field that already has a relation to the same table is not derived again. The overload
+    /// with an <c>existing</c> list reports it, so that <see cref="RelationTextSplicer.Migrate"/> can add
+    /// <c>EDTRelation</c> and <c>SourceEDT</c> to it.
+    /// </para>
+    /// </remarks>
+    /// <param name="table">Owning table whose non-system, EDT-backed fields are examined.</param>
+    /// <param name="edtLookup">Resolves an EDT name to its metadata, or null when unavailable.</param>
+    /// <param name="fieldFilter">Optional case-insensitive field names to examine; null or empty examines all non-system fields.</param>
+    /// <param name="skipped">Fields that produced no relation, with the reason. Reported only for
+    /// explicitly requested fields, except a related field that does not exist, which is always reported.</param>
+    /// <param name="tableLookup">Resolves a related table's details (fields, indexes), or null when unavailable.</param>
+    /// <param name="existingRelations">Relations the table already has, as (name, related table, constrained fields).
+    /// Null uses the relation names in <paramref name="table"/>, which carry no fields.</param>
+    /// <param name="existing">The relations whose field already has a relation to the same table, named as that relation.</param>
+    /// <param name="ignoredFields">Fields set to <c>IgnoreEDTRelation=Yes</c>: they need no relation and are not derived.</param>
+    public static IReadOnlyList<TableRelationInfo> DeriveRelations(
+        TableDetails table,
+        Func<string, EdtInfo?> edtLookup,
+        IReadOnlyCollection<string>? fieldFilter,
+        out List<string> skipped,
+        out List<TableRelationInfo> existing,
+        Func<string, TableDetails?>? tableLookup = null,
+        IReadOnlyList<ExistingRelation>? existingRelations = null,
+        IReadOnlySet<string>? ignoredFields = null)
     {
         skipped = [];
+        existing = [];
         var wanted = fieldFilter is { Count: > 0 }
             ? new HashSet<string>(fieldFilter, StringComparer.OrdinalIgnoreCase)
             : null;
+        var known = existingRelations
+            ?? table.Relations.Where(r => !string.IsNullOrWhiteSpace(r.RelationName))
+                .Select(r => new ExistingRelation(r.RelationName!, r.ToTable, [])).ToList();
+        var usedNames = known.Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var related = new Dictionary<string, TableDetails?>(StringComparer.OrdinalIgnoreCase);
+        TableDetails? Related(string name)
+        {
+            if (tableLookup is null) return null;
+            if (!related.TryGetValue(name, out var d))
+            {
+                try { d = tableLookup(name); } catch { d = null; }
+                related[name] = d;
+            }
+            return d;
+        }
 
         var relations = new List<TableRelationInfo>();
         foreach (var f in table.Fields)
@@ -71,35 +132,118 @@ public static class TableAugmentScaffolder
                 if (wanted is not null) skipped.Add($"{f.Name}: no EDT on the field");
                 continue;
             }
-            var edt = edtLookup(f.EdtName!);
-            if (string.IsNullOrWhiteSpace(edt?.ReferenceTable))
+            if (ignoredFields?.Contains(f.Name) == true)
             {
-                if (wanted is not null) skipped.Add($"{f.Name} ({f.EdtName}): EDT carries no reference table");
+                if (wanted is not null) skipped.Add($"{f.Name}: IgnoreEDTRelation=Yes, so it needs no relation");
                 continue;
             }
-            relations.Add(new TableRelationInfo(f.Name, edt!.Name, edt.ReferenceTable!,
-                string.IsNullOrWhiteSpace(edt.ReferenceField) ? edt.Name : edt.ReferenceField!));
+
+            var chain = EdtChain(f.EdtName!, edtLookup);
+            var refTable = chain.Select(e => e.ReferenceTable).FirstOrDefault(r => !string.IsNullOrWhiteSpace(r));
+            if (refTable is null)
+            {
+                if (wanted is not null)
+                    skipped.Add($"{f.Name} ({f.EdtName}): the EDT and the EDTs it extends carry no reference table, so there is "
+                        + "no EDT relation to migrate. Use `d365fo modify add-relation` for a relation you want.");
+                continue;
+            }
+
+            var target = Related(refTable);
+            var (relatedField, index) = RelatedFieldOf(f.EdtName!, chain, target);
+            // The key of the table the EDT names (CustTable.AccountNum is a CustAccount): the
+            // field is what others relate to, not a relation of its own.
+            if (string.Equals(refTable, table.Table.Name, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(relatedField, f.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                if (wanted is not null) skipped.Add($"{f.Name} ({f.EdtName}): the EDT references this table's own {f.Name}, so it needs no relation");
+                continue;
+            }
+            if (target is not null
+                && !string.Equals(relatedField, "RecId", StringComparison.OrdinalIgnoreCase)
+                && !target.Fields.Any(x => string.Equals(x.Name, relatedField, StringComparison.OrdinalIgnoreCase)))
+            {
+                skipped.Add($"{f.Name} ({f.EdtName}): '{refTable}' has no field '{relatedField}', so no relation was derived. "
+                    + $"Use `d365fo modify add-relation {table.Table.Name} {f.Name} --related-table {refTable} --related-field <Field>`.");
+                continue;
+            }
+
+            var already = known
+                .Where(r => string.Equals(r.RelatedTable, refTable, StringComparison.OrdinalIgnoreCase)
+                            && r.Fields.Contains(f.Name, StringComparer.OrdinalIgnoreCase))
+                .OrderByDescending(r => r.EdtRelation)
+                .FirstOrDefault();
+            if (already is not null)
+            {
+                existing.Add(new TableRelationInfo(f.Name, f.EdtName!, refTable, relatedField, already.Name, index));
+                continue;
+            }
+
+            var name = refTable;
+            for (var n = 1; usedNames.Contains(name); n++) name = refTable + n;
+            usedNames.Add(name);
+            relations.Add(new TableRelationInfo(f.Name, f.EdtName!, refTable, relatedField, name, index));
         }
         return relations;
     }
 
+    /// <summary>The EDT and the EDTs it extends, nearest first; stops at an unknown EDT or a cycle.</summary>
+    private static List<EdtInfo> EdtChain(string name, Func<string, EdtInfo?> edtLookup)
+    {
+        var chain = new List<EdtInfo>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var next = name; !string.IsNullOrWhiteSpace(next) && chain.Count < MaxEdtDepth && seen.Add(next!);)
+        {
+            EdtInfo? edt;
+            try { edt = edtLookup(next!); } catch { edt = null; }
+            if (edt is null) break;
+            chain.Add(edt);
+            next = edt.Extends;
+        }
+        return chain;
+    }
+
+    private static (string Field, string? Index) RelatedFieldOf(string edtName, List<EdtInfo> chain, TableDetails? target)
+    {
+        var field = chain.Select(e => e.ReferenceField).FirstOrDefault(r => !string.IsNullOrWhiteSpace(r));
+        var recIdBased = chain.Any(e => string.Equals(e.Name, "RefRecId", StringComparison.OrdinalIgnoreCase)
+                                        || string.Equals(e.Name, "RecId", StringComparison.OrdinalIgnoreCase)
+                                        || string.Equals(e.BaseType, "Int64", StringComparison.OrdinalIgnoreCase));
+        if (field is null && recIdBased) field = "RecId";
+        if (string.Equals(field, "RecId", StringComparison.OrdinalIgnoreCase)) return ("RecId", "RecId");
+
+        // The unique indexes of the related table with exactly one field, alternate key first.
+        var singleKeys = (target?.Indexes ?? [])
+            .Where(i => !i.AllowDuplicates && !string.IsNullOrWhiteSpace(i.FieldsCsv) && !i.FieldsCsv!.Contains(','))
+            .OrderByDescending(i => i.AlternateKey)
+            .ToList();
+        field ??= singleKeys.FirstOrDefault()?.FieldsCsv!.Trim() ?? edtName;
+        var index = singleKeys.FirstOrDefault(i => string.Equals(i.FieldsCsv!.Trim(), field, StringComparison.OrdinalIgnoreCase))?.Name;
+        return (field, index);
+    }
+
     /// <summary>
-    /// Render one <c>&lt;AxTableRelation&gt;</c> element in the shape the serializer reads
-    /// (concrete constraint type pinned via <c>i:type="AxTableRelationConstraintField"</c>).
+    /// Render one relation as an <c>&lt;AxTableRelation&gt;</c> element, in the shape Visual Studio
+    /// writes when it migrates an EDT relation: a foreign key with <c>EDTRelation=Yes</c>, the
+    /// field's EDT as <c>SourceEDT</c>, <c>RelatedTableCardinality=ZeroOne</c> (57% of the shipped
+    /// migrated relations; the rest are ExactlyOne) and the related table's index when known.
     /// </summary>
     public static XElement RelationElement(TableRelationInfo rel) => new(
         "AxTableRelation",
-        new XElement("Name", rel.Field),
+        new XAttribute(Xsi + "type", "AxTableRelationForeignKey"),
+        new XElement("Name", rel.RelationName),
         new XElement("Cardinality", "ZeroMore"),
+        new XElement("EDTRelation", "Yes"),
         new XElement("RelatedTable", rel.RelatedTable),
-        new XElement("RelatedTableCardinality", "ExactlyOne"),
+        new XElement("RelatedTableCardinality", "ZeroOne"),
         new XElement("RelationshipType", "Association"),
         new XElement("Constraints",
             new XElement("AxTableRelationConstraint",
                 new XAttribute(Xsi + "type", "AxTableRelationConstraintField"),
                 new XElement("Name", rel.Field),
+                new XElement("SourceEDT", rel.Edt),
                 new XElement("Field", rel.Field),
-                new XElement("RelatedField", rel.RelatedField))));
+                new XElement("RelatedField", rel.RelatedField))),
+        string.IsNullOrWhiteSpace(rel.Index) ? null : new XElement("Index", rel.Index));
 
     /// <summary>
     /// Merge relations into an existing AxTable document. A relation whose name the table
@@ -107,6 +251,8 @@ public static class TableAugmentScaffolder
     /// serializer order afterwards — an out-of-order element is dropped SILENTLY on read.
     /// Returns the relation names actually added.
     /// </summary>
+    /// <remarks>This re-serialises the document. To change a file on disk, use
+    /// <see cref="RelationTextSplicer"/>, which keeps the file's formatting.</remarks>
     public static IReadOnlyList<string> MergeRelations(XDocument tableDoc, IEnumerable<TableRelationInfo> relations)
     {
         var root = tableDoc.Root ?? throw new InvalidOperationException("Empty document.");
@@ -128,9 +274,9 @@ public static class TableAugmentScaffolder
         var added = new List<string>();
         foreach (var rel in relations)
         {
-            if (existing.Contains(rel.Field)) continue;
+            if (existing.Contains(rel.RelationName)) continue;
             relationsEl.Add(RelationElement(rel));
-            added.Add(rel.Field);
+            added.Add(rel.RelationName);
         }
 
         if (added.Count > 0) ContractOrderCanonicalizer.Apply(tableDoc);

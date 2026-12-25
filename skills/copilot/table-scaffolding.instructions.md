@@ -152,14 +152,26 @@ Treat the defaults as a *starting point* — always replace placeholder fields
 
 ## Augmenting an existing table
 
-- **Explicit relations from EDT references** — a field whose EDT declares a
-  reference table needs an explicit `<AxTableRelation>` (`BPErrorEDTNotMigrated`;
-  the implicit EDT relation is not enough any more):
+- **Explicit relations from EDT references** — a field whose EDT (or an EDT it
+  extends) references a table needs a table relation marked as a migrated EDT
+  relation (`BPErrorEDTNotMigrated`):
   `d365fo generate table-relation <Table> [--field F] --apply-to <table-xml>`
-  derives them from the indexed EDT metadata and merges them into the table's
-  `<Relations>` block (atomic; existing relations never duplicated; no `.bak`
-  is left in the model folder — the previous file is journaled, `d365fo undo`
-  restores it). Omit `--apply-to` to print the fragments.
+  writes it the way Visual Studio does: a foreign key named after the related
+  table, `EDTRelation=Yes`, the field's EDT as `SourceEDT`, the related field
+  from the EDT's table reference (`RecId` for a RecId-based EDT) and the related
+  table's index. Only the new lines are written; the rest of the file keeps its
+  layout. The previous file is journaled (`d365fo undo`).
+  - A field that already has a relation to that table is not related again. If
+    that relation lacks the marks, the output lists it under `notMigrated`; add
+    `--migrate` to mark it.
+  - A field with `IgnoreEDTRelation=Yes` is skipped. Set it
+    (`modify field-property <T> <F> IgnoreEDTRelation --value Yes`) on a field
+    whose relation the table does not need.
+  - Omit `--apply-to` to see what would be written.
+- **A relation on several fields** — `d365fo modify add-relation <Table>
+  ImportId --related-table <Header> --constraint InvoiceId --name <Header>
+  --foreign-key [--on-delete Cascade]` writes one relation over both fields
+  (`--constraint F=RF` when the names differ). Name it after the related table.
 - **Standard find methods** — `generate table` writes `find()` and `exist()`
   keyed on the new table's alternate key by default (`--no-find-methods` to
   skip). For a table that exists already, or for `findRecId()`,
@@ -176,13 +188,25 @@ Treat the defaults as a *starting point* — always replace placeholder fields
   AllowEditOnCreate, Mandatory, Visible, HelpText, IgnoreEDTRelation,
   StringSize, …), checked against the field type's AOT contract. A key field is
   typically `Mandatory=Yes`, `AllowEdit=No`; `modify add-field … --mandatory
-  --no-edit` writes both when the field is added.
+  --no-edit` writes both when the field is added. `--clear` instead of
+  `--value` removes a property (a field `Label` that repeats the EDT's).
+- **Other member properties** — `d365fo modify relation-property <Table>
+  <Relation> <Property> --value <V>` (or `--clear`) on a relation;
+  `--kind entity` reaches a data entity relation (`Role`,
+  `RelatedDataEntityRole`). `d365fo modify delete-action-property <Table>
+  <DeleteAction> Relation --value <RELATION>` names the relation a delete action
+  follows. `d365fo modify add-field-group <Table> Overview --label @File:Id`
+  (no `--field`) labels a group the table has.
 - **Renaming** — `d365fo modify rename table <Old> <New>` (also `edt`, `enum`,
   `class`) renames an object of your own model, with its `find()`/`exist()`,
   its other self-references and its relations to itself. Callers are listed in
   `references` and `codeReferences`, not rewritten: fix each one, then build.
   The next database sync creates the renamed table empty. An extension is not
   renamed. Create a new one instead.
+- **Full-text index** — `d365fo modify add-full-text-index <Table> FullTextIdx
+  --field Name` adds an `AxTableFullTextIndex`, as `CatDisplayCategoryTable`
+  has one. A table can have only one, and every field must be one of the
+  table's. `remove-full-text-index` removes it.
 
 ## Validation and defaulting on the table
 
@@ -288,6 +312,23 @@ d365fo search query <NamePart> --output json
 
 `--join target:joinKind:parentDs` (repeatable). JoinKind: `InnerJoin`, `OuterJoin`, `ExistsJoin`, `NoExistsJoin` (no "t" — this is the real `AxQuerySimpleEmbeddedDataSource.JoinMode` spelling, confirmed against shipped platform `AxQuery` XML; `NotExistsJoin` is rejected). The join is emitted as `<UseRelations>Yes</UseRelations>`, which tells the platform to auto-derive the join key from the target table's existing AOT relation — this only works when such a relation actually exists between the two tables.
 
+To change a query that already exists, use `modify`:
+
+```sh
+# Join CustTable under SalesTable, on an explicit link: SalesTable.CustAccount = CustTable.AccountNum
+d365fo modify add-query-data-source SalesTableWithLines CustTable --table CustTable \
+  --parent SalesTable --join-mode OuterJoin --link CustAccount=AccountNum
+
+# Select only these fields of SalesLine (turns DynamicFields off)
+d365fo modify add-query-field SalesTableWithLines ItemId --data-source SalesLine
+d365fo modify add-query-field SalesTableWithLines SalesQty --data-source SalesLine
+
+d365fo modify remove-query-data-source SalesTableWithLines CustTable
+```
+
+In a link the left side is the parent's field and the right side the joined
+data source's field. Without `--link` the join uses the table relations.
+
 ### AxView — a query projected as a read-only table
 
 A view is a query with a field list: the AOS turns it into a database view, and
@@ -324,7 +365,18 @@ the map field and the mapped columns have to agree on it. `--map-to <table>`
 alone maps every field by identical name; the `<table>:<mapField>=<tableField>`
 form is for the ones that differ. The root element and AOT folder are `AxMap`.
 There is no map extension: to change a map's reach, extend the tables it maps
-onto.
+onto. The table side carries its own mapping, as `CustTrans` maps itself to
+`CustVendTrans`, so a table (or its extension, for a table of another model)
+can join a map without changing the map:
+
+```sh
+# <MapField>=<TableField>, repeatable
+d365fo modify add-mapping FmVehicle FmVehicleMap --connect Make=Make --connect VIN=VehicleVin
+d365fo modify remove-mapping FmVehicle FmVehicleMap
+```
+
+Connecting a map field again repoints it. A field the indexed map or table does
+not have is refused.
 
 ### Number sequence integration
 
