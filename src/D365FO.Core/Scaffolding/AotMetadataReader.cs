@@ -11,6 +11,7 @@ public static class AotMetadataReader
         ["form"] = "AxForm",
         ["tile"] = "AxTile",
         ["menu"] = "AxMenu",
+        ["map"] = "AxMap",
         ["menuextension"] = "AxMenuExtension",
         ["query"] = "AxQuery",
         ["entity"] = "AxDataEntityView",
@@ -177,10 +178,10 @@ public static class AotMetadataReader
         yield return root;
         foreach (var package in Directory.EnumerateDirectories(root))
         {
-            if (D365FO.Core.Extract.MetadataExtractor.IsFormAdaptorPackage(Path.GetFileName(package))) continue;
+            if (D365FO.Core.Extract.MetadataExtractor.SkipFormAdaptorPackage(Path.GetFileName(package))) continue;
             yield return package;
             foreach (var model in Directory.EnumerateDirectories(package))
-                if (!D365FO.Core.Extract.MetadataExtractor.IsFormAdaptorPackage(Path.GetFileName(model)))
+                if (!D365FO.Core.Extract.MetadataExtractor.SkipFormAdaptorPackage(Path.GetFileName(model)))
                     yield return model;
         }
     }

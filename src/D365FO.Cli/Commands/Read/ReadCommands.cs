@@ -134,10 +134,21 @@ public abstract class ReadBaseCommand<TSettings> : Command<TSettings>
             sliced = XppSourceReader.AroundPattern(body, around!, 3);
         }
 
+        // Read from the whole body, not the slice: the declaration and the flight checks may lie
+        // outside the lines asked for.
+        var shape = D365FO.Core.Analysis.MethodShape.FromSource(m.Name, body);
         return RenderHelpers.Render(kind, ToolResult<object>.Success(new
         {
             kind = objKind, name, path = src.Path,
-            method = m.Name, source = sliced ?? body
+            method = m.Name,
+            signature = shape?.Signature,
+            access = shape?.Access,
+            @static = shape?.Static == true ? true : (bool?)null,
+            returnType = shape?.ReturnType,
+            parameters = shape?.Parameters,
+            flights = shape?.Flights is { Count: > 0 } flights ? flights : null,
+            features = shape?.Features is { Count: > 0 } features ? features : null,
+            source = sliced ?? body
         }));
     }
 }
