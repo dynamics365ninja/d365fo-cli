@@ -46,7 +46,7 @@ an MCP tool list, it costs under 200 tokens of context per turn instead of thous
 | **Labels** | Hardcoded strings | The right existing `@SYS` / `@Module` label, found instantly |
 | **Security chains** | Hours of manual tracing | Role → Duty → Privilege → Entry point in one call |
 | **Generated code** | Hallucinated fields and types | Every reference proven against the index, gated before write |
-| **Agent context cost** | 32 MCP tool schemas every turn (~13 600 tokens) | 1 shell tool + lazy-loaded skills (~170 tokens) |
+| **Agent context cost** | 32 MCP tool schemas every turn (~16 100 tokens) | 1 shell tool + lazy-loaded skills (~170 tokens) |
 
 ---
 
@@ -278,7 +278,7 @@ results from your codebase means you are connected. Details and troubleshooting:
 ### Why a CLI instead of MCP?
 
 MCP servers inject every tool definition into the model's context on every turn. Measured on this
-repository: the adapter's 32 tool schemas are **49 076 characters** (~13 600 tokens) per turn, the
+repository: the adapter's 32 tool schemas are **57 900 characters** (~16 100 tokens) per turn, the
 CLI's one-skill layout **600 characters** (~170 tokens). The CLI is also scriptable in a shell and
 CI. Where MCP still wins: [docs/TOKEN_ECONOMICS.md](docs/TOKEN_ECONOMICS.md). Coming from
 `d365fo-mcp-server`? Start with [docs/MIGRATION_FROM_MCP.md](docs/MIGRATION_FROM_MCP.md).
