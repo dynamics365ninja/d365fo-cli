@@ -185,6 +185,7 @@ namespace D365FO.Core.ObjectTypes
             public const string LabelFile = "AxLabelFile";
             public const string Resource = "AxResource";
             public const string Tile = "AxTile";
+            public const string Skill = "AxSkill";
             public const string Menu = "AxMenu";
             public const string FormPart = "AxFormPart";
             public const string CompositeDataEntityView = "AxCompositeDataEntityView";
@@ -275,6 +276,9 @@ namespace D365FO.Core.ObjectTypes
                 New("aggregatedimension", "AxAggregateDimension", null, null, null, "AggregateDimension", ns: NsV2),
                 New("licensecode", "AxLicenseCode", null, null, null, "LicenseCode"),
                 New("macrodictionary", "AxMacroDictionary", null, null, null, "MacroDictionary"),
+                // A built-in business skill: the element plus its SKILL.md folder beside it. Written
+                // to disk only (the provider would not carry the SKILL.md folder with it).
+                New("skill", "AxSkill", null, "skill", null, "Skill", indexed: false, ns: NsV1),
 
                 // ── Names that exist in this codebase but not on any AOS ────────────
                 // Kept so the parity test can assert nothing reads them: an extractor

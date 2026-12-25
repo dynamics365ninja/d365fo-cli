@@ -2415,7 +2415,19 @@ public static class ScaffoldFileWriter
         /// and failing the command there would hide a write that did happen.
         /// </remarks>
         public string? ProjectError { get; init; }
+
+        /// <summary>The companion files written beside the object, as full paths.</summary>
+        public IReadOnlyList<string> Companions { get; init; } = [];
     }
+
+    /// <summary>
+    /// A file that belongs to the object without being its XML, written into the object's own
+    /// folder beside it (an <c>AxSkill</c>'s <c>SKILL.md</c>). Journaled with the object, so one
+    /// <c>undo</c> step takes both back.
+    /// </summary>
+    /// <param name="RelativePath">Path inside the companion folder, forward slashes.</param>
+    /// <param name="Content">The exact bytes to write.</param>
+    public sealed record CompanionFile(string RelativePath, byte[] Content);
 
     // AOT root elements that are abstract bases in Microsoft.Dynamics.AX.Metadata.MetaModel.
     // Writing one of these as the document root makes VS metadata reader throw
@@ -2468,11 +2480,17 @@ public static class ScaffoldFileWriter
     /// A <c>.rnrproj</c> to list the object in (<c>generate --project</c>). The outcome is on
     /// <see cref="WriteResult.Project"/> / <see cref="WriteResult.ProjectError"/>.
     /// </param>
-    public static WriteResult Write(XDocument doc, string path, bool overwrite = false, string? project = null)
+    /// <param name="companions">
+    /// Files written into the folder named like the object (<c>AxSkill\X.xml</c> → <c>AxSkill\X\</c>)
+    /// and journaled with it. Checked before anything is written: one that exists without
+    /// <paramref name="overwrite"/>, or a path that leaves the folder, refuses the whole write.
+    /// </param>
+    public static WriteResult Write(XDocument doc, string path, bool overwrite = false, string? project = null,
+        IReadOnlyList<CompanionFile>? companions = null)
     {
         ArgumentNullException.ThrowIfNull(doc);
         Finalize(doc, path);
-        return WriteCore(doc.ToString(SaveOptions.None), path, overwrite, declarationOnSaveFromXDoc: true, doc, project);
+        return WriteCore(doc.ToString(SaveOptions.None), path, overwrite, declarationOnSaveFromXDoc: true, doc, project, companions);
     }
 
     /// <summary>
@@ -2560,7 +2578,11 @@ public static class ScaffoldFileWriter
         return declaration + Environment.NewLine + doc.ToString(SaveOptions.None);
     }
 
-    public sealed record DeleteResult(string Path, string PreImage);
+    public sealed record DeleteResult(string Path, string PreImage)
+    {
+        /// <summary>The companion folder removed with the object (an AxSkill's SKILL.md folder), or null.</summary>
+        public string? CompanionDirectory { get; init; }
+    }
 
     /// <summary>
     /// Delete an on-disk AOT object file, capturing its exact pre-image bytes and journaling the
@@ -2573,7 +2595,7 @@ public static class ScaffoldFileWriter
         var full = Path.GetFullPath(path);
 
         var cfg = D365FoSettings.FromEnvironment();
-        PathGuard.EnsureWithinBoundary(full, cfg.WriteRoots);
+        PathGuard.EnsureWritable(full, cfg);
 
         if (!File.Exists(full))
             throw new FileNotFoundException($"Target does not exist: {full}", full);
@@ -2590,6 +2612,22 @@ public static class ScaffoldFileWriter
             var axSubfolder = Path.GetFileName(Path.GetDirectoryName(full));
             if (!string.IsNullOrEmpty(modelFolder) && !string.IsNullOrEmpty(axSubfolder))
                 delta = RnrProjRegistry.TryRegisterDelete(modelFolder!, axSubfolder!, objectName);
+        }
+
+        // An AxSkill's SKILL.md and resources sit in AxSkill\<Name>\ beside the element. Left
+        // behind, the folder is packaged with nothing pointing at it, and a later create of the
+        // same name finds it. Captured byte for byte so undo puts it back with the element.
+        JournalCompanions? companions = null;
+        var companionDir = CompanionDirectory(full);
+        if (SkillScaffolder.IsElementPath(full) && Directory.Exists(companionDir))
+        {
+            companions = new JournalCompanions(companionDir, DirectoryCreated: false,
+                Directory.GetFiles(companionDir, "*", SearchOption.AllDirectories)
+                    .OrderBy(f => f, StringComparer.Ordinal)
+                    .Select(f => new CompanionPreImage(
+                        Path.GetRelativePath(companionDir, f).Replace('\\', '/'),
+                        Convert.ToBase64String(File.ReadAllBytes(f))))
+                    .ToList());
         }
 
         File.Delete(full);
@@ -2611,12 +2649,17 @@ public static class ScaffoldFileWriter
                 PreImage: preImage,
                 IsTombstone: false,
                 RnrProjDelta: delta,
-                PreImageHadBom: preImageHadBom);
+                PreImageHadBom: preImageHadBom,
+                Companions: companions);
             ModificationJournal.ForIndex().Append(entry);
         }
         catch { /* best-effort */ }
 
-        return new DeleteResult(full, preImage);
+        // After the entry that holds their bytes: a file another program has open stops this half
+        // way, and undo then puts back both the element and what was already removed.
+        if (companions is not null) Directory.Delete(companionDir, recursive: true);
+
+        return new DeleteResult(full, preImage) { CompanionDirectory = companions?.Directory };
     }
 
     /// <summary>
@@ -2785,7 +2828,8 @@ public static class ScaffoldFileWriter
         }
     }
 
-    private static WriteResult WriteCore(string xml, string path, bool overwrite, bool declarationOnSaveFromXDoc, XDocument? doc, string? project = null)
+    private static WriteResult WriteCore(string xml, string path, bool overwrite, bool declarationOnSaveFromXDoc, XDocument? doc, string? project = null,
+        IReadOnlyList<CompanionFile>? companions = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
@@ -2793,7 +2837,7 @@ public static class ScaffoldFileWriter
 
         // Prevent directory traversal: output must stay within packages or workspace.
         var cfg = D365FoSettings.FromEnvironment();
-        PathGuard.EnsureWithinBoundary(full, cfg.WriteRoots);
+        PathGuard.EnsureWritable(full, cfg);
 
         var dir = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -2806,6 +2850,8 @@ public static class ScaffoldFileWriter
 
         if (File.Exists(full) && !overwrite)
             throw new IOException($"Target exists; pass --overwrite to replace: {full}");
+
+        var companionPlan = companions is { Count: > 0 } ? PlanCompanions(full, companions, overwrite, cfg.WriteRoots) : null;
 
         var backup = ReplaceAtomically(full, tmp =>
         {
@@ -2822,7 +2868,12 @@ public static class ScaffoldFileWriter
 
         var bytes = new FileInfo(full).Length;
         var (registration, projectError) = project is null ? (null, null) : RegisterInProject(full, project);
-        var journaled = RecordJournalEntry(full, preImage, preImageHadBom, registration?.Delta, explicitProject: project is not null);
+        var journaled = RecordJournalEntry(full, preImage, preImageHadBom, registration?.Delta, explicitProject: project is not null,
+            companionPlan?.Journal);
+
+        // Written after the entry that records them, so a failure half way through is still
+        // undone in full: the entry already names every file and the folder.
+        var written = companionPlan is null ? [] : WriteCompanions(companionPlan);
 
         // The .bak is the swap's rollback copy. Left beside the object it sits in the model folder,
         // where version control offers it as a new file (an --overwrite of an entity left one per
@@ -2833,12 +2884,71 @@ public static class ScaffoldFileWriter
             try { File.Delete(backup); backup = null; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* reported as kept */ }
         }
-        return new WriteResult(full, bytes, backup) { Project = registration, ProjectError = projectError };
+        return new WriteResult(full, bytes, backup) { Project = registration, ProjectError = projectError, Companions = written };
+    }
+
+    private sealed record CompanionPlan(string Directory, IReadOnlyList<(string Full, byte[] Content)> Files, JournalCompanions Journal);
+
+    /// <summary>The folder an object's companions live in: its path without <c>.xml</c>.</summary>
+    public static string CompanionDirectory(string objectPath)
+    {
+        var full = Path.GetFullPath(objectPath);
+        return full.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ? full[..^4] : full;
+    }
+
+    /// <summary>
+    /// Check every companion and capture what each one replaces, before anything is written.
+    /// </summary>
+    private static CompanionPlan PlanCompanions(string objectPath, IReadOnlyList<CompanionFile> companions, bool overwrite, string?[] writeRoots)
+    {
+        var dir = CompanionDirectory(objectPath);
+        var files = new List<(string, byte[])>();
+        var preImages = new List<CompanionPreImage>();
+        foreach (var c in companions)
+        {
+            var target = CompanionTarget(dir, c.RelativePath);
+            PathGuard.EnsureWithinBoundary(target, writeRoots);
+            if (File.Exists(target) && !overwrite)
+                throw new IOException($"Target exists; pass --overwrite to replace: {target}");
+            preImages.Add(new CompanionPreImage(c.RelativePath,
+                File.Exists(target) ? Convert.ToBase64String(File.ReadAllBytes(target)) : null));
+            files.Add((target, c.Content));
+        }
+        return new CompanionPlan(dir, files, new JournalCompanions(dir, !Directory.Exists(dir), preImages));
+    }
+
+    /// <summary>
+    /// The full path of a companion, refusing one that is absolute or climbs out of
+    /// <paramref name="directory"/>. Shared with undo, which reads relative paths back out of
+    /// the journal store and must not trust them.
+    /// </summary>
+    public static string CompanionTarget(string directory, string relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+            throw new InvalidOperationException("A companion file has no relative path.");
+        var segments = relativePath.Replace('\\', '/').Split('/');
+        if (Path.IsPathRooted(relativePath) || relativePath.Contains(':') || segments.Any(s => s is "" or "." or ".."))
+            throw new InvalidOperationException($"Companion path '{relativePath}' must stay inside {directory}.");
+        return Path.Combine([directory, .. segments]);
+    }
+
+    private static IReadOnlyList<string> WriteCompanions(CompanionPlan plan)
+    {
+        var written = new List<string>();
+        foreach (var (target, content) in plan.Files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var tmp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllBytes(tmp, content);
+            File.Move(tmp, target, overwrite: true);
+            written.Add(target);
+        }
+        return written;
     }
 
     /// <summary>
     /// Replace (or create) <paramref name="path"/> with <paramref name="doc"/> through the same
-    /// stage-then-rename as <see cref="Write(XDocument, string, bool, string?)"/>, keeping a <c>.bak</c>
+    /// stage-then-rename as <see cref="Write(XDocument, string, bool, string?, IReadOnlyList{CompanionFile}?)"/>, keeping a <c>.bak</c>
     /// of any prior file — without the scaffold checks, the boundary guard or the journal entry.
     /// </summary>
     /// <remarks>
@@ -2855,6 +2965,7 @@ public static class ScaffoldFileWriter
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
         var full = Path.GetFullPath(path);
+        PathGuard.EnsureNotReadOnly(full);
         var dir = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
@@ -2983,7 +3094,7 @@ public static class ScaffoldFileWriter
 
     /// <summary>
     /// Best-effort modification-journal append (issue #113) — never lets a journal failure
-    /// fail the write it is recording. Fires for EVERY caller of <see cref="Write(XDocument,string,bool,string)"/>
+    /// fail the write it is recording. Fires for EVERY caller of <see cref="Write(XDocument, string, bool, string?, IReadOnlyList{CompanionFile}?)"/>
     /// / <see cref="Write(string,string,bool,string)"/>: the CLI `generate *` commands, the MCP
     /// `generate_object` tool, and any future disk-scaffold caller — this is the single choke
     /// point the journal's "shared by every write path" design relies on for on-disk writes.
@@ -2995,7 +3106,8 @@ public static class ScaffoldFileWriter
     /// <returns>True when the entry was written.</returns>
     private static bool RecordJournalEntry(
         string fullPath, string? preImage, bool? preImageHadBom = null,
-        RnrProjDelta? explicitDelta = null, bool explicitProject = false)
+        RnrProjDelta? explicitDelta = null, bool explicitProject = false,
+        JournalCompanions? companions = null)
     {
         try
         {
@@ -3028,7 +3140,8 @@ public static class ScaffoldFileWriter
                 PreImage: preImage,
                 IsTombstone: preImage is null,
                 RnrProjDelta: delta,
-                PreImageHadBom: preImageHadBom);
+                PreImageHadBom: preImageHadBom,
+                Companions: companions);
 
             ModificationJournal.ForIndex().Append(entry);
             return true;

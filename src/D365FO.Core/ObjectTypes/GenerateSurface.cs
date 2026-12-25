@@ -85,6 +85,7 @@ public static class GenerateSurface
         new("label-file", "AxLabelFile manifest for one language plus its .label.txt", [Root.LabelFile]),
         new("menu", "AxMenu with sub-menus, menu items, tiles and menu references", [Root.Menu]),
         new("resource", "AxResource manifest for a file shipped in the model", [Root.Resource]),
+        new("skill", "AxSkill built-in business skill with its SKILL.md and resources", [Root.Skill]),
         new("tile", "AxTile bound to a menu item: Standard, Count, KPI or Link", [Root.Tile]),
         new("workflow-category", "AxWorkflowCategory under a ModuleAxapta module", [Root.WorkflowCategory]),
         new("composite-entity", "AxCompositeDataEntityView bundling root and embedded entities", [Root.CompositeDataEntityView]),
@@ -148,6 +149,7 @@ public static class GenerateSurface
         public const string LabelFile = ObjectTypeRegistry.Folders.LabelFile;
         public const string Resource = ObjectTypeRegistry.Folders.Resource;
         public const string Tile = ObjectTypeRegistry.Folders.Tile;
+        public const string Skill = ObjectTypeRegistry.Folders.Skill;
         public const string Menu = ObjectTypeRegistry.Folders.Menu;
         public const string FormPart = ObjectTypeRegistry.Folders.FormPart;
         public const string CompositeDataEntityView = ObjectTypeRegistry.Folders.CompositeDataEntityView;

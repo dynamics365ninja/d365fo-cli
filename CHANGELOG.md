@@ -190,6 +190,32 @@ was ported from.
 - `modify add-enum-value`, `generate enum` and MCP `generate_object` no longer write enum value 255,
   which xppc reserves. Automatic numbering steps over it, an explicit 255 is refused.
 
+### Added — bp check returns the findings
+
+- `bp check` reads xppbp's XML log and returns `counts` (per severity), `byMoniker` and
+  `diagnostics` (severity, moniker, object, path, line, column, message), with the log path in
+  `xmlLog`. `--project <rnrproj>` keeps the findings on that project's objects; `--moniker`,
+  `--severity` and `--limit` (default 100) narrow the list. MCP `sdlc` (`action: bp-check`) takes
+  `project`, `monikers`, `severity` and `limit`.
+
+### Fixed — small CLI gaps
+
+- `bp check` passes `-packagesRoot` with `-metadata`. Without it xppbp needs the source of every
+  referenced module, and a model that references a binary-only package failed with "The source for
+  referenced module '<M>' is missing from the model store".
+- `modify add-menu-element` writes the element in no XML namespace (`<AxMenuElement xmlns="">`), as
+  Visual Studio does. In the menu's namespace the provider skipped it, and every call on a real menu
+  failed with `CHANGE_NOT_APPLIED` ("not present in the loaded object").
+- The reference check reads a class member with modifiers (`private const InventSizeId x = '17';`).
+  It took `private` as the type and so never checked the member's type. An unknown type that is a
+  table field name now names the EDT such fields use. This covers `generate class --member` and
+  `modify declaration`.
+- `label update --text <VALUE>` works with one language, as `label create` does. With several
+  languages each `--text` still names its language.
+- A failure found before a command runs (an unknown command or option, a profile or config error)
+  is written to stdout, like a command's own `{ ok: false }`. On stderr, PowerShell's `2>&1` wrapped
+  it in an error record and `ConvertFrom-Json` failed.
+
 ### Fixed — `table-no-index` skips InMemory tables
 
 - An InMemory table lives in the AOS memory and is never synchronised to the database, so the
@@ -231,6 +257,28 @@ was ported from.
   Comments and string literals (`//`, `/* */`, `"…"`, `'…'`) are blanked first.
 - The flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model)
   to replace the flags an older build stored. No schema change.
+
+### Added — form edits for cloned forms
+
+- `modify datasource-property <FORM> <DS> <PROPERTY> --value` sets `AllowCreate`, `AllowDelete`,
+  `AllowEdit`, `InsertIfEmpty`, `LinkType` and the other `AxFormDataSource` properties, checked
+  against the contract. Also a batch step and an MCP `modify_object` action.
+- `modify rename-control <FORM> <CONTROL> --new-name <NAME>` renames a control. Its override methods,
+  `DefaultAction` / `NewRecordAction` / `LabelAction`, the quick filter `targetControlName` /
+  `defaultColumnName` and `formControlStr(<Form>, <Control>)` follow. Other X++ mentions are listed
+  in `xppMentions`.
+- `generate form-clone --remove-stale-controls` removes the controls bound to a field the rebound
+  table does not have, and their override methods (MCP: `removeStaleControls`).
+- `generate form-clone` checks the quick filters: a default column the clone does not have moves to
+  the first field column of the target grid, and a missing target is reported (`quickFilters`).
+
+### Fixed — form data source and control methods are indented as Visual Studio writes them
+
+- `generate datasource-method` and `generate control-method` wrote the method in column 5 with
+  the body in column 9, which xppbp reports as BPIndentationError. They now use columns 9 and 13,
+  as shipped forms do for these nested-class methods. `--overwrite` corrects an older method.
+- `generate form-clone` no longer warns "property-honesty" for `--from` and `--rebind`: they name what
+  the clone is copied from, which is not in the clone by design.
 
 ### Fixed — `today-usage` matches calls to `today()`, not names that end in `Today()`
 
@@ -516,6 +564,104 @@ was ported from.
   `<Content Include="AxClass\Name">` with `SubType`, `Name` and `Link`, or the `Compile` shape
   when the project already lists objects that way), and only the item's lines change. A delete
   and its undo work the same way, and undo of a delete puts the item back in its own shape.
+
+### Added — typed tiles and tile/form-part bindings in form edits
+
+- `modify add-control --type TileButtonControl` writes a tile as the platform does: an
+  `AxFormMenuFunctionButtonControl` (`<Type>MenuFunctionButton</Type>`) carrying the
+  `TileButtonControl` extension, instead of an untyped control whose type the metadata provider
+  resets to `None`. `--type FormPartControl` is written as an `AxFormContainerControl` for the same
+  reason, the shape of every shipped form part. The pattern validator and `form-pattern repair` read
+  these two by their extension name, the name the patterns use; every other typed control keeps its
+  kernel type.
+- `modify control-property` writes `tile` (TileButtonControl) and `targetName` (FormPartControl)
+  as entries of the control's extension properties, and refuses them on a control without that
+  extension. Setting a previously unset binding preserves the existing entry's metadata.
+- CLI `generate form` and `validate form-pattern` resolve `D365FO_FORM_PATTERN_ENFORCE` from the
+  environment, profile or settings file, as the MCP form tools and `modify` do. Previously these CLI commands read only the environment.
+
+### Added — read-only metadata roots
+
+- `D365FO_ADDITIONAL_METADATA_PATHS` lists metadata roots to read and never write, for a repo that
+  builds on other teams' repos. They are indexed, read by the bridge and passed to xppc like
+  `D365FO_CUSTOM_PACKAGES_PATH`, which until now made every root writable. Writes and builds aimed
+  at them are refused, also through a junction, and `modify` uses an extension in your own model.
+- With read-only roots configured, the bridge reads through a provider in read-only mode and writes
+  through one without those roots. The provider creates empty `Ax*` and `XppMetadata` folders in
+  every package it opens for writing, so a plain `get table` left them in repos nobody changed.
+- A failed `build` names referenced packages that have source and no compiled assembly. xppc only
+  reports the types it misses.
+
+### Added — `generate skill` writes built-in business skills (AxSkill)
+
+- `d365fo generate skill <Name> --instructions-file <SKILL.md> [--resource <relativePath>=<file>]…
+  [--feature-class <IFeature class>]` writes the `AxSkill` element, `AxSkill\<Name>\SKILL.md` (UTF-8
+  without a BOM, CRLF) and the resources beside it. `Instructions` is set to the SKILL.md path from the
+  packages root. `AxSkill` needs a recent platform: the metadata assembly of 7.0.7996 does not have the type.
+  With `--out` outside `<package>/<model>/AxSkill/`, `--model` and `--package` supply it.
+  Ported from the sibling MCP server's `d365fo_file(objectType="skill")`.
+- A SKILL.md the platform's skill sync would refuse is refused before anything is written (`SKILL_REFUSED`):
+  no front matter, a `name` that is not lowercase letters, digits and hyphens (64 at most), no
+  `description` or one over 1,000 characters, a `metadata.version` that is not MAJOR.MINOR.PATCH, an
+  `fno-is-listed` that is not true or false, a resource path that leaves the skill folder.
+- The element and its files are one journaled write. A journal entry can now carry the files written
+  beside an object (`JournalEntry.Companions`, with their exact earlier bytes), so one `d365fo undo` step
+  removes the skill folder with the element (a file added to it since stays), or puts the previous SKILL.md back after an `--overwrite`.
+  `d365fo delete --kind skill --path …` takes the folder too, and undo restores it byte for byte.
+- MCP: `generate_object(objectType="skill")` writes the same files (`instructions` or `instructionsFile`,
+  `resources[{relativePath, content}]`, `featureClass`, `installTo` or `out`).
+- Visual Studio projects file skills under "Skills". The contract catalog gained `AxSkill`,
+  `AxSkillExtension` and `AxSkillResource`, taken from a fresh `emit-metadata-contracts.ps1` run (only
+  those three types were merged in, since the newer assembly no longer has the `AxPage*` types older
+  platforms still read). Eval case `L1-skill-basic` covers the element, SKILL.md and resource.
+
+### Fixed — `validate name` reads the kind in any spelling
+
+- `validate name` (and the MCP `validate_object_naming`) compared the kind case-sensitively, so
+  `validate name coc ContosoHelper` or `validate name tableextension CustTable` skipped the kind
+  rules and reported no violations. The kind is now normalised first: case, dashes, an `Ax`
+  prefix and the common aliases (`extended-data-type`, `data-entity`, `base-enum`) all map to the
+  canonical kind. `ObjectNamingRules.NormalizeKind` exposes the mapping.
+- `EXTENSION_SUFFIX` now applies to every element extension kind (view, map, query, menu, menu
+  item, data entity and security extensions), not only table, form, EDT and enum extensions, the
+  same set that already accepts the dot in the name.
+
+### Fixed — `validate xpp` checks the X++ inside AOT XML
+
+- `validate xpp` on an AxClass, AxForm, AxMap, AxView, AxDataEntityView or any other AOT
+  document (`--code-type xml-any`, the auto-detected type for them) checked only the XML around
+  the code, so a class whose methods break the X++ rules came back "No violations found". The
+  X++ in the document's `Declaration` and `Source` blocks is now checked as well, with each line
+  number mapped back to the line in the file. The MCP `validate` tool gets the same. The oracle
+  sweep, which checks those blocks on its own, opts out with `includeEmbeddedXpp: false`.
+
+### Added — `labels audit --check duplicates` and `labels prune --unused`
+
+- `labels audit` has a fourth check, `duplicates`: keys of one label file with the same text in the
+  same language (a translator translates the text twice and the copies drift apart), and
+  `duplicateKeys`, a key defined twice in one file where only one text is ever shown. Texts that
+  differ in case count as two labels. It runs by default with the other three. MCP:
+  `labels (action=audit, checks=duplicates)`.
+- `labels prune --model <M> --unused` removes the keys no indexed model uses, from every language.
+  It is a dry run unless `--apply` is passed. It needs the index, because a label file is shared by
+  every model that references it. A key mentioned anywhere in the files of the model or of a model
+  on disk that references it, or that an id built at run time could name, is kept and listed. It
+  refuses to remove more entries than the undo journal keeps. Label file extensions and Microsoft models are left alone, and every
+  removed entry is journaled, so `d365fo undo --steps N` restores them. MCP:
+  `labels (action=prune)`, a dry run unless `dryRun=false`.
+
+### Added — `labels export` and `labels import` for translation
+
+- `labels export --model <M> --out <file>` writes the model's label texts as CSV (`File,Key,Comment`
+  and a column per language, UTF-8 with a byte order mark) or as XLIFF 1.2 (one source and one
+  target language, the comment under a key as a `note`, `needs-translation` on a missing target).
+  `--untranslated-only` exports only what a translator still has to do.
+- `labels import --model <M> --in <file>` reads the translations back into the model's existing
+  label files, journaled for undo. A language without a label file is skipped rather than created
+  (it also needs its descriptor, from `generate label-file`), and a key whose current text differs
+  is a conflict unless `--overwrite`, so a stale export never undoes a newer edit. `--dry-run`
+  writes nothing. Both commands are CLI-only: they move a local file between a model and a
+  translator.
 
 ### Added — menu item extensions
 

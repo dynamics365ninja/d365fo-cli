@@ -535,6 +535,7 @@ public sealed partial class ToolHandlers
         {
             packagesPath = cfg.PackagesPath,
             workspacePath = cfg.WorkspacePath,
+            readOnlyPackagesPaths = cfg.ReadOnlyPackagesPaths.Count > 0 ? cfg.ReadOnlyPackagesPaths : null,
             databasePath = cfg.DatabasePath,
             databaseExists = File.Exists(cfg.DatabasePath),
             customModelPatterns = cfg.CustomModels,
@@ -1778,6 +1779,9 @@ public sealed partial class ToolHandlers
     public ToolResult<object> AuditLabels(string? model, string? path, string? checks, bool allModels, int limit, string? baseRef = null)
         => D365FO.Core.Index.LabelAudit.Run(_repo, model, path, checks, allModels, limit, baseRef);
 
+    public ToolResult<object> PruneLabels(string? model, string? path, string? labelFile, bool apply, int limit)
+        => D365FO.Core.Labels.LabelPrune.Run(_repo, model, path, labelFile, apply, limit);
+
     public ToolResult<object> ModifyObject(D365FO.Core.Bridge.ObjectModifyEngine.ModifyRequest request)
         => D365FO.Core.Bridge.ObjectModifyEngine.Modify(request, _repo);
 
@@ -1904,8 +1908,7 @@ public sealed partial class ToolHandlers
             new { table, pattern = fp.ToString() }, groundingToken: groundingToken);
     }
 
-    private static bool FormPatternEnforced() =>
-        !string.Equals(D365FoSettings.Resolve("D365FO_FORM_PATTERN_ENFORCE"), "false", StringComparison.OrdinalIgnoreCase);
+    private static bool FormPatternEnforced() => D365FO.Core.FormPatterns.FormPatternValidator.EnforcementEnabled;
 
     /// <summary>Up to 10 objects per call — parity with upstream <c>batch_get_info</c>.</summary>
     public ToolResult<object> BatchGetInfo(string[]? objects, bool design = false, bool merged = false)
