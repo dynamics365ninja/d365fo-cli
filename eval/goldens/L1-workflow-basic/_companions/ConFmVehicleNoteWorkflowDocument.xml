@@ -9,7 +9,11 @@
     <Methods>
       <Method>
         <Name>getQueryName</Name>
-        <Source><![CDATA[public QueryName getQueryName()
+        <Source><![CDATA[/// <summary>
+/// Names the query that selects the documents of this workflow.
+/// </summary>
+/// <returns>The name of the document query.</returns>
+public QueryName getQueryName()
 {
     return queryStr(ConFmVehicleNoteWorkflowQuery);
 }

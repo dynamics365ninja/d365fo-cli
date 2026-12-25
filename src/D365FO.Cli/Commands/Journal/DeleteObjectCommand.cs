@@ -19,12 +19,16 @@ public sealed class DeleteObjectCommand : Command<DeleteObjectCommand.Settings>
 {
     public sealed class Settings : D365OutputSettings
     {
+        [CommandArgument(0, "[NAME]")]
+        [System.ComponentModel.Description("Object name; the same as --name.")]
+        public string? NameArgument { get; init; }
+
         [CommandOption("--kind <KIND>")]
-        [System.ComponentModel.Description("AOT kind: class | table | edt | enum | form | data-entity | view | map | query | ... (a kind id, its Ax* root name or its AOT folder).")]
+        [System.ComponentModel.Description("AOT kind: class | table | edt | enum | form | data-entity | view | map | query | table-extension | ... (a kind id, its Ax* root name or its AOT folder).")]
         public string Kind { get; init; } = "";
 
         [CommandOption("--name <NAME>")]
-        [System.ComponentModel.Description("Object name.")]
+        [System.ComponentModel.Description("Object name, when it is not given as the first argument.")]
         public string Name { get; init; } = "";
 
         [CommandOption("--install-to <MODEL>")]
@@ -51,21 +55,29 @@ public sealed class DeleteObjectCommand : Command<DeleteObjectCommand.Settings>
     public override int Execute(CommandContext ctx, Settings settings)
     {
         var output = OutputMode.Resolve(settings.Output);
+        var name = string.IsNullOrWhiteSpace(settings.Name) ? settings.NameArgument?.Trim() ?? "" : settings.Name;
+        if (!string.IsNullOrWhiteSpace(settings.NameArgument)
+            && !string.Equals(name, settings.NameArgument.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            return RenderHelpers.Render(output, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"Two names were given: '{settings.NameArgument}' and --name '{settings.Name}'. Nothing was deleted.",
+                "Pass the object's name once."));
+        }
         if (string.IsNullOrWhiteSpace(settings.InstallTo) == string.IsNullOrWhiteSpace(settings.Path))
         {
             return RenderHelpers.Render(output, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 "Exactly one of --install-to <MODEL> (delete through the metadata bridge) or --path <FILE> (delete the XML file) is required.",
-                $"Example: d365fo delete --kind {(string.IsNullOrWhiteSpace(settings.Kind) ? "class" : settings.Kind)} --name {settings.Name} --install-to <MODEL>"));
+                $"Example: d365fo delete --kind {(string.IsNullOrWhiteSpace(settings.Kind) ? "class" : settings.Kind)} --name {(name.Length == 0 ? "<NAME>" : name)} --install-to <MODEL>"));
         }
 
-        var result = AotObjectDeleter.Delete(settings.Kind, settings.Name, settings.InstallTo, settings.Path, settings.Model, settings.KeepStaging);
+        var result = AotObjectDeleter.Delete(settings.Kind, name, settings.InstallTo, settings.Path, settings.Model, settings.KeepStaging);
         if (result.Ok && !string.IsNullOrWhiteSpace(settings.Project))
         {
             var warnings = result.Warnings?.ToList() ?? new List<string>();
             try
             {
                 var folder = D365FO.Core.ObjectTypes.ObjectTypeRegistry.Find(settings.Kind)?.AotSubfolder ?? settings.Kind;
-                var removed = new List<(string Folder, string Name)> { (folder, settings.Name) };
+                var removed = new List<(string Folder, string Name)> { (folder, name) };
                 if (System.Text.Json.JsonSerializer.SerializeToElement(result.Data).TryGetProperty("stagingTable", out var staging)
                     && staging.GetString() is { } stagingTable)
                     removed.Add(("AxTable", stagingTable));
@@ -79,7 +91,7 @@ public sealed class DeleteObjectCommand : Command<DeleteObjectCommand.Settings>
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or System.Xml.XmlException)
             {
-                warnings.Add($"project: {settings.Name} was deleted but {settings.Project} was not updated: {ex.Message}");
+                warnings.Add($"project: {name} was deleted but {settings.Project} was not updated: {ex.Message}");
             }
             result = result with { Warnings = warnings };
         }

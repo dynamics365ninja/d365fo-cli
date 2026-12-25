@@ -118,6 +118,100 @@ public static partial class ObjectModifyEngine
     }
 
     /// <summary>
+    /// Set a property on one field of a datasource the written object declares. A datasource's
+    /// <c>Fields</c> holds only the fields that differ from the table, so the entry is added when
+    /// the field has none yet.
+    /// </summary>
+    /// <remarks>
+    /// A form extension can do this for a datasource it adds, and only for that. Its
+    /// <c>DataSourceModifications</c> are matched to the base form by datasource name and set
+    /// properties of the datasource itself; the platform has no entry for a field, and an entry it
+    /// cannot match fails the build. So a field of a base datasource is refused, with what does work.
+    /// </remarks>
+    private static (object?, ToolResult<object>?) SetDataSourceFieldProperty(
+        XDocument doc, ModifyRequest request, WriteTarget target, MetadataRepository? repo,
+        List<string> warnings, BridgeClient client)
+    {
+        var name = request.DataSource!.Trim();
+        var field = request.Member.Trim();
+        var dataSource = doc.Root!.Elements()
+            .Where(e => e.Name.LocalName == "DataSources")
+            .SelectMany(e => e.Descendants())
+            .FirstOrDefault(e => DataSourceElements.Contains(e.Name.LocalName)
+                                 && string.Equals(LocalValue(e, "Name"), name, StringComparison.OrdinalIgnoreCase));
+        if (dataSource is null)
+        {
+            var (roots, readFailure) = FormRoots(doc, request, target, client);
+            if (readFailure is not null) return (null, readFailure);
+            var known = roots!.SelectMany(DataSourcesIn).ToList();
+            if (known.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase)) is not { } inherited)
+                return (null, UnknownDataSource(name, request, known));
+
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"'{inherited.Name}' is a datasource of form {request.ObjectName} itself, and a form extension cannot change " +
+                "the properties of its fields: the platform lets an extension modify the datasource, not a field of it. Nothing was written.",
+                "Set the property on the control that shows the field instead: " +
+                $"`d365fo modify control-property {request.ObjectName} <CONTROL> {request.Property} --value {request.Value}` for a control " +
+                "the extension adds, or in the Visual Studio form extension designer for a control of the base form. " +
+                "Ask the user before replacing the property with X++."));
+        }
+
+        name = LocalValue(dataSource, "Name")!;
+        var fields = dataSource.Elements().FirstOrDefault(e => e.Name.LocalName == "Fields");
+        var entry = fields?.Elements().FirstOrDefault(e =>
+            string.Equals(LocalValue(e, "DataField"), field, StringComparison.OrdinalIgnoreCase));
+        var added = entry is null;
+        if (entry is null)
+        {
+            var table = LocalValue(dataSource, "Table");
+            var known = repo is null || string.IsNullOrWhiteSpace(table) ? null : FieldsThroughInheritance(table, repo);
+            if (known is null)
+            {
+                warnings.Add($"DATA_FIELD_UNCHECKED: '{field}' could not be checked, because the index has no table " +
+                             $"'{table}' for datasource '{name}'.");
+            }
+            else if (!known.TryGetValue(field, out var canonical))
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.FieldNotFound,
+                    $"Datasource '{name}' reads {table}, which has no field named '{field}'.",
+                    $"See its fields with `d365fo get table {table}`. If the field is new, run `d365fo index refresh --model <MODEL>` first."));
+            }
+            else
+            {
+                field = canonical;
+            }
+
+            var ns = dataSource.Name.Namespace;
+            entry = new XElement(ns + "AxFormDataSourceField", new XElement(ns + "DataField", field));
+        }
+
+        if (string.Equals(request.Property!.Trim(), "DataField", StringComparison.OrdinalIgnoreCase))
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "DataField says which field the entry is for; it is not a property to set."));
+        }
+
+        var (set, failure) = SetContractMember(entry, "Datasource field", $"{name}.{field}", request.Property.Trim(), request.Value!);
+        if (failure is not null) return (null, failure);
+
+        if (added)
+        {
+            fields ??= EnsureCollection(dataSource, "Fields");
+            fields.Attribute(FormControlFactory.Xsi + "nil")?.Remove();
+            fields.Add(entry);
+        }
+
+        return (new
+        {
+            dataSource = name,
+            field = LocalValue(entry, "DataField"),
+            property = set!.Property,
+            oldValue = set.OldValue,
+            newValue = set.NewValue,
+        }, null);
+    }
+
+    /// <summary>
     /// What a new control is bound to, checked against the form: the property values to write,
     /// or why the binding is refused.
     /// </summary>

@@ -119,6 +119,24 @@ d365fo generate extension Menu AccountsReceivable --suffix Fleet \
 A menu extension that adds nothing is refused rather than written as an inert
 shell; see `d365fo knowledge get forms-and-navigation` for the element shapes.
 
+A menu item of another model is changed through a menu item extension
+(`AxMenuItemDisplayExtension`, `AxMenuItemActionExtension`,
+`AxMenuItemOutputExtension`). Its contract holds only `PropertyModifications`,
+so the overrides are the whole extension:
+
+```sh
+# Point a shipped action menu item at your own class
+d365fo generate extension MenuItemAction ReqCalcExplode --suffix Fleet \
+  --set-property Object=FmPlanningRunner --install-to FleetManagement
+```
+
+Each `--set-property <Member>=<Value>` is checked against the base menu item
+type: a member it does not have, `Name`, or an enum value it does not take is
+refused, because the reader drops such an override and the change silently does
+nothing. One without any override is refused too. `d365fo modify property` on a
+menu item, table, EDT, duty or role of another model writes the same
+`AxPropertyModification` into its extension.
+
 ## What lands on disk
 
 Recognise the root element before editing an extension by hand — the AOT folder
@@ -137,6 +155,7 @@ and the root element always agree, and the file name is `<Target>.<Suffix>.xml`:
 | `SecurityRole` | `AxSecurityRoleExtension` |
 | `Map` | `AxMapExtension` |
 | `Menu` | `AxMenuExtension` |
+| `MenuItemDisplay` / `MenuItemAction` / `MenuItemOutput` | `AxMenuItemDisplayExtension` / `AxMenuItemActionExtension` / `AxMenuItemOutputExtension` |
 
 `AxQuerySimpleExtension` is the one to watch: the folder, the root element and
 the metadata provider collection are all `QuerySimpleExtension(s)`. There is no
@@ -152,8 +171,10 @@ onto, extend the tables it is mapped to instead.
 `generate extension` takes exactly two positional arguments (`<KIND> <TARGET>`);
 the suffix is a named `--suffix <SUFFIX>` option, not a third positional
 argument — passing it positionally fails with "Could not match '<value>' with
-an argument." If `--suffix` is omitted it defaults to the `--install-to`
-model name (or `Extension`).
+an argument." If `--suffix` is omitted it defaults to the
+`D365FO_EXTENSION_SUFFIX` setting, then to the `--install-to` model name (or
+`Extension`). When the team's suffix differs from the model name, set it once:
+`d365fo config set D365FO_EXTENSION_SUFFIX <Suffix>`.
 
 The scaffold emits a minimal `<AxXxxExtension>` element with the
 `<Name>Target.Suffix</Name>` shape Visual Studio expects. After scaffolding,
@@ -235,10 +256,17 @@ d365fo get security-policy CustCustomSecurityPolicy --output json
   the same target already exists and is the natural owner of the change.
 - Never rewrite an existing extension XML file wholesale. Preserve unrelated
   nodes and only add the requested structural element(s).
+- Before a `modify` that writes to an extension, run it as
+  `modify batch … --dry-run`. `created: true` for an extension that already
+  exists means the write would replace it: stop and tell the user. After the
+  write, read `git diff` of the extension file; only the requested change may
+  show.
 - After changing extension XML, validate XML well-formedness, run
   `d365fo validate xpp <file> --code-type xml-any --output json` (file is a
   positional argument, not `--file`), run
   `d365fo index refresh --model <Model>`, and re-read the target metadata.
+- Prefer a metadata property over code. If the CLI cannot set the property the
+  user asked for, tell them and ask; do not replace it with X++ on your own.
 - Never use `extension` for class behaviour changes — that is CoC's job
   (`d365fo generate coc <Class>`).
 - Never modify the standard object directly (over-layering) — extensions are

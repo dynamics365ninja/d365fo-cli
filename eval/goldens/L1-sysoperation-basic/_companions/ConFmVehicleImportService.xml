@@ -9,7 +9,11 @@
     <Methods>
       <Method>
         <Name>process</Name>
-        <Source><![CDATA[public void process(ConFmVehicleImportContract _contract)
+        <Source><![CDATA[/// <summary>
+/// Runs the operation with the parameters of the contract.
+/// </summary>
+/// <param name="_contract">The parameters of the operation.</param>
+public void process(ConFmVehicleImportContract _contract)
 {
     Name vehicleNote = _contract.parmVehicleNote();
 

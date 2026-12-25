@@ -57,6 +57,7 @@ public static class NumberSequenceScaffolder
         // protected, not public: a CoC method's signature has to match the one it
         // wraps, and NumberSeqApplicationModule::loadModule is protected.
         var loadModuleSrc =
+            XppDocComment.Method($"Registers the <c>{edtName}</c> number sequence reference with the module.") +
             "protected void loadModule()\n" +
             "{\n" +
             "    next loadModule();\n" +
@@ -150,7 +151,9 @@ public static class NumberSequenceScaffolder
             "    private static Map formHandlers = new Map(Types::Class, Types::Class);\n" +
             "}\n";
 
-        string HandlerSource(string method, string eventType, string call) =>
+        string HandlerSource(string method, string eventType, string call, string summary) =>
+            XppDocComment.Method(summary,
+                [("_sender", "The form data source that raised the event."), ("_e", "The event arguments.")]) +
             $"[FormDataSourceEventHandler(formDataSourceStr({formName}, {tableName}), FormDataSourceEventType::{eventType})]\n" +
             $"public static void {method}(FormDataSource _sender, FormDataSourceEventArgs _e)\n" +
             "{\n" +
@@ -158,9 +161,9 @@ public static class NumberSequenceScaffolder
             "}\n";
 
         var lookupSrc =
-            "/// <summary>\n" +
-            $"/// Lazily builds the handler that drives auto-numbering of {tableName}.{edtName}.\n" +
-            "/// </summary>\n" +
+            XppDocComment.Method($"Lazily builds the handler that drives auto-numbering of {tableName}.{edtName}.",
+                [("_ds", "The form data source whose records are numbered.")],
+                "The number sequence handler of the form instance the data source belongs to.") +
             "private static NumberSeqFormHandler formHandler(FormDataSource _ds)\n" +
             "{\n" +
             "    FormRun formRun = _ds.formRun();\n\n" +
@@ -176,6 +179,8 @@ public static class NumberSequenceScaffolder
             "}\n";
 
         var closeSrc =
+            XppDocComment.Method("Releases the number sequence handler of the form instance that is closing.",
+                [("_sender", "The form instance that is closing."), ("_e", "The event arguments.")]) +
             $"[FormEventHandler(formStr({formName}), FormEventType::Closing)]\n" +
             $"public static void {formName}_OnClosing(xFormRun _sender, FormEventArgs _e)\n" +
             "{\n" +
@@ -196,16 +201,20 @@ public static class NumberSequenceScaffolder
                             new XElement("Source", new XCData(lookupSrc))),
                         new XElement("Method",
                             new XElement("Name", $"{tableName}_OnCreating"),
-                            new XElement("Source", new XCData(HandlerSource($"{tableName}_OnCreating", "Creating", "formMethodDataSourceCreatePre")))),
+                            new XElement("Source", new XCData(HandlerSource($"{tableName}_OnCreating", "Creating", "formMethodDataSourceCreatePre",
+                                "Prepares the number sequence before a record is created.")))),
                         new XElement("Method",
                             new XElement("Name", $"{tableName}_OnCreated"),
-                            new XElement("Source", new XCData(HandlerSource($"{tableName}_OnCreated", "Created", "formMethodDataSourceCreate")))),
+                            new XElement("Source", new XCData(HandlerSource($"{tableName}_OnCreated", "Created", "formMethodDataSourceCreate",
+                                "Assigns the next number to the created record.")))),
                         new XElement("Method",
                             new XElement("Name", $"{tableName}_OnWritten"),
-                            new XElement("Source", new XCData(HandlerSource($"{tableName}_OnWritten", "Written", "formMethodDataSourceWrite")))),
+                            new XElement("Source", new XCData(HandlerSource($"{tableName}_OnWritten", "Written", "formMethodDataSourceWrite",
+                                "Confirms the number once the record is written.")))),
                         new XElement("Method",
                             new XElement("Name", $"{tableName}_OnDeleting"),
-                            new XElement("Source", new XCData(HandlerSource($"{tableName}_OnDeleting", "Deleting", "formMethodDataSourceDelete")))),
+                            new XElement("Source", new XCData(HandlerSource($"{tableName}_OnDeleting", "Deleting", "formMethodDataSourceDelete",
+                                "Releases the number of the record being deleted.")))),
                         new XElement("Method",
                             new XElement("Name", $"{formName}_OnClosing"),
                             new XElement("Source", new XCData(closeSrc)))))));

@@ -115,6 +115,52 @@ public class RuleCanonTests
             KnowledgeBase.Get("testing-and-quality")!.Body);
     }
 
+    [Fact]
+    public void The_doc_comment_rule_asks_for_every_tag_on_private_methods_too()
+    {
+        // It asked for a <summary> on public/protected members only, so that is all agents wrote.
+        var rule = Regex.Match(RuleCanon.Require("core"), @"^7\. .*?(?=^8\. )", RegexOptions.Singleline | RegexOptions.Multiline).Value;
+        Assert.Contains("/// <summary>", rule);
+        Assert.Contains("/// <param>", rule);
+        Assert.Contains("/// <returns>", rule);
+        Assert.Contains("private", rule);
+        Assert.Contains("BPXmlDocParameterNotDescribed", RuleCanon.Require("bp"));
+        Assert.Contains("BPXmlDocNoReturns", RuleCanon.Require("bp"));
+    }
+
+    /// <summary>An agent copies the example rather than the rule, so a documented example method carries every tag.</summary>
+    [Fact]
+    public void A_documented_example_method_describes_its_parameters_and_return_value()
+    {
+        var method = new Regex(
+            @"(?<doc>(?:^[ ]*///[^\n]*\n)+)(?:^[ ]*\[[^\n]*\]\n)*^[ ]*(?:(?:public|protected|private|internal|static|final|abstract|server|client|display|edit)[ ]+)+(?<type>\w+)[ ]+(?<name>\w+)\((?<args>[^)]*)\)",
+            RegexOptions.Multiline);
+        var seen = 0;
+        var gaps = new List<string>();
+
+        foreach (var topic in KnowledgeBase.Topics)
+        {
+            foreach (Match m in method.Matches(topic.Body.Replace("\r\n", "\n")))
+            {
+                seen++;
+                var doc = m.Groups["doc"].Value;
+                var where = $"{topic.Id}: {m.Groups["name"].Value}";
+                foreach (var arg in m.Groups["args"].Value.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var name = arg.Split('=')[0].Trim().Split(' ')[^1];
+                    if (!doc.Contains($"<param name=\"{name}\">", StringComparison.Ordinal))
+                        gaps.Add($"{where} has no <param> for {name}");
+                }
+
+                if (m.Groups["type"].Value != "void" && !doc.Contains("<returns>", StringComparison.Ordinal))
+                    gaps.Add($"{where} has no <returns>");
+            }
+        }
+
+        Assert.True(seen >= 10, $"only {seen} documented example methods were recognised");
+        Assert.True(gaps.Count == 0, string.Join("\n", gaps));
+    }
+
     private static string Region(string text, string name)
     {
         var m = Regex.Match(text, $"<!-- BEGIN {name} -->\n(.*?)<!-- END {name} -->", RegexOptions.Singleline);

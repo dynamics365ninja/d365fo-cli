@@ -9,7 +9,11 @@
     <Methods>
       <Method>
         <Name>main</Name>
-        <Source><![CDATA[public static void main(Args _args)
+        <Source><![CDATA[/// <summary>
+/// Entry point: runs the <c>ConFmVehicleReport</c> report.
+/// </summary>
+/// <param name="_args">The arguments the menu item was started with.</param>
+public static void main(Args _args)
 {
     ConFmVehicleReportController controller = new ConFmVehicleReportController();
 

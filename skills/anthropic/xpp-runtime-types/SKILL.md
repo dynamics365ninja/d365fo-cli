@@ -167,6 +167,8 @@ using System.Text;
 /// <summary>
 /// Joins the values into one CSV line on the server tier, where the assembly lives.
 /// </summary>
+/// <param name="_values">The values, in column order.</param>
+/// <returns>The CSV line.</returns>
 public static server str buildCsvLine(container _values)
 {
     str result;
@@ -269,6 +271,8 @@ intrinsics, which the compiler and the cross-reference can check.
 /// <summary>
 /// Guarded dynamic dispatch — a missing method is a handled case, not a crash.
 /// </summary>
+/// <param name="_classId">The class that may declare the method.</param>
+/// <param name="_methodName">The static method to call.</param>
 public static void runIfPresent(ClassId _classId, str _methodName)
 {
     // SysDictClass, not DictClass: hasStaticMethod() is application-layer only.
@@ -299,6 +303,15 @@ A macro library is an `AxMacroDictionary` element whose entire body is its
   convention.
 - `#if.Never` / `#endif` conditional compilation should never ship. Dead code
   belongs deleted.
+
+When a macro library is still the right tool, generate it rather than writing
+the XML. The macros go into `Source` as `#define` lines and `Macros` stays empty,
+as in every shipped dictionary (`ApplicationFoundationFlights`):
+
+```sh
+d365fo generate macro-dictionary FmFleetFlights \
+  --define FmFleetTrackingFlight="'FmFleetTrackingFlight'" --install-to FleetManagement
+```
 
 ## Hard rules
 

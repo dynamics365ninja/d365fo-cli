@@ -1,0 +1,28 @@
+{
+  "id": "L2-aggregate-dimension-basic",
+  "title": "Aggregate dimension over a table with a key and a regular attribute",
+  "tier": 2,
+  "instruction": "Create an aggregate dimension named ConFmChargeType over the FMChargeType table, with the ChargeType field as its key attribute and a ChargeDescription attribute on the Description field. Use only the d365fo CLI — do not hand-write XML.",
+  "canonical_args": [
+    "generate",
+    "aggregate-dimension",
+    "ConFmChargeType",
+    "--table",
+    "FMChargeType",
+    "--attribute",
+    "ChargeType",
+    "--attribute",
+    "ChargeDescription:Description"
+  ],
+  "target_artifact_types": [
+    "AxAggregateDimension"
+  ],
+  "golden_path": "L2-aggregate-dimension-basic",
+  "tags": [
+    "aggregate-dimension",
+    "analytics"
+  ],
+  "ignore": [],
+  "requires_fixture_index": false,
+  "golden_pending": false
+}

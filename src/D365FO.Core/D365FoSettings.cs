@@ -17,6 +17,23 @@ public sealed record D365FoSettings(
     IReadOnlyList<string> LabelLanguages,
     IReadOnlyList<string> CustomPackagesPaths)
 {
+    /// <summary>
+    /// Setting that lists metadata roots to read and never write: other teams' repos this one
+    /// builds on. The d365fo MCP server reads the same variable.
+    /// </summary>
+    public const string ReadOnlyPackagesKey = "D365FO_ADDITIONAL_METADATA_PATHS";
+
+    /// <summary>
+    /// The roots of <see cref="ReadOnlyPackagesKey"/>. They are also in
+    /// <see cref="CustomPackagesPaths"/>, after the writable ones, so everything that reads sees
+    /// them. <see cref="Guardrails.PathGuard.ReadOnlyRootOf"/> keeps writes out.
+    /// </summary>
+    public IReadOnlyList<string> ReadOnlyPackagesPaths { get; init; } = [];
+
+    /// <summary><see cref="CustomPackagesPaths"/> without the read-only roots.</summary>
+    public IReadOnlyList<string> WritablePackagesPaths =>
+        CustomPackagesPaths.Where(p => !ReadOnlyPackagesPaths.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList();
+
     public const string DefaultDatabaseFile = "d365fo-index.sqlite";
     public const string ConfigFileName      = "settings.json";
 
@@ -76,11 +93,11 @@ public sealed record D365FoSettings(
 
     /// <summary>
     /// Directories a write may land under: the standard packages root, the workspace and every
-    /// custom-model root. The one list every write path hands to
-    /// <see cref="Guardrails.PathGuard.EnsureWithinBoundary"/>.
+    /// writable custom-model root. Write paths check them through
+    /// <see cref="Guardrails.PathGuard.EnsureWritable"/>, which also refuses the read-only roots.
     /// </summary>
     public string?[] WriteRoots =>
-        new[] { PackagesPath, WorkspacePath }.Concat(CustomPackagesPaths).ToArray();
+        new[] { PackagesPath, WorkspacePath }.Concat(WritablePackagesPaths).ToArray();
 
     /// <summary>
     /// settings.json and profile-file contents, loaded once per process and
@@ -108,6 +125,7 @@ public sealed record D365FoSettings(
             jsonConfigCache = null;
             jsonConfigCachePath = null;
             profileCache.Clear();
+            folderProfileCache = null;
         }
     }
 
@@ -128,6 +146,43 @@ public sealed record D365FoSettings(
     /// <summary>Raw value from the global settings.json only (no env, no profile).</summary>
     internal static string? ReadGlobalJsonValue(string key)
         => GetJsonConfig().TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : null;
+
+    private sealed record FolderProfile(string Start, string? Name, string? File, string? Unreadable, string? Reason);
+
+    private static FolderProfile? folderProfileCache;
+
+    /// <summary>
+    /// The profile the nearest <c>.d365fo/settings.json</c> that sets one names, or null. Read once
+    /// per process like settings.json: a checkout that changes the file under a running MCP server
+    /// must not pair the open index of one environment with the write roots of another.
+    /// </summary>
+    internal static (string Name, string File)? WorkingFolderProfile()
+        => ReadWorkingFolder() is { Name: { } name, File: { } file } ? (name, file) : null;
+
+    private static FolderProfile? ReadWorkingFolder()
+    {
+        if (D365FoProfiles.WorkingFolderStart() is not { } start) return null;
+        lock (_cacheLock)
+        {
+            if (folderProfileCache is { } cached && string.Equals(cached.Start, start, StringComparison.Ordinal)) return cached;
+            var found = new FolderProfile(start, null, null, null, null);
+            foreach (var file in D365FoProfiles.FindWorkingFolderSettings(start))
+            {
+                if (!TryReadJsonFile(file, out var values, out var reason))
+                {
+                    // Which profile it meant is unknown, so no other file answers for it.
+                    found = found with { Unreadable = file, Reason = reason };
+                    break;
+                }
+                if (values.TryGetValue(D365FoProfiles.ProfileKey, out var name) && !string.IsNullOrWhiteSpace(name))
+                {
+                    found = found with { Name = name, File = file };
+                    break;
+                }
+            }
+            return folderProfileCache = found;
+        }
+    }
 
     /// <summary>All key/values of the global settings.json (no env, no profile).</summary>
     public static IReadOnlyDictionary<string, string> ReadGlobalJson() => GetJsonConfig();
@@ -264,13 +319,21 @@ public sealed record D365FoSettings(
         // and the new name wins over the deprecated one when both are set.
         var customPackages = ResolveDeprecatedAlias("D365FO_CUSTOM_PACKAGES_PATH", "D365FO_EXTRA_PACKAGES_PATH");
 
+        var readOnly = Split(Env(ReadOnlyPackagesKey));
+        // A root in both lists is read-only.
+        var writable = Split(customPackages ?? string.Empty)
+            .Where(p => !readOnly.Any(r => Guardrails.PathGuard.SamePath(p, r)));
+
         return new D365FoSettings(
             PackagesPath: NullIfEmpty(Env("D365FO_PACKAGES_PATH")),
             WorkspacePath: NullIfEmpty(Env("D365FO_WORKSPACE_PATH")),
             DatabasePath: db,
             CustomModels: models,
             LabelLanguages: langs,
-            CustomPackagesPaths: Split(customPackages ?? string.Empty));
+            CustomPackagesPaths: [.. writable, .. readOnly])
+        {
+            ReadOnlyPackagesPaths = readOnly,
+        };
     }
 
     /// <summary>
@@ -303,8 +366,8 @@ public sealed record D365FoSettings(
     // ---- private helpers -----------------------------------------------------
 
     /// <summary>
-    /// Guardrail for the entry points: settings.json, or the active profile file, exists but
-    /// cannot be read. A plain lookup treats such a file as empty so library callers never see an
+    /// Guardrail for the entry points: settings.json, the active profile file, or the working
+    /// folder's <c>.d365fo/settings.json</c> when it would choose the profile, exists but cannot be read. A plain lookup treats such a file as empty so library callers never see an
     /// exception; a command run that way would use defaults — another environment's packages and
     /// index — without saying so. Returns null when both are readable or absent.
     /// </summary>
@@ -313,6 +376,10 @@ public sealed record D365FoSettings(
         var paths = new List<string> { ConfigPathOverrideForTests ?? GetDefaultConfigPath() };
         if (D365FoProfiles.GetActive() is { IsValidName: true, Exists: true, FilePath: { } profilePath })
             paths.Add(profilePath);
+        if (string.IsNullOrWhiteSpace(D365FoProfiles.FlagProfile)
+            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(D365FoProfiles.ProfileKey))
+            && ReadWorkingFolder()?.Unreadable is { } folderFile)
+            paths.Add(folderFile);
         foreach (var path in paths)
         {
             if (TryReadJsonFile(path, out _, out var reason)) continue;

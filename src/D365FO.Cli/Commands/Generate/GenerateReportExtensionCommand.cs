@@ -54,7 +54,7 @@ public sealed class GenerateReportExtensionCommand : Command<GenerateReportExten
         public string? Controller { get; init; }
 
         [CommandOption("--suffix <SUFFIX>")]
-        [System.ComponentModel.Description("Class-name suffix for handler classes (default: --install-to model name, else 'Ext').")]
+        [System.ComponentModel.Description("Class-name suffix for handler classes (default: D365FO_EXTENSION_SUFFIX, then the --install-to model name, then 'Ext').")]
         public string? Suffix { get; init; }
 
         [CommandOption("--out-second <PATH>")]
@@ -71,21 +71,21 @@ public sealed class GenerateReportExtensionCommand : Command<GenerateReportExten
         if (!hasInstall && !hasOut)
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--out or --install-to is required."));
 
-        var suffix = string.IsNullOrWhiteSpace(settings.Suffix)
-            ? (hasInstall ? settings.InstallTo! : "Ext")
-            : settings.Suffix!;
+        if (ExtensionSuffix.Problem(settings.Suffix, inClassName: true) is { } suffixProblem)
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, suffixProblem));
+        var suffix = GenerateSuffix.Resolve(settings.Suffix, settings.InstallTo, "Ext", out var suffixWarning);
 
         return settings.Pattern.Trim().ToLowerInvariant() switch
         {
-            "dataset" => Dataset(kind, settings, suffix, hasInstall, hasOut),
+            "dataset" => Dataset(kind, settings, suffix, suffixWarning),
             "custom-design" or "customdesign" => CustomDesign(kind, settings, hasInstall, hasOut),
-            "menu-redirect" or "menuredirect" => MenuRedirect(kind, settings, suffix, hasInstall, hasOut),
+            "menu-redirect" or "menuredirect" => MenuRedirect(kind, settings, suffix, suffixWarning),
             _ => RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 $"Unknown pattern '{settings.Pattern}'. Expected dataset | custom-design | menu-redirect.")),
         };
     }
 
-    private static int Dataset(OutputMode.Kind kind, Settings settings, string suffix, bool hasInstall, bool hasOut)
+    private static int Dataset(OutputMode.Kind kind, Settings settings, string suffix, string? suffixWarning)
     {
         if (string.IsNullOrWhiteSpace(settings.Dp) || string.IsNullOrWhiteSpace(settings.TmpTable))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
@@ -122,7 +122,7 @@ public sealed class GenerateReportExtensionCommand : Command<GenerateReportExten
                 model = settings.InstallTo,
                 grounding = gate.Grounding,
             },
-            gate.Warnings);
+            suffixWarning is null ? gate.Warnings : [.. gate.Warnings, suffixWarning]);
     }
 
     private static int CustomDesign(OutputMode.Kind kind, Settings settings, bool hasInstall, bool hasOut)
@@ -190,7 +190,7 @@ public sealed class GenerateReportExtensionCommand : Command<GenerateReportExten
         }
     }
 
-    private static int MenuRedirect(OutputMode.Kind kind, Settings settings, string suffix, bool hasInstall, bool hasOut)
+    private static int MenuRedirect(OutputMode.Kind kind, Settings settings, string suffix, string? suffixWarning)
     {
         if (string.IsNullOrWhiteSpace(settings.Controller) || string.IsNullOrWhiteSpace(settings.Report) || string.IsNullOrWhiteSpace(settings.Design))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
@@ -224,6 +224,6 @@ public sealed class GenerateReportExtensionCommand : Command<GenerateReportExten
                 model = settings.InstallTo,
                 grounding = gate.Grounding,
             },
-            gate.Warnings);
+            suffixWarning is null ? gate.Warnings : [.. gate.Warnings, suffixWarning]);
     }
 }

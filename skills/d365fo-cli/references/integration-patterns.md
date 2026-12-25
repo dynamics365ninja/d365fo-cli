@@ -180,6 +180,33 @@ d365fo generate business-event <Name> \
 
 ---
 
+## 5. Built-in business skills (AxSkill)
+
+**Purpose:** teach agents that reach the environment through the Dynamics 365 ERP MCP server how to do a
+business task. A skill is an `AxSkill` element plus `AxSkill/<Name>/SKILL.md` (YAML front matter, then
+Markdown) and optional resource files beside it.
+
+```bash
+d365fo generate skill FmRentalSkill --install-to FleetManagement \
+  --instructions-file ./fm-rental-check.md \
+  --resource references/rate-card.md=./rate-card.md \
+  --feature-class FmRentalSkillsFlight
+```
+
+- The front matter needs `name` (lowercase letters, digits and hyphens, 64 at most) and `description`
+  (1,000 characters at most). `fno-is-listed` is `true` or `false`, `metadata.version` is
+  MAJOR.MINOR.PATCH. A SKILL.md the platform's skill sync would refuse is refused before anything is written.
+- `Instructions` on the element is the SKILL.md path from the packages root. The command sets it. With
+  `--out` outside `<package>/<model>/AxSkill/`, pass `--model` (and `--package`).
+- `AxSkill` needs a recent platform: the metadata assembly of 7.0.7996 does not have the type yet. Check that
+  other models have an `AxSkill` folder, or that Visual Studio offers the item, before you generate one.
+- `--feature-class` names an `IFeature` class (a Flight). Without it the skill is served wherever the
+  package is deployed, with no switch to turn it off.
+- The element, SKILL.md and resources are one journaled write: `d365fo undo` removes all of them, and
+  `d365fo delete --kind skill` takes the folder with the element.
+
+---
+
 ## Choosing the right pattern
 
 ```
