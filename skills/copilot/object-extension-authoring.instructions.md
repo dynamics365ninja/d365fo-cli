@@ -61,7 +61,9 @@ extension such as `<Target>.<Feature>` or a class such as
 ticket, integration, customer name, or model name.
 
 Before scaffolding a new extension, inspect the existing result from
-`d365fo find extensions <Target> --output json`:
+`d365fo find extensions <Target> --output json`. It lists every extension kind the index
+reads, so a menu item, a query or a data entity named like the target shows up too: read the
+`kind` of each row, or pass `--kind <Kind>`.
 
 - If an extension already exists in the target model and suffix family, modify
   that existing extension.
@@ -158,6 +160,20 @@ add `<Fields>`, `<Controls>`, `<EnumValues>`, etc. with
 `d365fo modify add-field|add-enum-value|property …` — never by editing the XML
 text. Re-run `d365fo index refresh --model <Model>` so subsequent
 `d365fo get` calls reflect the changes.
+
+One property of an index or of an enum value is set the same way, checked
+against the `AxTableIndex` and `AxEnumValue` contracts, and `--clear` puts it
+back to its default:
+
+```sh
+d365fo modify index-property FmVehicle VehicleIdx AlternateKey --value Yes
+d365fo modify enum-value-property FmVehicleStatus Rented Label --value @Fleet:Rented
+d365fo modify enum-value-property FmVehicleStatus Rented ConfigurationKey --clear
+```
+
+In an extension only the indexes and values the extension adds can be changed.
+An enum value's `Name` and `Value` are refused, because stored rows keep the
+number they were saved with.
 
 ## Scaffolding new EDTs and enums
 

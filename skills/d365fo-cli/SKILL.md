@@ -262,7 +262,7 @@ method's defaults are already in effect when `next` runs.
 
 - `BPUpgradeCodeToday` — never `today()`.
 - `BPErrorLabelIsText` — `info`/`warning`/`error` need labels.
-- `BPErrorEDTNotMigrated` — modern `EDT.Relations` element only.
+- `BPErrorEDTNotMigrated` — a field whose EDT references a table needs a table relation marked `EDTRelation=Yes` with `SourceEDT` (`generate table-relation --apply-to <xml>`, `--migrate` for an existing one), or `IgnoreEDTRelation=Yes` on the field when no relation is wanted.
 - `BPCheckNestedLoopinCode` — no nested `while select`.
 - `BPCheckAlternateKeyAbsent` — every table needs a unique alternate key.
 - `BPErrorUnknownLabel` — referenced labels must exist.
