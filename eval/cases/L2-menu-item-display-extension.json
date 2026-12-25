@@ -1,0 +1,27 @@
+{
+  "id": "L2-menu-item-display-extension",
+  "title": "AxMenuItemDisplayExtension relabelling a standard display menu item",
+  "tier": 2,
+  "instruction": "Give the standard display menu item CustTable the label @ConFleet:Customers and the help text @ConFleet:CustomersHelp, without editing the menu item itself. Use only the d365fo CLI (search/get/generate/validate) \u2014 do not hand-write XML.",
+  "canonical_args": [
+    "generate",
+    "extension",
+    "MenuItemDisplay",
+    "CustTable",
+    "--set-property",
+    "Label=@ConFleet:Customers",
+    "--set-property",
+    "HelpText=@ConFleet:CustomersHelp"
+  ],
+  "target_artifact_types": [
+    "AxMenuItemDisplayExtension"
+  ],
+  "golden_path": "L2-menu-item-display-extension",
+  "tags": [
+    "extension",
+    "menu-item"
+  ],
+  "ignore": [],
+  "requires_fixture_index": false,
+  "golden_pending": false
+}

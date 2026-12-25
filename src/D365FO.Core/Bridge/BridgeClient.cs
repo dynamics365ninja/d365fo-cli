@@ -49,6 +49,12 @@ public sealed record BridgeOptions
     public IReadOnlyList<string> CustomPackagesPaths { get; init; } = Array.Empty<string>();
 
     /// <summary>
+    /// Roots the bridge reads and never writes, forwarded through
+    /// <see cref="D365FoSettings.ReadOnlyPackagesKey"/>.
+    /// </summary>
+    public IReadOnlyList<string> ReadOnlyPackagesPaths { get; init; } = Array.Empty<string>();
+
+    /// <summary>
     /// DYNAMICSXREFDB connection string. Forwarded to the bridge via
     /// <c>D365FO_XREF_CONNECTIONSTRING</c> when set.
     /// </summary>
@@ -180,6 +186,20 @@ public sealed class BridgeClient : IDisposable
             throw new ArgumentException("method is required", nameof(method));
         }
 
+        // The bridge addresses a write by model name, so no path reaches PathGuard. Every bridge
+        // write passes here.
+        if (method is "createObject" or "saveObject" or "updateObject" or "modifyObject" or "deleteObject"
+            && (string?)parameters["model"] is { } model
+            && Guardrails.PathGuard.ReadOnlyRootOfModel(model) is { } readOnlyRoot)
+        {
+            return new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = D365FoErrorCodes.ModelReadOnly,
+                ["message"] = new Guardrails.ReadOnlyRootException(model, readOnlyRoot).Message,
+            };
+        }
+
         EnsureStarted();
         if (writer is null || reader is null)
         {
@@ -290,6 +310,8 @@ public sealed class BridgeClient : IDisposable
             env.Add(new("D365FO_PACKAGES_PATH", options.PackagesPath!));
         if (options.CustomPackagesPaths.Count > 0)
             env.Add(new("D365FO_CUSTOM_PACKAGES_PATH", string.Join(";", options.CustomPackagesPaths)));
+        if (options.ReadOnlyPackagesPaths.Count > 0)
+            env.Add(new(D365FoSettings.ReadOnlyPackagesKey, string.Join(";", options.ReadOnlyPackagesPaths)));
         if (!string.IsNullOrWhiteSpace(options.XrefConnectionString))
             env.Add(new("D365FO_XREF_CONNECTIONSTRING", options.XrefConnectionString!));
         return env;
