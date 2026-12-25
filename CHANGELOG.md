@@ -16,13 +16,42 @@ was ported from.
 
 ---
 
-
-
-
-
-
-
 ## [Unreleased]
+
+### Added — `bp check --object`, `--changed`, `--baseline` and SARIF
+
+- `bp check --object <NAME>` (repeatable) and `--changed <REF>` report only the findings on those
+  objects, or on the model's objects changed against a git ref (untracked included). With nothing
+  changed xppbp is not run, which saves the minutes it takes.
+- `--write-baseline <PATH>` saves the findings in scope, and `--baseline <PATH>` reports only the
+  new ones, matched on moniker, path and message so a line shift does not make a finding new. A bad
+  ref or baseline is refused before xppbp runs. The file names the tool that wrote it
+  (`tool: "bp check"`), so a baseline of another command is refused.
+- `--format sarif` writes SARIF 2.1.0 for CI code scanning: a rule per moniker, the levels, the
+  dynamics:// path and the object's file. xppbp's line counts the object's X++ source and not its
+  XML file, so it is in the result's `properties` (`sourceLine`, `sourceColumn`).
+- MCP `sdlc` (`action: bp-check`) takes `objects`, `changed`, `baseline` and `writeBaseline`.
+
+### Added — a profile per working folder
+
+- A `.d365fo/settings.json` found from the working folder upwards can set `D365FO_PROFILE`. It ranks
+  after the `--profile` flag and the environment variable, and before `d365fo config use`. The walk
+  stops below the home folder. On an installation with several custom repositories, each repository
+  can now pick its own environment without a shell variable.
+- Every JSON envelope from the CLI and the MCP server carries `profile` (`name` and `from`), so the
+  caller sees which environment answered. No reindex is needed.
+
+### Fixed — generated X++ classes say what they are for
+
+- Many classes `d365fo generate` wrote had no `/// <summary>` on the class declaration, so xppbp
+  reported `BPXmlDocNoDocumentationComments` on fresh output. Business events and their contracts,
+  custom services, event handlers, number sequence classes, RunBase jobs, SysOperation contracts,
+  services and controllers, test classes, workflow documents and submit checks, and report data
+  providers, contracts and controllers now carry one, above the attributes.
+- `generate class` without `--summary` (MCP: `summary`) still writes no comment, because only the
+  caller knows the purpose, but it now warns instead of staying silent.
+- Forms, tables, views, maps, queries and data entities keep a bare class declaration: that is how
+  Microsoft ships nearly all of them.
 
 ### Fixed — `find coc` tells wrappers from added methods, and lists a class with no methods
 
