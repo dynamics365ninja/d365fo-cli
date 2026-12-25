@@ -237,6 +237,8 @@ public class XppValidatorRuntimeRulesTests
         Assert.Equal(11, v.Line);
         Assert.Equal("myTable.update()", v.Excerpt);
         Assert.Contains("xpp-transaction", v.Fix);
+        Assert.Contains("UpdateConflict", v.Fix);
+        Assert.Contains("pessimisticLock is always rejected", v.Fix);
     }
 
     [Fact]
