@@ -129,6 +129,7 @@ internal static class GenerateInstaller
 
             var option = OptionNameOf(prop);
             if (option is null) continue;
+            if (prop.IsDefined(typeof(InputOnlyAttribute), inherit: true)) continue;
 
             var value = prop.GetValue(settings);
             if (defaults is not null && value is string single
@@ -149,6 +150,14 @@ internal static class GenerateInstaller
 
         return requested;
     }
+
+    /// <summary>
+    /// Marks an option that says where the generator reads from, not what it writes (the form
+    /// <c>form-clone</c> copies, the tables it rebinds away from), so the property-honesty check
+    /// does not look for its value in the result.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Property)]
+    internal sealed class InputOnlyAttribute : Attribute;
 
     /// <summary>The command-line spelling of a settings property, or null when it is not an option.</summary>
     private static string? OptionNameOf(System.Reflection.PropertyInfo prop)
@@ -172,10 +181,11 @@ internal static class GenerateInstaller
     /// gated is not something a caller can express.
     /// </summary>
     internal static ScaffoldFileWriter.WriteResult Write(
-        GroundingGate.GateResult gate, System.Xml.Linq.XDocument doc, string path, bool overwrite = false)
+        GroundingGate.GateResult gate, System.Xml.Linq.XDocument doc, string path, bool overwrite = false,
+        IReadOnlyList<ScaffoldFileWriter.CompanionFile>? companions = null)
     {
         ArgumentNullException.ThrowIfNull(gate);
-        var result = ScaffoldFileWriter.Write(doc, path, overwrite, gate.Project);
+        var result = ScaffoldFileWriter.Write(doc, path, overwrite, gate.Project, companions);
         // Write finalises the document in place, so this is the form that reached disk — not the
         // scaffolder's pre-canonicalisation draft.
         gate.Observe(doc.ToString());
@@ -1201,9 +1211,9 @@ public sealed class GenerateSimpleListCommand : Command<GenerateSimpleListComman
 
 /// <summary>
 /// Pattern-aware form scaffolder. Mirrors <c>generate_smart_form</c> from
-/// <c>d365fo-mcp-server</c>: nine D365FO patterns, optional grid fields,
+/// <c>d365fo-mcp-server</c>: ten D365FO patterns, optional grid fields,
 /// optional sections (TabPages for TOC / Dialog / Workspace), optional lines
-/// datasource for <c>DetailsTransaction</c>.
+/// datasource for <c>DetailsTransaction</c> and <c>TaskParentChild</c>.
 /// </summary>
 public sealed class GenerateFormCommand : Command<GenerateFormCommand.Settings>
 {
@@ -1213,7 +1223,7 @@ public sealed class GenerateFormCommand : Command<GenerateFormCommand.Settings>
         public string FormName { get; init; } = "";
 
         [CommandOption("--pattern <PATTERN>")]
-        [System.ComponentModel.Description("Form pattern: SimpleList | SimpleListDetails | DetailsMaster | DetailsTransaction | Dialog | TableOfContents | Lookup | ListPage | Workspace. Aliases (master, transaction, toc, panorama, …) are accepted. Catalog-only patterns (Wizard, DropDialog, FormPart*, …) are rejected with the list of generatable ones — they are not silently downgraded.")]
+        [System.ComponentModel.Description("Form pattern: SimpleList | SimpleListDetails | DetailsMaster | DetailsTransaction | TaskParentChild | Dialog | TableOfContents | Lookup | ListPage | Workspace. Aliases (master, transaction, toc, panorama, …) are accepted. Catalog-only patterns (Wizard, DropDialog, FormPart*, …) are rejected with the list of generatable ones — they are not silently downgraded.")]
         public string? Pattern { get; init; }
 
         [CommandOption("--table <TABLE>")]
@@ -1233,8 +1243,12 @@ public sealed class GenerateFormCommand : Command<GenerateFormCommand.Settings>
         public string[] Sections { get; init; } = Array.Empty<string>();
 
         [CommandOption("--lines-table <TABLE>")]
-        [System.ComponentModel.Description("Lines datasource table for DetailsTransaction.")]
+        [System.ComponentModel.Description("Lines datasource table for DetailsTransaction and TaskParentChild (required there).")]
         public string? LinesTable { get; init; }
+
+        [CommandOption("--lines-field <NAME>")]
+        [System.ComponentModel.Description("Field of the lines table to render as a column of the lines grid (repeatable). DetailsTransaction and TaskParentChild.")]
+        public string[] LinesFields { get; init; } = Array.Empty<string>();
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -1248,7 +1262,8 @@ public sealed class GenerateFormCommand : Command<GenerateFormCommand.Settings>
             caption:      settings.Caption,
             fields:       settings.Fields,
             sections:     settings.Sections,
-            linesTable:   settings.LinesTable);
+            linesTable:   settings.LinesTable,
+            linesFields:  settings.LinesFields);
     }
 }
 
@@ -1263,8 +1278,10 @@ internal static class GenerateFormImpl
         string? caption,
         IReadOnlyList<string> fields,
         IReadOnlyList<string> sections,
-        string? linesTable)
+        string? linesTable,
+        IReadOnlyList<string>? linesFields = null)
     {
+        linesFields ??= Array.Empty<string>();
         var kind = OutputMode.Resolve(output);
         var installTo = settings.InstallTo;
         var outPath   = settings.Out;
@@ -1276,14 +1293,19 @@ internal static class GenerateFormImpl
             // Registry fallback (port of upstream formControlExpander): a pattern the
             // catalog knows but no hand-written template covers is expanded from the
             // AOT-derived pattern registry — the same data the validator enforces, so
-            // the skeleton is pattern-correct by construction. The nine templated
+            // the skeleton is pattern-correct by construction. The ten templated
             // patterns keep their proven templates.
             var catalogSpec = D365FO.Core.FormPatterns.FormPatternCatalog.Resolve(patternRaw!);
             string? expandBlocker = null;
             if (catalogSpec is not null)
             {
                 if (D365FO.Core.FormPatterns.FormPatternExpander.CanExpand(catalogSpec, out expandBlocker))
+                {
+                    if (linesFields.Count > 0)
+                        return RenderHelpers.Render(kind, ToolResult<object>.Fail("BAD_INPUT",
+                            $"--lines-field needs a pattern with a lines grid (DetailsTransaction or TaskParentChild), not {catalogSpec.XmlName}."));
                     return RunExpanded(settings, kind, formName, table, catalogSpec, caption, fields, sections, linesTable);
+                }
             }
             var blockerNote = expandBlocker is not null
                 ? $" Registry expansion is not possible either: {expandBlocker}."
@@ -1295,6 +1317,9 @@ internal static class GenerateFormImpl
         var dsRequired = pattern is not (FormPattern.Dialog or FormPattern.TableOfContents);
         if (dsRequired && string.IsNullOrWhiteSpace(table))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail("BAD_INPUT", $"--table <TABLE> required for pattern {pattern}."));
+
+        if (FormLines.Check(pattern, linesTable, linesFields.Count, sections.Count) is { } linesError)
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail("BAD_INPUT", linesError));
 
         // An operational workspace's list sections are not inline: a tabbed-list page
         // must hold a FormPartControl pointing at a *separate* form whose own pattern is
@@ -1373,6 +1398,11 @@ internal static class GenerateFormImpl
             catch { /* index may be empty; not fatal */ }
         }
 
+        D365FO.Core.Index.MetadataRepository? linesRepo = null;
+        try { linesRepo = RepoFactory.Create(); }
+        catch { /* no index: the relation check is skipped */ }
+        preflightWarnings.AddRange(FormLines.Warnings(pattern, linesRepo, table, linesTable, fields.Count, linesFields.Count));
+
         string xml;
         try
         {
@@ -1385,7 +1415,9 @@ internal static class GenerateFormImpl
                 sections:        sectionSpecs,
                 linesTable:      linesTable,
                 controlTypeResolver: BuildControlTypeResolver(table, linesTable),
-                omitDataGroups:  absentFieldGroups);
+                omitDataGroups:  absentFieldGroups,
+                linesFields:     linesFields,
+                linesControlTypeResolver: BuildControlTypeResolver(linesTable, null));
         }
         catch (Exception ex)
         {
@@ -1436,6 +1468,7 @@ internal static class GenerateFormImpl
                 model        = installTo,
                 fieldCount   = fields.Count,
                 sectionCount = sectionSpecs.Count,
+                linesFieldCount = linesFields.Count,
                 patternCheck = new
                 {
                     enforced = FormPatternGate.EnforcementEnabled,

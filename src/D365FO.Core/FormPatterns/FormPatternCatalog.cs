@@ -98,7 +98,7 @@ public static class FormPatternCatalog
         "Lookup",
         "Workspace",
         "SimpleListDetails",
-
+        "TaskParentChild",
     };
 
     public static IReadOnlyList<FormPatternSpec> Patterns => PatternsLazy.Value;
@@ -824,9 +824,10 @@ public static class FormPatternCatalog
         },
         new FormPatternSpec
         {
-            Id = "TaskDouble",
-            // Registry name: "TaskParentChild" (alias "Task Double"). Same finding as
-            // TaskSingle above.
+            // Registry name; the alias "TaskDouble" is the guideline name. Versions and structure
+            // come from the registry (see RegistryDerived): the entry below said 1.1 / 1.0, while
+            // every shipped form that uses the pattern declares 1.2.
+            Id = "TaskParentChild",
             XmlName = "TaskParentChild",
             XmlAliases = new[] { "TaskDouble" },
             VariantOf = "TaskSingle",
@@ -835,7 +836,7 @@ public static class FormPatternCatalog
             Purpose = "Legacy AX 2012-style transaction form (two stacked Overview/General sets, header + lines). MIGRATION ONLY.",
             WhenToUse = new[] { "Migrating an AX 2012 header+lines form that does not fit Details Transaction" },
             WhenNotToUse = new[] { "Any NEW form — use Details Transaction instead" },
-            ReferenceForms = new[] { "HRMAbsenceTableHistory", "LedgerJournalTransDaily" },
+            ReferenceForms = new[] { "CustCollectionAgencyFeeSetup_W", "NumberSequenceList" },
             RequiresDataSource = "headerLines",
             Root = new[]
             {

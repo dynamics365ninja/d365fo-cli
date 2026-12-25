@@ -59,6 +59,23 @@ public sealed class PropertyHonestyReportingTests : IDisposable
     }
 
     [Fact]
+    public void Form_clone_source_and_rebind_are_inputs_and_not_checked_against_the_clone()
+    {
+        var settings = new GenerateFormCloneCommand.Settings
+        {
+            Name = "ConVehicleCopy",
+            From = "ConVehicleList",
+            Rebind = ["ConVehicle=ConTrailer"],
+            Caption = "@Con:Copy",
+        };
+
+        var requested = GenerateInstaller.RequestedValues(settings);
+
+        Assert.DoesNotContain(requested, r => r.Option is "--from" or "--rebind");
+        Assert.Contains(requested, r => r.Option == "--caption");
+    }
+
+    [Fact]
     public void A_call_whose_options_all_survive_reports_nothing()
     {
         var settings = new GenerateTableCommand.Settings
