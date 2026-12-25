@@ -343,11 +343,11 @@ public static class IndexSync
 
         foreach (var pkg in SafeDirs(packagesRoot))
         {
-            // Mirror MetadataExtractor: skip FormAdaptor shim packages.
-            if (MetadataExtractor.IsFormAdaptorPackage(Path.GetFileName(pkg))) continue;
+            // Mirror MetadataExtractor: skip FormAdaptor packages unless the setting asks for them.
+            if (MetadataExtractor.SkipFormAdaptorPackage(Path.GetFileName(pkg))) continue;
             foreach (var model in SafeDirs(pkg))
             {
-                if (MetadataExtractor.IsFormAdaptorPackage(Path.GetFileName(model))) continue;
+                if (MetadataExtractor.SkipFormAdaptorPackage(Path.GetFileName(model))) continue;
                 // Filter by name before probing the directory for AOT markers.
                 if (onlyModel is { Length: > 0 } only &&
                     !string.Equals(Path.GetFileName(model), only, StringComparison.OrdinalIgnoreCase) &&
@@ -412,8 +412,6 @@ public static class IndexSync
                 count++;
                 var full = f.FullName;
                 nameHash += HashRelativeName(full.AsSpan(prefix));
-                if (LateExtractedFolders.Contains(f.Directory?.Name ?? ""))
-                    nameHash += HashRelativeName("#extracted");
                 long ticks;
                 try { ticks = f.LastWriteTimeUtc.Ticks; }
                 catch { continue; }
@@ -431,20 +429,6 @@ public static class IndexSync
             newestFile,
             nameHash);
     }
-
-    /// <summary>
-    /// Folders the extractor did not read before data entity and query extensions were indexed.
-    /// </summary>
-    /// <remarks>
-    /// A file in one of them changes the model's fingerprint from what an older build stored, so
-    /// the next refresh reads exactly the models that have such extensions. No row in the index
-    /// says which those are, so a schema migration could only have re-extracted every model.
-    /// </remarks>
-    private static readonly IReadOnlySet<string> LateExtractedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        ObjectTypeRegistry.Subfolder("dataentityviewextension"),
-        ObjectTypeRegistry.Subfolder("queryextension"),
-    };
 
     /// <summary>FNV-1a over a relative path, case- and separator-insensitive.</summary>
     private static ulong HashRelativeName(ReadOnlySpan<char> relative)

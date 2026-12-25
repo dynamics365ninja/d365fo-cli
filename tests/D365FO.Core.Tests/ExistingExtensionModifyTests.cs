@@ -242,31 +242,4 @@ public sealed class ExistingExtensionModifyTests : IDisposable
         Assert.Empty(_repo.FindExtensions("ContosoItemEntity", "table"));
         Assert.Equal("Query", Assert.Single(_repo.FindExtensions("ContosoQuery", "query")).Kind);
     }
-
-    [Fact]
-    public void Only_a_model_with_an_entity_or_query_extension_is_read_again_by_a_refresh()
-    {
-        // The fingerprint an older build stored for the same files: count, time, languages, names.
-        static string Older(string dir)
-        {
-            var names = Directory.EnumerateFiles(dir, "*.xml", SearchOption.AllDirectories)
-                .Select(f => f[dir.Length..].Replace('\\', '/').ToUpperInvariant());
-            ulong sum = 0;
-            foreach (var name in names)
-            {
-                var h = 14695981039346656037UL;
-                foreach (var c in name) h = ((h ^ (byte)c) * 1099511628211UL ^ (byte)(c >> 8)) * 1099511628211UL;
-                sum += h;
-            }
-            return sum.ToString("x16");
-        }
-
-        OnDisk("OtherCustom", "AxTableExtension", "ContosoTable.Other", "<AxTableExtension />");
-        OnDisk("FleetCustom", "AxDataEntityViewExtension", "ContosoItemEntity.Fleet", EntityExtension);
-        var other = Path.Combine(_root, "packages", "OtherCustom", "OtherCustom");
-        var fleet = Path.Combine(_root, "packages", "FleetCustom", "FleetCustom");
-
-        Assert.EndsWith(":" + Older(other), IndexSync.ComputeFingerprint(other));
-        Assert.DoesNotContain(Older(fleet), IndexSync.ComputeFingerprint(fleet));
-    }
 }
