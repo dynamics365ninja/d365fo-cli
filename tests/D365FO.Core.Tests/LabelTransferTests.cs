@@ -160,6 +160,25 @@ public sealed class LabelTransferTests : IDisposable
     }
 
     [Fact]
+    public void More_texts_than_the_undo_journal_keeps_are_warned_about()
+    {
+        var file = Out("many.csv");
+        File.WriteAllText(file, "File,Key,de\r\nFleetManagement,Note,Notiz\r\nFleetManagement,FleetOnly,Flotte\r\n");
+        var saved = Environment.GetEnvironmentVariable("D365FO_JOURNAL_MAX_ENTRIES");
+        Environment.SetEnvironmentVariable("D365FO_JOURNAL_MAX_ENTRIES", "1");
+        try
+        {
+            var planned = LabelTransfer.Import(_model, "FleetManagement", file, null, null, null, false, true, 50);
+            Assert.Contains(planned.Warnings!, w => w.Contains("undo journal keeps 1"));
+
+            var written = LabelTransfer.Import(_model, "FleetManagement", file, null, null, null, false, false, 50);
+            Assert.Contains(written.Warnings!, w => w.Contains("undo journal keeps 1"));
+            Assert.Equal("d365fo undo --steps 1", Data(written).GetProperty("undo").GetString());
+        }
+        finally { Environment.SetEnvironmentVariable("D365FO_JOURNAL_MAX_ENTRIES", saved); }
+    }
+
+    [Fact]
     public void A_dry_run_reports_and_writes_nothing()
     {
         var file = Out("dry.csv");

@@ -471,6 +471,15 @@ public static class LabelTransfer
         }
         if (conflictCount > 0)
             warnings.Add($"{conflictCount} key(s) already have a different text and were left alone. Pass --overwrite to replace them.");
+        // One journal entry per text: past the journal's cap the first ones are dropped as the last ones are written.
+        var changes = createdCount + updatedCount;
+        var journalCap = ModificationJournal.ForIndex().MaxEntries;
+        if (changes > journalCap)
+        {
+            warnings.Add($"{changes} texts {(dryRun ? "would be" : "were")} written and the undo journal keeps {journalCap}, so undo cannot bring all of them back. "
+                + (dryRun ? "Import one --label-file or --lang at a time, raise D365FO_JOURNAL_MAX_ENTRIES, or commit the label files first."
+                    : "Use version control for the rest."));
+        }
 
         return ToolResult<object>.Success(new
         {
@@ -484,7 +493,7 @@ public static class LabelTransfer
             invalid = invalid.Count > 0 ? invalid : null,
             truncated = createdCount > created.Count || updatedCount > updated.Count || conflictCount > conflicts.Count
                 || invalidCount > invalid.Count ? true : (bool?)null,
-            undo = writes == 0 ? null : $"d365fo undo --steps {writes}",
+            undo = writes == 0 ? null : $"d365fo undo --steps {Math.Min(writes, journalCap)}",
             next = dryRun ? "Run again without --dry-run to write." : writes == 0 ? null : $"Build the model (`d365fo build --model {model}`) so the compiled labels follow.",
         }, warnings.Count > 0 ? warnings : null);
     }
