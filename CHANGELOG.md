@@ -18,6 +18,505 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `find coc` tells wrappers from added methods, and lists a class with no methods
+
+- Every method of an `[ExtensionOf]` class was a CoC row, so a method the extension adds read as a
+  wrapper. Each row now carries `wraps`: true when the method calls `next`, false when the
+  extension adds it.
+- An `[ExtensionOf]` class with no method had no row, so `find coc` left it out while
+  `find extensions` listed it. It now has one row with no method (`targetMethod: null`).
+- **Index schema v30** (`CocExtensions.Wraps`, `TargetMethod` nullable). The upgrade rebuilds the
+  table and keeps its rows with `wraps` unknown, and clears the source fingerprint of every model
+  with CoC rows, so the next `d365fo index refresh` re-extracts them. Builds on v29 (#427).
+
+### Fixed — CoC rows keep the target kind and element (schema v29)
+
+- A CoC row kept only the first identifier of `[ExtensionOf(…Str(…))]`. A wrapper of the form
+  data source `formDataSourceStr(VendTrans, VendTrans)` and a wrapper of the table
+  `tableStr(VendTrans)` were the same row: `find coc VendTrans` mixed them with nothing to tell
+  them apart, and `validate references` accepted a method the form wrapper adds when it was
+  called on a `VendTrans` table buffer. `CocExtensions` now stores `TargetKind` (`class`,
+  `table`, `form`, `formdatasource`, `formdatafield`, `formcontrol`, …) and `TargetElement` (the
+  data source or control, or `DataSource.Field`). `find coc` and the MCP `find` tool (`coc`) return both.
+- Method lookup for a class or a table buffer counts only CoC rows of the matching kind. A row
+  inferred from the class name (no `[ExtensionOf]`), or not yet re-extracted, has no kind and
+  still counts.
+- Schema v29. The upgrade adds the columns and clears the fingerprint of every model with CoC
+  rows, so the next `index refresh` re-extracts those models. Until then their rows have no kind.
+
+### Added — KPIs, aggregates, license codes, macros and resources in the index
+
+- The extractor reads `AxKPI`, `AxAggregateMeasurement`, `AxAggregateDimension`, `AxLicenseCode`,
+  `AxMacroDictionary` and `AxResource` into a new `AotObjects` table. `get` by name (`find object`),
+  `models objects --kind Kpi|AggregateMeasurement|AggregateDimension|LicenseCode|MacroDictionary|Resource`
+  and `search any` (also with `--kind kpi`, `licensecode`, `macro` and the rest) now find them. Until
+  now an agent that looked for an existing KPI or macro dictionary got no answer and wrote a duplicate.
+- A model with only these folders is now recognised as a model.
+- **Reindex needed.** Schema v31 clears the fingerprint of every model whose folder holds one of
+  these kinds, so the next `index refresh` reads it again. A model with no class or table has no
+  path to check: run `index extract --force` for it.
+
+### Fixed — `search any` finds security objects and extensions, and an empty answer says where else to look
+
+- `search any` (and the MCP `search` without a type) also reads security roles, duties and
+  privileges (`SecurityRole`, `SecurityDuty`, `SecurityPrivilege`) and object extensions by the
+  extension's name (`TableExtension`, `FormExtension`, …). The exact name of a duty or a table
+  extension used to answer 0.
+- `--kind` takes `role`, `duty`, `privilege` (also `securityrole`, …) and `extension`.
+- An answer with no hit carries a warning that names `security <name>`, `find extensions`,
+  `find refs` and `labels search`. No reindex is needed.
+
+### Fixed — name search ranks exact and prefix matches first, and `*` and `?` are wildcards
+
+- `search class|table|edt|enum|query|view|entity|report|service|…` sorted by custom model first
+  and then by name, so a short exact name lost the page to every longer name containing it:
+  `search class SalesLineType --limit 3` did not return `SalesLineType`. A name equal to the query
+  (case-insensitive) now comes first. After it custom models still come first, and within each
+  a name that starts with the query comes before one that merely contains it. `search any` and
+  `find usages` (no model order) rank exact, then prefix, then the rest.
+- `*` and `?` in a per-kind name search are wildcards (any run of characters, one character).
+  They were literal before, so `search class Sales*Type` matched nothing. `%` and `_` stay
+  literal.
+
+### Fixed — the last case-sensitive name lookups
+
+- A table's methods, indexes and delete actions (`find related tablemethods`,
+  `tableindexes`, `tabledeleteactions`, MCP `get_object_info` with `methods`, `indexes` or
+  `deleteActions`), `find coc`, `find extensions`, `find handlers`, `security coverage`,
+  `get business-event`, `get security-policy` and the coverage side of `get security` now match
+  the name in any casing, like the other `get` lookups. The exact spelling still wins. No reindex
+  is needed.
+
+### Added — index lookups that find what the AOT has
+
+- `get map <NAME>`, and the kind `map` in `get object`, `get batch` and MCP
+  `get_object_info(objectType=map)`. The answer has the map's fields with their base types, the
+  tables it is mapped onto, and its methods, read from the map's XML. The index has kept maps
+  since schema v11, but no `get` route read them.
+- A kernel type (`RecId`, `CreatedDateTime`, `DataAreaId`, `NoYes`, `DialogButton`, `Common`,
+  `xSession`, `DateTimeUtil`) is answered with `kernel: true` and its base type where known. Before,
+  `get edt RecId` said `EDT_NOT_FOUND`, the same as for a name that does not exist. The kernel
+  lists are the ones `validate` already uses. A name that is kernel only for another kind
+  (`get class RecId`) is still not found.
+- `get table --brief --include methods` (MCP `detail=brief` with `methods=true`) adds each
+  method's name, `static`, return type, and the return type's kind and base type.
+- `D365FO_INDEX_FORM_ADAPTORS=1` puts the `*FormAdaptor` packages in the index, so `search` and
+  `get` find the form adaptor classes that UI tests use (`SalesTableFormAdaptor`). Off by default.
+
+### Changed — index lookups
+
+- `get` matches names case-insensitively and answers with the AOT casing: `get batch class:dirparty`
+  finds `DirParty`. Only `get edt` did this before. A data entity's public names are matched the
+  same way.
+- `search` puts a name that equals the whole query (in any casing) first, so a common name is no
+  longer pushed past `--limit` by the names that only contain it.
+- Each table field in `get batch` / `get object` answers carries `baseType` (`String`, `Real`,
+  `Enum`, …) next to its EDT. `get edt` gives `BaseType` when the bridge answers too.
+
+### Fixed — method return types and map field types in the index
+
+- The extractor took `internal`, `display` and `edit` for a method's return type. On a full AOT,
+  about 45,000 class methods were indexed with return type `internal` and about 8,800 table
+  methods with `display` or `edit`. Modifiers are now skipped in any casing. Run
+  `d365fo index refresh --force` to correct an existing index: a plain refresh skips the models
+  whose files did not change.
+- A map field was indexed by its element name, `AxMapBaseField`, which is the same for every
+  field. It is now indexed by its concrete type (`AxMapFieldEnum`, …). `get map` reads the type
+  from the XML until the model is extracted again.
+
+### Added — the index reads data entity, query, menu item and workflow extensions
+
+- The extractor now reads `AxDataEntityViewExtension`, `AxQuerySimpleExtension`,
+  `AxMenuItemDisplayExtension`, `AxMenuItemActionExtension`, `AxMenuItemOutputExtension`,
+  `AxWorkflowTemplateExtension`, `AxWorkflowApprovalExtension` and `AxWorkflowTaskExtension`
+  into `ObjectExtensions`. Before, `find extensions`, `extension_info mode=points`, the
+  structural where-used and `find object` answered "none" for all of them (341 shipped files
+  on a current platform). The stored kind is the base object's registry kind
+  (`DataEntityView`, `Query`, `MenuItemDisplay`, …), so `find object` reports
+  `dataentityviewextension` and the like.
+- `find extensions --kind` ignores case.
+- `modify` decides whether the extension it writes into already exists by name and kind, so a
+  menu item extension `CustTable.Fleet` no longer counts as the table extension of that name.
+- No schema change: an existing index picks the new rows up when a model is re-extracted. Run
+  `d365fo index refresh --force` once to read them for every model.
+
+### Fixed — custom flags follow `D365FO_CUSTOM_MODELS`
+
+- A model added to `D365FO_CUSTOM_MODELS` stayed standard in the index until
+  `index refresh --model <M> --force` read it again, because a refresh skips a model whose files
+  did not change. So the lint checks and the read-through freshness check left it out. Now each
+  command that opens the index (CLI, MCP) compares every model's custom flag with the setting and
+  corrects the flags that differ, with no re-extract. `index status` reports the corrected models
+  (`custom-flags-updated`). An empty setting changes nothing.
+
+### Fixed — `find handlers` reads every handler attribute
+
+- `[PreHandlerFor]` and `[PostHandlerFor]` are indexed as `Method` handlers: the object is the
+  class or table, the member is the method the `*MethodStr` names, and the event type is `Pre` or
+  `Post`. `find handlers SalesFormLetter` used to answer 0 for a class with two post-handlers.
+- `[FormDataFieldEventHandler]` is indexed as `FormDataField`, with `DataSource.Field` as the member.
+- Handler attribute names and the `*Str` intrinsics in them match without case, as X++ does, and
+  arguments spread over several lines are read.
+- A handler in an attribute list (`[Hookable(false), PostHandlerFor(...)]`) and one written with the
+  `Attribute` suffix (`[DataEventHandlerAttribute(...)]`) are read too. Shipped code uses both.
+- The event type is read from `FormEventType::Initialized`, the form X++ writes. Only
+  `FormEventType.Initialized` was read, so most rows had no event type. `FormDataFieldEventType`
+  joins the list.
+- `[SubscribesTo(classStr(X), delegateStr(X, d))]` records `d` as the member. It recorded `X`.
+- The attribute list is `MetadataExtractor.HandlerKinds`, the same list the MCP server reads.
+- **Re-extract needed**: `d365fo index refresh --model <Model> --force`. No schema change.
+
+### Fixed — `missing-delete-action` reads the parent's delete action and the relation's OnDelete
+
+- A delete action belongs to the parent table: `CustTable` lists the child tables to cascade to
+  or restrict on. The rule looked for it on the child, the table that declares the relation, so
+  almost every relation was reported. It now reports a relation when the relation sets no
+  `OnDelete` and the parent table declares no delete action for the child. `OnDelete` was
+  never extracted before, though 3,652 shipped relations set it. A
+  relation whose target is not a table (a staging table's relation to its data entity, for
+  example) is not reported, and two relations to the same parent give one finding.
+- **Index schema v32** (`Relations.OnDelete`). The migration clears the fingerprint of every
+  model, so the next `d365fo index refresh` re-extracts them all, once, and takes longer than
+  usual. That also corrects rows stored by an older extractor (method signatures, lint flags,
+  event handlers), which a plain refresh would keep. Until then the rule sees no `OnDelete`.
+
+### Fixed — statements a runtime check disproved, and enum value 255
+
+- **SEL017** and the database-queries skill no longer say that every update in a later transaction is
+  rejected. Checked in a UDE on platform 10.0.2919.42: after `forUpdate` or `optimisticLock` the
+  update is accepted, and throws `UpdateConflict` when the record changed in between. After
+  `pessimisticLock` it is rejected. The rule still warns, with the corrected reason.
+- **SEL002** no longer calls placeholders "the default for non-join selects". Joins use them too.
+- `modify add-enum-value`, `generate enum` and MCP `generate_object` no longer write enum value 255,
+  which xppc reserves. Automatic numbering steps over it, an explicit 255 is refused.
+
+### Fixed — `table-no-index` skips InMemory tables
+
+- An InMemory table lives in the AOS memory and is never synchronised to the database, so the
+  reason for the rule (the sync clusters a table without an index on a synthetic key) does not
+  apply to it. 558 of the 1,529 shipped tables the rule reported were InMemory buffers. The index
+  keeps no `TableType`, so the rule reads it from the file of each table without an index, as
+  `cache-lookup-mismatch` reads `TableGroup`. A TempDB table is still reported, and so is a table
+  whose file cannot be read. No re-extract is needed.
+
+### Changed — the unused method flags HasEmptyLoop and HasForUpdateWithoutUpdate are dropped
+
+- The extractor computed both flags for every class method, with two more scans of each body,
+  and stored them in `Methods`, but no lint rule, command or MCP tool read them. Both were weak
+  substring heuristics (`forUpdate` with no `.update(` anywhere in the method, a regex for
+  `while (…) { }`), so exposing them as rules would have added noise. Empty loops are already
+  reported at build time by the platform's `BPCheckEmptyLoop`.
+- A new index has no such columns. An existing index keeps them, unused, with their default of
+  0, and accepts extracts as before. The schema version is unchanged and no re-extract is needed.
+
+### Fixed — `doc-comment-missing` checks only public and protected methods
+
+- The rule is documented as "public/protected methods without `/// <summary>`", but the query
+  returned every method without one, private helpers included. It now reads the access modifier
+  from the stored declaration and leaves out `private` and `internal` methods. A method without
+  a modifier is public, as X++ makes it. No re-extract is needed for this part.
+- A `///<summary>` comment written without the space was not recognised as a doc comment. That
+  flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model) to
+  replace the flags an older build stored. No schema change.
+
+### Fixed — `tts-try-catch` reads keywords and nesting, not the substring "try"
+
+- The rule reported any method that contained `ttsbegin` and the letters `try` anywhere, so
+  `Country`, `retry`, `entry` and the recommended `try { ttsbegin; … ttscommit; } catch
+  (Exception::UpdateConflict) { retry; }` were all errors (3,975 shipped methods, for example
+  `RetailCloudStorageSecurityHelper::getSasKeyFromClx`). It now counts the transaction level in
+  text order and reports a `try` opened while a `ttsbegin` is open, when one of its `catch`
+  clauses is not `Exception::UpdateConflict` or `Exception::DuplicateKeyException`. Those two are
+  the only exceptions a catch inside a transaction gets, so any other catch there never runs.
+  Comments and string literals (`//`, `/* */`, `"…"`, `'…'`) are blanked first.
+- The flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model)
+  to replace the flags an older build stored. No schema change.
+
+### Fixed — `today-usage` matches calls to `today()`, not names that end in `Today()`
+
+- The rule searched for the text `today()`, so `userToday()` (for example
+  `TrvExpRecurringDates.userToday`), `this.today()` and `MyDates::today()` were reported, and a
+  call written `today ()` or inside a `/* */` block or a single-quoted string was judged wrongly.
+  It now matches the name `today` on its own, not after a letter, digit, `.` or `::`, with
+  comments and string literals blanked first.
+- The flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model)
+  to replace the flags an older build stored. No schema change.
+
+### Fixed — `batch-no-cango` reports an override that returns false
+
+- `RunBaseBatch.canGoBatch()` returns `true`, so a subclass that does not override it can be
+  scheduled in batch. The rule reported every subclass without an override containing
+  `return true`: 896 of the 993 shipped `RunBaseBatch` subclasses. It now reports a subclass
+  whose `canGoBatch()` returns `false` and never `true`, the one case where the job cannot go to
+  batch. An override that returns an expression is not judged.
+- The docs and the `xpp-class-authoring` skill said `canGoBatch()` must return `true` for a
+  batch-capable job. They now say the inherited method already does.
+- The flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model)
+  to replace the flags an older build stored. No schema change.
+
+### Fixed — `insert-in-loop` and `nested-select` read the loop structure
+
+- `insert-in-loop` fired on any method with an `.insert(` and a loop keyword anywhere, so a
+  `Map.insert(key, value)` (for example `ReflectionHelper::getPropertyValuesOnObject`) or a
+  record insert after the loop was reported: 6,643 shipped methods. It now reports a record
+  `insert()` (no arguments, which tells it from `Map.insert`) inside the body of a `while`,
+  `while select`, `for` or `do` loop, single-statement bodies included.
+- `nested-select` fired on any method with two `while select` loops, so two loops one after the
+  other were reported: 3,316 shipped methods. It now reports a `while select` inside the body of
+  another loop, as the docs describe.
+- Both read the source with comments and string literals blanked, so a commented-out insert
+  no longer counts.
+- The flags are set at extract time: run `d365fo index refresh --force` (or re-extract the
+  model) to replace the flags an older build stored. No schema change.
+
+### Fixed — `empty-table-method` skips delegates and reads past doc comments
+
+- The rule took the first non-empty line of a table method as its declaration. With a
+  `/// <summary>` comment that line was the comment, the declaration became part of the "body"
+  and an empty override was never reported. Without one, every delegate was reported: 131 of
+  the 151 shipped hits were delegates such as `CategoryTable.deleteChildCategory`, whose body is
+  always empty. The body is now the block after the declaration, found with comments and
+  strings blanked. Delegates and static methods (which cannot override anything) are skipped,
+  and a body that holds only a comment (it says why it is empty) is not reported. On the shipped
+  metadata the rule goes from 151 table methods to 70.
+- The flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model)
+  to replace the flags an older build stored. No schema change.
+
+### Fixed — four X++ skill statements that repeated errors in the Microsoft reference
+
+- The `u` literal suffix does not make an int64. It is a 32-bit unsigned literal, so
+  `3000000000u` silently becomes `-1294967296`.
+- An invalid `as` between table types returns null, not an unusable non-null buffer.
+- `new` on a `static class` compiles and returns an object.
+- `DictClass::getAttributedClasses` lists the classes that carry an attribute.
+
+### Added — knowledge: OData actions on data entities
+
+- The data-entity skill has a section on OData actions: the `SysODataActionAttribute` shape, what
+  its second argument means (instance or static method), return types, and
+  `SysODataCollectionAttribute` for list parameters and return values. The extension rule now says
+  that an action on an extension class of the entity is not supported either.
+
+### Added — SEL019: a row kept from a while select by reference
+
+- `validate xpp` warns **SEL019** when, inside a `while select` loop, the loop buffer is assigned to
+  another buffer of the same type (`best = custTable;`). Both names are then one buffer, so the next
+  fetch overwrites the row. The fix names `best.data(custTable);` and `buf2Buf(custTable, best);`;
+  `best = custTable.data();` is a copy as well and is not reported. The queries skill has the rule
+  in its "never" list. An assignment followed at once by
+  `return` or by a `break` out of the loop, and a variable the loop body declares, are safe and
+  not reported. Over the ApplicationSuite Foundation classes the rule gives 13 warnings in
+  94,558 methods.
+
+### Fixed — X++ checks
+
+- `validate xpp` on table XML no longer reports **OP002** on an XML comment (`<!--`). XML comments
+  are blanked before the X++ rules run, and line numbers do not change.
+- `modify add-method` / `modify method` accept a .NET type named by its namespace, such as
+  `System.Text.RegularExpressions.Regex::Escape(…)`, in place of failing `[unknown-type] Regex`.
+- The `methodStr()` finding for a method a class does not have now says to add that method first.
+  It said "refresh the index", but a write through d365fo refreshes the index itself, so the real
+  cause is usually the order of the calls.
+
+### Added — method access, whole signatures and flights
+
+- `get method` (MCP `get_method`) gives the method's whole `signature`, its `access`, `static`,
+  `returnType`, `parameters` (with defaults), and the `flights` and `features` its body checks.
+  The full `get class` answer gives each method's `access` (through the bridge, read from the
+  method's source: the bridge's own `Visibility` says `Private` for public methods).
+- `validate references` warns `internal-member` for a call to an `internal` method of a standard
+  model. Custom code is in another model, so the compiler rejects the call unless that model
+  grants `InternalsVisibleTo`. A class may still call its own internal members; an extension
+  class may not, and is warned.
+
+### Fixed — signatures that span several lines
+
+- `get class --brief` gave only the first line of a declaration written over several lines, for
+  example `TaxAmountCur taxCalcWithoutSource(TaxGroup              _taxGroup,` for a method with
+  12 parameters. The brief now reads each method from its source: the whole declaration on one
+  line, with `access`, `static`, `returnType` and `parameters` (`type`, `name`, `default`).
+- The index keeps the whole declaration as a method's signature, so arity checks and the CoC
+  planner see every parameter. Run `d365fo index refresh --force` to update an existing index:
+  a plain refresh skips models whose files did not change.
+
+### Fixed — kernel enums and table-buffer methods in reference checks
+
+- `validate references` and `modify add-method` refused `SelectionField::Sum` with
+  `unknown-type`, because no AxEnum file holds the kernel enum. `SelectionField`, `TableType`,
+  `DialogBoxType` and `UtilEntryLevel` are now known kernel enums, and so are 58 more that shipped
+  X++ uses and no AxEnum file holds, for example `ValidTimeStateUpdate`, `DbBackend`,
+  `FormControlType` and `DateFlags`. With the bridge, a value is
+  checked against the enum (`UtilEntryLevel::cus`); when the bridge cannot read the values
+  (`SelectionField`), the call is a warning (`unverified-enum-member`), as for other kernel enums.
+- Calls to kernel table-buffer methods such as `linkPhysicalTableInstance`,
+  `takeOwnershipOfTempDBTable`, `getPhysicalTableName`, `readPast`, `concurrencyModel`,
+  `disableCache` and `validTimeStateUpdateMode` no longer warn `unknown-method`.
+
+### Fixed — .NET statics and class constants in the reference check
+
+- The reference check of `modify method`, `modify add-method`, `modify declaration`, the `generate`
+  gate and `validate references` blocked valid X++ (#406):
+  - `System.IO.Path::Combine(…)`: a type named by its namespace is a .NET type and is not judged.
+  - `Regex::IsMatch(…)` with a `using` import, also one in the object's declaration: a warning
+    (`unverified-type`), not an error. An alias (`using Rx = …`) is known.
+  - `MyClass::MyConst`: constants and static fields are now looked up in the declaration of the
+    class or table, its base types and their extension classes. One that is missing there is still an
+    error; when a declaration cannot be read it is a warning.
+
+### Fixed — false `arity-mismatch` errors in the reference check
+
+- The check counts the parameters only when the indexed signature holds the complete parameter list of
+  the method. A macro line (`#define.maxCol(256)`), a cut declaration or a comment after the
+  declaration no longer gives an error that blocks `modify method` and `modify add-method`.
+- `<` in an argument (`a < b ? c : d, e`) is no longer always read as the start of a generic type.
+
+### Added — `modify add-relation` writes multi-field relations
+
+- `--constraint <FIELD>=<RELATED-FIELD>` (repeatable; `<FIELD>` alone when the names match) adds more
+  field pairs after `<FIELD>`, so a relation can use a key of two or more fields. A field given twice,
+  or a pair with an empty side, is refused.
+- `--name` names the relation (the default is still `<FIELD>`), `--on-delete` writes `OnDelete`
+  (checked against its enum), and `--foreign-key` writes an `AxTableRelationForeignKey`.
+- MCP `modify_object` and `modify batch` take the same options as `constraints`, `relationName`,
+  `onDelete` and `foreignKey`.
+
+### Fixed — `generate table-relation` writes migrated EDT relations, right, without reformatting the table
+
+- **The relation did not clear `BPErrorEDTNotMigrated`.** It had no `EDTRelation=Yes` and no
+  `SourceEDT`, so BP still reported the field. It is now written the way Visual Studio migrates an
+  EDT relation (measured over the 7,709 shipped migrated relations): an
+  `AxTableRelationForeignKey` named after the related table (numbered for a second one),
+  `EDTRelation=Yes`, the field's EDT as `SourceEDT`, `RelatedTableCardinality=ZeroOne` and the
+  related table's index.
+- **Wrong or missing relations.** The reference is now found on the EDT or an EDT it extends (827
+  shipped relations take it from a parent, such as `QMSExternalCalibratingVendor → VendAccount`).
+  The related field is the table reference's, else `RecId` for a RecId-based EDT (it used to be a
+  field named after the EDT, such as `HcmWorker.HcmApprover`, which does not exist), else the
+  related table's one-field key. A related field the related table does not have is reported, not
+  written.
+- **Fields that need no relation** are skipped: `IgnoreEDTRelation=Yes` (13,180 shipped fields, read
+  from the table file), and a field that is the key the EDT itself names (`CustTable.AccountNum`).
+- **Existing relations.** A field that already has a relation to the table is not related again.
+  If that relation lacks the marks, the output lists it under `notMigrated`, and the new
+  `--migrate` (with `--apply-to`) adds `EDTRelation` and `SourceEDT` to it.
+- **`--apply-to` rewrote the whole file** with two-space indentation (one relation showed as
+  +524 / -547 lines in TFVC). It now inserts only the new lines, in the file's own indentation and
+  line endings. The output shows each relation's field, EDT, related field and index.
+- The `BPErrorEDTNotMigrated` rule in the skills said to use the EDT's own `Relations` element. It
+  now says what clears the error: a marked table relation, or `IgnoreEDTRelation=Yes` on a field
+  whose relation the table does not need.
+
+### Added — clear and set the properties of fields, relations, delete actions and field groups
+
+- `modify field-property … --clear` and `modify relation-property … --clear` remove a property, so
+  it takes its default again (for example a field `Label` that only repeats the EDT's). `--clear`
+  and `--value` together are refused. MCP `modify_object` takes `clear: true` for both.
+- `modify relation-property` also changes a data entity relation (`--kind entity`, or found from the
+  index): `Role`, `RelatedDataEntityRole`, …. It checks the property against the relation's own
+  `i:type`, so `EDTRelation` and `SourceEDT` on a foreign key relation are accepted.
+- New `modify delete-action-property <TABLE> <DELETE-ACTION> <PROPERTY>` sets or clears
+  `Relation`, `DeleteAction` or `Table` of a delete action. `Relation` is what
+  `BPUpgradeMetadataDeleteAction` asks for.
+- `modify add-field-group <TABLE> <GROUP> --label <LABEL>` with no `--field` sets or replaces the
+  label of a group the table has (`BPErrorLabelNotDefined` on `Overview` or `General`).
+
+### Added — entity privileges with any set of permissions
+
+- `generate privilege --data-entity-access` takes `view`, `maintain`, one level (cumulative, as for
+  entry points: `Update` is Read and Update) or a list of permissions (`Read,Update`). Before, only
+  `view` and `maintain` were accepted, and an entity whose OData action changes data, which needs
+  Read and Update, had to be granted by hand. `modify add-entity-method-grant --entity-access` and
+  MCP `dataEntityAccess` / `entityAccess` take the same values.
+- `modify add-entity-permission <PRIVILEGE> <ENTITY> --access <ACCESS>` grants a data entity in an
+  existing privilege, or replaces the permissions of its grant and keeps its field and method
+  grants. The result gives `previousAccess`. MCP `modify_object` and `modify batch` take it as
+  `add-entity-permission` with `dataEntity` and `access`.
+
+### Added — privileges in duties and roles, duties in roles
+
+- `d365fo modify add-privilege <DUTY_OR_ROLE> <PRIVILEGE> [--role]` puts a privilege in a
+  security duty or role, and `modify add-duty <ROLE> <DUTY>` puts a duty in a role.
+  `remove-privilege` and `remove-duty` take one out. A duty or role of another model gets the
+  reference in its extension, and an extension cannot remove a grant of the object it extends.
+  A name the index does not have is written as given, with a warning. Every write is journaled,
+  and `d365fo undo` reverts it. MCP: `modify_object` with the same action names.
+
+### Added — service operations and service group members
+
+- `d365fo modify add-service-operation <SERVICE> <OPERATION> [--method <METHOD>]` adds an
+  operation to a custom service, and `remove-service-operation` removes one. A method the
+  indexed service class lacks is written with a `SERVICE_METHOD_NOT_FOUND` warning.
+- `d365fo modify add-group-service <GROUP> <SERVICE>` adds a service to a service group, and
+  `remove-group-service` removes one. Both are journaled and undoable like every `modify`
+  write. MCP: `modify_object` with the same action names, and `method`.
+
+### Added — query data sources and fields
+
+- `d365fo modify add-query-data-source <QUERY> <NAME> --table <T>` adds a data source to an AOT
+  query, as its root or joined under `--parent` at any depth, with `--join-mode` and
+  `--link <ParentField>=<Field>` relations. `remove-query-data-source` removes one with what
+  joins under it.
+- `d365fo modify add-query-field` and `remove-query-field` change the field list of a data
+  source, and switch `DynamicFields` so the query keeps compiling. Writes are journaled and
+  undoable. MCP: `modify_object` with the same action names.
+
+### Added — full-text indexes and table-to-map mappings
+
+- `d365fo modify add-full-text-index <TABLE> <NAME> --field <F>` adds a full-text index to a
+  table, or to its extension, and `remove-full-text-index` removes it. A table can have only one.
+- `d365fo modify add-mapping <TABLE> <MAP> --connect <MapField>=<TableField>` maps a table to a
+  map from the table side, and `remove-mapping` removes the mapping. Fields are checked against
+  the indexed map and table. Writes are journaled and undoable. MCP: `modify_object` with the
+  same action names.
+
+### Added — index and enum value properties
+
+- `d365fo modify index-property <TABLE> <INDEX> <PROPERTY> --value <V>` and
+  `d365fo modify enum-value-property <ENUM> <VALUE> <PROPERTY> --value <V>` set one property of a
+  table index or of an enum value, checked against the `AxTableIndex` and `AxEnumValue`
+  contracts. `--clear` removes the property. An enum value's `Name` and `Value` are refused.
+  Writes are journaled and undoable. MCP: `modify_object` with the same action names.
+
+### Added — `modify add-odata-action`
+
+- `modify add-odata-action <ENTITY> <ACTION> --source-file <PATH>` (MCP `modify_method`
+  `action=odata-action`) adds an OData action to a data entity in a custom model. It writes
+  `SysODataActionAttribute`, bound to a record for an instance method and to the collection for a
+  static one, and `SysODataCollectionAttribute` for each `--collection`. A `List`, `Set` or `Array`
+  without its element type, a method that is not public, a second action with the same name and an
+  entity extension are refused.
+
+### Fixed — label edits keep the file's line endings
+
+- `LabelFileWriter` ended every line with `Environment.NewLine`, so adding, updating, renaming or
+  deleting one label on Linux rewrote a CRLF label file (as Visual Studio writes it) as LF, and a
+  one-line change became a whole-file diff (the reverse on Windows for a file kept with LF). An
+  edit now keeps the line ending the file already uses, and a missing final newline stays
+  missing. A new label file is written with CRLF on every OS.
+
+### Fixed — label search matches free text, and a fallback is a warning
+
+- `search label` (and the MCP `labels` search) handed the query to FTS5 `MATCH` as written, so
+  ordinary label text was read as FTS5 syntax: `price-list`, `50%` or `No.` were syntax errors,
+  and the search fell back to `LIKE`. Free text is now quoted word by word before it reaches
+  FTS5 (`price-list` matches the phrase "price list"), and a trailing `*` stays a prefix search.
+  A query that uses FTS5 syntax on purpose (double quotes, parentheses, `AND`/`OR`/`NOT`/`NEAR`,
+  a `Key:` or `Value:` column filter) is passed through unchanged.
+- When the search does fall back to `LIKE`, that is reported in `warnings`. It used to be
+  inserted as a first result row (`__warning__` / `FTS_FALLBACK`), which was counted, rendered
+  and disk-checked as if it were a label.
+
+### Fixed — automatic `.rnrproj` registration writes the Visual Studio item shape
+
+- When a `generate` or delete found a `.rnrproj` next to the model folder, it appended a bare
+  `<Compile Include="AxClass\Name.xml"/>` to the project's first item group (in a Visual Studio
+  project, the folder list) and re-saved the whole document, so every self-closing tag in the
+  file changed in the same diff. It now goes through the same writer as `--project`: the item
+  lands beside the other objects in the shape the project uses (Visual Studio's
+  `<Content Include="AxClass\Name">` with `SubType`, `Name` and `Link`, or the `Compile` shape
+  when the project already lists objects that way), and only the item's lines change. A delete
+  and its undo work the same way, and undo of a delete puts the item back in its own shape.
+
 ### Fixed — `validate name` reads the kind in any spelling
 
 - `validate name` (and the MCP `validate_object_naming`) compared the kind case-sensitively, so

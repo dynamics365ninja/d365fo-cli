@@ -65,4 +65,44 @@ public class XppValidatorOperatorCompileRulesTests
         var code = "#localmacro.Inc\n    %1 = %1 + 1;\n    x = y % 2;\n#endmacro\npublic void m()\n{\n}";
         Assert.DoesNotContain(XppValidator.Validate(code, XppValidator.CodeTypeXpp), v => v.Rule == "OP002");
     }
+
+    [Fact]
+    public void Op002_ignores_an_xml_comment_in_table_xml_but_still_checks_its_methods()
+    {
+        var xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+            	<Name>FmCommented</Name>
+            	<!-- a note -- with dashes -->
+            	<SourceCode>
+            		<Methods>
+            			<Method>
+            				<Name>m</Name>
+            				<Source><![CDATA[
+            public int m(int i)
+            {
+                return i--;
+            }
+            ]]></Source>
+            			</Method>
+            		</Methods>
+            	</SourceCode>
+            </AxTable>
+            """;
+
+        var v = Assert.Single(XppValidator.Validate(xml, XppValidator.CodeTypeXmlTable), x => x.Rule == "OP002");
+        Assert.Equal(12, v.Line);
+    }
+
+    [Fact]
+    public void Blanking_xml_comments_keeps_line_breaks_and_leaves_cdata_alone()
+    {
+        var xml = "<a>\n<!-- x\n y -->\n<![CDATA[ <!-- kept --> ]]></a>";
+        var blanked = XppValidator.BlankXmlComments(xml);
+
+        Assert.Equal(xml.Length, blanked.Length);
+        Assert.Equal(xml.Count(c => c == '\n'), blanked.Count(c => c == '\n'));
+        Assert.DoesNotContain("x", blanked.Split("<![CDATA[")[0].Replace("<a>", ""));
+        Assert.Contains("<!-- kept -->", blanked);
+    }
 }
