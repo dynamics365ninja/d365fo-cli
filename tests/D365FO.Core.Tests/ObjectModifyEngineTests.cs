@@ -4091,6 +4091,10 @@ public sealed class ObjectModifyEngineTests : IDisposable
                 case "readObjectXml":
                     var xml = BaseFormXml is not null && (string?)request["params"]?["kind"] == "form"
                         ? BaseFormXml : _readXml;
+                    // As the provider does: a base object is no answer to a read of its extension.
+                    if (((string?)request["params"]?["kind"])?.EndsWith("extension", StringComparison.Ordinal) == true
+                        && xml is not null && !XDocument.Parse(xml).Root!.Name.LocalName.EndsWith("Extension", StringComparison.Ordinal))
+                        xml = null;
                     result = xml is null
                         ? new JsonObject { ["ok"] = false, ["error"] = "NOT_FOUND", ["message"] = "not found" }
                         : new JsonObject { ["ok"] = true, ["xml"] = xml };
