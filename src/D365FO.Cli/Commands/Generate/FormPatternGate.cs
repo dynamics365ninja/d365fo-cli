@@ -11,6 +11,5 @@ internal static class FormPatternGate
 {
     public const string EnforceEnvVar = "D365FO_FORM_PATTERN_ENFORCE";
 
-    public static bool EnforcementEnabled =>
-        !string.Equals(Environment.GetEnvironmentVariable(EnforceEnvVar), "false", StringComparison.OrdinalIgnoreCase);
+    public static bool EnforcementEnabled => D365FO.Core.FormPatterns.FormPatternValidator.EnforcementEnabled;
 }

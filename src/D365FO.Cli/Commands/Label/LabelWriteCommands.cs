@@ -429,6 +429,10 @@ internal static class LabelTargets
 /// </remarks>
 public sealed class LabelUpdateCommand : Command<LabelUpdateCommand.Settings>
 {
+    /// <summary>A language code such as <c>en-us</c>, <c>cs</c> or <c>zh-Hans</c>.</summary>
+    private static bool LooksLikeLanguage(string text)
+        => System.Text.RegularExpressions.Regex.IsMatch(text, @"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$");
+
     public sealed class Settings : D365OutputSettings
     {
         [CommandArgument(0, "<KEY>")]
@@ -440,7 +444,7 @@ public sealed class LabelUpdateCommand : Command<LabelUpdateCommand.Settings>
         public string Value { get; init; } = "";
 
         [CommandOption("--text <LANG=VALUE>")]
-        [System.ComponentModel.Description("Repeatable: the corrected text for one language, e.g. --text en-us=Vehicle --text cs=Vozidlo. Required when more than one language is targeted, because a translation is not the same string in every language.")]
+        [System.ComponentModel.Description("Repeatable: the corrected text for one language, e.g. --text en-us=Vehicle --text cs=Vozidlo. Required when more than one language is targeted, because a translation is not the same string in every language. With one language, --text <VALUE> alone is enough.")]
         public string[] Text { get; init; } = Array.Empty<string>();
 
         [CommandOption("--file <PATH>")]
@@ -480,19 +484,41 @@ public sealed class LabelUpdateCommand : Command<LabelUpdateCommand.Settings>
         // Per-language texts. A correction is a translation, and a translation is not the same
         // string in every language — writing one value into every resolved file silently
         // replaces every other language with this one's text and reports it as success.
-        var byLang = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var raw in settings.Text)
-        {
-            var eq = raw.IndexOf('=');
-            if (eq <= 0)
-                return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                    $"Malformed --text '{raw}'.", "Expected <LANG>=<VALUE>, e.g. --text cs=Vozidlo."));
-            byLang[raw[..eq].Trim()] = raw[(eq + 1)..];
-        }
-
         var langs = (settings.LangList ?? "en-us")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var multiLingual = string.IsNullOrWhiteSpace(settings.File) && langs.Length > 1;
+
+        var byLang = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string? plainText = null;
+        foreach (var raw in settings.Text)
+        {
+            var eq = raw.IndexOf('=');
+            var prefix = eq > 0 ? raw[..eq].Trim() : null;
+            // One language targeted: `--text "Customer Id"` is the text, as `labels create --lang`
+            // reads it. A LANG= prefix is still honoured when it names that language, so
+            // "--text en-us=Vehicle" and "--text 'a=b'" both mean what they say.
+            if (!multiLingual && settings.Text.Length == 1
+                && (prefix is null || (string.IsNullOrWhiteSpace(settings.File)
+                    ? !langs.Contains(prefix, StringComparer.OrdinalIgnoreCase)
+                    : !LooksLikeLanguage(prefix))))
+            {
+                plainText = raw;
+                continue;
+            }
+            if (prefix is null)
+                return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"Malformed --text '{raw}'.",
+                    $"With {langs.Length} languages each --text names its language: <LANG>=<VALUE>, e.g. --text cs=Vozidlo. "
+                    + "With one language, --text <VALUE> (or the positional <VALUE>) is enough."));
+            byLang[prefix] = raw[(eq + 1)..];
+        }
+        if (plainText is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(settings.Value))
+                return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "The text was given twice: as <VALUE> and as --text.", "Give it once."));
+        }
+        var positional = plainText ?? settings.Value;
 
         if (multiLingual && byLang.Count == 0)
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
@@ -501,13 +527,13 @@ public sealed class LabelUpdateCommand : Command<LabelUpdateCommand.Settings>
                 + $"(e.g. {string.Join(" ", langs.Select(l => $"--text {l}=<VALUE>"))}), or correct one language at a time. "
                 + "Writing the same string into every language would silently replace the other translations."));
 
-        if (multiLingual && !string.IsNullOrWhiteSpace(settings.Value))
+        if (multiLingual && !string.IsNullOrWhiteSpace(positional))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 $"A positional <VALUE> cannot be given for {langs.Length} languages.",
                 "Give the text of each language you are correcting as --text <LANG>=<VALUE>; "
                 + "a language without one keeps the text it has."));
 
-        if (byLang.Count == 0 && string.IsNullOrWhiteSpace(settings.Value))
+        if (byLang.Count == 0 && string.IsNullOrWhiteSpace(positional))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 "The corrected text is required.", "Pass it as <VALUE>, or as --text <LANG>=<VALUE>."));
 
@@ -540,7 +566,7 @@ public sealed class LabelUpdateCommand : Command<LabelUpdateCommand.Settings>
 
                 string value;
                 if (byLang.Count == 0)
-                    value = settings.Value;
+                    value = positional;
                 else if (lang is not null && byLang.TryGetValue(lang, out var perLang))
                     value = perLang;
                 else if (lang is null && byLang.Count == 1)

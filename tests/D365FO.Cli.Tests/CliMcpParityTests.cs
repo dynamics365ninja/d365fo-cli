@@ -111,6 +111,8 @@ public class CliMcpParityTests
         ["platform bind"] = "Rewrites the local profile file, which the MCP server itself was started from. Switching its paths mid-session would swap the index under the client.",
         ["ude status"] = "Reports the Power Platform CLI connection and the XPP configs of the developer machine. An MCP server, possibly on another machine, has neither, like `platform status`.",
         ["ude deploy"] = "Changes a live environment and runs for many minutes, and it runs only when the caller types the target environment's name. That confirmation is a person's, not a tool call's.",
+        ["labels export"] = "Writes a file on the local disk for a translator or a translation tool. A remote caller has neither the file nor the translator; `labels` (action=info) reads any text it needs.",
+        ["labels import"] = "Reads a translation file from the local disk. A remote caller writes single texts with `labels` (action=create/update).",
         ["version"] = "Reports the assembly version of the shell binary. The MCP server reports its own in `initialize`.",
         ["index build"] = "Creates the index database. First-run setup, and the server needs a database to have been started at all.",
         ["index extract"] = "Walks the whole PackagesLocalDirectory — minutes of filesystem work, which is the wrong shape for a call someone waits on. The narrow form an agent actually needs is `index sync`, which re-reads one model and IS exposed (`index_sync`).",
