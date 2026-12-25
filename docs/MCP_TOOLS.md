@@ -5,7 +5,7 @@
 
 Every tool the bundled `d365fo-cli-mcp` adapter advertises, and the `d365fo` commands that reach the same handler. Both columns are read from the running code — the command manifest (`d365fo schema --full`) and the adapter's own `tools/list` — so a tool that stops matching a command fails the generator rather than quietly outliving the mapping.
 
-**32 tools · 236 command routes · 25 commands with no MCP route.**
+**32 tools · 236 command routes · 27 commands with no MCP route.**
 
 The adapter is consolidated on purpose: one tool dispatches on a `type` / `objectType` / `mode` / `action` discriminator instead of shipping one tool per object kind. That keeps the schema payload a host injects every turn from growing with the object model — see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md) for what that payload actually measures.
 
@@ -493,6 +493,8 @@ Not an oversight, and not a gap in the adapter: these are operator and introspec
 | `d365fo index extract` | Walk PackagesLocalDirectory and ingest AOT metadata. |
 | `d365fo index refresh` | Incremental extract using model fingerprints. |
 | `d365fo init` | Quickstart index/profile setup. With the global --profile <name>, writes that named profile instead of settings.json. |
+| `d365fo labels export` | Write a model's label texts to a CSV (File,Key,Comment, a column per language) or an XLIFF 1.2 file (one source and one target language) for translation. |
+| `d365fo labels import` | Read translated texts from a CSV or XLIFF 1.2 file into the model's existing label files. A different current text is a conflict unless --overwrite; every write is journaled. |
 | `d365fo models create` | Create a model: package folder, model folder and descriptor; optionally linked into PackagesLocalDirectory and added to D365FO_CUSTOM_MODELS. |
 | `d365fo models descriptor` | Add or remove module references and InternalsVisibleTo entries in a custom model's descriptor. |
 | `d365fo move` | Move an object's file to another custom model, keeping its version-control history; --rename gives a class a new name. |
