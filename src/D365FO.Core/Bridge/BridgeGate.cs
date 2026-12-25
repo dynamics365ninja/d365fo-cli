@@ -45,7 +45,8 @@ public static class BridgeGate
     {
         MetadataBinPath = D365FoSettings.Resolve("D365FO_BIN_PATH"),
         PackagesPath = D365FoSettings.Resolve("D365FO_PACKAGES_PATH"),
-        CustomPackagesPaths = D365FoSettings.FromEnvironment().CustomPackagesPaths,
+        CustomPackagesPaths = D365FoSettings.FromEnvironment().WritablePackagesPaths,
+        ReadOnlyPackagesPaths = D365FoSettings.FromEnvironment().ReadOnlyPackagesPaths,
         XrefConnectionString = D365FoSettings.Resolve("D365FO_XREF_CONNECTIONSTRING"),
         RequestTimeout = requestTimeout ?? DefaultRequestTimeout,
     };
