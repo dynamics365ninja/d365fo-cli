@@ -17,6 +17,20 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
     private const int MemberWalkLimit = 20;
 
     /// <inheritdoc />
+    public string? StandardModelOf(string typeName)
+    {
+        if (string.IsNullOrWhiteSpace(typeName)) return null;
+        using var conn = OpenReadOnly();
+        return conn.QueryFirstOrDefault<string>(@"
+            SELECT m.Name FROM Classes o JOIN Models m ON m.ModelId = o.ModelId
+            WHERE o.Name = @typeName COLLATE NOCASE AND m.IsCustom = 0
+            UNION ALL
+            SELECT m.Name FROM Tables o JOIN Models m ON m.ModelId = o.ModelId
+            WHERE o.Name = @typeName COLLATE NOCASE AND m.IsCustom = 0
+            LIMIT 1", new { typeName });
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// Extensions are symbols too. An extension row does not live in any of the object tables —
     /// it records the object it EXTENDS — so <c>NumberSeqModule.Kitting</c>, an enum extension the
@@ -172,6 +186,13 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
         return rows;
     }
 
+    /// <summary>
+    /// SQL condition on a CocExtensions row: its target is not a form or something inside one.
+    /// A row without a kind (inferred from the class name, or extracted before v29) passes.
+    /// </summary>
+    private const string NotFormCoc =
+        "(TargetKind IS NULL OR TargetKind NOT IN ('form', 'formdatasource', 'formdatafield', 'formcontrol'))";
+
     /// <inheritdoc />
     public MethodLookup? FindMethod(string ownerName, string methodName)
     {
@@ -195,10 +216,13 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
                 LIMIT 1", new { owner, method = methodName });
             if (sig is not null) return new MethodLookup(sig.Value.Signature);
 
-            // CoC wrappers / extension-added methods targeting this object
+            // CoC wrappers / extension-added methods targeting this object. Not a form's: a
+            // formDataSourceStr(VendTrans, VendTrans) wrapper names the form VendTrans, and its
+            // methods are not on a VendTrans table buffer.
             var coc = conn.ExecuteScalar<long>(@"
                 SELECT COUNT(1) FROM CocExtensions
-                WHERE TargetClass = @owner COLLATE NOCASE AND TargetMethod = @method COLLATE NOCASE",
+                WHERE TargetClass = @owner COLLATE NOCASE AND TargetMethod = @method COLLATE NOCASE
+                  AND " + NotFormCoc,
                 new { owner, method = methodName });
             if (coc > 0) return new MethodLookup(null);
 
@@ -246,11 +270,15 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
                     ReadMethodSource(declared.SourcePath, declared.Name), chain);
             }
 
+            // Only an extension of this kind of type: a class wrapper for a class, a table
+            // wrapper for a table. A row extracted before v29 has no kind and still counts.
             var contributed = conn.ExecuteScalar<long>(@"
                 SELECT COUNT(1) FROM CocExtensions
                 WHERE TargetClass = @owner COLLATE NOCASE AND TargetMethod = @method COLLATE NOCASE
+                  AND (TargetKind IS NULL OR TargetKind = @targetKind)
                   AND (@ignore IS NULL OR ExtensionClass <> @ignore COLLATE NOCASE)",
-                new { owner = type.Name, method = memberName, ignore = ignoreExtensionClass });
+                new { owner = type.Name, method = memberName, ignore = ignoreExtensionClass,
+                      targetKind = kind == DeclaringKind.Class ? "class" : "table" });
             if (contributed > 0) return new MemberResolution(MemberState.Contributed, type.Name, null, chain);
 
             if (string.IsNullOrWhiteSpace(type.Parent) || type.Parent.Equals(type.Name, StringComparison.OrdinalIgnoreCase))
@@ -261,6 +289,41 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
         // The named type, or a base of it, is not in the index. What was walked still says
         // whether the named type itself has the member.
         return chain.Count == 0 ? MemberResolution.Unknown : new MemberResolution(MemberState.Unknown, null, null, chain);
+    }
+
+    /// <inheritdoc />
+    public bool? DeclaresStaticField(string ownerName, string fieldName, DeclaringKind kind)
+    {
+        var (types, parent) = kind == DeclaringKind.Class ? ("Classes", "ExtendsName") : ("Tables", "TableExtends");
+        using var conn = OpenReadOnly();
+        var current = ownerName;
+        var allRead = true;
+        for (int depth = 0; depth < MemberWalkLimit; depth++)
+        {
+            var type = conn.QueryFirstOrDefault<(string? Name, string? Parent, string? SourcePath)>(
+                $"SELECT Name, {parent} AS Parent, SourcePath FROM {types} WHERE Name = @current COLLATE NOCASE LIMIT 1",
+                new { current });
+            if (type.Name is null) return null;
+
+            var declaration = ReadSourceFile(type.SourcePath)?.Declaration;
+            if (declaration is null) allRead = false;
+            else if (XppDeclaration.DeclaresStaticField(declaration, fieldName)) return true;
+
+            // An extension class can add a static field, reached through the type it extends.
+            foreach (var path in conn.Query<string?>(@"
+                SELECT SourcePath FROM Classes WHERE Name IN
+                    (SELECT ExtensionClass FROM CocExtensions WHERE TargetClass = @owner COLLATE NOCASE)", new { owner = type.Name }))
+            {
+                declaration = ReadSourceFile(path)?.Declaration;
+                if (declaration is null) allRead = false;
+                else if (XppDeclaration.DeclaresStaticField(declaration, fieldName)) return true;
+            }
+
+            if (string.IsNullOrWhiteSpace(type.Parent) || type.Parent.Equals(type.Name, StringComparison.OrdinalIgnoreCase))
+                return allRead ? false : null;
+            current = type.Parent;
+        }
+        return null;
     }
 
     /// <summary>The <c>[ExtensionOf]</c> classes of <paramref name="ownerName"/> that declare the method.</summary>
@@ -276,7 +339,7 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
     /// <summary>Files <see cref="ReadMethodSource"/> keeps parsed; past it the cache starts over.</summary>
     private const int MethodSourceCacheLimit = 256;
 
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Written, Dictionary<string, string> Methods)>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Written, Dictionary<string, string> Methods, string? Declaration)>
         _methodSources = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -285,6 +348,9 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
     /// until it changes.
     /// </summary>
     private string? ReadMethodSource(string? path, string methodName)
+        => ReadSourceFile(path)?.Methods.GetValueOrDefault(methodName);
+
+    private (Dictionary<string, string> Methods, string? Declaration)? ReadSourceFile(string? path)
     {
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
         try
@@ -293,7 +359,8 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
             if (!_methodSources.TryGetValue(path, out var file) || file.Written != written)
             {
                 var methods = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var method in System.Xml.Linq.XDocument.Load(path).Descendants().Where(e => e.Name.LocalName == "Method"))
+                var root = System.Xml.Linq.XDocument.Load(path).Root!;
+                foreach (var method in root.Descendants().Where(e => e.Name.LocalName == "Method"))
                 {
                     var name = method.Elements().FirstOrDefault(c => c.Name.LocalName == "Name")?.Value;
                     var source = method.Elements().FirstOrDefault(c => c.Name.LocalName == "Source")?.Value;
@@ -301,10 +368,12 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
                 }
 
                 if (_methodSources.Count >= MethodSourceCacheLimit) _methodSources.Clear();
-                _methodSources[path] = file = (written, methods);
+                var declaration = root.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode")
+                    ?.Elements().FirstOrDefault(e => e.Name.LocalName == "Declaration")?.Value;
+                _methodSources[path] = file = (written, methods, declaration);
             }
 
-            return file.Methods.GetValueOrDefault(methodName);
+            return (file.Methods, file.Declaration);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
         {
