@@ -21,7 +21,7 @@ namespace D365FO.Core.Labels;
 /// references this one. The index holds only the <c>Label</c> properties of another model (not
 /// <c>HelpText</c>, <c>Caption</c> or a control's <c>Text</c>), and its X++ only when it is
 /// source-indexed. A key that is mentioned is kept and listed, and so is one an id built at run
-/// time could name (<c>"@Fleet:Status" + â€¦</c>, <c>strFmt("@Fleet:Status%1", â€¦)</c>).
+/// time could name (<c>"@Fleet:Status" + …</c>, <c>strFmt("@Fleet:Status%1", …)</c>).
 /// </para>
 /// <para>
 /// Each key removed from each language is one journal entry, so <c>d365fo undo --steps N</c>
