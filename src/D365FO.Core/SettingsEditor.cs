@@ -16,6 +16,7 @@ public static class SettingsEditor
     {
         ["D365FO_CUSTOM_MODELS"] = ',',
         ["D365FO_CUSTOM_PACKAGES_PATH"] = ';',
+        [D365FoSettings.ReadOnlyPackagesKey] = ';',
         ["D365FO_LABEL_LANGUAGES"] = ',',
     };
 

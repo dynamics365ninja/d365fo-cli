@@ -5,7 +5,7 @@
 
 Every tool the bundled `d365fo-cli-mcp` adapter advertises, and the `d365fo` commands that reach the same handler. Both columns are read from the running code — the command manifest (`d365fo schema --full`) and the adapter's own `tools/list` — so a tool that stops matching a command fails the generator rather than quietly outliving the mapping.
 
-**32 tools · 237 command routes · 25 commands with no MCP route.**
+**32 tools · 241 command routes · 30 commands with no MCP route.**
 
 The adapter is consolidated on purpose: one tool dispatches on a `type` / `objectType` / `mode` / `action` discriminator instead of shipping one tool per object kind. That keeps the schema payload a host injects every turn from growing with the object model — see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md) for what that payload actually measures.
 
@@ -84,7 +84,7 @@ Which tables declare a field named `name` (or whose field uses an EDT named `nam
 
 ### `generate_object`
 
-Scaffold an AOT object from `objectType`. WRITE to disk (needs `installTo` model or `out` path): table · class · coc · form. XML-only, no file written: edt · enum · query · sysoperation · business-event · runbase · security-policy · menu…
+Scaffold an AOT object from `objectType`. WRITE to disk (needs `installTo` model or `out` path): table · class · coc · form · skill (AxSkill with its SKILL.md). XML-only, no file written: edt · enum · query · sysoperation · business-even…
 
 | CLI command | Discriminator |
 |---|---|
@@ -122,6 +122,7 @@ Scaffold an AOT object from `objectType`. WRITE to disk (needs `installTo` model
 | `d365fo generate runbase` | `objectType=runbase` |
 | `d365fo generate security-policy` | `objectType=security-policy` |
 | `d365fo generate simple-list` | `objectType=form` |
+| `d365fo generate skill` | `objectType=skill` |
 | `d365fo generate sysoperation` | `objectType=sysoperation` |
 | `d365fo generate systest` | `objectType=systest` |
 | `d365fo generate table` | `objectType=table` |
@@ -241,6 +242,7 @@ Unified label operations via `action`: search (substring across label files) · 
 | `d365fo labels create` | `action=create` |
 | `d365fo labels delete` | `action=delete` |
 | `d365fo labels info` | `action=info` |
+| `d365fo labels prune` | `action=prune` |
 | `d365fo labels rename` | `action=rename` |
 | `d365fo labels resolve` | `action=resolve` |
 | `d365fo labels search` | `action=search/fts` |
@@ -309,6 +311,7 @@ Structured edits to an EXISTING object beyond its method bodies, via D365FO.Brid
 | `d365fo modify add-service-operation` | `action=add-service-operation` |
 | `d365fo modify batch` | `operations[]` |
 | `d365fo modify control-property` | `action=control-property` |
+| `d365fo modify datasource-property` | `action=datasource-property` |
 | `d365fo modify delete-action-property` | `action=delete-action-property` |
 | `d365fo modify enum-value-property` | `action=enum-value-property` |
 | `d365fo modify field-property` | `action=field-property` |
@@ -334,6 +337,7 @@ Structured edits to an EXISTING object beyond its method bodies, via D365FO.Brid
 | `d365fo modify remove-query-range` | `action=remove-query-range` |
 | `d365fo modify remove-relation` | `action=remove-relation` |
 | `d365fo modify remove-service-operation` | `action=remove-service-operation` |
+| `d365fo modify rename-control` | `action=rename-control` |
 | `d365fo modify rename-field` | `action=rename-field` |
 
 ### `object_patterns`
@@ -481,6 +485,7 @@ Not an oversight, and not a gap in the adapter: these are operator and introspec
 | Command | What it does |
 |---|---|
 | `d365fo agent-prompt` | Emit the CLI-first LLM system prompt. |
+| `d365fo axdb query` | Run one read-only SELECT (or WITH … SELECT) against the business database of a development machine: Windows authentication, ApplicationIntent=ReadOnly, inside a transaction that is rolled back. Writes, DDL, EXEC, SELECT INTO, SET and transaction control are refused before connecting. Server and database from the AOS web.config, else localhost/AxDB. |
 | `d365fo config current` | The active profile, where it came from, and its index DB. |
 | `d365fo config list` | List named configuration profiles and which one is active (flag/env/settings). Select one per call with the global `d365fo --profile <name> <command>`. |
 | `d365fo config set` | Change one setting in settings.json (or a profile with --profile): a value, --add/--remove for list settings, or --unset. |
@@ -494,6 +499,8 @@ Not an oversight, and not a gap in the adapter: these are operator and introspec
 | `d365fo index extract` | Walk PackagesLocalDirectory and ingest AOT metadata. |
 | `d365fo index refresh` | Incremental extract using model fingerprints. |
 | `d365fo init` | Quickstart index/profile setup. With the global --profile <name>, writes that named profile instead of settings.json. |
+| `d365fo labels export` | Write a model's label texts to a CSV (File,Key,Comment, a column per language) or an XLIFF 1.2 file (one source and one target language) for translation. |
+| `d365fo labels import` | Read translated texts from a CSV or XLIFF 1.2 file into the model's existing label files. A different current text is a conflict unless --overwrite; every write is journaled. |
 | `d365fo models create` | Create a model: package folder, model folder and descriptor; optionally linked into PackagesLocalDirectory and added to D365FO_CUSTOM_MODELS. |
 | `d365fo models descriptor` | Add or remove module references and InternalsVisibleTo entries in a custom model's descriptor. |
 | `d365fo move` | Move an object's file to another custom model, keeping its version-control history; --rename gives a class a new name. |
@@ -503,6 +510,8 @@ Not an oversight, and not a gap in the adapter: these are operator and introspec
 | `d365fo project remove` | Take an object out of a Visual Studio project; its file is not touched. |
 | `d365fo schema` | Emit this JSON command manifest. |
 | `d365fo skills install` | Write this build's agent skills into an X++ repository, or with --personal into your user profile. |
+| `d365fo ude deploy` | UDE: deploy X++ packages with `pac package deploy --package-type erp` (a package .zip or a solution root). Runs only with --confirm naming the target environment; --dry-run shows the target, the database sync (None by default) and the pac command line. |
+| `d365fo ude status` | UDE: the environment pac is connected to (pac env who), this machine's newest XPP config, whether they are the same environment, and whether the environment's endpoint answers an unauthenticated request. Reads only. |
 | `d365fo update` | Update this installation (npm), or report the step that updates it. |
 | `d365fo version` | Print version information. |
 

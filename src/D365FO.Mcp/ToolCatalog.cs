@@ -339,9 +339,11 @@ public static class ToolCatalog
             + "when the key is absent, so a mistyped key in a correction becomes a second label and reports "
             + "success) · rename (rename a key in place) · delete (remove a key and its comment; `installTo` removes it from every language; refused while the model references it unless `force`; `dryRun` previews) · audit (`model`: labels the model uses in "
             + "metadata or X++ that no label file defines, keys missing in some of their file's languages, keys nothing "
-            + "uses; `checks` narrows to undefined,untranslated,unused, `allModels` counts uses anywhere in the index, "
+            + "uses; `checks` narrows to undefined,untranslated,unused,duplicates, `allModels` counts uses anywhere in the index, "
             + "`limit` caps each list; counts come first; `base` (a git ref) adds `parity`: keys this branch added, changed "
-            + "or removed in some languages and not in the others, since the merge base). Values are sanitised unless raw=true.",
+            + "or removed in some languages and not in the others, since the merge base; `checks=duplicates` lists keys with the same text in one "
+            + "file and language, and keys defined twice) · prune (`model`: the keys no indexed model uses; a dry run unless dryRun=false, "
+            + "`labelFile` narrows to one file, each removed entry is journaled for undo). Values are sanitised unless raw=true.",
             Schema(("action", "string", true), ("query", "string", false), ("token", "string", false),
                    ("languages", "array", false), ("limit", "integer", false), ("raw", "boolean", false),
                    ("file", "string", false), ("language", "string", false), ("key", "string", false),
@@ -357,6 +359,8 @@ public static class ToolCatalog
             {
                 "audit"  => h.AuditLabels(StrOrNull(p, "model"), StrOrNull(p, "path"), StrOrNull(p, "checks"),
                             Bool(p, "allModels"), Int(p, "limit", 50), StrOrNull(p, "base")),
+                "prune"  => h.PruneLabels(StrOrNull(p, "model"), StrOrNull(p, "path"),
+                            StrAliasOrNull(p, "labelFile", "labelFileId"), !Bool(p, "dryRun", true), Int(p, "limit", 50)),
                 "fts"    => h.SearchLabelsFts(Str(p, "query"), StrArray(p, "languages"), Int(p, "limit", 100), Bool(p, "raw")),
                 "info" or "resolve" => StrOrNull(p, "file") is not null
                             ? h.GetLabel(Str(p, "file"), Str(p, "language"), Str(p, "key"), Bool(p, "raw"))
@@ -647,7 +651,7 @@ public static class ToolCatalog
 
         new Descriptor("generate_object", ToolEffect.Destructive,
             "Scaffold an AOT object from `objectType`. WRITE to disk (needs `installTo` model or `out` path): "
-            + "table · class · coc · form. XML-only, no file written: edt · enum · query · sysoperation · "
+            + "table · class · coc · form · skill (AxSkill with its SKILL.md). XML-only, no file written: edt · enum · query · sysoperation · "
             + "business-event · runbase · security-policy · menu-item · privilege · duty · role · entity · extension · "
             + "event-handler · view · map · systest · migration-script · custom-service · number-sequence · workflow · "
             + "report · report-extension · find-methods · table-relation · form-clone · datasource-method · "
@@ -672,7 +676,7 @@ public static class ToolCatalog
                    ("access", "string", false), ("dataEntity", "string", false),
                    ("dataEntityAccess", "string", false), ("dataEntityMethods", "array", false), ("privileges", "array", false),
                    ("duties", "array", false), ("entityCategory", "string", false),
-                   ("extensionKind", "string", false), ("suffix", "string", false),
+                   ("extensionKind", "string", false), ("suffix", "string", false), ("propertyModifications", "array", false),
                    ("sourceKind", "string", false), ("sourceObject", "string", false), ("event", "string", false),
                    ("method", "string", false), ("computed", "array", false), ("configurationKey", "string", false),
                    ("mapTo", "array", false), ("dataAreaId", "string", false), ("atl", "boolean", false),
@@ -692,7 +696,7 @@ public static class ToolCatalog
                    ("controller", "string", false), ("keys", "array", false),
                    ("noExists", "boolean", false), ("noFindRecId", "boolean", false),
                    ("existName", "string", false), ("var", "string", false),
-                   ("from", "string", false), ("rebind", "array", false), ("form", "string", false),
+                   ("from", "string", false), ("rebind", "array", false), ("removeStaleControls", "boolean", false), ("form", "string", false),
                    ("dataSource", "string", false), ("control", "string", false), ("returnType", "string", false),
                    ("body", "string", false),
                    ("parentKey", "string", false), ("licenseCode", "string", false), ("description", "string", false),
@@ -707,6 +711,8 @@ public static class ToolCatalog
                    ("position", "string", false), ("after", "string", false),
                    ("embedded", "array", false), ("tags", "string", false), ("modules", "string", false),
                    ("measurement", "string", false), ("measures", "array", false), ("dimensions", "array", false),
+                   ("instructions", "string", false), ("instructionsFile", "string", false),
+                   ("resources", "object-array", false), ("featureClass", "string", false), ("package", "string", false),
                    ("installTo", "string", false), ("out", "string", false), ("overwrite", "boolean", false),
                    ("groundingToken", "string", false)),
             (h, p) => StrOr(p, "objectType", "").ToLowerInvariant() switch
@@ -746,7 +752,8 @@ public static class ToolCatalog
                 "entity"          => h.GenerateEntity(Str(p, "name"), Str(p, "table"), StrArray(p, "fields"), StrOrNull(p, "entityCategory")),
                 "extension"       => h.GenerateExtension(Str(p, "extensionKind"), Str(p, "target"), StrOrNull(p, "suffix"),
                                         StrArray(p, "submenus"), StrArray(p, "items"), StrArray(p, "tiles"), StrArray(p, "menuRefs"),
-                                        Bool(p, "inContentArea"), StrOrNull(p, "position"), StrOrNull(p, "after")),
+                                        Bool(p, "inContentArea"), StrOrNull(p, "position"), StrOrNull(p, "after"),
+                                        StrArray(p, "propertyModifications")),
                 "event-handler"   => h.GenerateEventHandler(Str(p, "name"), StrOrNull(p, "sourceKind"),
                                         StrOrNull(p, "sourceObject"), StrOrNull(p, "event"), StrOrNull(p, "method")),
                 "view"            => h.GenerateView(Str(p, "name"), StrOrNull(p, "query"), StrArray(p, "fields"),
@@ -764,6 +771,9 @@ public static class ToolCatalog
                 "workflow"        => h.GenerateWorkflow(Str(p, "name"), StrOrNull(p, "table"), StrOrNull(p, "approvalName"),
                                         StrOrNull(p, "taskName"), StrOrNull(p, "category"), StrOrNull(p, "documentMenuItem"),
                                         StrOrNull(p, "submitMenuItem"), StrOrNull(p, "documentClass"), StrOrNull(p, "query")),
+                "skill" => h.GenerateSkill(Str(p, "name"), StrOrNull(p, "instructions"), StrOrNull(p, "instructionsFile"),
+                            SkillResources(p), StrOrNull(p, "featureClass"), StrOrNull(p, "model"), StrOrNull(p, "package"),
+                            StrOrNull(p, "installTo"), StrOrNull(p, "out"), Bool(p, "overwrite"), StrOrNull(p, "groundingToken")),
                 "report"          => h.GenerateReport(Str(p, "name"), StrOrNull(p, "dpClass"), StrOrNull(p, "tmpTable"),
                                         StrOrNull(p, "datasetName"), StrOrNull(p, "caption"), StrArray(p, "fields"),
                                         StrArray(p, "parameters"), Bool(p, "preProcess"), StrOrNull(p, "controllerType"),
@@ -776,7 +786,7 @@ public static class ToolCatalog
                                         !Bool(p, "noExists"), !Bool(p, "noFindRecId"),
                                         StrOrNull(p, "existName"), StrOrNull(p, "var")),
                 "table-relation"  => h.GenerateTableRelation(StrOr(p, "table", Str(p, "name")), StrArray(p, "fields")),
-                "form-clone"      => h.GenerateFormClone(Str(p, "name"), StrOrNull(p, "from"), StrArray(p, "rebind"), StrOrNull(p, "caption")),
+                "form-clone"      => h.GenerateFormClone(Str(p, "name"), StrOrNull(p, "from"), StrArray(p, "rebind"), StrOrNull(p, "caption"), Bool(p, "removeStaleControls")),
                 "datasource-method" => h.GenerateFormMethod(StrOr(p, "form", Str(p, "name")), StrOrNull(p, "dataSource"),
                                         null, StrOrNull(p, "method"), StrOrNull(p, "returnType"), StrOrNull(p, "body")),
                 "control-method"  => h.GenerateFormMethod(StrOr(p, "form", Str(p, "name")), null, StrOrNull(p, "control"),
@@ -804,7 +814,7 @@ public static class ToolCatalog
                                         StrArray(p, "dimensions"), StrOrNull(p, "label")),
                 _ => D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
                         $"Unknown objectType '{Str(p, "objectType")}' for generate_object.",
-                        "Write: table, class, coc, form. XML-only: edt, enum, query, sysoperation, business-event, runbase, "
+                        "Write: table, class, coc, form, skill. XML-only: edt, enum, query, sysoperation, business-event, runbase, "
                         + "security-policy, menu-item, privilege, duty, role, entity, extension, event-handler, view, map, "
                         + "systest, migration-script, custom-service, number-sequence, workflow, report, report-extension, "
                         + "find-methods, table-relation, form-clone, datasource-method, control-method, configuration-key, "
@@ -861,7 +871,7 @@ public static class ToolCatalog
             + "remove-field / rename-field · field-property · add-index / remove-index · add-relation / "
             + "remove-relation · relation-property · add-field-group / remove-field-group · add-delete-action / "
             + "remove-delete-action · delete-action-property · add-enum-value / remove-enum-value · add-control / remove-control · "
-            + "control-property · add-data-source · add-query-range / remove-query-range · add-entry-point / "
+            + "control-property · datasource-property · rename-control · add-data-source · add-query-range / remove-query-range · add-entry-point / "
             + "remove-entry-point · add-entity-method-grant / remove-entity-method-grant · add-entity-permission · "
             + "add-privilege / remove-privilege · add-duty / remove-duty · "
             + "add-service-operation / remove-service-operation · add-group-service / remove-group-service · "
@@ -1117,7 +1127,9 @@ public static class ToolCatalog
             + "shipped placeholder SQL credentials fail with TEST_RUNNER_NOT_READY and the fix.\n"
             + "• bp-check — Microsoft Best Practices (xppbp.exe) over `model`; `packagesPath` / "
             + "`metadataPath` for a UDE layout where the framework and the model store are "
-            + "different directories.\n"
+            + "different directories. Returns counts per severity and moniker and the findings as JSON; "
+            + "`project` (an .rnrproj) scopes them to its objects, `monikers` / `severity` / `limit` "
+            + "(default 100) narrow the list.\n"
             + "Every action needs a Windows D365FO VM and refuses elsewhere with "
             + "UNSUPPORTED_PLATFORM. This is the answer to \"does what I just wrote compile?\", "
             + "which is the question that follows every write.",
@@ -1130,7 +1142,8 @@ public static class ToolCatalog
                    ("resultsPath", "string", false), ("parallel", "boolean", false),
                    ("model", "string", false), ("packagesPath", "string", false),
                    ("metadataPath", "string", false), ("tables", "array", false),
-                   ("server", "string", false), ("database", "string", false)),
+                   ("server", "string", false), ("database", "string", false),
+                   ("monikers", "array", false), ("severity", "string", false), ("limit", "integer", false)),
             (h, p) =>
             {
                 var action = StrOr(p, "action", "").ToLowerInvariant();
@@ -1152,7 +1165,9 @@ public static class ToolCatalog
                         StrOrNull(p, "resultsPath"), Bool(p, "parallel"), StrOrNull(p, "packagesPath")).Result,
                     "bp-check" or "bp" => D365FO.Core.Ops.SdlcRunner.BpCheck(
                         StrOrNull(p, "model"), StrOrNull(p, "tool"),
-                        StrOrNull(p, "packagesPath"), StrOrNull(p, "metadataPath")),
+                        StrOrNull(p, "packagesPath"), StrOrNull(p, "metadataPath"),
+                        StrOrNull(p, "project"), StrArray(p, "monikers"), StrOrNull(p, "severity"),
+                        Int(p, "limit", 100)),
                     _ => D365FO.Core.ToolResult<object>.Fail("BAD_INPUT",
                             $"Unknown action '{Str(p, "action")}' for sdlc.",
                             "Use one of: build, sync, test, bp-check."),
@@ -1437,6 +1452,26 @@ public static class ToolCatalog
             JsonValueKind.False => false,
             _ => dflt,
         };
+    }
+
+    /// <summary>
+    /// Read generate_object's <c>resources:[{relativePath, content}, …]</c> for a skill. An entry
+    /// without a string relativePath is kept with an empty one so the skill check names it rather
+    /// than the resource vanishing.
+    /// </summary>
+    private static List<(string, string)>? SkillResources(JsonElement p)
+    {
+        if (p.ValueKind != JsonValueKind.Object || !p.TryGetProperty("resources", out var v) || v.ValueKind != JsonValueKind.Array)
+            return null;
+        var list = new List<(string, string)>();
+        foreach (var r in v.EnumerateArray())
+        {
+            if (r.ValueKind != JsonValueKind.Object) { list.Add(("", "")); continue; }
+            var rel = r.TryGetProperty("relativePath", out var rp) && rp.ValueKind == JsonValueKind.String ? rp.GetString()! : "";
+            var content = r.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString()! : "";
+            list.Add((rel, content));
+        }
+        return list;
     }
 
     private static string[]? StrArray(JsonElement p, string name)
