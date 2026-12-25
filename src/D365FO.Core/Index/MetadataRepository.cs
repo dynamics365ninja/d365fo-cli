@@ -1105,10 +1105,14 @@ public sealed partial class MetadataRepository
     /// <see cref="SearchMethodSource(string, int, string?, string?)"/> over a set of models
     /// (null: every model), optionally narrowed to the methods of one object.
     /// </summary>
-    /// <remarks><paramref name="bodyOf"/> also returns <see cref="MethodSourceMatch.Body"/> for methods of that name.</remarks>
+    /// <remarks>
+    /// <paramref name="bodyOf"/> also returns <see cref="MethodSourceMatch.Body"/> for methods of that name.
+    /// One call returns at most <see cref="MaxRowLimit"/> rows. <paramref name="offset"/> skips rows of the
+    /// same ordering, so a caller that needs more reads the next page instead of stopping silently at the cap.
+    /// </remarks>
     public IReadOnlyList<MethodSourceMatch> SearchMethodSource(
         string query, int limit, IReadOnlyCollection<string>? models, string? kind, string? objectName,
-        string? bodyOf = null)
+        string? bodyOf = null, int offset = 0)
     {
         limit = ClampLimit(limit, 100);
         if (models is { Count: 0 }) return Array.Empty<MethodSourceMatch>();
@@ -1133,8 +1137,8 @@ public sealed partial class MetadataRepository
                   {ModelFilter}
                   AND ($kind  IS NULL OR Kind  = $kind)
                   AND ($obj   IS NULL OR ObjectName = $obj COLLATE NOCASE)
-                ORDER BY rank
-                LIMIT $limit";
+                ORDER BY rank, rowid
+                LIMIT $limit OFFSET $offset";
             var modelFilter = "";
             if (models is not null)
             {
@@ -1145,6 +1149,7 @@ public sealed partial class MetadataRepository
             cmd.CommandText = cmd.CommandText.Replace("{ModelFilter}", modelFilter, StringComparison.Ordinal);
             cmd.Parameters.AddWithValue("$q", query);
             cmd.Parameters.AddWithValue("$limit", limit);
+            cmd.Parameters.AddWithValue("$offset", Math.Max(0, offset));
             cmd.Parameters.AddWithValue("$kind", (object?)kind ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$obj", (object?)objectName ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$own", (object?)bodyOf ?? DBNull.Value);
@@ -1196,6 +1201,21 @@ public sealed partial class MetadataRepository
             FROM MenuItems mi JOIN Models m ON m.ModelId = mi.ModelId
             WHERE mi.Name = @name LIMIT 1", new { name });
         return mi is null ? null : WithDefaultObjectType(mi);
+    }
+
+    /// <summary>
+    /// The menu items named <paramref name="name"/> (case ignored). Display, Action and Output items
+    /// are separate name spaces, so one name can be up to three items.
+    /// </summary>
+    public IReadOnlyList<MenuItemInfo> FindMenuItemsByName(string name)
+    {
+        using var conn = OpenReadOnly();
+        return conn.Query<MenuItemInfo>($@"
+            SELECT {MenuItemColumns}
+            FROM MenuItems mi JOIN Models m ON m.ModelId = mi.ModelId
+            WHERE mi.Name = @name COLLATE NOCASE
+            ORDER BY m.IsCustom DESC, mi.Kind, mi.Name", new { name })
+            .Select(WithDefaultObjectType).ToList();
     }
 
     /// <summary>
@@ -1421,6 +1441,8 @@ public sealed partial class MetadataRepository
     public IReadOnlyList<ObjectExtensionInfo> FindExtensions(string targetName, string? kind = null)
     {
         targetName = BaseExtensionTarget(targetName);
+        // The word every other command uses for a data entity.
+        if (kind?.ToLowerInvariant() is "entity" or "dataentity" or "data-entity") kind = "DataEntityView";
         using var conn = OpenReadOnly();
         return conn.Query<ObjectExtensionInfo>(@"
             SELECT e.Kind, e.TargetName, e.ExtensionName, m.Name AS Model, e.SourcePath
@@ -1724,6 +1746,21 @@ public sealed partial class MetadataRepository
             JOIN Models m ON m.ModelId = c.ModelId
             JOIN ClassAttributes a ON a.ClassId = c.ClassId AND a.AttributeName = 'ExtensionOf'
             WHERE m.Name = @model COLLATE NOCASE", new { model }).ToList();
+    }
+
+    /// <summary>
+    /// Names of the metadata extensions in <paramref name="model"/> (<c>CustTable.CNT</c>), one per
+    /// extension object: how the model names its extensions, whatever kind they extend.
+    /// </summary>
+    public IReadOnlyList<string> ObjectExtensionNamesInModel(string model)
+    {
+        using var conn = OpenReadOnly();
+        return conn.Query<string>(@"
+            SELECT e.ExtensionName
+            FROM ObjectExtensions e
+            JOIN Models m ON m.ModelId = e.ModelId
+            WHERE m.Name = @model COLLATE NOCASE
+            ORDER BY e.ExtensionName", new { model }).ToList();
     }
 
     /// <summary>
@@ -2550,6 +2587,9 @@ public sealed partial class MetadataRepository
             ["service"]    = "SELECT 'Service' AS Kind, s.Name AS Name, m.Name AS Model FROM Services s JOIN Models m ON m.ModelId=s.ModelId WHERE s.Name LIKE @like ESCAPE '!'",
             ["workflow"]   = "SELECT 'Workflow' AS Kind, w.Name AS Name, m.Name AS Model FROM WorkflowTypes w JOIN Models m ON m.ModelId=w.ModelId WHERE w.Name LIKE @like ESCAPE '!'",
             ["map"]        = "SELECT 'Map' AS Kind, mp.Name AS Name, m.Name AS Model FROM Maps mp JOIN Models m ON m.ModelId=mp.ModelId WHERE mp.Name LIKE @like ESCAPE '!'",
+            // Only on request: a bare search that also matched every getX() would bury the objects.
+            ["method"]     = "SELECT 'Method' AS Kind, c.Name || '.' || mt.Name AS Name, m.Name AS Model FROM Methods mt JOIN Classes c ON c.ClassId=mt.ClassId JOIN Models m ON m.ModelId=c.ModelId WHERE mt.Name LIKE @like ESCAPE '!'" +
+                             " UNION ALL SELECT 'Method', t.Name || '.' || tm.Name, m.Name FROM TableMethods tm JOIN Tables t ON t.TableId=tm.TableId JOIN Models m ON m.ModelId=t.ModelId WHERE tm.Name LIKE @like ESCAPE '!'",
             ["kpi"]                  = AotObjectUsageSql("Kpi"),
             ["aggregatemeasurement"] = AotObjectUsageSql("AggregateMeasurement"),
             ["aggregatedimension"]   = AotObjectUsageSql("AggregateDimension"),
@@ -2565,6 +2605,19 @@ public sealed partial class MetadataRepository
             ["securityprivilege"] = PrivilegeUsageSql,
             ["extension"]  = ExtensionUsageSql,
         };
+
+    /// <summary>
+    /// What to say when a search over every object kind found nothing but a method carries the name.
+    /// Null when no method does either.
+    /// </summary>
+    public string? MethodSearchHint(string needle)
+    {
+        var first = FindUsagesFiltered(needle, ["method"], 1);
+        return first.Count == 0
+            ? null
+            : $"No object is named like '{needle}', but methods are ({first[0].Name}, …). This search covers objects only: " +
+              $"run `d365fo search method {needle}` (MCP: search(type=method)).";
+    }
 
     /// <summary>v31: the AOT folders whose objects go to <c>AotObjects</c>.</summary>
     private static readonly string[] AotObjectFolders =
@@ -3237,6 +3290,21 @@ public sealed partial class MetadataRepository
             SELECT 'Form', f.Name, m.Name, f.SourcePath
               FROM Forms f JOIN Models m ON m.ModelId=f.ModelId
              WHERE f.SourcePath IS NOT NULL AND f.SourcePath <> ''
+               AND (@model IS NULL OR m.Name = @model)
+            UNION ALL
+            SELECT 'DataEntity', e.Name, m.Name, e.SourcePath
+              FROM DataEntities e JOIN Models m ON m.ModelId=e.ModelId
+             WHERE e.SourcePath IS NOT NULL AND e.SourcePath <> ''
+               AND (@model IS NULL OR m.Name = @model)
+            UNION ALL
+            SELECT 'View', v.Name, m.Name, v.SourcePath
+              FROM Views v JOIN Models m ON m.ModelId=v.ModelId
+             WHERE v.SourcePath IS NOT NULL AND v.SourcePath <> ''
+               AND (@model IS NULL OR m.Name = @model)
+            UNION ALL
+            SELECT 'Map', mp.Name, m.Name, mp.SourcePath
+              FROM Maps mp JOIN Models m ON m.ModelId=mp.ModelId
+             WHERE mp.SourcePath IS NOT NULL AND mp.SourcePath <> ''
                AND (@model IS NULL OR m.Name = @model)";
         return conn.Query<SourcePathRow>(sql, new { model = modelFilter })
             .Select(r => (r.Kind, r.Name, r.Model, r.SourcePath))
@@ -3453,7 +3521,7 @@ public sealed partial class MetadataRepository
         try { conn.Execute("DELETE FROM MethodSourceFts WHERE Model=@n", new { n = batch.Model }, tx); }
         catch (Microsoft.Data.Sqlite.SqliteException) { indexMethodSource = false; }
         conn.Execute("UPDATE Models SET SourceIndexed=@s WHERE ModelId=@m",
-            new { s = indexMethodSource ? SourceIndexLevel.WithForms : SourceIndexLevel.None, m = modelId }, tx);
+            new { s = indexMethodSource ? SourceIndexLevel.WithEntitiesAndViews : SourceIndexLevel.None, m = modelId }, tx);
         // v28: the label uses `labels audit` reads, replaced the same way.
         WriteLabelUses(conn, (SqliteTransaction)tx, modelId, batch.LabelUses);
         // Labels are keyed by file+lang, not model; we delete by file instead.
@@ -3861,6 +3929,8 @@ public sealed partial class MetadataRepository
             foreach (var f in v.Fields)
                 conn.Execute(@"INSERT INTO ViewFields(ViewId, Name, DataSource, DataField) VALUES(@v, @n, @ds, @df)",
                              new { v = viewId, n = f.Name, ds = f.DataSource, df = f.DataField }, tx);
+            foreach (var mb in v.MethodBodies)
+                IndexBody("View", v.Name, v.SourcePath, mb.Name, mb.Body);
         }
         foreach (var e in batch.DataEntities)
         {
@@ -3875,6 +3945,8 @@ public sealed partial class MetadataRepository
             foreach (var ds in e.DataSources)
                 conn.Execute(@"INSERT INTO DataEntityDataSources(EntityId, Name, TableName, ParentDs) VALUES(@e, @n, @t, @p)",
                              new { e = entityId, n = ds.Name, t = ds.Table, p = ds.ParentDs }, tx);
+            foreach (var mb in e.MethodBodies)
+                IndexBody("DataEntity", e.Name, e.SourcePath, mb.Name, mb.Body);
         }
         foreach (var r in batch.Reports)
         {
@@ -3915,6 +3987,8 @@ public sealed partial class MetadataRepository
                            VALUES(@n, @m, @l, @p)",
                          new { n = map.Name, m = modelId, l = map.Label, p = map.SourcePath }, tx);
             var mapId = conn.ExecuteScalar<long>("SELECT last_insert_rowid()", transaction: tx);
+            foreach (var mb in map.MethodBodies)
+                IndexBody("Map", map.Name, map.SourcePath, mb.Name, mb.Body);
             foreach (var f in map.Fields)
             {
                 conn.Execute(@"INSERT INTO MapFields(MapId, Name, Type, EdtName, Label)

@@ -2,6 +2,7 @@ using System.Xml.Linq;
 using System.Xml;
 using D365FO.Core.Guardrails;
 using D365FO.Core.Journal;
+using D365FO.Core.Metadata;
 using D365FO.Core.Validation;
 
 namespace D365FO.Core.Scaffolding;
@@ -33,7 +34,9 @@ public static class XppScaffolder
     /// <param name="storage">Storage kind; anything other than a regular table stamps <c>&lt;TableType&gt;</c>.</param>
     /// <param name="primaryKeyFields">
     /// Optional field names for the primary/alternate-key index. Names that don't match
-    /// an effective field are ignored; falls back to mandatory fields, then the first field.
+    /// an effective field are ignored. With a <paramref name="pattern"/> the key falls back to the
+    /// mandatory fields, then the first field; without one no key is written, because nothing says
+    /// what makes a row unique.
     /// </param>
     /// <param name="configurationKey">
     /// Optional <c>AxConfigurationKey</c> name gating the whole table. Emitted as
@@ -125,17 +128,19 @@ public static class XppScaffolder
 
         // Pick the primary-key / alternate-key index. Order of preference:
         //   1. caller-supplied --primary-key list (must reference real fields).
-        //   2. all mandatory fields from the pattern preset (typical D365FO shape).
-        //   3. first field as a fallback so BPCheckAlternateKeyAbsent never trips.
+        //   2. with a pattern, all mandatory fields (typical D365FO shape).
+        //   3. with a pattern, the first field, so BPCheckAlternateKeyAbsent never trips.
+        // Without a pattern the table may as well be the lines of something: keyed on its one
+        // mandatory field (the header id) it takes one line per header and fails on the second.
         var pkNames = (primaryKeyFields ?? Enumerable.Empty<string>())
             .Where(n => !string.IsNullOrWhiteSpace(n) &&
                         effectiveFields.Any(f => string.Equals(f.Name, n, StringComparison.OrdinalIgnoreCase)))
             .ToList();
-        if (pkNames.Count == 0)
+        if (pkNames.Count == 0 && pattern != TablePattern.None)
         {
             pkNames = effectiveFields.Where(f => f.Mandatory).Select(f => f.Name).ToList();
         }
-        if (pkNames.Count == 0 && effectiveFields.Count > 0)
+        if (pkNames.Count == 0 && effectiveFields.Count > 0 && pattern != TablePattern.None)
         {
             pkNames = new List<string> { effectiveFields[0].Name };
         }
@@ -303,10 +308,17 @@ public static class XppScaffolder
         if (spec.Mandatory) el.Add(new XElement("Mandatory", "Yes"));
         if (isBaseEnum) el.Add(new XElement("EnumType", edtName));
         // An enum EDT names its enum too, as Visual Studio writes it (BPErrorTableFieldNotDefinedUsingType).
-        else if (suffix == "Enum" && (edtEnumTypeResolver?.Invoke(edtName) ?? InferEnumTypeFromExtends(edtName)) is { } enumType)
+        else if (EnumTypeBehind(edtName, suffix, edtEnumTypeResolver) is { } enumType)
             el.Add(new XElement("EnumType", enumType));
         return el;
     }
+
+    /// <summary>
+    /// The base enum to write as <c>EnumType</c> next to an enum EDT, or null when the field is not
+    /// an enum (<paramref name="suffix"/>) or nothing names the enum.
+    /// </summary>
+    internal static string? EnumTypeBehind(string edt, string suffix, Func<string, string?>? edtEnumTypeResolver)
+        => suffix == "Enum" ? edtEnumTypeResolver?.Invoke(edt) ?? InferEnumTypeFromExtends(edt) : null;
 
     /// <summary>
     /// Builds one of the five default, initially-empty <c>AxTableFieldGroup</c>
@@ -471,7 +483,9 @@ public static class XppScaffolder
     /// <param name="caption">Optional caption / label string.</param>
     /// <param name="gridFields">Field names rendered as grid / detail columns.</param>
     /// <param name="sections">Sections for <c>TableOfContents</c> / <c>Dialog</c> / <c>Workspace</c>.</param>
-    /// <param name="linesTable">Lines datasource table for <see cref="FormPattern.DetailsTransaction"/>.</param>
+    /// <param name="linesTable">
+    /// Lines datasource table for <see cref="FormPattern.DetailsTransaction"/> and <see cref="FormPattern.TaskParentChild"/>.
+    /// </param>
     /// <param name="controlTypeResolver">
     /// Field name → form control type (issue #164 / R5). Without it every bound field is
     /// rendered as a string control, whatever the field really is.
@@ -484,6 +498,8 @@ public static class XppScaffolder
     /// absent passes it here and the binding is omitted. A table that could not be read passes
     /// nothing: absence of evidence is not evidence of absence.
     /// </param>
+    /// <param name="linesFields">Field names rendered as columns of the lines grid.</param>
+    /// <param name="linesControlTypeResolver"><paramref name="controlTypeResolver"/> for the lines table.</param>
     public static string Form(
         string formName,
         string? dataSourceTable = null,
@@ -493,7 +509,9 @@ public static class XppScaffolder
         IReadOnlyList<FormSectionSpec>? sections = null,
         string? linesTable = null,
         Func<string, (string AxType, string TypeElement)>? controlTypeResolver = null,
-        IReadOnlyCollection<string>? omitDataGroups = null)
+        IReadOnlyCollection<string>? omitDataGroups = null,
+        IReadOnlyList<string>? linesFields = null,
+        Func<string, (string AxType, string TypeElement)>? linesControlTypeResolver = null)
     {
         var opt = new FormTemplateOptions
         {
@@ -505,6 +523,8 @@ public static class XppScaffolder
             Sections     = sections ?? Array.Empty<FormSectionSpec>(),
             LinesDsName  = linesTable,
             LinesDsTable = linesTable,
+            LinesFields  = linesFields ?? Array.Empty<string>(),
+            LinesControlTypeResolver = linesControlTypeResolver,
             ControlTypeResolver = controlTypeResolver,
         };
         var xml = FormPatternTemplates.Build(pattern, opt);
@@ -1089,6 +1109,81 @@ public static class XppScaffolder
                 PropertyModifications(propertyModifications)));
     }
 
+    /// <summary>The three menu item types an extension can be written for.</summary>
+    public static readonly IReadOnlyList<string> MenuItemExtensionTypes = ["Display", "Action", "Output"];
+
+    /// <summary>
+    /// Scaffolds an <c>AxMenuItemDisplayExtension</c>, <c>AxMenuItemActionExtension</c> or
+    /// <c>AxMenuItemOutputExtension</c>: property overrides on an EXISTING menu item, without
+    /// overlaying it.
+    /// </summary>
+    /// <remarks>
+    /// The contract of a menu item extension is Name, IsObsolete, Tags, Visibility and
+    /// <c>PropertyModifications</c>, so the overrides are all it can carry. Every shipped one
+    /// (MasterPlanningService's <c>ReqCalcExplode.MasterPlanningService</c> and its siblings)
+    /// retargets <c>Object</c> this way. Each modification names a member of the base menu item
+    /// type and is checked against that contract, because a member the type does not have is
+    /// dropped when the extension is read and the override silently does nothing.
+    /// </remarks>
+    /// <param name="menuItemType">Display, Action or Output.</param>
+    /// <param name="targetMenuItem">The menu item being extended.</param>
+    /// <param name="suffix">Extension name suffix, after the dot.</param>
+    /// <param name="propertyModifications">The members of the base menu item to override, with their new values.</param>
+    public static XDocument MenuItemExtension(
+        string menuItemType, string targetMenuItem, string suffix,
+        IEnumerable<PropertyModificationSpec>? propertyModifications = null)
+    {
+        var type = MenuItemExtensionTypes.FirstOrDefault(t => string.Equals(t, menuItemType?.Trim(), StringComparison.OrdinalIgnoreCase))
+                   ?? throw new ArgumentException(
+                       $"Unknown menu item type '{menuItemType}'. Use one of: {string.Join(", ", MenuItemExtensionTypes)}.",
+                       nameof(menuItemType));
+        var baseContract = MetadataContracts.Find("AxMenuItem" + type);
+        var mods = (propertyModifications ?? []).Where(m => !string.IsNullOrWhiteSpace(m.Name)).ToList();
+        // The overrides are all a menu item extension can carry, so one without them changes
+        // nothing and is refused rather than written as an inert shell, as a menu extension is.
+        if (mods.Count == 0)
+            throw new ArgumentException(
+                $"A menu item extension changes the menu item through its property modifications: pass at least one " +
+                $"<Member>=<Value> (generate extension MenuItem{type} {targetMenuItem} --set-property Object=<Class>).",
+                nameof(propertyModifications));
+        var resolved = new List<PropertyModificationSpec>(mods.Count);
+        foreach (var mod in mods)
+        {
+            if (string.Equals(mod.Name, "Name", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("An extension cannot rename the menu item it extends.", nameof(propertyModifications));
+
+            var member = baseContract?.Members.FirstOrDefault(m => string.Equals(m, mod.Name, StringComparison.OrdinalIgnoreCase));
+            if (baseContract is not null && member is null)
+                throw new ArgumentException(
+                    $"AxMenuItem{type} has no property '{mod.Name}', so the override would be dropped on read.",
+                    nameof(propertyModifications));
+            member ??= mod.Name;
+            if (baseContract is not null && MetadataContracts.MemberContract(baseContract, member) is not null)
+                throw new ArgumentException(
+                    $"{member} holds child elements, not a value, so a property modification cannot set it.",
+                    nameof(propertyModifications));
+
+            if (resolved.Any(r => string.Equals(r.Name, member, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException($"'{member}' is overridden twice.", nameof(propertyModifications));
+
+            var value = mod.Value;
+            if (baseContract is not null && MetadataContracts.EnumForMember(baseContract, member) is { } enumName
+                && MetadataContracts.EnumValues(enumName) is { Count: > 0 } allowed)
+            {
+                value = allowed.FirstOrDefault(v => string.Equals(v, value.Trim(), StringComparison.OrdinalIgnoreCase))
+                        ?? throw new ArgumentException(
+                            $"'{mod.Value}' is not a value of {enumName}, which {member} takes. Use one of: {string.Join(", ", allowed)}.",
+                            nameof(propertyModifications));
+            }
+            resolved.Add(new PropertyModificationSpec(member, value));
+        }
+
+        return new XDocument(
+            new XElement($"AxMenuItem{type}Extension",
+                new XElement("Name", $"{targetMenuItem}.{suffix}"),
+                PropertyModifications(resolved)));
+    }
+
     /// <summary>
     /// Scaffolds an event-handler class (SubscribesTo on a form/table/class
     /// delegate). Body is a <c>next</c>-free stub; handlers intentionally
@@ -1104,21 +1199,44 @@ public static class XppScaffolder
     /// the source code, 'run', does not match the name in the XML file, ''"</c>.
     /// Found by <c>eval verify-build</c> (the L3 oracle), case
     /// <c>L2-event-handler-basic</c>.
+    /// <para>
+    /// The parameters follow the event source: the platform calls a data event handler with
+    /// <c>(Common, DataEventArgs)</c> for every <c>DataEventType</c>, the validating ones included.
+    /// <c>XppPrePostArgs</c> belongs to <c>[PreHandlerFor]</c> / <c>[PostHandlerFor]</c> only.
+    /// </para>
     /// </remarks>
+    /// <param name="className">The handler class.</param>
+    /// <param name="sourceKind">One of <see cref="EventSourceKinds"/>.</param>
+    /// <param name="sourceObject">The object that raises the event.</param>
+    /// <param name="eventName">The event type's member, or the delegate.</param>
+    /// <param name="handlerMethod">The handler method.</param>
+    /// <param name="delegateParameters">
+    /// For a class delegate, the delegate's own parameter list, which the handler must repeat
+    /// (<see cref="DelegateParameters"/>). Null writes a placeholder the caller has to warn about.
+    /// </param>
     public static XDocument EventHandler(
         string className,
         string sourceKind,
         string sourceObject,
         string eventName,
-        string handlerMethod = "OnEvent")
+        string handlerMethod = "OnEvent",
+        string? delegateParameters = null)
     {
+        sourceKind = NormalizeEventSourceKind(sourceKind)
+            ?? throw new ArgumentException($"Unknown event source kind '{sourceKind}'.", nameof(sourceKind));
+        var parameters = sourceKind switch
+        {
+            "Form" => "xFormRun _sender, FormEventArgs _e",
+            "FormDataSource" => "FormDataSource _sender, FormDataSourceEventArgs _e",
+            "Table" => "Common _sender, DataEventArgs _e",
+            _ => delegateParameters ?? "XppPrePostArgs args",
+        };
         var attr = sourceKind switch
         {
             "Form" => $"FormEventHandler(formStr({sourceObject}), FormEventType::{eventName})",
             "FormDataSource" => $"FormDataSourceEventHandler(formDataSourceStr({sourceObject}), FormDataSourceEventType::{eventName})",
             "Table" => $"DataEventHandler(tableStr({sourceObject}), DataEventType::{eventName})",
-            "Class" => $"SubscribesTo(classStr({sourceObject}), delegateStr({sourceObject}, {eventName}))",
-            _ => $"SubscribesTo({sourceKind}, {sourceObject}, {eventName})",
+            _ => $"SubscribesTo(classStr({sourceObject}), delegateStr({sourceObject}, {eventName}))",
         };
 
         return new XDocument(
@@ -1136,9 +1254,40 @@ public static class XppScaffolder
                                 XppDocComment.Method($"Handles the <c>{eventName}</c> event of <c>{sourceObject}</c>.",
                                     [("args", "The arguments the event was raised with.")], indent: "    ") +
                                 $"    [{attr}]\n" +
-                                $"    public static void {handlerMethod}(XppPrePostArgs args)\n" +
+                                $"    public static void {handlerMethod}({parameters})\n" +
                                 "    {\n        // handler logic here\n    }\n")))))));
     }
+
+    /// <summary>What an event handler can subscribe to.</summary>
+    public static IReadOnlyList<string> EventSourceKinds { get; } = new[] { "Form", "FormDataSource", "Table", "Class" };
+
+    /// <summary>The <see cref="EventSourceKinds"/> spelling of a caller's kind (case ignored), or null.</summary>
+    public static string? NormalizeEventSourceKind(string? kind)
+        => EventSourceKinds.FirstOrDefault(k => string.Equals(k, kind?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The parameter list of delegate <paramref name="delegateName"/> of a class, from its source or
+    /// its indexed signature. Null when neither shows such a delegate.
+    /// </summary>
+    public static string? DelegateParameters(D365FO.Core.Index.MetadataRepository? repo, string className, string delegateName)
+    {
+        try
+        {
+            var details = repo?.GetClassDetails(className);
+            if (details is null) return null;
+            var source = D365FO.Core.Extract.XppSourceReader.Read(details.Class.SourcePath ?? string.Empty)?.Methods
+                .FirstOrDefault(m => string.Equals(m.Name, delegateName, StringComparison.OrdinalIgnoreCase))?.Body;
+            if (source is null || D365FO.Core.Validation.XppDeclaration.Parse(source, delegateName) is not { IsDelegate: true } declaration)
+                return null;
+            return string.Join(", ", declaration.Parameters.Select(p => $"{p.Type} {p.Name}"));
+        }
+        catch { return null; } // no usable index or file: the caller warns instead
+    }
+
+    /// <summary>The warning for a delegate handler whose parameters could not be read.</summary>
+    public static string DelegateSignatureWarning(string className, string delegateName)
+        => $"DELEGATE_SIGNATURE_UNKNOWN: {className} has no readable delegate '{delegateName}', so the handler's parameter list is a " +
+           $"placeholder. Replace it with the delegate's own parameters (`d365fo get class {className}`), or the class does not compile.";
 
     /// <summary>
     /// Scaffolds an <c>AxSecurityPrivilege</c> with an optional entry point and
@@ -1597,7 +1746,9 @@ public static class XppScaffolder
             label,
             fields,
             TablePattern.None,
-            TableStorage.TempDB);
+            TableStorage.TempDB,
+            // Named here: without a pattern the scaffold no longer derives a key by itself.
+            primaryKeyFields: fields.Take(1).Select(f => f.Name));
     }
 
     /// <summary>An EDT that carries the X++ type a report field was declared with.</summary>
@@ -2351,7 +2502,19 @@ public static class ScaffoldFileWriter
         /// and failing the command there would hide a write that did happen.
         /// </remarks>
         public string? ProjectError { get; init; }
+
+        /// <summary>The companion files written beside the object, as full paths.</summary>
+        public IReadOnlyList<string> Companions { get; init; } = [];
     }
+
+    /// <summary>
+    /// A file that belongs to the object without being its XML, written into the object's own
+    /// folder beside it (an <c>AxSkill</c>'s <c>SKILL.md</c>). Journaled with the object, so one
+    /// <c>undo</c> step takes both back.
+    /// </summary>
+    /// <param name="RelativePath">Path inside the companion folder, forward slashes.</param>
+    /// <param name="Content">The exact bytes to write.</param>
+    public sealed record CompanionFile(string RelativePath, byte[] Content);
 
     // AOT root elements that are abstract bases in Microsoft.Dynamics.AX.Metadata.MetaModel.
     // Writing one of these as the document root makes VS metadata reader throw
@@ -2404,11 +2567,17 @@ public static class ScaffoldFileWriter
     /// A <c>.rnrproj</c> to list the object in (<c>generate --project</c>). The outcome is on
     /// <see cref="WriteResult.Project"/> / <see cref="WriteResult.ProjectError"/>.
     /// </param>
-    public static WriteResult Write(XDocument doc, string path, bool overwrite = false, string? project = null)
+    /// <param name="companions">
+    /// Files written into the folder named like the object (<c>AxSkill\X.xml</c> → <c>AxSkill\X\</c>)
+    /// and journaled with it. Checked before anything is written: one that exists without
+    /// <paramref name="overwrite"/>, or a path that leaves the folder, refuses the whole write.
+    /// </param>
+    public static WriteResult Write(XDocument doc, string path, bool overwrite = false, string? project = null,
+        IReadOnlyList<CompanionFile>? companions = null)
     {
         ArgumentNullException.ThrowIfNull(doc);
         Finalize(doc, path);
-        return WriteCore(doc.ToString(SaveOptions.None), path, overwrite, declarationOnSaveFromXDoc: true, doc, project);
+        return WriteCore(doc.ToString(SaveOptions.None), path, overwrite, declarationOnSaveFromXDoc: true, doc, project, companions);
     }
 
     /// <summary>
@@ -2496,7 +2665,11 @@ public static class ScaffoldFileWriter
         return declaration + Environment.NewLine + doc.ToString(SaveOptions.None);
     }
 
-    public sealed record DeleteResult(string Path, string PreImage);
+    public sealed record DeleteResult(string Path, string PreImage)
+    {
+        /// <summary>The companion folder removed with the object (an AxSkill's SKILL.md folder), or null.</summary>
+        public string? CompanionDirectory { get; init; }
+    }
 
     /// <summary>
     /// Delete an on-disk AOT object file, capturing its exact pre-image bytes and journaling the
@@ -2509,7 +2682,7 @@ public static class ScaffoldFileWriter
         var full = Path.GetFullPath(path);
 
         var cfg = D365FoSettings.FromEnvironment();
-        PathGuard.EnsureWithinBoundary(full, cfg.WriteRoots);
+        PathGuard.EnsureWritable(full, cfg);
 
         if (!File.Exists(full))
             throw new FileNotFoundException($"Target does not exist: {full}", full);
@@ -2526,6 +2699,22 @@ public static class ScaffoldFileWriter
             var axSubfolder = Path.GetFileName(Path.GetDirectoryName(full));
             if (!string.IsNullOrEmpty(modelFolder) && !string.IsNullOrEmpty(axSubfolder))
                 delta = RnrProjRegistry.TryRegisterDelete(modelFolder!, axSubfolder!, objectName);
+        }
+
+        // An AxSkill's SKILL.md and resources sit in AxSkill\<Name>\ beside the element. Left
+        // behind, the folder is packaged with nothing pointing at it, and a later create of the
+        // same name finds it. Captured byte for byte so undo puts it back with the element.
+        JournalCompanions? companions = null;
+        var companionDir = CompanionDirectory(full);
+        if (SkillScaffolder.IsElementPath(full) && Directory.Exists(companionDir))
+        {
+            companions = new JournalCompanions(companionDir, DirectoryCreated: false,
+                Directory.GetFiles(companionDir, "*", SearchOption.AllDirectories)
+                    .OrderBy(f => f, StringComparer.Ordinal)
+                    .Select(f => new CompanionPreImage(
+                        Path.GetRelativePath(companionDir, f).Replace('\\', '/'),
+                        Convert.ToBase64String(File.ReadAllBytes(f))))
+                    .ToList());
         }
 
         File.Delete(full);
@@ -2547,12 +2736,17 @@ public static class ScaffoldFileWriter
                 PreImage: preImage,
                 IsTombstone: false,
                 RnrProjDelta: delta,
-                PreImageHadBom: preImageHadBom);
+                PreImageHadBom: preImageHadBom,
+                Companions: companions);
             ModificationJournal.ForIndex().Append(entry);
         }
         catch { /* best-effort */ }
 
-        return new DeleteResult(full, preImage);
+        // After the entry that holds their bytes: a file another program has open stops this half
+        // way, and undo then puts back both the element and what was already removed.
+        if (companions is not null) Directory.Delete(companionDir, recursive: true);
+
+        return new DeleteResult(full, preImage) { CompanionDirectory = companions?.Directory };
     }
 
     /// <summary>
@@ -2721,7 +2915,8 @@ public static class ScaffoldFileWriter
         }
     }
 
-    private static WriteResult WriteCore(string xml, string path, bool overwrite, bool declarationOnSaveFromXDoc, XDocument? doc, string? project = null)
+    private static WriteResult WriteCore(string xml, string path, bool overwrite, bool declarationOnSaveFromXDoc, XDocument? doc, string? project = null,
+        IReadOnlyList<CompanionFile>? companions = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
@@ -2729,7 +2924,7 @@ public static class ScaffoldFileWriter
 
         // Prevent directory traversal: output must stay within packages or workspace.
         var cfg = D365FoSettings.FromEnvironment();
-        PathGuard.EnsureWithinBoundary(full, cfg.WriteRoots);
+        PathGuard.EnsureWritable(full, cfg);
 
         var dir = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -2742,6 +2937,8 @@ public static class ScaffoldFileWriter
 
         if (File.Exists(full) && !overwrite)
             throw new IOException($"Target exists; pass --overwrite to replace: {full}");
+
+        var companionPlan = companions is { Count: > 0 } ? PlanCompanions(full, companions, overwrite, cfg.WriteRoots) : null;
 
         var backup = ReplaceAtomically(full, tmp =>
         {
@@ -2758,7 +2955,12 @@ public static class ScaffoldFileWriter
 
         var bytes = new FileInfo(full).Length;
         var (registration, projectError) = project is null ? (null, null) : RegisterInProject(full, project);
-        var journaled = RecordJournalEntry(full, preImage, preImageHadBom, registration?.Delta, explicitProject: project is not null);
+        var journaled = RecordJournalEntry(full, preImage, preImageHadBom, registration?.Delta, explicitProject: project is not null,
+            companionPlan?.Journal);
+
+        // Written after the entry that records them, so a failure half way through is still
+        // undone in full: the entry already names every file and the folder.
+        var written = companionPlan is null ? [] : WriteCompanions(companionPlan);
 
         // The .bak is the swap's rollback copy. Left beside the object it sits in the model folder,
         // where version control offers it as a new file (an --overwrite of an entity left one per
@@ -2769,12 +2971,71 @@ public static class ScaffoldFileWriter
             try { File.Delete(backup); backup = null; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* reported as kept */ }
         }
-        return new WriteResult(full, bytes, backup) { Project = registration, ProjectError = projectError };
+        return new WriteResult(full, bytes, backup) { Project = registration, ProjectError = projectError, Companions = written };
+    }
+
+    private sealed record CompanionPlan(string Directory, IReadOnlyList<(string Full, byte[] Content)> Files, JournalCompanions Journal);
+
+    /// <summary>The folder an object's companions live in: its path without <c>.xml</c>.</summary>
+    public static string CompanionDirectory(string objectPath)
+    {
+        var full = Path.GetFullPath(objectPath);
+        return full.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ? full[..^4] : full;
+    }
+
+    /// <summary>
+    /// Check every companion and capture what each one replaces, before anything is written.
+    /// </summary>
+    private static CompanionPlan PlanCompanions(string objectPath, IReadOnlyList<CompanionFile> companions, bool overwrite, string?[] writeRoots)
+    {
+        var dir = CompanionDirectory(objectPath);
+        var files = new List<(string, byte[])>();
+        var preImages = new List<CompanionPreImage>();
+        foreach (var c in companions)
+        {
+            var target = CompanionTarget(dir, c.RelativePath);
+            PathGuard.EnsureWithinBoundary(target, writeRoots);
+            if (File.Exists(target) && !overwrite)
+                throw new IOException($"Target exists; pass --overwrite to replace: {target}");
+            preImages.Add(new CompanionPreImage(c.RelativePath,
+                File.Exists(target) ? Convert.ToBase64String(File.ReadAllBytes(target)) : null));
+            files.Add((target, c.Content));
+        }
+        return new CompanionPlan(dir, files, new JournalCompanions(dir, !Directory.Exists(dir), preImages));
+    }
+
+    /// <summary>
+    /// The full path of a companion, refusing one that is absolute or climbs out of
+    /// <paramref name="directory"/>. Shared with undo, which reads relative paths back out of
+    /// the journal store and must not trust them.
+    /// </summary>
+    public static string CompanionTarget(string directory, string relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+            throw new InvalidOperationException("A companion file has no relative path.");
+        var segments = relativePath.Replace('\\', '/').Split('/');
+        if (Path.IsPathRooted(relativePath) || relativePath.Contains(':') || segments.Any(s => s is "" or "." or ".."))
+            throw new InvalidOperationException($"Companion path '{relativePath}' must stay inside {directory}.");
+        return Path.Combine([directory, .. segments]);
+    }
+
+    private static IReadOnlyList<string> WriteCompanions(CompanionPlan plan)
+    {
+        var written = new List<string>();
+        foreach (var (target, content) in plan.Files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var tmp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllBytes(tmp, content);
+            File.Move(tmp, target, overwrite: true);
+            written.Add(target);
+        }
+        return written;
     }
 
     /// <summary>
     /// Replace (or create) <paramref name="path"/> with <paramref name="doc"/> through the same
-    /// stage-then-rename as <see cref="Write(XDocument, string, bool, string?)"/>, keeping a <c>.bak</c>
+    /// stage-then-rename as <see cref="Write(XDocument, string, bool, string?, IReadOnlyList{CompanionFile}?)"/>, keeping a <c>.bak</c>
     /// of any prior file — without the scaffold checks, the boundary guard or the journal entry.
     /// </summary>
     /// <remarks>
@@ -2791,6 +3052,7 @@ public static class ScaffoldFileWriter
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
         var full = Path.GetFullPath(path);
+        PathGuard.EnsureNotReadOnly(full);
         var dir = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
@@ -2919,7 +3181,7 @@ public static class ScaffoldFileWriter
 
     /// <summary>
     /// Best-effort modification-journal append (issue #113) — never lets a journal failure
-    /// fail the write it is recording. Fires for EVERY caller of <see cref="Write(XDocument,string,bool,string)"/>
+    /// fail the write it is recording. Fires for EVERY caller of <see cref="Write(XDocument, string, bool, string?, IReadOnlyList{CompanionFile}?)"/>
     /// / <see cref="Write(string,string,bool,string)"/>: the CLI `generate *` commands, the MCP
     /// `generate_object` tool, and any future disk-scaffold caller — this is the single choke
     /// point the journal's "shared by every write path" design relies on for on-disk writes.
@@ -2931,7 +3193,8 @@ public static class ScaffoldFileWriter
     /// <returns>True when the entry was written.</returns>
     private static bool RecordJournalEntry(
         string fullPath, string? preImage, bool? preImageHadBom = null,
-        RnrProjDelta? explicitDelta = null, bool explicitProject = false)
+        RnrProjDelta? explicitDelta = null, bool explicitProject = false,
+        JournalCompanions? companions = null)
     {
         try
         {
@@ -2964,7 +3227,8 @@ public static class ScaffoldFileWriter
                 PreImage: preImage,
                 IsTombstone: preImage is null,
                 RnrProjDelta: delta,
-                PreImageHadBom: preImageHadBom);
+                PreImageHadBom: preImageHadBom,
+                Companions: companions);
 
             ModificationJournal.ForIndex().Append(entry);
             return true;

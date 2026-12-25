@@ -17,7 +17,7 @@ public abstract class ModifyObjectSettings : D365OutputSettings
     public string? Model { get; init; }
 
     [CommandOption("--extension [SUFFIX]")]
-    [System.ComponentModel.Description("Write to the <Target>.<SUFFIX> extension instead of the object itself (default suffix: the one an existing extension already uses, else 'Extension'). Implied automatically when the object lives outside D365FO_CUSTOM_MODELS.")]
+    [System.ComponentModel.Description("Write to the <Target>.<SUFFIX> extension instead of the object itself (default suffix: the one the model's own extension of the object already uses, else D365FO_EXTENSION_SUFFIX, else 'Extension'). Implied automatically when the object lives outside D365FO_CUSTOM_MODELS.")]
     public Spectre.Console.Cli.FlagValue<string>? Extension { get; init; }
 
     [CommandOption("--extension-model <MODEL>")]
@@ -32,9 +32,11 @@ public abstract class ModifyObjectSettings : D365OutputSettings
     [System.ComponentModel.Description("After the write, list the object it wrote (the base object, or the extension it created) in this Visual Studio project, once.")]
     public string? Project { get; init; }
 
-    /// <summary>Suffix requested via <c>--extension</c>; null when the flag was not passed.</summary>
-    internal string? ResolvedExtensionSuffix =>
-        Extension is { IsSet: true } f ? (string.IsNullOrWhiteSpace(f.Value) ? "Extension" : f.Value) : null;
+    /// <summary>
+    /// Suffix requested via <c>--extension</c>; null when the flag was not passed, empty when it was
+    /// passed without a value (extend, with the default suffix).
+    /// </summary>
+    internal string? ResolvedExtensionSuffix => Extension is { IsSet: true } f ? f.Value ?? "" : null;
 }
 
 internal static class ModifyRunner
@@ -546,7 +548,7 @@ public sealed class ModifyAddControlCommand : Command<ModifyAddControlCommand.Se
     }
 }
 
-/// <summary><c>d365fo modify control-property</c> — set a property on one control of a live form.</summary>
+/// <summary><c>d365fo modify control-property</c> — set a property on one control of a live form, or of its base form from an extension.</summary>
 public sealed class ModifyControlPropertyCommand : Command<ModifyControlPropertyCommand.Settings>
 {
     public sealed class Settings : ModifyObjectSettings
@@ -560,7 +562,7 @@ public sealed class ModifyControlPropertyCommand : Command<ModifyControlProperty
         public string Control { get; init; } = "";
 
         [CommandArgument(2, "<PROPERTY>")]
-        [System.ComponentModel.Description("Property of the control's type: Caption, Text, Style, Pattern, PatternVersion, Command, NormalImage, ButtonDisplay, MultiSelect, NeedsRecord, Skip, WidthMode, FrameType, AllowUserSetup, ColumnsMode, DataGroup, MenuItemName, MenuItemType, ...")]
+        [System.ComponentModel.Description("Property of the control's type: Caption, Text, Style, Pattern, PatternVersion, Command, NormalImage, ButtonDisplay, MultiSelect, NeedsRecord, Skip, WidthMode, FrameType, AllowUserSetup, ColumnsMode, DataGroup, MenuItemName, MenuItemType, ... — or `tile` on a TileButtonControl / `targetName` on a FormPartControl. On a control of the base form, a form extension can change only what the platform merges: Visible, Enabled, AllowEdit, Label, Caption, Text, HelpText, CountryRegionCodes, NeededPermission, Pattern, ...")]
         public string Property { get; init; } = "";
 
         [CommandOption("--value <VALUE>")]
@@ -577,6 +579,123 @@ public sealed class ModifyControlPropertyCommand : Command<ModifyControlProperty
             Member = settings.Control,
             Property = settings.Property,
             Value = settings.Value,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
+}
+
+/// <summary><c>d365fo modify data-source-field-property</c> — set a property on one field of a form datasource.</summary>
+public sealed class ModifyDataSourceFieldPropertyCommand : Command<ModifyDataSourceFieldPropertyCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<FORM>")]
+        [System.ComponentModel.Description("Form that holds the datasource.")]
+        public string Form { get; init; } = "";
+
+        [CommandArgument(1, "<DATASOURCE>")]
+        [System.ComponentModel.Description("Datasource name. In a form extension: one the extension adds.")]
+        public string DataSource { get; init; } = "";
+
+        [CommandArgument(2, "<FIELD>")]
+        [System.ComponentModel.Description("Field of the datasource's table.")]
+        public string Field { get; init; } = "";
+
+        [CommandArgument(3, "<PROPERTY>")]
+        [System.ComponentModel.Description("AllowEdit, Enabled, Mandatory, Visible, Skip or AllowAdd.")]
+        public string Property { get; init; } = "";
+
+        [CommandOption("--value <VALUE>")]
+        [System.ComponentModel.Description("New value. Enum values are checked (Yes/No; AllowAdd has its own).")]
+        public string? Value { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetDataSourceFieldProperty,
+            Kind = "form",
+            ObjectName = settings.Form,
+            DataSource = settings.DataSource,
+            Member = settings.Field,
+            Property = settings.Property,
+            Value = settings.Value,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
+}
+
+/// <summary><c>d365fo modify datasource-property</c> — set a property on one data source of a live form.</summary>
+public sealed class ModifyDataSourcePropertyCommand : Command<ModifyDataSourcePropertyCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<FORM>")]
+        [System.ComponentModel.Description("Form that holds the data source.")]
+        public string Form { get; init; } = "";
+
+        [CommandArgument(1, "<DATASOURCE>")]
+        [System.ComponentModel.Description("Data source name.")]
+        public string DataSource { get; init; } = "";
+
+        [CommandArgument(2, "<PROPERTY>")]
+        [System.ComponentModel.Description("Data source property: AllowCreate, AllowDelete, AllowEdit, InsertIfEmpty, InsertAtEnd, LinkType, JoinSource, DelayActive, AutoQuery, OnlyFetchActive, ... Checked against the AxFormDataSource contract.")]
+        public string Property { get; init; } = "";
+
+        [CommandOption("--value <VALUE>")]
+        [System.ComponentModel.Description("New value. Required. Enum values are checked (Yes/No, Delayed/Active/InnerJoin, ...).")]
+        public string? Value { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetDataSourceProperty,
+            Kind = "form",
+            ObjectName = settings.Form,
+            Member = settings.DataSource,
+            Property = settings.Property,
+            Value = settings.Value,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
+}
+
+/// <summary>
+/// <c>d365fo modify rename-control</c> — rename a control of a live form, with the references
+/// the form holds to it.
+/// </summary>
+public sealed class ModifyRenameControlCommand : Command<ModifyRenameControlCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<FORM>")]
+        [System.ComponentModel.Description("Form that holds the control.")]
+        public string Form { get; init; } = "";
+
+        [CommandArgument(1, "<CONTROL>")]
+        [System.ComponentModel.Description("Current control name.")]
+        public string Control { get; init; } = "";
+
+        [CommandOption("--new-name <NAME>")]
+        [System.ComponentModel.Description("New control name. Required; unique in the form.")]
+        public string? NewName { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.RenameControl,
+            Kind = "form",
+            ObjectName = settings.Form,
+            Member = settings.Control,
+            NewName = settings.NewName,
             Model = settings.Model,
             ExtensionSuffix = settings.ResolvedExtensionSuffix,
             ExtensionModel = settings.ExtensionModel,

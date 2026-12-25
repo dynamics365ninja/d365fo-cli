@@ -62,7 +62,7 @@ public sealed class FormDataSourceModifyTests : IDisposable
             IsCustom = true,
             Tables = new[]
             {
-                new ExtractedTable("FmVehicle", null, "x", Array.Empty<ExtractedTableField>()),
+                new ExtractedTable("FmVehicle", null, "x", new[] { new ExtractedTableField("Odometer", "Integer", null, null, false) }),
                 new ExtractedTable("FmDriver", null, "x", Array.Empty<ExtractedTableField>())
                 {
                     Methods = new[]
@@ -155,6 +155,97 @@ public sealed class FormDataSourceModifyTests : IDisposable
 
     private static string[] Names(XElement root, string collection)
         => Child(root, collection).Elements().Select(e => Child(e, "Name").Value).ToArray();
+
+    // ---- data-source-field-property -------------------------------------------
+
+    private static ObjectModifyEngine.ModifyRequest FieldProperty(
+        string dataSource, string field, string property, string value) => new()
+    {
+        Operation = ObjectModifyEngine.Operation.SetDataSourceFieldProperty,
+        Kind = "form",
+        ObjectName = "FmVehicleList",
+        DataSource = dataSource,
+        Member = field,
+        Property = property,
+        Value = value,
+    };
+
+    private static XElement FieldEntry(XElement root, string dataSource, string field)
+        => Child(Child(root, "DataSources").Elements().Single(e => Child(e, "Name").Value == dataSource), "Fields")
+            .Elements().Single(e => Child(e, "DataField").Value == field);
+
+    [Fact]
+    public void A_datasource_field_property_is_metadata_the_form_can_carry()
+    {
+        var (result, written) = Run(FieldProperty("vehicle", "odometer", "allowedit", "no") with { Model = "FleetCustom" });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var entry = FieldEntry(written!, "Vehicle", "Odometer");
+        Assert.Equal("AxFormDataSourceField", entry.Name);
+        // Contract order: the reader drops a member that comes late.
+        Assert.Equal(new[] { "AllowEdit", "DataField" }, entry.Elements().Select(e => e.Name.LocalName));
+        Assert.Equal("No", Child(entry, "AllowEdit").Value);
+    }
+
+    [Fact]
+    public void Setting_two_properties_of_one_datasource_field_keeps_one_entry()
+    {
+        var step = FieldProperty("Vehicle", "Odometer", "Mandatory", "Yes");
+        var (result, written) = Run(step with
+        {
+            Model = "FleetCustom",
+            Batch = new[] { step, step with { Property = "Enabled", Value = "false" }, step with { Value = "No" } },
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var entry = FieldEntry(written!, "Vehicle", "Odometer");
+        Assert.Equal("No", Child(entry, "Mandatory").Value);
+        Assert.Equal("No", Child(entry, "Enabled").Value);
+    }
+
+    [Fact]
+    public void A_form_extension_sets_a_field_of_a_datasource_it_adds()
+    {
+        var (result, written) = Run(FieldProperty("Added", "Rating", "Visible", "No") with
+        {
+            ExtensionSuffix = "Fleet", ExtensionModel = "FleetCustom",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("No", Child(FieldEntry(written!, "Added", "Rating"), "Visible").Value);
+        // FmDriver has no fields in the index, so the name could not be checked, and that is said.
+        Assert.Contains(result.Warnings!, w => w.StartsWith("DATA_FIELD_UNCHECKED"));
+    }
+
+    [Fact]
+    public void A_form_extension_refuses_a_field_of_a_base_datasource_instead_of_writing_what_the_build_rejects()
+    {
+        var (result, written) = Run(FieldProperty("Vehicle", "Odometer", "AllowEdit", "No") with
+        {
+            ExtensionSuffix = "Fleet", ExtensionModel = "FleetCustom",
+        });
+
+        Assert.False(result.Ok);
+        Assert.Null(written);
+        Assert.Contains("modify control-property", result.Error!.Hint);
+        Assert.Contains("Ask the user", result.Error.Hint);
+    }
+
+    [Theory]
+    [InlineData("Vehicle", "Odometr", "AllowEdit", "No", D365FoErrorCodes.FieldNotFound)]
+    [InlineData("Vehicel", "Odometer", "AllowEdit", "No", D365FoErrorCodes.DataSourceNotFound)]
+    [InlineData("Vehicle", "Odometer", "AllowEdits", "No", D365FoErrorCodes.BadInput)]
+    [InlineData("Vehicle", "Odometer", "AllowEdit", "Maybe", D365FoErrorCodes.BadInput)]
+    [InlineData("Vehicle", "Odometer", "DataField", "Other", D365FoErrorCodes.BadInput)]
+    [InlineData("", "Odometer", "AllowEdit", "No", D365FoErrorCodes.BadInput)]
+    public void A_wrong_datasource_field_property_is_refused(string dataSource, string field, string property, string value, string code)
+    {
+        var (result, written) = Run(FieldProperty(dataSource, field, property, value) with { Model = "FleetCustom" });
+
+        Assert.False(result.Ok);
+        Assert.Equal(code, result.Error!.Code);
+        Assert.Null(written);
+    }
 
     // ---- add-data-source ----------------------------------------------------
 

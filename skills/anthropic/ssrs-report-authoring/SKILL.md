@@ -76,6 +76,7 @@ public class FmVehicleServiceDP extends SrsReportDataProviderBase
     /// <summary>
     /// Returns the rows this report renders, populated by processReport().
     /// </summary>
+    /// <returns>The temporary table buffer holding the report rows.</returns>
     [SRSReportDataSetAttribute(tableStr(FmTmpVehicleService))]
     public FmTmpVehicleService getFmTmpVehicleService()
     {

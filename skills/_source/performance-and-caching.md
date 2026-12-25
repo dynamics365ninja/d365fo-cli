@@ -141,6 +141,7 @@ out into **independent** batch tasks on one `BatchHeader`.
 /// <summary>
 /// Fans one task per partition onto a single batch header so they run concurrently.
 /// </summary>
+/// <param name="_partitions">The partitions; each one becomes a batch task.</param>
 public void scheduleParallel(List _partitions)
 {
     BatchHeader    batchHeader = BatchHeader::construct();

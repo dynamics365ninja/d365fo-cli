@@ -43,6 +43,17 @@ Output highlights:
 | `instability`   | `fanOut / (fanIn + fanOut)` ∈ [0, 1] | Stable=0; volatile=1. Domain models near 0; edge integrations near 1. |
 | `cycles[]`      | Strongly-connected component groups | Any non-empty entry is a hard error. |
 
+## Unused classes and methods
+
+```sh
+d365fo analyze unused --model ContosoExt --output json
+```
+
+Lists the classes and methods of a model that nothing names in the model or in the indexed models
+that depend on it, `high` confidence first (`--include-low` adds the ones reflection may reach).
+Report only: check each candidate, and read the warnings, which say when the searched code is short
+(a standard model, a model nothing depends on, more than 25 dependents).
+
 ## When to invoke
 
 - Before introducing a new dependency: check `models list`/`models deps` for

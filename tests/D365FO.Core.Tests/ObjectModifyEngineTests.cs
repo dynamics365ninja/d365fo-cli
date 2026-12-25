@@ -32,6 +32,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
     private readonly string _journalDb;
     private readonly MetadataRepository _repo;
     private readonly string? _prevCustomModels;
+    private readonly string? _prevPackagesPath;
 
     public ObjectModifyEngineTests()
     {
@@ -39,6 +40,9 @@ public sealed class ObjectModifyEngineTests : IDisposable
         _prevCustomModels = Environment.GetEnvironmentVariable("D365FO_CUSTOM_MODELS");
         Environment.SetEnvironmentVariable("D365FO_CUSTOM_MODELS", "FleetCustom");
         Directory.CreateDirectory(_journalRoot);
+        // An extension is also looked for on disk: keep a real installation on this machine out of it.
+        _prevPackagesPath = Environment.GetEnvironmentVariable("D365FO_PACKAGES_PATH");
+        Environment.SetEnvironmentVariable("D365FO_PACKAGES_PATH", _journalRoot);
 
         _repo = new MetadataRepository(_dbPath);
         _repo.EnsureSchema();
@@ -76,6 +80,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("D365FO_CUSTOM_MODELS", _prevCustomModels);
+        Environment.SetEnvironmentVariable("D365FO_PACKAGES_PATH", _prevPackagesPath);
         SqlitePool.ReleaseFor(_dbPath);
         foreach (var ext in new[] { "", "-wal", "-shm" })
         {
@@ -1572,7 +1577,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
         {
             Publisher = model,
             Layer = "isv",
-            IsCustom = false,
+            IsCustom = model == "FleetCustom",
             Extensions = extensions
                 .Select(e => new ExtractedObjectExtension("Table", "VendInvoiceInfoTable", e.Name, e.SourcePath))
                 .ToArray(),
@@ -1583,7 +1588,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
     {
         // The extension declares a field of its own, which used to make that the ONLY known
         // field: Num and InvoiceAccount, both on the base table, came back FIELD_NOT_FOUND.
-        IndexTableExtensions("FleetExtensions", ("VendInvoiceInfoTable.Extension", null));
+        IndexTableExtensions("FleetCustom", ("VendInvoiceInfoTable.Extension", null));
         var capture = new BridgeCapture(VendInvoiceInfoExtensionXml);
         using var harness = FakeBridge.Create(capture.Respond);
 
@@ -1639,9 +1644,8 @@ public sealed class ObjectModifyEngineTests : IDisposable
             "<AxTableExtension xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>VendInvoiceInfoTable.OtherIsv</Name>" +
             "<Fields><AxTableField i:type=\"AxTableFieldString\"><Name>IsvReference</Name></AxTableField></Fields>" +
             "</AxTableExtension>");
-        IndexTableExtensions("FleetExtensions",
-            ("VendInvoiceInfoTable.Extension", null),
-            ("VendInvoiceInfoTable.OtherIsv", siblingPath));
+        IndexTableExtensions("FleetCustom", ("VendInvoiceInfoTable.Extension", null));
+        IndexTableExtensions("OtherIsv", ("VendInvoiceInfoTable.OtherIsv", siblingPath));
 
         var capture = new BridgeCapture(VendInvoiceInfoExtensionXml);
         using var harness = FakeBridge.Create(capture.Respond);
@@ -2874,10 +2878,22 @@ public sealed class ObjectModifyEngineTests : IDisposable
         "<AxMenuElement i:type=\"AxMenuElementSubMenu\"><Name>Setup</Name><Elements /></AxMenuElement>" +
         "</Elements></AxMenu>";
 
+    // The layout Visual Studio writes: the menu in the metadata namespace, each menu element in none.
+    private const string NamespacedMenuXml =
+        "<AxMenu xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"Microsoft.Dynamics.AX.Metadata.V1\"><Name>ConMenu</Name><Elements>" +
+        "<AxMenuElement xmlns=\"\" i:type=\"AxMenuElementSubMenu\"><Name>Periodic</Name><Elements>" +
+        "<AxMenuElement xmlns=\"\" i:type=\"AxMenuElementSubMenu\"><Name>Imports</Name><Elements>" +
+        "<AxMenuElement xmlns=\"\" i:type=\"AxMenuElementMenuItem\"><Name>ConImportA</Name><MenuItemName>ConImportA</MenuItemName></AxMenuElement>" +
+        "</Elements></AxMenuElement>" +
+        "<AxMenuElement xmlns=\"\" i:type=\"AxMenuElementSubMenu\"><Name>Empty</Name></AxMenuElement>" +
+        "</Elements></AxMenuElement>" +
+        "</Elements></AxMenu>";
+
     private (ToolResult<object> Result, BridgeCapture Capture) AddMenuElement(
-        string name, Func<ObjectModifyEngine.ModifyRequest, ObjectModifyEngine.ModifyRequest>? with = null, string model = "FleetCustom")
+        string name, Func<ObjectModifyEngine.ModifyRequest, ObjectModifyEngine.ModifyRequest>? with = null, string model = "FleetCustom",
+        string menuXml = MenuXml)
     {
-        var capture = new BridgeCapture(MenuXml);
+        var capture = new BridgeCapture(menuXml);
         using var harness = FakeBridge.Create(capture.Respond);
         var request = new ObjectModifyEngine.ModifyRequest
         {
@@ -2896,6 +2912,27 @@ public sealed class ObjectModifyEngineTests : IDisposable
         return submenu is null
             ? root.Element("Elements")!
             : root.Descendants("AxMenuElement").Single(e => e.Element("Name")?.Value == submenu).Element("Elements")!;
+    }
+
+    [Theory]
+    [InlineData("Imports")]   // a submenu inside a submenu
+    [InlineData("Periodic")]  // a submenu of the menu
+    [InlineData("Empty")]     // a submenu with no Elements list yet
+    [InlineData(null)]        // the menu itself
+    public void Add_menu_element_writes_the_element_in_no_namespace_as_visual_studio_does(string? parent)
+    {
+        var (result, capture) = AddMenuElement("ConImportNew",
+            r => r with { Parent = parent, MenuItemType = "action" }, menuXml: NamespacedMenuXml);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var root = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!;
+        var added = root.Descendants().Single(e => e.Name.LocalName == "AxMenuElement"
+                                                   && e.Elements().Any(c => c.Name.LocalName == "Name" && c.Value == "ConImportNew"));
+        Assert.Equal(XNamespace.None, added.Name.Namespace);
+        Assert.All(added.Elements(), c => Assert.Equal(XNamespace.None, c.Name.Namespace));
+        // The list it went into keeps its parent's namespace: the metadata one under the menu, none under a submenu.
+        Assert.Equal(added.Parent!.Parent!.Name.Namespace, added.Parent.Name.Namespace);
+        Assert.Contains("<AxMenuElement xmlns=\"\"", (string)capture.WriteArgs!["xml"]!);
     }
 
     [Fact]
@@ -3124,6 +3161,74 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.False(result.Ok);
         Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
         Assert.Contains("--clear removes a property of the object itself", result.Error.Message);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void A_property_of_a_menu_item_of_another_model_goes_into_a_menu_item_extension()
+    {
+        // ReqCalcExplode is a Microsoft menu item. The property used to be written on the menu
+        // item itself, in Microsoft's model, because its type had no extension.
+        var capture = new BridgeCapture(readXml: null);
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetProperty,
+            Kind = "menuitemaction", ObjectName = "ReqCalcExplode", Member = "object",
+            Value = "ContosoPlanningRunner", Model = "ApplicationSuite", ExtensionModel = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("menuitemactionextension", (string?)capture.WriteArgs!["kind"]);
+        Assert.Equal("ReqCalcExplode.Extension", (string?)capture.WriteArgs["name"]);
+        var root = XDocument.Parse((string)capture.WriteArgs["xml"]!).Root!;
+        var mod = Assert.Single(root.Elements().Single(e => e.Name.LocalName == "PropertyModifications").Elements());
+        Assert.Equal("AxPropertyModification", mod.Name.LocalName);
+        // Spelled as the menu item's contract spells it.
+        Assert.Equal("Object", mod.Elements().Single(e => e.Name.LocalName == "Name").Value);
+        Assert.Equal("ContosoPlanningRunner", mod.Elements().Single(e => e.Name.LocalName == "Value").Value);
+        // Nothing of the base menu item lands on the extension's root.
+        Assert.DoesNotContain(root.Elements(), e => e.Name.LocalName == "Object");
+    }
+
+    [Fact]
+    public void A_property_modification_the_extension_already_has_is_updated_not_repeated()
+    {
+        var capture = new BridgeCapture(
+            "<AxTableExtension><Name>CustTable.Extension</Name><PropertyModifications>"
+            + "<AxPropertyModification><Name>Label</Name><Value>@SYS1</Value></AxPropertyModification>"
+            + "</PropertyModifications></AxTableExtension>");
+        using var harness = FakeBridge.Create(capture.Respond);
+        IndexTableExtensions("FleetCustom", ("CustTable.Extension", null));
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetProperty,
+            Kind = "table", ObjectName = "CustTable", Member = "Label", Value = "@SYS2",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var mods = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!
+            .Elements().Single(e => e.Name.LocalName == "PropertyModifications").Elements().ToList();
+        var mod = Assert.Single(mods);
+        Assert.Equal("@SYS2", mod.Elements().Single(e => e.Name.LocalName == "Value").Value);
+    }
+
+    [Fact]
+    public void A_property_modification_the_base_type_does_not_have_is_refused()
+    {
+        var capture = new BridgeCapture(readXml: null);
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetProperty,
+            Kind = "menuitemaction", ObjectName = "ReqCalcExplode", Member = "Objekt",
+            Value = "X", Model = "ApplicationSuite", ExtensionModel = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.False(result.Ok);
         Assert.Null(capture.WriteVerb);
     }
 
@@ -3405,6 +3510,136 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Contains(result.Warnings!, w => w.Contains("form-pattern spec TableOfContents"));
     }
 
+    private const string TileFormXml =
+        "<AxForm xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicleList</Name><Design><Controls>" +
+        "<AxFormControl i:type=\"AxFormGridControl\"><Name>Grid</Name><Type>Grid</Type><Controls /></AxFormControl>" +
+        "<AxFormControl i:type=\"AxFormMenuFunctionButtonControl\"><Name>VehicleTile</Name><Type>MenuFunctionButton</Type>" +
+        "<FormControlExtension><Name>TileButtonControl</Name><ExtensionComponents /><ExtensionProperties /></FormControlExtension></AxFormControl>" +
+        "<AxFormControl><Name>VehiclePart</Name>" +
+        "<FormControlExtension><Name>FormPartControl</Name><ExtensionComponents /><ExtensionProperties /></FormControlExtension></AxFormControl>" +
+        "</Controls></Design></AxForm>";
+
+    [Fact]
+    public void Add_control_types_a_tile_as_the_menu_function_button_it_extends()
+    {
+        var capture = new BridgeCapture(FormXml);
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddControl, Kind = "form", ObjectName = "x",
+            Member = "NewTile", Type = "TileButtonControl",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var tile = Control(capture, "NewTile");
+        Assert.Equal("AxFormMenuFunctionButtonControl", (string?)tile.Attribute(D365FO.Core.FormPatterns.FormControlFactory.Xsi + "type"));
+        Assert.Equal("MenuFunctionButton", tile.Elements().Single(e => e.Name.LocalName == "Type").Value);
+        Assert.Equal("TileButtonControl", tile.Elements().Single(e => e.Name.LocalName == "FormControlExtension")
+            .Elements().Single(e => e.Name.LocalName == "Name").Value);
+        var node = D365FO.Core.FormPatterns.FormDesignWalker.Walk(new XElement("Design", new XElement("Controls", new XElement(tile))))
+            .Controls.Single();
+        Assert.Equal("TileButtonControl", node.Type);
+    }
+
+    [Fact]
+    public void Add_control_types_a_form_part_as_the_container_it_extends()
+    {
+        var capture = new BridgeCapture(FormXml);
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddControl, Kind = "form", ObjectName = "x",
+            Member = "NewPart", Type = "FormPartControl",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        // The shape of all 734 form parts of the shipped forms.
+        var part = Control(capture, "NewPart");
+        Assert.Equal("AxFormContainerControl", (string?)part.Attribute(D365FO.Core.FormPatterns.FormControlFactory.Xsi + "type"));
+        Assert.Equal("Container", part.Elements().Single(e => e.Name.LocalName == "Type").Value);
+        Assert.Equal("FormPartControl", part.Elements().Single(e => e.Name.LocalName == "FormControlExtension")
+            .Elements().Single(e => e.Name.LocalName == "Name").Value);
+    }
+
+    [Theory]
+    [InlineData("VehicleTile", "TILE", "tile", "FmVehicleTile", "TileButtonControl")]
+    [InlineData("VehiclePart", "targetname", "targetName", "FmVehiclePart", "FormPartControl")]
+    public void Control_property_writes_a_binding_into_the_controls_extension(
+        string control, string property, string canonical, string value, string extension)
+    {
+        var capture = new BridgeCapture(TileFormXml);
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetControlProperty, Kind = "form", ObjectName = "x",
+            Member = control, Property = property, Value = value,
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var ext = Control(capture, control).Elements().Single(e => e.Name.LocalName == "FormControlExtension");
+        Assert.Equal(extension, ext.Elements().Single(e => e.Name.LocalName == "Name").Value);
+        var entry = ext.Descendants().Single(e => e.Name.LocalName == "AxFormControlExtensionProperty");
+        Assert.Equal(canonical, entry.Elements().Single(e => e.Name.LocalName == "Name").Value);
+        Assert.Equal("String", entry.Elements().Single(e => e.Name.LocalName == "Type").Value);
+        Assert.Equal(value, entry.Elements().Single(e => e.Name.LocalName == "Value").Value);
+    }
+
+    [Theory]
+    [InlineData("VehicleTile", "tile", """<Value i:nil="true" />""")]
+    [InlineData("VehiclePart", "targetName", """<Value i:nil="1" />""")]
+    [InlineData("VehicleTile", "tile", "")]
+    public void Control_property_updates_an_unset_binding_without_discarding_metadata(
+        string control, string property, string previousValueXml)
+    {
+        var form = XDocument.Parse(TileFormXml);
+        var properties = form.Descendants("AxFormControl").Single(e => (string?)e.Element("Name") == control)
+            .Descendants("ExtensionProperties").Single();
+        properties.Add(XElement.Parse($"""
+            <AxFormControlExtensionProperty xmlns:i="http://www.w3.org/2001/XMLSchema-instance" marker="keep">
+              <Name>{property}</Name>
+              <Type>String</Type>
+              <TypeName>ExampleBinding</TypeName>
+              <Tags>example</Tags>
+              {previousValueXml}
+            </AxFormControlExtensionProperty>
+            """));
+        var capture = new BridgeCapture(form.ToString());
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetControlProperty, Kind = "form", ObjectName = "x",
+            Member = control, Property = property, Value = "ExampleTarget",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var entry = Control(capture, control).Descendants("AxFormControlExtensionProperty").Single();
+        Assert.Equal("keep", (string?)entry.Attribute("marker"));
+        Assert.Equal("ExampleBinding", (string?)entry.Element("TypeName"));
+        Assert.Equal("example", (string?)entry.Element("Tags"));
+        var design = D365FO.Core.Scaffolding.FormDesignReader.Parse((string)capture.WriteArgs!["xml"]!);
+        var updated = Assert.Single(design!.Controls, c => c.Name == control);
+        Assert.Equal("ExampleTarget", property == "tile" ? updated.Tile : updated.Part);
+    }
+
+    [Theory]
+    [InlineData("Grid", "tile")]
+    [InlineData("VehiclePart", "tile")]
+    [InlineData("VehicleTile", "targetName")]
+    public void Control_property_refuses_a_binding_the_control_does_not_carry(string control, string property)
+    {
+        var capture = new BridgeCapture(TileFormXml);
+
+        var result = RunOnForm(capture, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetControlProperty, Kind = "form", ObjectName = "x",
+            Member = control, Property = property, Value = "FmVehicleTile",
+        });
+
+        Assert.False(result.Ok);
+        Assert.Contains("binding", result.Error!.Message);
+        Assert.Equal(0, capture.WriteCount);
+    }
+
     [Fact]
     public void With_enforcement_switched_on_a_pattern_breaking_form_write_is_refused()
     {
@@ -3678,6 +3913,79 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal(0, capture.WriteCount);
     }
 
+    // ---- the default extension suffix (issue 407) ----------------------------
+
+    /// <summary>Add a field to CustTable with <c>D365FO_EXTENSION_SUFFIX</c> set; the extension name written.</summary>
+    private (string? Name, string? Verb, IReadOnlyList<string> Warnings) ExtendCustTable(string? setting, string? requested = null)
+    {
+        var previous = Environment.GetEnvironmentVariable(ExtensionSuffix.SettingKey);
+        Environment.SetEnvironmentVariable(ExtensionSuffix.SettingKey, setting);
+        try
+        {
+            var capture = new BridgeCapture("<AxTableExtension><Name>CustTable.Read</Name></AxTableExtension>");
+            using var harness = FakeBridge.Create(capture.Respond);
+            var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+            {
+                Operation = ObjectModifyEngine.Operation.AddField,
+                Kind = "table",
+                ObjectName = "CustTable",
+                Member = "FleetRating",
+                Type = "Name",
+                ExtensionSuffix = requested,
+            }, _repo, harness.Client, _journalDb);
+            Assert.True(result.Ok, result.Error?.Message);
+            return ((string?)capture.WriteArgs!["name"], capture.WriteVerb, result.Warnings ?? []);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(ExtensionSuffix.SettingKey, previous);
+        }
+    }
+
+    private void IndexExtensions(string model, bool isCustom, params (string Kind, string Target, string Name)[] extensions) =>
+        _repo.ApplyExtract(ExtractBatch.Empty(model) with
+        {
+            IsCustom = isCustom,
+            Extensions = extensions.Select(e => new ExtractedObjectExtension(e.Kind, e.Target, e.Name, null)).ToArray(),
+        });
+
+    [Theory]
+    [InlineData("CNT", null, "CustTable.CNT")]
+    [InlineData(".CNT", null, "CustTable.CNT")]
+    [InlineData("CNT", "", "CustTable.CNT")]        // a bare --extension
+    [InlineData("CNT", ".FAB", "CustTable.FAB")]    // the caller's suffix wins
+    public void A_new_extension_takes_the_configured_suffix(string setting, string? requested, string expected)
+        => Assert.Equal(expected, ExtendCustTable(setting, requested).Name);
+
+    [Fact]
+    public void The_target_models_own_extension_wins_over_the_setting()
+    {
+        IndexExtensions("FleetCustom", true, ("Table", "CustTable", "CustTable.Fleet"));
+
+        var (name, verb, _) = ExtendCustTable("CNT");
+
+        Assert.Equal("CustTable.Fleet", name);
+        Assert.NotEqual("createObject", verb);
+        Assert.Equal("CustTable.Fleet", ExtendCustTable("CNT", "").Name);
+    }
+
+    [Fact]
+    public void Extensions_of_another_model_or_another_kind_do_not_name_a_new_one()
+    {
+        IndexExtensions("CreditManagement", false, ("Table", "CustTable", "CustTable.CredMan"));
+        IndexExtensions("FleetCustom", true, ("Form", "CustTable", "CustTable.FleetForm"));
+
+        Assert.Equal("CustTable.CNT", ExtendCustTable("CNT").Name);
+    }
+
+    [Fact]
+    public void A_form_extension_of_the_same_name_is_not_taken_for_the_table_extension()
+    {
+        IndexExtensions("FleetCustom", true, ("Form", "CustTable", "CustTable.CNT"));
+
+        Assert.Equal("createObject", ExtendCustTable("CNT").Verb);
+    }
+
     // ---- extension fallback --------------------------------------------------
 
     [Fact]
@@ -3813,7 +4121,9 @@ public sealed class ObjectModifyEngineTests : IDisposable
     }
 
     private static string[] DropsStringSize(string xml, string drop)
-        => xml.Contains("<StringSize>", StringComparison.Ordinal) ? [drop] : [];
+        // The edit writes StringSize as a property modification of the extension, so the fake
+        // drops it wherever it appears.
+        => xml.Contains("StringSize", StringComparison.Ordinal) ? [drop] : [];
 
     [Theory]
     [InlineData(false)]
@@ -4087,6 +4397,10 @@ public sealed class ObjectModifyEngineTests : IDisposable
                 case "readObjectXml":
                     var xml = BaseFormXml is not null && (string?)request["params"]?["kind"] == "form"
                         ? BaseFormXml : _readXml;
+                    // As the provider does: a base object is no answer to a read of its extension.
+                    if (((string?)request["params"]?["kind"])?.EndsWith("extension", StringComparison.Ordinal) == true
+                        && xml is not null && !XDocument.Parse(xml).Root!.Name.LocalName.EndsWith("Extension", StringComparison.Ordinal))
+                        xml = null;
                     result = xml is null
                         ? new JsonObject { ["ok"] = false, ["error"] = "NOT_FOUND", ["message"] = "not found" }
                         : new JsonObject { ["ok"] = true, ["xml"] = xml };
@@ -4187,6 +4501,123 @@ public sealed class ObjectModifyEngineTests : IDisposable
         }
 
         public override string? ReadLine() => _queued.Count == 0 ? null : _queued.Dequeue();
+    }
+
+    // ---- datasource-property and rename-control (gaps 14, 18) ----
+
+    private const string RenameFormXml =
+        "<AxForm xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicleList</Name>" +
+        "<SourceCode><Methods><Method><Name>init</Name><Source><![CDATA[\n    public void init()\n    {\n        super();\n" +
+        "        str c = formControlStr(FmVehicleList, OldGrid);\n        OldGrid.visible(true);\n    }\n]]></Source></Method></Methods>" +
+        "<DataControls><Control><Name>OldGrid</Name><Methods /></Control></DataControls></SourceCode>" +
+        "<DataSources><AxFormDataSource><Name>FmVehicle</Name><Table>FmVehicle</Table><Fields /></AxFormDataSource></DataSources>" +
+        "<Design><DefaultAction>OldGrid</DefaultAction><Controls>" +
+        "<AxFormControl><Name>QuickFilter</Name><FormControlExtension><Name>QuickFilterControl</Name><ExtensionProperties>" +
+        "<AxFormControlExtensionProperty><Name>targetControlName</Name><Type>String</Type><Value>OldGrid</Value></AxFormControlExtensionProperty>" +
+        "</ExtensionProperties></FormControlExtension></AxFormControl>" +
+        "<AxFormControl i:type=\"AxFormGridControl\"><Name>OldGrid</Name><Type>Grid</Type><Controls>" +
+        "<AxFormControl i:type=\"AxFormStringControl\"><Name>Grid_A</Name><Type>String</Type></AxFormControl>" +
+        "</Controls></AxFormControl></Controls></Design></AxForm>";
+
+    [Fact]
+    public void Datasource_property_sets_a_property_of_a_form_data_source()
+    {
+        var (result, capture) = Positioned(RenameFormXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetDataSourceProperty, Kind = "form", ObjectName = "FmVehicleList",
+            Member = "fmvehicle", Property = "allowCreate", Value = "false", Model = "FleetCustom",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var ds = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants().Single(e => e.Name.LocalName == "AxFormDataSource");
+        Assert.Equal("No", ds.Elements().Single(e => e.Name.LocalName == "AllowCreate").Value);
+    }
+
+    [Theory]
+    [InlineData("FmVehicle", "Fields", "x")]
+    [InlineData("FmVehicle", "Nonsense", "x")]
+    [InlineData("FmVehicle", "AllowCreate", "Sometimes")]
+    [InlineData("FmDriver", "AllowCreate", "No")]
+    public void Datasource_property_refuses_a_collection_an_unknown_property_a_bad_value_and_a_missing_source(
+        string dataSource, string property, string value)
+    {
+        var (result, capture) = Positioned(RenameFormXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetDataSourceProperty, Kind = "form", ObjectName = "FmVehicleList",
+            Member = dataSource, Property = property, Value = value, Model = "FleetCustom",
+        });
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Rename_control_follows_the_control_into_the_forms_references()
+    {
+        var (result, capture) = Positioned(RenameFormXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.RenameControl, Kind = "form", ObjectName = "FmVehicleList",
+            Member = "oldgrid", NewName = "VehicleGrid", Model = "FleetCustom",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var xml = (string)capture.WriteArgs!["xml"]!;
+        var doc = XDocument.Parse(xml);
+        Assert.Single(doc.Descendants(), e => e.Name.LocalName == "AxFormControl" && e.Elements().Any(c => c.Name.LocalName == "Name" && c.Value == "VehicleGrid"));
+        Assert.Contains("<DefaultAction>VehicleGrid</DefaultAction>", xml);
+        Assert.Contains("<Value>VehicleGrid</Value>", xml);
+        Assert.Contains("<Control><Name>VehicleGrid</Name>", xml);
+        Assert.Contains("formControlStr(FmVehicleList, VehicleGrid)", xml);
+        Assert.Contains("OldGrid.visible(true);", xml);
+        Assert.Contains(result.Warnings!, w => w.Contains("init", StringComparison.Ordinal) && w.Contains("OldGrid", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A form part named like the form it hosts (QMSCAPACaseDetail), a button named like the NoYes value
+    /// <c>DefaultButton</c> takes (SysUserManagementDialog) and a tab page's label action.
+    /// </summary>
+    [Fact]
+    public void Rename_control_leaves_the_hosted_form_and_enum_values_and_follows_a_label_action()
+    {
+        const string form =
+            "<AxForm xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicleList</Name><Design><Controls>" +
+            "<AxFormControl i:type=\"AxFormTabPageControl\"><Name>Page</Name><Type>TabPage</Type><LabelAction>Edit</LabelAction></AxFormControl>" +
+            "<AxFormControl i:type=\"AxFormContainerControl\"><Name>FmPart</Name><Type>Container</Type><FormControlExtension><Name>FormPartControl</Name><ExtensionProperties>" +
+            "<AxFormControlExtensionProperty><Name>targetName</Name><Type>String</Type><Value>FmPart</Value></AxFormControlExtensionProperty>" +
+            "</ExtensionProperties></FormControlExtension></AxFormControl>" +
+            "<AxFormControl i:type=\"AxFormButtonControl\"><Name>Yes</Name><Type>Button</Type><DefaultButton>Yes</DefaultButton></AxFormControl>" +
+            "<AxFormControl i:type=\"AxFormButtonControl\"><Name>Edit</Name><Type>Button</Type></AxFormControl>" +
+            "</Controls></Design></AxForm>";
+        string Rename(string member, string newName)
+        {
+            var (result, capture) = Positioned(form, new ObjectModifyEngine.ModifyRequest
+            {
+                Operation = ObjectModifyEngine.Operation.RenameControl, Kind = "form", ObjectName = "FmVehicleList",
+                Member = member, NewName = newName, Model = "FleetCustom",
+            });
+            Assert.True(result.Ok, result.Error?.Message);
+            return (string)capture.WriteArgs!["xml"]!;
+        }
+
+        Assert.Contains("<Value>FmPart</Value>", Rename("FmPart", "VehiclePart"));
+        Assert.Contains("<DefaultButton>Yes</DefaultButton>", Rename("Yes", "YesButton"));
+        Assert.Contains("<LabelAction>EditButton</LabelAction>", Rename("Edit", "EditButton"));
+    }
+
+    [Theory]
+    [InlineData("OldGrid", "Grid_A")]
+    [InlineData("OldGrid", "1Grid")]
+    [InlineData("NoSuchControl", "Other")]
+    public void Rename_control_refuses_a_name_in_use_a_bad_name_and_a_missing_control(string member, string newName)
+    {
+        var (result, capture) = Positioned(RenameFormXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.RenameControl, Kind = "form", ObjectName = "FmVehicleList",
+            Member = member, NewName = newName, Model = "FleetCustom",
+        });
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteVerb);
     }
 
     // ---- clearing member properties, delete-action and entity relation properties (gaps 55, 57, 58) ----

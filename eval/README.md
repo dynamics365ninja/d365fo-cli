@@ -134,7 +134,7 @@ golden diff or to any offline validator, which is the whole argument for the tie
 
 ## AOT form-pattern compliance — done
 
-All nine form patterns now name a pattern the AOS has, and every form eval case
+All ten form patterns now name a pattern the AOS has, and every form eval case
 compiles clean against it.
 
 `scripts/emit-form-patterns.ps1` derives the whole registry — 162 definitions across
@@ -246,7 +246,7 @@ lie in place while a deeper fix waits.
   honest result of scoring one artifact in isolation, not a defect.
 - **Catalog breadth.** 51 cases across L0–L2. Every `generate` subcommand
   except the bridge-only `modify`/`test`/`bp` branches has a case, and so does
-  every *option axis that selects a different code path* inside one: all nine
+  every *option axis that selects a different code path* inside one: all ten
   `form --pattern` templates, `extension SecurityDuty`/`SecurityRole`,
   `edt --extends`, `enum --non-extensible`, `table --table-type TempDB`,
   `query --join`, `view --computed`, `report --parameter`/`--extra-dataset`,

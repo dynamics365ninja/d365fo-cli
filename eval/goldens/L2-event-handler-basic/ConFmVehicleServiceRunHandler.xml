@@ -17,7 +17,7 @@ public static class ConFmVehicleServiceRunHandler
     /// </summary>
     /// <param name="args">The arguments the event was raised with.</param>
     [SubscribesTo(classStr(FmVehicleService), delegateStr(FmVehicleService, OnInitialized))]
-    public static void run(XppPrePostArgs args)
+    public static void run(XppPrePostArgs _args)
     {
         // handler logic here
     }
