@@ -171,24 +171,68 @@ public static class UndoEngine
                     File.Delete(entry.TargetPath);
                 }
                 rnrWarn = RevertProjectDelta(entry, "removed");
-                return (true, null, $"deleted {entry.TargetPath}", rnrWarn);
+                return (true, null, $"deleted {entry.TargetPath}" + RevertCompanions(entry, cfg.WriteRoots), rnrWarn);
 
             case JournalOperation.Update:
                 if (entry.PreImage is null)
                     return (false, "No pre-image recorded for this update — cannot restore exact bytes.", null, null);
                 AtomicWriteText(entry.TargetPath, entry.PreImage, entry.PreImageHadBom);
-                return (true, null, $"restored pre-image of {entry.TargetPath}", null);
+                return (true, null, $"restored pre-image of {entry.TargetPath}" + RevertCompanions(entry, cfg.WriteRoots), null);
 
             case JournalOperation.Delete:
                 if (entry.PreImage is null)
                     return (false, "No pre-image recorded for this delete — cannot restore the file.", null, null);
                 AtomicWriteText(entry.TargetPath, entry.PreImage, entry.PreImageHadBom);
                 rnrWarn = RevertProjectDelta(entry, "restored");
-                return (true, null, $"recreated {entry.TargetPath}", rnrWarn);
+                return (true, null, $"recreated {entry.TargetPath}" + RevertCompanions(entry, cfg.WriteRoots), rnrWarn);
 
             default:
                 return (false, $"Operation '{entry.Operation}' is not valid for an on-disk AOT object.", null, null);
         }
+    }
+
+    /// <summary>
+    /// Put the object's companion files (an AxSkill's SKILL.md and resources) back the way they
+    /// were before the write: each one restored from its pre-image or removed when it is new,
+    /// and the folder removed when the write created it and nothing else is in it. Returns the
+    /// detail text to append.
+    /// </summary>
+    /// <remarks>
+    /// The folder and every relative path come out of the journal store, so they are checked
+    /// against the write roots and the folder the same way the forward write checked them.
+    /// </remarks>
+    private static string RevertCompanions(JournalEntry entry, string?[] writeRoots)
+    {
+        var c = entry.Companions;
+        if (c is null) return string.Empty;
+        PathGuard.EnsureWithinBoundary(c.Directory, writeRoots);
+
+        foreach (var file in c.Files)
+        {
+            var target = Scaffolding.ScaffoldFileWriter.CompanionTarget(c.Directory, file.RelativePath);
+            if (file.PreImageBase64 is null)
+            {
+                if (File.Exists(target)) File.Delete(target);
+                continue;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var tmp = target + ".undo.tmp";
+            File.WriteAllBytes(tmp, Convert.FromBase64String(file.PreImageBase64));
+            File.Move(tmp, target, overwrite: true);
+        }
+
+        if (c.DirectoryCreated && Directory.Exists(c.Directory))
+        {
+            // Only what the write put there goes: a file added to the folder since is in no journal
+            // entry, so removing it here could not be taken back.
+            foreach (var dir in Directory.GetDirectories(c.Directory, "*", SearchOption.AllDirectories)
+                         .OrderByDescending(d => d.Length).Append(c.Directory))
+                if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+            return Directory.Exists(c.Directory)
+                ? $" and {c.Files.Count} file(s) in {c.Directory}; the folder stays, it holds files added since"
+                : $" and its folder {c.Directory}";
+        }
+        return $" and {c.Files.Count} file(s) in {c.Directory}";
     }
 
     /// <summary>

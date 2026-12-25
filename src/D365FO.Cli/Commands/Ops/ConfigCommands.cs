@@ -29,6 +29,7 @@ internal static class ConfigCommandSupport
         "D365FO_INDEX_DB",
         "D365FO_WORKSPACE_PATH",
         "D365FO_CUSTOM_MODELS",
+        "D365FO_EXTENSION_SUFFIX",
         "D365FO_BRIDGE_ENABLED",
         "D365FO_BRIDGE_PATH",
         "D365FO_BIN_PATH",

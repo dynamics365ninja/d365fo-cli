@@ -327,16 +327,20 @@ public static class WorkspaceReview
     }
 
     /// <summary>
-    /// Files under <paramref name="path"/> that differ from HEAD or are untracked (ignored files
-    /// excluded), as <paramref name="path"/> joined with what git reports relative to it — so they
-    /// compare with paths built from the same spelling (git resolves symlinks such as macOS's
-    /// /var → /private/var, the caller's path may not). Null with the reason when git cannot answer.
+    /// Files under <paramref name="path"/> that differ from <paramref name="baseRef"/> (HEAD when
+    /// omitted) or are untracked (ignored files excluded), as <paramref name="path"/> joined with
+    /// what git reports relative to it — so they compare with paths built from the same spelling
+    /// (git resolves symlinks such as macOS's /var → /private/var, the caller's path may not).
+    /// Null with the reason when git cannot answer.
     /// </summary>
-    public static (IReadOnlyList<string>? Files, string? Error) ChangedFiles(string path)
+    public static (IReadOnlyList<string>? Files, string? Error) ChangedFiles(string path, string? baseRef = null)
     {
+        var rev = string.IsNullOrWhiteSpace(baseRef) ? "HEAD" : baseRef.Trim();
+        // git reads a revision that starts with '-' as an option.
+        if (rev.StartsWith('-')) return (null, $"'{rev}' is not a git revision");
         try
         {
-            var diff = RunGit(new[] { "-C", path, "--no-pager", "diff", "--name-only", "--relative", "HEAD", "--", "." });
+            var diff = RunGit(new[] { "-C", path, "--no-pager", "diff", "--name-only", "--relative", rev, "--", "." });
             if (diff.Exit != 0) return (null, "git diff failed: " + diff.StdErr.Trim());
             var untracked = RunGit(new[] { "-C", path, "ls-files", "--others", "--exclude-standard", "--", "." });
             if (untracked.Exit != 0) return (null, "git ls-files failed: " + untracked.StdErr.Trim());

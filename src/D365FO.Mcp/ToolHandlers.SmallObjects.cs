@@ -123,6 +123,100 @@ public sealed partial class ToolHandlers
         catch (ArgumentException ex) { return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, ex.Message); }
     }
 
+    /// <summary>
+    /// An <c>AxSkill</c> with its <c>SKILL.md</c> and resources. Unlike the XML-only kinds here it
+    /// writes (installTo or out): the element is one file of several, and the SKILL.md check is
+    /// the point — a skill the platform's skill sync refuses is one that never appears.
+    /// </summary>
+    /// <param name="instructions">The whole SKILL.md text, front matter first.</param>
+    /// <param name="instructionsFile">Or an absolute path to it (exclusive with <paramref name="instructions"/>).</param>
+    public ToolResult<object> GenerateSkill(
+        string name, string? instructions, string? instructionsFile, IReadOnlyList<(string RelativePath, string Content)>? resources,
+        string? featureClass, string? model, string? package, string? installTo, string? outPath, bool overwrite,
+        string? groundingToken = null)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return Required("name", "objectType=skill");
+        if (!string.IsNullOrWhiteSpace(instructions) && !string.IsNullOrWhiteSpace(instructionsFile))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "Pass instructions OR instructionsFile, not both.");
+        var text = instructions;
+        if (string.IsNullOrWhiteSpace(text) && !string.IsNullOrWhiteSpace(instructionsFile))
+        {
+            if (!Path.IsPathRooted(instructionsFile))
+                return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"instructionsFile must be an absolute path: {instructionsFile}");
+            try { text = File.ReadAllText(instructionsFile!); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Could not read instructionsFile {instructionsFile}: {ex.Message}");
+            }
+        }
+        if (string.IsNullOrWhiteSpace(text))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "A skill needs its SKILL.md: pass `instructions` (the whole text, front matter first) or `instructionsFile` (an absolute path).",
+                "The platform skips a skill without SKILL.md.");
+
+        var prepared = SkillScaffolder.Prepare(text,
+            (resources ?? []).Select(r => new SkillScaffolder.Resource(r.RelativePath, r.Content)));
+        if (prepared.Error is not null)
+            return ToolResult<object>.Fail("SKILL_REFUSED", $"Skill {name} not written. {prepared.Error}", "Fix SKILL.md and call again.");
+
+        var path = outPath;
+        if (string.IsNullOrWhiteSpace(path) && !string.IsNullOrWhiteSpace(installTo))
+        {
+            var (folder, failure) = ResolveModelFolder(installTo!);
+            if (failure is not null) return failure;
+            path = Path.Combine(folder!, SkillScaffolder.Root, name + ".xml");
+        }
+        if (string.IsNullOrWhiteSpace(path))
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "Either 'out' or 'installTo' is required.");
+
+        var (pathPackage, pathModel) = SkillScaffolder.PackageAndModelOf(Path.GetFullPath(path!));
+        var effectiveModel = new[] { model, installTo, pathModel }.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();
+        if (effectiveModel is null)
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "The Instructions path needs the skill's package and model, and `out` is not inside a <package>/<model>/AxSkill/ folder.",
+                "Pass `model` (and `package` when it differs), or `installTo`.");
+        var effectivePackage = new[] { package,
+                string.Equals(pathModel, effectiveModel, StringComparison.OrdinalIgnoreCase) ? pathPackage : null,
+                effectiveModel }
+            .First(v => !string.IsNullOrWhiteSpace(v))!.Trim();
+        var instructionsPath = SkillScaffolder.InstructionsPath(effectivePackage, effectiveModel, name);
+
+        XDocument doc;
+        try { doc = SkillScaffolder.Skill(name, instructionsPath, prepared.Resources.Select(r => r.RelativePath), featureClass); }
+        catch (ArgumentException ex) { return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, ex.Message); }
+
+        var gate = GroundingGate.Check(groundingToken, name, doc, requiredMethods: null, requiredSymbols: null,
+            requested: null, repository: _repo);
+        if (gate.Failure is not null) return gate.Failure;
+
+        try
+        {
+            var res = ScaffoldFileWriter.Write(doc, path!, overwrite, project: null, SkillScaffolder.Companions(prepared));
+            gate.Observe(doc.ToString());
+            var warnings = new List<string>(gate.Warnings);
+            if (string.IsNullOrWhiteSpace(featureClass))
+                warnings.Insert(0, "No featureClass: the skill is served in every environment the package reaches, with no switch to turn it off.");
+            return ToolResult<object>.Success(new
+            {
+                kind = "AxSkill",
+                name,
+                skillName = prepared.Front!.Name,
+                featureClass,
+                instructions = instructionsPath,
+                resources = prepared.Resources.Select(r => r.RelativePath).ToArray(),
+                files = res.Companions,
+                path = res.Path,
+                bytes = res.Bytes,
+                model = effectiveModel,
+                grounding = gate.Grounding,
+            }, warnings.Count > 0 ? warnings : null);
+        }
+        catch (Exception ex)
+        {
+            return ToolResult<object>.Fail(D365FoErrorCodes.WriteFailed, ex.Message);
+        }
+    }
+
     public ToolResult<object> GenerateTile(
         string name, string? menuItem, string? tileType, string? label, string? size, string? image, string? display,
         string? query, string? kpi, string? configurationKey, string? menuItemType, string? helpText, string? url)

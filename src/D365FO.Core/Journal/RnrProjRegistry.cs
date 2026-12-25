@@ -484,6 +484,7 @@ public static class RnrProjRegistry
         ["AxLabelFile"] = "Label Files",
         ["AxTile"] = "Tiles",
         ["AxResource"] = "Resources",
+        ["AxSkill"] = "Skills",
         ["AxWorkflowCategory"] = "Workflow Categories",
         ["AxWorkflowTemplate"] = "Workflow Types",
         ["AxWorkflowApproval"] = "Workflow Approvals",
