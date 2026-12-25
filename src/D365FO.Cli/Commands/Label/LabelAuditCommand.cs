@@ -21,7 +21,7 @@ public sealed class LabelAuditCommand : Command<LabelAuditCommand.Settings>
         public string? Path { get; init; }
 
         [CommandOption("--check <CSV>")]
-        [System.ComponentModel.Description("Which checks: undefined, untranslated, unused (comma-separated). All when omitted.")]
+        [System.ComponentModel.Description("Which checks: undefined, untranslated, unused, duplicates (comma-separated). All when omitted.")]
         public string? Check { get; init; }
 
         [CommandOption("--all-models")]

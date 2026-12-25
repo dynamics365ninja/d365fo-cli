@@ -50,6 +50,13 @@ public sealed class FormPatternReport
 /// </summary>
 public static class FormPatternValidator
 {
+    /// <summary>
+    /// Whether pattern errors block <c>generate form</c>: on unless <c>D365FO_FORM_PATTERN_ENFORCE</c>
+    /// resolves to <c>false</c> through the settings chain (environment, profile or config file).
+    /// </summary>
+    public static bool EnforcementEnabled =>
+        !string.Equals(D365FoSettings.Resolve("D365FO_FORM_PATTERN_ENFORCE")?.Trim(), "false", StringComparison.OrdinalIgnoreCase);
+
     private static readonly HashSet<string> ContainerTypes = new() { "Group", "TabPage", "Tab" };
 
     // ── Helpers ──────────────────────────────────────────────────────────────
