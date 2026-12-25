@@ -1252,11 +1252,23 @@ public static class XppScaffolder
                             new XElement("Source",
                                 new XCData(
                                 XppDocComment.Method($"Handles the <c>{eventName}</c> event of <c>{sourceObject}</c>.",
-                                    [("args", "The arguments the event was raised with.")], indent: "    ") +
+                                    EventHandlerParameterDocs(parameters), indent: "    ") +
                                 $"    [{attr}]\n" +
                                 $"    public static void {handlerMethod}({parameters})\n" +
                                 "    {\n        // handler logic here\n    }\n")))))));
     }
+
+    /// <summary>One documented parameter for each name in the handler's parameter list.</summary>
+    private static (string Name, string Description)[] EventHandlerParameterDocs(string parameters)
+        => parameters.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(p => p.Split('=')[0].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)[^1])
+            .Select(name => (name, name switch
+            {
+                "_sender" => "The object that raised the event.",
+                "_e" or "args" or "_args" => "The arguments the event was raised with.",
+                _ => $"The <c>{name}</c> argument of the event.",
+            }))
+            .ToArray();
 
     /// <summary>What an event handler can subscribe to.</summary>
     public static IReadOnlyList<string> EventSourceKinds { get; } = new[] { "Form", "FormDataSource", "Table", "Class" };

@@ -140,7 +140,9 @@ public class FormMethodScaffolderTests
 
         foreach (var source in doc.Descendants().Where(e => e.Name.LocalName == "Source").Select(e => e.Value))
         {
-            var lines = source.Split('\n').Where(l => l.Trim().Length > 0).ToList();
+            var all = source.Split('\n').Where(l => l.Trim().Length > 0).ToList();
+            Assert.StartsWith("        /// <summary>", all[0]);
+            var lines = all.SkipWhile(l => l.StartsWith("        /// ", StringComparison.Ordinal)).ToList();
             Assert.StartsWith("        public ", lines[0]);
             Assert.Equal("        {", lines[1]);
             Assert.StartsWith("            ", lines[2]);

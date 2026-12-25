@@ -734,7 +734,7 @@ public static class ToolCatalog
                    ("resources", "object-array", false), ("featureClass", "string", false), ("package", "string", false),
                    ("measureGroups", "array", false),
                    ("certificate", "string", false), ("publicKey", "string", false), ("licenseGroup", "string", false),
-                   ("package", "string", false), ("licenseType", "string", false), ("prerequisites", "array", false),
+                   ("licenseType", "string", false), ("prerequisites", "array", false),
                    ("defines", "array", false),
                    ("installTo", "string", false), ("out", "string", false), ("overwrite", "boolean", false),
                    ("groundingToken", "string", false)),

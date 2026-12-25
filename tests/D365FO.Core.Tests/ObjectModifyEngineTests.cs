@@ -3916,13 +3916,14 @@ public sealed class ObjectModifyEngineTests : IDisposable
     // ---- the default extension suffix (issue 407) ----------------------------
 
     /// <summary>Add a field to CustTable with <c>D365FO_EXTENSION_SUFFIX</c> set; the extension name written.</summary>
-    private (string? Name, string? Verb, IReadOnlyList<string> Warnings) ExtendCustTable(string? setting, string? requested = null)
+    private (string? Name, string? Verb, IReadOnlyList<string> Warnings) ExtendCustTable(
+        string? setting, string? requested = null, bool extensionExists = true)
     {
         var previous = Environment.GetEnvironmentVariable(ExtensionSuffix.SettingKey);
         Environment.SetEnvironmentVariable(ExtensionSuffix.SettingKey, setting);
         try
         {
-            var capture = new BridgeCapture("<AxTableExtension><Name>CustTable.Read</Name></AxTableExtension>");
+            var capture = new BridgeCapture(extensionExists ? "<AxTableExtension><Name>CustTable.Read</Name></AxTableExtension>" : null);
             using var harness = FakeBridge.Create(capture.Respond);
             var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
             {
@@ -3983,7 +3984,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
     {
         IndexExtensions("FleetCustom", true, ("Form", "CustTable", "CustTable.CNT"));
 
-        Assert.Equal("createObject", ExtendCustTable("CNT").Verb);
+        Assert.Equal("createObject", ExtendCustTable("CNT", extensionExists: false).Verb);
     }
 
     // ---- extension fallback --------------------------------------------------

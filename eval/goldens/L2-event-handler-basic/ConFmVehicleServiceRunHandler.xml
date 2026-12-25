@@ -15,7 +15,7 @@ public static class ConFmVehicleServiceRunHandler
         <Source><![CDATA[    /// <summary>
     /// Handles the <c>OnInitialized</c> event of <c>FmVehicleService</c>.
     /// </summary>
-    /// <param name="args">The arguments the event was raised with.</param>
+    /// <param name="_args">The arguments the event was raised with.</param>
     [SubscribesTo(classStr(FmVehicleService), delegateStr(FmVehicleService, OnInitialized))]
     public static void run(XppPrePostArgs _args)
     {
