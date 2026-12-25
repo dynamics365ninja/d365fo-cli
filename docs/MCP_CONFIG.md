@@ -133,7 +133,7 @@ And four the adapter alone has:
 
 ### Toolsets
 
-A host puts every advertised tool's schema into every turn: about 49k characters for all 32 tools.
+A host puts every advertised tool's schema into every turn: about 58k characters for all 32 tools.
 A client that only looks things up can drop the rest:
 
 ```json
@@ -142,12 +142,12 @@ A client that only looks things up can drop the rest:
 
 | Toolset | Tools | Schema chars |
 |---|---|---:|
-| `read` | `search`, `batch_get_info`, `get_object_info`, `get_method`, `find_references`, `find_tables_by_field`, `extension_info`, `security_info`, `labels`, `models` | 13 023 |
-| `knowledge` | `get_knowledge`, `object_patterns`, `explain_build_error`, `suggest_edt`, `validate_object_naming` | 6 004 |
-| `author` | `prepare`, `generate_object`, `modify_method`, `modify_object`, `delete_object`, `undo_last_modification`, `journal_list`, and `get_knowledge`, which serves their per-kind parameters | 17 034 |
-| `check` | `validate`, `lint`, `analyze`, `verify_project` | 7 459 |
-| `index` | `stats`, `index_status`, `index_sync`, `index_history`, `get_workspace_info` | 3 938 |
-| `sdlc` | `sdlc` | 3 470 |
+| `read` | `search`, `batch_get_info`, `get_object_info`, `get_method`, `find_references`, `find_tables_by_field`, `extension_info`, `security_info`, `labels`, `models` | 15 468 |
+| `knowledge` | `get_knowledge`, `object_patterns`, `explain_build_error`, `suggest_edt`, `validate_object_naming` | 6 251 |
+| `author` | `prepare`, `generate_object`, `modify_method`, `modify_object`, `delete_object`, `undo_last_modification`, `journal_list`, and `get_knowledge`, which serves their per-kind parameters | 19 975 |
+| `check` | `validate`, `lint`, `analyze`, `verify_project` | 9 499 |
+| `index` | `stats`, `index_status`, `index_sync`, `index_history`, `get_workspace_info` | 4 969 |
+| `sdlc` | `sdlc` | 4 192 |
 
 Entries combine, and a single tool name works too: `read,knowledge,prepare`. The `initialize`
 instructions then name the tools the server does not offer, so the model does not reach for one.

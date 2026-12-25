@@ -3,7 +3,7 @@
 # 📊 Token Economics
 
 > **TL;DR** — measured on this repository, not estimated: the bundled MCP adapter puts
-> **48 721 characters** of tool schemas into the agent's context **every turn** (32 tools). The CLI's
+> **57 900 characters** of tool schemas into the agent's context **every turn** (32 tools). The CLI's
 > one-skill layout puts **600**. Everything else — the command manifest, a knowledge topic — is
 > pulled only when the agent asks for it.
 
@@ -26,23 +26,23 @@ approximate. The ratios, which are what the decision turns on, do not depend on 
 
 | | Chars | ≈ tokens | Paid |
 |---|---:|---:|---|
-| **MCP tool schemas** (32 tools) | 48 721 | ~13 500 | **every turn** |
-| MCP server instructions (`--legacy` and `--http`: full rule canon) | 6 959 | ~1 900 | once per session |
-| MCP server instructions (default SDK stdio: routing only, rules via `get_knowledge`) | 1 076 | ~300 | once per session |
+| **MCP tool schemas** (32 tools) | 57 900 | ~16 100 | **every turn** |
+| MCP server instructions (`--legacy` and `--http`: full rule canon) | 10 883 | ~3 000 | once per session |
+| MCP server instructions (default SDK stdio: routing only, rules via `get_knowledge`) | 1 260 | ~350 | once per session |
 | **CLI skill, one-skill layout** | 600 | ~170 | **every turn** |
-| CLI skills, per-topic layout (44 skills) | 15 766 | ~4 400 | **every turn** |
-| `d365fo schema` (38 agent-first commands) | 10 201 | ~2 800 | when the agent asks |
-| `d365fo schema --full` (212 commands) | 56 525 | ~15 700 | when the agent asks |
-| One knowledge topic (median of 43) | 6 886 | ~1 900 | when the topic comes up |
+| CLI skills, per-topic layout (45 skills) | 16 482 | ~4 600 | **every turn** |
+| `d365fo schema` (41 agent-first commands) | 11 334 | ~3 100 | when the agent asks |
+| `d365fo schema --full` (282 commands) | 83 892 | ~23 300 | when the agent asks |
+| One knowledge topic (median of 44) | 8 779 | ~2 400 | when the topic comes up |
 
 The shell tool itself is the host's, not this repository's: its description is whatever the agent
 platform ships, and it is there whether or not `d365fo` is installed. What the CLI adds on top of
 it is the skill row above.
 
 Two layouts, two very different standing costs. `skills/d365fo-cli/` is **one** skill whose
-`SKILL.md` names 43 reference topics and pages each in on demand — 600 characters standing.
-`skills/anthropic/` is **44** skills (43 topics and the router), each with its own trigger description, all of them listed to
-the model every turn — 15 766 characters standing. Both are emitted from the same
+`SKILL.md` names 44 reference topics and pages each in on demand — 600 characters standing.
+`skills/anthropic/` is **45** skills (44 topics and the router), each with its own trigger description, all of them listed to
+the model every turn — 16 482 characters standing. Both are emitted from the same
 `skills/_source/` topics; pick by whether the host supports lazy references.
 
 ---
@@ -51,23 +51,23 @@ the model every turn — 15 766 characters standing. Both are emitted from the s
 
 ```mermaid
 flowchart LR
-    subgraph MCP["MCP adapter — 48 721 chars / turn"]
+    subgraph MCP["MCP adapter — 57 900 chars / turn"]
         direction TB
-        M1["32 tool schemas<br/>injected every turn<br/>largest: generate_object, 5 829"]
-        M2["+ 6 959 chars of<br/>server instructions,<br/>once per session"]
+        M1["32 tool schemas<br/>injected every turn<br/>largest: generate_object, 7 088"]
+        M2["+ 10 883 chars of<br/>server instructions,<br/>once per session"]
     end
     subgraph CLI["d365fo + one skill — 600 chars / turn"]
         direction TB
         C1["1 skill: name + description<br/>600 chars"]
-        C2["43 topics, paged in<br/>only when relevant<br/>~6 886 chars each"]
-        C3["schema pulled on demand<br/>10 201 chars"]
+        C2["44 topics, paged in<br/>only when relevant<br/>~8 779 chars each"]
+        C3["schema pulled on demand<br/>11 334 chars"]
     end
     MCP -.->|same SQLite index, same handlers| CLI
 ```
 
 There is no "load on demand" for MCP tool definitions: a host injects the full `tools/list` schema
 set into the model's context on every request, which is why the per-turn figure is the whole
-48 721 characters and not an average of what the turn used. The CLI's cost is the skill's trigger
+57 900 characters and not an average of what the turn used. The CLI's cost is the skill's trigger
 line; the agent runs `d365fo schema` (or `--help`) when it needs the surface, and reads a topic
 when the topic is actually on the table.
 
@@ -80,16 +80,16 @@ standard table and wire it into a form":
 
 | | Chars in context | ≈ tokens |
 |---|---:|---:|
-| MCP adapter | 487 210 + 6 959 | ~137 300 |
-| CLI, one-skill layout | 6 000 + 10 201 + 13 772 | ~8 300 |
-| CLI, per-topic layout | 157 660 + 10 201 | ~46 600 |
+| MCP adapter | 579 000 + 10 883 | ~163 900 |
+| CLI, one-skill layout | 6 000 + 11 334 + 17 558 | ~9 700 |
+| CLI, per-topic layout | 164 820 + 11 334 | ~48 900 |
 
 | Turns | MCP | CLI (one skill) | Saving |
 |---:|---:|---:|---:|
-| 5 | 250 564 | 26 973 | **89 %** |
-| 10 | 494 169 | 29 973 | **94 %** |
-| 15 | 737 774 | 32 973 | **96 %** |
-| 20 | 981 379 | 35 973 | **96 %** |
+| 5 | 300 383 | 31 892 | **89 %** |
+| 10 | 589 883 | 34 892 | **94 %** |
+| 15 | 879 383 | 37 892 | **96 %** |
+| 20 | 1 168 883 | 40 892 | **97 %** |
 
 The saving grows with session length because the MCP cost is per turn and the CLI's on-demand
 pulls are per session. It is a floor, not a ceiling: it counts only what is injected, and not the
@@ -102,7 +102,7 @@ remove from the transcript entirely.
 
 The previous version of this document estimated **~1 800 tokens/turn** for the MCP surface and
 described the adapter as exposing **20 tools**. Measured, the adapter exposes **32** and its
-schemas are **~13 600 tokens/turn** — more than seven times the estimate. The estimate was not unreasonable
+schemas are **~16 100 tokens/turn** — almost nine times the estimate. The estimate was not unreasonable
 when it was written (it was reasoning about upstream's consolidation ratio rather than about this
 adapter), which is precisely the argument for measuring: a number nobody can re-derive drifts
 without anybody noticing, and the direction of the drift is not predictable.
@@ -118,11 +118,11 @@ shrinks with it:
 
 | `MCP_TOOLSETS` | Tools | Schema chars | ≈ tokens |
 |---|---:|---:|---:|
-| `all` (default) | 32 | 48 721 | ~13 500 |
-| `read,knowledge,check` | 19 | 26 484 | ~7 400 |
-| `read,knowledge` | 15 | 19 026 | ~5 300 |
-| `author` | 8 | 17 034 | ~4 700 |
-| `read` | 10 | 13 023 | ~3 600 |
+| `all` (default) | 32 | 57 900 | ~16 100 |
+| `read,knowledge,check` | 19 | 31 216 | ~8 700 |
+| `read,knowledge` | 15 | 21 718 | ~6 000 |
+| `author` | 8 | 19 975 | ~5 500 |
+| `read` | 10 | 15 468 | ~4 300 |
 
 `MCP_TOOLSETS=read python scripts/measure-context-cost.py` reproduces a row. A selection that
 includes `generate_object` or `modify_object` also gets `get_knowledge` (hence 8 tools for
@@ -130,12 +130,13 @@ includes `generate_object` or `modify_object` also gets `get_knowledge` (hence 8
 
 ## Per-kind detail on demand
 
-`generate_object` serves 41 object types and `modify_object` 28 actions through one flat schema
+`generate_object` serves 47 object types and `modify_object` 51 actions through one flat schema
 each. Their descriptions used to carry every type's and every action's options, value formats and
 caveats, 12 427 characters paid on every turn. They now name every objectType and action and say
 where the rest is: `get_knowledge(kind=tool, topic=generate_object, section=<objectType>)` returns
 that type's parameters plus the rules every write shares, at a few hundred characters per call.
-Measured on the same build, that took the full `tools/list` from 58 727 to 48 721 characters. The groups are
+Measured on the same build, that took the full `tools/list` from 58 727 to 48 721 characters. Types, actions and options added since
+brought it to 57 900. The groups are
 listed in [MCP_CONFIG.md](MCP_CONFIG.md#toolsets).
 
 ---
@@ -165,7 +166,7 @@ python scripts/measure-context-cost.py
 The script asks the adapter for its tool list over the `--legacy` stdio dispatcher (the same
 `ToolCatalog` the SDK transport serves), minifies it, and counts. It reads the skill frontmatter
 for the standing cost and calls `d365fo schema` for the on-demand figures. Numbers here were taken
-on 2026-11-27 (MCP tool schemas on 2026-12-12); they move whenever a tool or a command is added, which is the point.
+on 2026-12-25 (0.7.0); they move whenever a tool or a command is added, which is the point.
 
 ---
 

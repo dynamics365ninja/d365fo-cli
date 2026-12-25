@@ -18,6 +18,17 @@ was ported from.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
+About fifty new commands: `analyze unused`, `obsolete`, `calls` and `extension-health`, `review branch`,
+`axdb query`, `ude status` and `ude deploy`, label export, import and prune, generators for KPIs,
+aggregates, license codes, macro dictionaries and business skills, and `modify` for security, queries,
+services and form data sources. `bp check` returns its findings, `lint` and `bp check` take a baseline,
+and teams can add their own lint rules. `validate xpp` gains rules for code xppc rejects or that fails
+at run time, and many lint and reference checks no longer report correct code. **Index schema v32: run
+`d365fo index refresh` after upgrading. It reads every model again once.** Several commands now answer
+differently; see Compatibility below.
+
 ### Added — `bp check --object`, `--changed`, `--baseline` and SARIF
 
 - `bp check --object <NAME>` (repeatable) and `--changed <REF>` report only the findings on those
@@ -873,8 +884,6 @@ was ported from.
   unknown ancestor or interface), shown only with `--include-low`. Methods of data entities, views,
   maps and queries count as uses. Dependent models are read from the packages' descriptors, since
   `index extract` records no model dependencies. Warnings say when the searched code is short.
-- `ModelCodeCorpus` reads a model's method bodies from the files the index names and reports the
-  files it could not read, so an empty answer from an unread corpus says so.
 
 ### Added — `analyze calls`: a tree of one method's callers and callees
 
@@ -887,8 +896,6 @@ was ported from.
 - Calls on a receiver of unknown type (`resolved: false`) and methods the index does not declare
   (`declared: false`, kernel) are shown and not followed. Recursion is marked. `--limit` caps the
   nodes (default 200).
-- `ModelCodeCorpus` reads a model's method bodies from the files the index names and reports the
-  files it could not read, so an empty answer from an unread corpus says so.
 
 ### Added — TST001, TST002, TST003 and RPT103 from the MCP server
 
@@ -1008,8 +1015,6 @@ was ported from.
   ApplicationPlatform, ApplicationFoundation and ApplicationCommon report no findings.
 - Delegate subscriptions are read from the `[SubscribesTo]` attribute, because the index's
   `EventSubscribers.SourceMember` holds the class name for `delegateStr(Class, name)`.
-- `ModelCodeCorpus` reads a model's method bodies from the files the index names and reports the
-  files it could not read, so an empty answer from an unread corpus says so.
 
 ### Added — generate KPI
 
@@ -1208,9 +1213,9 @@ was ported from.
   caveats: 12 427 characters a host injects on every turn, whether the turn writes anything or not.
   They now name every objectType and action and point at
   `get_knowledge(kind=tool, topic=generate_object|modify_object, section=<objectType|action>)`, which
-  returns that kind's parameters plus the rules every call shares. The full `tools/list` drops from
-  58 727 to 48 721 characters (about 16 300 to 13 500 tokens at the 3.6 divisor TOKEN_ECONOMICS
-  uses). Nothing was dropped on the way: the reference also explains the schema properties the old
+  returns that kind's parameters plus the rules every call shares. The full `tools/list` dropped from
+  58 727 to 48 721 characters. With the types, actions and options this release adds it is 57 900
+  (about 16 100 tokens at the 3.6 divisor TOKEN_ECONOMICS uses). Nothing was dropped on the way: the reference also explains the schema properties the old
   descriptions never mentioned (`datasetAccessor`, `keys`, `existName`, `extensionModel`, …), and
   `ToolReferenceTests` fails if an objectType, an action or a schema property stops being reachable.
 - `MCP_TOOLSETS` that includes either tool now also enables `get_knowledge`, so `author` alone is
@@ -1537,6 +1542,44 @@ the compiler, the validator and the refreshed X++ reference. Corrected against x
   compiles. `[ExtensionOf]` constructors, attributes on methods in one bracket (two bracket lines
   stop the model build), no same-name methods, no empty argument slots, delegate and handler
   shapes.
+
+### Compatibility
+
+- **Index schema v32.** The first command after the upgrade changes the index in place. Every model
+  is then read again once by the next `d365fo index refresh`, which takes longer than usual. That one
+  refresh covers every "reindex", "re-extract" and `index refresh --force` note in the entries above,
+  for an index built by 0.6.0 or older. Until it has run, the new columns and object kinds are empty
+  and lint flags are the old ones. A model indexed with `--index-source` keeps that choice.
+- **The CLI and the bridge must come from the same release**, as before. Release archives, npm and
+  the installers keep them together. If `D365FO_BRIDGE_PATH` points at a build of an older checkout,
+  rebuild it or remove the setting.
+- **No command, option, MCP tool or MCP parameter was removed.**
+- **Every JSON answer carries `profile`** (`name`, `from`). A `.d365fo/settings.json` in the working
+  folder or above it can now select the profile, ahead of `d365fo config use`.
+- **A failure found before a command runs** (unknown command or option, profile or config error) is
+  written to stdout. It was on stderr.
+- **`generate table` without `--pattern` and `--primary-key`** writes no unique index and no
+  `find()`/`exist()`, and warns `NO_ALTERNATE_KEY`. `ClusteredIndex` is left unset unless
+  `--clustered-index` names one.
+- **`find coc` rows** carry `wraps`, `targetKind` and `targetElement`, and `targetMethod` is `null`
+  for an `[ExtensionOf]` class with no method.
+- **`search label`** reports the fallback to `LIKE` in `warnings`, not as a first result row.
+- **`test run` exits 2** when a requested class or method is not in the results.
+- **Checks report more, and can stop a write or a pipeline that passed before.** `validate xpp` has
+  new rules, errors among them, and now reads the X++ inside every AOT document. The reference check
+  follows chains of calls. `validate name` applies the kind rules to any spelling of the kind.
+  `lint` without `--category` also runs `label-is-text`, `operational-domain-property`,
+  `subscriber-access-level-property`, `suppress-unknown-label` and `jobject-add-anytype`, and
+  `labels audit` also runs `duplicates`. `lint --baseline` accepts the findings a model already has.
+- **Several older lint rules report less**, because they were wrong: `missing-delete-action`,
+  `tts-try-catch`, `insert-in-loop`, `nested-select`, `batch-no-cango`, `empty-table-method`,
+  `today-usage`, `table-no-index` and `doc-comment-missing`.
+- **`modify` refuses what it used to write**: a relation on a field the table does not have, an
+  extension file the provider cannot read, an extension of that name in a model that is not custom,
+  and enum value 255. `generate event-handler` refuses an unknown `--source-kind`.
+- **The parameters of the MCP tools `generate_object` and `modify_object`** are described by
+  `get_knowledge` (`kind=tool`), not in the tool descriptions. An `MCP_TOOLSETS` selection with
+  either tool also enables `get_knowledge`.
 
 ## [0.6.0] - 2026-12-12
 

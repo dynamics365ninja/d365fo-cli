@@ -551,7 +551,7 @@ The primary way to reduce token cost is to use the CLI directly instead of the M
 
 | Approach | Cost per turn |
 |---|---|
-| MCP adapter (32 consolidated tools) | ~13 600 tokens injected into every turn |
+| MCP adapter (32 consolidated tools) | ~16 100 tokens injected into every turn |
 | CLI + lazy-loaded Skills | ~170 tokens — one shell tool definition |
 
 See [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md) for the full analysis.
