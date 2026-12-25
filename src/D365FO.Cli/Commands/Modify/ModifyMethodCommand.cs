@@ -179,6 +179,72 @@ public sealed class ModifyAddMethodCommand : Command<ModifyAddMethodCommand.Sett
 }
 
 /// <summary>
+/// Add an OData action to a data entity: the method source plus the attributes this command writes.
+/// </summary>
+public sealed class ModifyAddODataActionCommand : Command<ModifyAddODataActionCommand.Settings>
+{
+    public sealed class Settings : D365OutputSettings
+    {
+        [CommandArgument(0, "<ENTITY>")]
+        [System.ComponentModel.Description("Data entity (AOT name) in a configured custom model. An entity extension is refused: the platform does not support actions there.")]
+        public string Entity { get; init; } = "";
+
+        [CommandArgument(1, "<ACTION>")]
+        [System.ComponentModel.Description("Name of the action in OData. The X++ method keeps the name it has in the source.")]
+        public string Action { get; init; } = "";
+
+        [CommandOption("--source <XPP>")]
+        [System.ComponentModel.Description("The whole public method, without the OData attributes. An instance method is bound to a record; `static` in the signature binds the action to the entity collection.")]
+        public string? Source { get; init; }
+
+        [CommandOption("--source-file <PATH>")]
+        [System.ComponentModel.Description("File holding the same X++ method source.")]
+        public string? SourceFile { get; init; }
+
+        [CommandOption("--collection <SPEC>")]
+        [System.ComponentModel.Description("Repeatable. Element type of a List, Set or Array: <PARAMETER>=<TYPE>[[:<NAME>]], with `return` for the return value. For example return=String, _status=Enum:NoYes, return=Record:FmVehicleEntity (the entity's AOT name). Required for each collection in the signature.")]
+        public string[] Collections { get; init; } = [];
+
+        [CommandOption("--model <MODEL>")]
+        [System.ComponentModel.Description("Owning model. Resolved via the index when omitted.")]
+        public string? Model { get; init; }
+
+        [CommandOption("--project <RNRPROJ>")]
+        [System.ComponentModel.Description("After the write, list the entity in this Visual Studio project, once.")]
+        public string? Project { get; init; }
+
+        [CommandOption("--grounding-token <TOKEN>")]
+        [System.ComponentModel.Description("Grounding token from `d365fo prepare change`. Required for the token check when D365FO_GROUNDING_ENFORCE=true.")]
+        public string? GroundingToken { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings)
+    {
+        var kind = OutputMode.Resolve(settings.Output);
+        var hasSource = !string.IsNullOrWhiteSpace(settings.Source);
+        var hasFile = !string.IsNullOrWhiteSpace(settings.SourceFile);
+        if (hasSource == hasFile)
+        {
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                hasSource ? "Pass --source or --source-file, not both." : "--source <XPP> or --source-file <PATH> is required.",
+                "The source is the whole method, without the OData attributes."));
+        }
+        if (hasFile && !File.Exists(settings.SourceFile))
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"No such file: {settings.SourceFile}"));
+
+        MetadataRepository? repo = null;
+        try { repo = RepoFactory.Create(); } catch { /* degrade to bridge-only; engine surfaces a warning */ }
+
+        var result = MethodModifyEngine.AddODataAction(
+            new MethodModifyEngine.ODataActionRequest(settings.Entity, settings.Action,
+                hasFile ? File.ReadAllText(settings.SourceFile!) : settings.Source!,
+                settings.Collections, settings.Model, settings.GroundingToken),
+            repo);
+        return RenderHelpers.Render(kind, ProjectItems.RegisterAfterWrite(result, settings.Project, "entity", settings.Entity, settings.Model));
+    }
+}
+
+/// <summary>
 /// Replace the declaration of a class, table, form or data entity — doc comment, attributes, header and
 /// member variables — through the bridge, validated like a method edit and journaled.
 /// </summary>
