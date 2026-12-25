@@ -23,6 +23,7 @@ public sealed class RelativePathsCommandTests : IDisposable
     private readonly string? _oldIndexDb = Environment.GetEnvironmentVariable("D365FO_INDEX_DB");
     private readonly string? _oldSetting = Environment.GetEnvironmentVariable(RelativeSourcePaths.SettingKey);
     private readonly string? _oldBridge = Environment.GetEnvironmentVariable("D365FO_BRIDGE_ENABLED");
+    private readonly string? _oldCustomModels = Environment.GetEnvironmentVariable("D365FO_CUSTOM_MODELS");
 
     public RelativePathsCommandTests()
     {
@@ -33,6 +34,9 @@ public sealed class RelativePathsCommandTests : IDisposable
         Environment.SetEnvironmentVariable("D365FO_INDEX_DB", _db);
         Environment.SetEnvironmentVariable("D365FO_BRIDGE_ENABLED", "0");
         Environment.SetEnvironmentVariable(RelativeSourcePaths.SettingKey, null);
+        // The index marks Fleet custom. Without this, the machine's own settings.json decides,
+        // and opening the index corrects the flag to match it.
+        Environment.SetEnvironmentVariable("D365FO_CUSTOM_MODELS", "Fleet");
 
         var repo = new MetadataRepository(_db);
         repo.EnsureSchema();
@@ -65,6 +69,7 @@ public sealed class RelativePathsCommandTests : IDisposable
         Environment.SetEnvironmentVariable("D365FO_INDEX_DB", _oldIndexDb);
         Environment.SetEnvironmentVariable(RelativeSourcePaths.SettingKey, _oldSetting);
         Environment.SetEnvironmentVariable("D365FO_BRIDGE_ENABLED", _oldBridge);
+        Environment.SetEnvironmentVariable("D365FO_CUSTOM_MODELS", _oldCustomModels);
         try { Directory.Delete(_root, recursive: true); } catch { }
     }
 
