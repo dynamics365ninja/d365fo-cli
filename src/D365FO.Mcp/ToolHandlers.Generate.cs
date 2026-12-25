@@ -471,8 +471,24 @@ public sealed partial class ToolHandlers
             return ToolResult<object>.Fail("NOT_FOUND", $"Table '{table}' is not in the index.",
                 "Run `d365fo index extract` (or refresh), or check the spelling with search(type=table).");
 
+        IReadOnlyList<ExistingRelation>? current = null;
+        IReadOnlySet<string>? ignored = null;
+        try
+        {
+            if (details.Table.SourcePath is { } src && File.Exists(src))
+            {
+                var text = File.ReadAllText(src);
+                current = RelationTextSplicer.Read(text);
+                ignored = RelationTextSplicer.FieldsIgnoringEdtRelation(text);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException) { /* names from the index */ }
+
         var relations = TableAugmentScaffolder.DeriveRelations(
-            details, edt => { try { return _repo.GetEdt(edt); } catch { return null; } }, fields, out var skipped);
+            details, edt => { try { return _repo.GetEdt(edt); } catch { return null; } }, fields, out var skipped, out var existing,
+            name => { try { return _repo.GetTableDetails(name); } catch { return null; } }, current, ignored);
+        var marked = (current ?? []).Where(r => r.EdtRelation).Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var notMigrated = existing.Where(r => !marked.Contains(r.RelationName)).Select(r => $"{r.Field} → {r.RelationName}").ToList();
 
         return ToolResult<object>.Success(new
         {
@@ -480,15 +496,19 @@ public sealed partial class ToolHandlers
             count = relations.Count,
             relations = relations.Select(r => new
             {
+                name = r.RelationName,
                 r.Field,
                 r.Edt,
                 relatedTable = r.RelatedTable,
                 relatedField = r.RelatedField,
+                index = r.Index,
                 xml = TableAugmentScaffolder.RelationElement(r).ToString(),
             }),
             skipped = skipped.Count > 0 ? skipped : null,
+            notMigrated = notMigrated.Count > 0 ? notMigrated : null,
             note = "Fragments, not a document: merge them into the table's Relations "
-                 + "(`d365fo generate table-relation <TABLE> --apply-to <PATH>` does the merge).",
+                 + "(`d365fo generate table-relation <TABLE> --apply-to <PATH>` does the merge and keeps the file's layout; "
+                 + "add --migrate to mark the relations in notMigrated).",
         }, skipped.Count > 0 ? [$"{skipped.Count} field(s) skipped — see `skipped`."] : null);
     }
 

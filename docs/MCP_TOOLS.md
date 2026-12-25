@@ -5,7 +5,7 @@
 
 Every tool the bundled `d365fo-cli-mcp` adapter advertises, and the `d365fo` commands that reach the same handler. Both columns are read from the running code — the command manifest (`d365fo schema --full`) and the adapter's own `tools/list` — so a tool that stops matching a command fails the generator rather than quietly outliving the mapping.
 
-**32 tools · 215 command routes · 27 commands with no MCP route.**
+**32 tools · 236 command routes · 25 commands with no MCP route.**
 
 The adapter is consolidated on purpose: one tool dispatches on a `type` / `objectType` / `mode` / `action` discriminator instead of shipping one tool per object kind. That keeps the schema payload a host injects every turn from growing with the object model — see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md) for what that payload actually measures.
 
@@ -51,7 +51,7 @@ Score xppc / MSBuild output against the fix-hint rules and return ranked, machin
 
 ### `extension_info`
 
-D365FO extensibility analyzer. Pick a `mode`: coc (Chain-of-Command extensions for `target` class, optionally scoped to `method`) · events (DataEventHandler / SubscribesTo handlers bound to `target`; set `objectType` to its kind) · table…
+D365FO extensibility analyzer. Pick a `mode`: coc (Chain-of-Command extensions for `target` class, optionally scoped to `method`) · events (handlers bound to `target`: SubscribesTo, DataEventHandler, Form/FormDataSource/FormDataField/For…
 
 | CLI command | Discriminator |
 |---|---|
@@ -138,7 +138,6 @@ Verified X++/D365FO knowledge topics (the same corpus the d365fo skill files shi
 |---|---|
 | `d365fo bp-moniker search` | `kind=bp-moniker, action=search` |
 | `d365fo bp-moniker suppress` | `kind=bp-moniker, action=suppress` |
-| `d365fo bp-moniker suppressions` | `kind=bp-moniker, action=suppressions` |
 | `d365fo bp-moniker validate` | `kind=bp-moniker, action=validate` |
 | `d365fo knowledge get` | `action=get` |
 | `d365fo knowledge list` | `action=list` |
@@ -157,7 +156,7 @@ Read X++ source from the index. `objectType` (class | table | form, default clas
 
 ### `get_object_info`
 
-Read one object's full metadata by `objectType`: table | class | edt | enum | form | query | view | entity | report | service | service-group | menu | tile | privilege | menu-item | business-event | security-policy. `design=true` returns…
+Read one object's full metadata by `objectType`: table | class | map | edt | enum | form | query | view | entity | report | service | service-group | menu | tile | privilege | menu-item | business-event | security-policy. Names are case-…
 
 | CLI command | Discriminator |
 |---|---|
@@ -171,6 +170,7 @@ Read one object's full metadata by `objectType`: table | class | edt | enum | fo
 | `d365fo get form` | `objectType=form` |
 | `d365fo get form` | `objectType=form, design=true` |
 | `d365fo get form` | `objectType=form, detail=brief` |
+| `d365fo get map` | `objectType=map` |
 | `d365fo get menu` | `objectType=menu` |
 | `d365fo get menu-item` | `objectType=menu-item` |
 | `d365fo get object` | — |
@@ -273,6 +273,7 @@ Replace the body of an EXISTING method on a live class/table/edt/form, or add a 
 | CLI command | Discriminator |
 |---|---|
 | `d365fo modify add-method` | `add=true` |
+| `d365fo modify add-odata-action` | `action=odata-action` |
 | `d365fo modify declaration` | `action=declaration` |
 | `d365fo modify method` | — |
 | `d365fo modify remove-method` | `action=remove` |
@@ -287,31 +288,51 @@ Structured edits to an EXISTING object beyond its method bodies, via D365FO.Brid
 | `d365fo modify add-control` | `action=add-control` |
 | `d365fo modify add-data-source` | `action=add-data-source` |
 | `d365fo modify add-delete-action` | `action=add-delete-action` |
+| `d365fo modify add-duty` | `action=add-duty` |
 | `d365fo modify add-entity-method-grant` | `action=add-entity-method-grant` |
+| `d365fo modify add-entity-permission` | `action=add-entity-permission` |
 | `d365fo modify add-entry-point` | `action=add-entry-point` |
 | `d365fo modify add-enum-value` | `action=add-enum-value` |
 | `d365fo modify add-field` | `action=add-field` |
 | `d365fo modify add-field-group` | `action=add-field-group` |
+| `d365fo modify add-full-text-index` | `action=add-full-text-index` |
+| `d365fo modify add-group-service` | `action=add-group-service` |
 | `d365fo modify add-index` | `action=add-index` |
+| `d365fo modify add-mapping` | `action=add-mapping` |
 | `d365fo modify add-menu-element` | `action=add-menu-element` |
+| `d365fo modify add-privilege` | `action=add-privilege` |
+| `d365fo modify add-query-data-source` | `action=add-query-data-source` |
+| `d365fo modify add-query-field` | `action=add-query-field` |
 | `d365fo modify add-query-range` | `action=add-query-range` |
 | `d365fo modify add-relation` | `action=add-relation` |
+| `d365fo modify add-service-operation` | `action=add-service-operation` |
 | `d365fo modify batch` | `operations[]` |
 | `d365fo modify control-property` | `action=control-property` |
+| `d365fo modify delete-action-property` | `action=delete-action-property` |
+| `d365fo modify enum-value-property` | `action=enum-value-property` |
 | `d365fo modify field-property` | `action=field-property` |
+| `d365fo modify index-property` | `action=index-property` |
 | `d365fo modify move-control` | `action=move-control` |
 | `d365fo modify property` | `action=property` |
 | `d365fo modify relation-property` | `action=relation-property` |
 | `d365fo modify remove-control` | `action=remove-control` |
 | `d365fo modify remove-delete-action` | `action=remove-delete-action` |
+| `d365fo modify remove-duty` | `action=remove-duty` |
 | `d365fo modify remove-entity-method-grant` | `action=remove-entity-method-grant` |
 | `d365fo modify remove-entry-point` | `action=remove-entry-point` |
 | `d365fo modify remove-enum-value` | `action=remove-enum-value` |
 | `d365fo modify remove-field` | `action=remove-field` |
 | `d365fo modify remove-field-group` | `action=remove-field-group` |
+| `d365fo modify remove-full-text-index` | `action=remove-full-text-index` |
+| `d365fo modify remove-group-service` | `action=remove-group-service` |
 | `d365fo modify remove-index` | `action=remove-index` |
+| `d365fo modify remove-mapping` | `action=remove-mapping` |
+| `d365fo modify remove-privilege` | `action=remove-privilege` |
+| `d365fo modify remove-query-data-source` | `action=remove-query-data-source` |
+| `d365fo modify remove-query-field` | `action=remove-query-field` |
 | `d365fo modify remove-query-range` | `action=remove-query-range` |
 | `d365fo modify remove-relation` | `action=remove-relation` |
+| `d365fo modify remove-service-operation` | `action=remove-service-operation` |
 | `d365fo modify rename-field` | `action=rename-field` |
 
 ### `object_patterns`
@@ -474,8 +495,6 @@ Not an oversight, and not a gap in the adapter: these are operator and introspec
 | `d365fo init` | Quickstart index/profile setup. With the global --profile <name>, writes that named profile instead of settings.json. |
 | `d365fo models create` | Create a model: package folder, model folder and descriptor; optionally linked into PackagesLocalDirectory and added to D365FO_CUSTOM_MODELS. |
 | `d365fo models descriptor` | Add or remove module references and InternalsVisibleTo entries in a custom model's descriptor. |
-| `d365fo modify add-bp-suppression` | Add a suppression to a custom model's _BPSuppressions.xml, creating the file when it has none. The moniker must be real and the justification is required. |
-| `d365fo modify remove-bp-suppression` | Remove a suppression, named by moniker and path, from a custom model's _BPSuppressions.xml. |
 | `d365fo move` | Move an object's file to another custom model, keeping its version-control history; --rename gives a class a new name. |
 | `d365fo platform bind` | UDE: write D365FO_PACKAGES_PATH, D365FO_BIN_PATH, the model store (custom packages / workspace) and D365FO_XREF_CONNECTIONSTRING of an XPP config into the active profile, plus a version stamp. Keeps every other key. Then run `index refresh --force --prune`. |
 | `d365fo platform status` | UDE: the newest XPP config (<environment>___<version>.json) against the platform the active profile points at, and the XRef database name. Reads only. |
