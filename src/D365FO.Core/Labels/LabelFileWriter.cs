@@ -305,6 +305,26 @@ public static class LabelFileWriter
         return value.Replace("\r\n", "\\n").Replace("\n", "\\n").Replace("\r", "\\n");
     }
 
+    /// <summary>
+    /// The line ending an existing label file uses, and whether it ends with one. The writer
+    /// used to end every line with <see cref="Environment.NewLine"/>, so one label added on
+    /// Linux turned a CRLF file into LF and a one-line change into a whole-file diff (and the
+    /// reverse on Windows for a file kept with LF). A new file gets CRLF, as Visual Studio
+    /// writes it, on every OS.
+    /// </summary>
+    internal static (string NewLine, bool FinalNewLine) DetectLineEndings(string path)
+    {
+        if (!File.Exists(path)) return ("\r\n", true);
+        var text = File.ReadAllText(path);
+        if (text.Length == 0) return ("\r\n", true);
+        var lf = text.IndexOf('\n');
+        var newLine = lf > 0 && text[lf - 1] == '\r' ? "\r\n"
+            : lf >= 0 ? "\n"
+            : text.Contains('\r') ? "\r" : "\r\n";
+        var finalNewLine = text.EndsWith('\n') || text.EndsWith('\r');
+        return (newLine, finalNewLine);
+    }
+
     private static void AtomicWrite(string path, IReadOnlyList<string> lines)
     {
         var fullPath = Path.GetFullPath(path);
@@ -316,11 +336,16 @@ public static class LabelFileWriter
         var dir = Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         var tmp = fullPath + ".tmp";
+        var (newLine, finalNewLine) = DetectLineEndings(fullPath);
         // UTF-8 with BOM matches what Visual Studio writes for .label.txt files.
         using (var writer = new StreamWriter(tmp, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true)))
         {
-            foreach (var line in lines)
-                writer.WriteLine(line);
+            writer.NewLine = newLine;
+            for (var i = 0; i < lines.Count; i++)
+            {
+                if (i < lines.Count - 1 || finalNewLine) writer.WriteLine(lines[i]);
+                else writer.Write(lines[i]);
+            }
         }
         // One atomic replace, and no `.bak` beside the label file: it landed untracked in the
         // customer's repository, and the modification journal already holds what undo needs.

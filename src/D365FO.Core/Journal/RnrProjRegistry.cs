@@ -11,12 +11,15 @@ namespace D365FO.Core.Journal;
 /// all, so this is deliberately a no-op (returns null, no exception) whenever:
 /// <list type="bullet">
 ///   <item><description>no <c>*.rnrproj</c> file exists next to the model folder, or</description></item>
-///   <item><description>the located project file has no <c>ItemGroup</c> with typed entries in the
-///   shape Visual Studio emits (<c>&lt;Compile Include="Ax&lt;Kind&gt;\&lt;Name&gt;.xml" /&gt;</c>).</description></item>
+///   <item><description>the located project file has no <c>ItemGroup</c> at all.</description></item>
 /// </list>
 /// When a project file DOES enumerate items explicitly, a create adds the matching entry and a
 /// delete removes it — <see cref="JournalEntry.RnrProjDelta"/> records exactly what changed so
-/// <c>undo</c> can invert it via <see cref="Invert"/>.
+/// <c>undo</c> can invert it via <see cref="Invert"/>. All of them go through
+/// <see cref="RegisterInProject"/> and <see cref="RemoveFromProject"/>: the item is written in the
+/// shape the project already uses (Visual Studio's <c>&lt;Content Include="AxClass\Name"&gt;</c>
+/// with <c>SubType</c>, <c>Name</c> and <c>Link</c>, or <c>&lt;Compile Include="AxClass\Name.xml"/&gt;</c>),
+/// and only the item's lines change in the file.
 /// </summary>
 public static class RnrProjRegistry
 {
@@ -52,7 +55,6 @@ public static class RnrProjRegistry
         var rnrproj = FindRnrProj(modelFolder);
         if (rnrproj is null) return null;
 
-        var include = axSubfolder + "\\" + objectName + ".xml";
         try
         {
             var doc = XDocument.Load(rnrproj, LoadOptions.PreserveWhitespace);
@@ -60,11 +62,12 @@ public static class RnrProjRegistry
             var itemGroups = doc.Root?.Elements(ns + "ItemGroup").ToList();
             if (itemGroups is null || itemGroups.Count == 0) return null; // not an item-list-shaped project — leave alone
 
-            if (HasInclude(itemGroups, include)) return null; // already registered
-
-            itemGroups[0].Add(new XElement(ns + ItemElementName, new XAttribute("Include", include)));
-            doc.Save(rnrproj);
-            return new RnrProjDelta(rnrproj, ItemElementName, include, WasAdded: true);
+            // The same writer `generate --project` uses. This path used to append a bare
+            // <Compile Include="AxClass\Name.xml"/> to the FIRST item group (often the folder
+            // list or the references) and re-save the whole document, so a Visual Studio
+            // project gained an item in a shape it does not write, with no Link to place it,
+            // and every self-closing tag in the file was rewritten in the same diff.
+            return RegisterInProject(rnrproj, axSubfolder, objectName).Delta; // null when already registered
         }
         catch
         {
@@ -82,20 +85,11 @@ public static class RnrProjRegistry
         var rnrproj = FindRnrProj(modelFolder);
         if (rnrproj is null) return null;
 
-        var include = axSubfolder + "\\" + objectName + ".xml";
         try
         {
-            var doc = XDocument.Load(rnrproj, LoadOptions.PreserveWhitespace);
-            var ns = doc.Root?.Name.Namespace ?? XNamespace.None;
-            var itemGroups = doc.Root?.Elements(ns + "ItemGroup").ToList();
-            if (itemGroups is null || itemGroups.Count == 0) return null;
-
-            var match = FindInclude(itemGroups, include);
-            if (match is null) return null; // nothing to remove
-
-            match.Remove();
-            doc.Save(rnrproj);
-            return new RnrProjDelta(rnrproj, ItemElementName, include, WasAdded: false);
+            // Removes the item's own lines, whichever shape lists it, and leaves the rest of the
+            // file as it was. Null when the project does not list the object.
+            return RemoveFromProject(rnrproj, axSubfolder, objectName);
         }
         catch
         {
@@ -132,9 +126,15 @@ public static class RnrProjRegistry
             }
             else
             {
-                // Original write REMOVED the entry -> undo RE-ADDS it.
+                // Original write REMOVED the entry -> undo RE-ADDS it, in the shape the project
+                // uses and as text, like any other registration.
                 if (HasInclude(itemGroups, delta.Include)) return true; // already present
-                itemGroups[0].Add(new XElement(ns + delta.ItemElementName, new XAttribute("Include", delta.Include)));
+                var include = Normalize(delta.Include)!;
+                var slash = include.IndexOf('\\');
+                if (slash <= 0 || slash == include.Length - 1) return false;
+                Register(delta.RnrProjPath, include[..slash], include[(slash + 1)..], model: null,
+                    compileShape: string.Equals(delta.ItemElementName, ItemElementName, StringComparison.Ordinal));
+                return true;
             }
 
             doc.Save(delta.RnrProjPath);
@@ -179,6 +179,11 @@ public static class RnrProjRegistry
     /// <param name="objectName">The object's name.</param>
     /// <param name="model">The model the object was written to, when known. Refused when the project builds a different one.</param>
     public static ProjectRegistration RegisterInProject(string rnrprojPath, string axSubfolder, string objectName, string? model = null)
+        => Register(rnrprojPath, axSubfolder, objectName, model, compileShape: null);
+
+    // compileShape: the item shape to write. Null reads it from the project: the Compile
+    // shape when the project already lists an object that way.
+    private static ProjectRegistration Register(string rnrprojPath, string axSubfolder, string objectName, string? model, bool? compileShape)
     {
         if (!IsProjectFile(rnrprojPath))
             throw new ArgumentException($"'{rnrprojPath}' is not an existing .rnrproj file.", nameof(rnrprojPath));
@@ -197,10 +202,10 @@ public static class RnrProjRegistry
         }
 
         var itemGroups = root.Elements(ns + "ItemGroup").ToList();
-        var compileShape = itemGroups.SelectMany(g => g.Elements(ns + ItemElementName))
+        var useCompile = compileShape ?? itemGroups.SelectMany(g => g.Elements(ns + ItemElementName))
             .Any(e => ((string?)e.Attribute("Include"))?.StartsWith("Ax", StringComparison.OrdinalIgnoreCase) == true);
-        var elementName = compileShape ? ItemElementName : ContentElementName;
-        var include = axSubfolder + "\\" + objectName + (compileShape ? ".xml" : string.Empty);
+        var elementName = useCompile ? ItemElementName : ContentElementName;
+        var include = axSubfolder + "\\" + objectName + (useCompile ? ".xml" : string.Empty);
 
         if (HasInclude(itemGroups, include))
             return new ProjectRegistration(rnrprojPath, include, Added: false, Delta: null);
@@ -210,7 +215,10 @@ public static class RnrProjRegistry
         var allGroups = root.Descendants(ns + "ItemGroup").ToList();
         var group = itemGroups.FirstOrDefault(g => g.Elements().Any(e =>
                         (e.Name == ns + ContentElementName || e.Name == ns + ItemElementName)
-                        && ((string?)e.Attribute("Include"))?.StartsWith("Ax", StringComparison.OrdinalIgnoreCase) == true));
+                        && ((string?)e.Attribute("Include"))?.StartsWith("Ax", StringComparison.OrdinalIgnoreCase) == true))
+                    // An empty group is where the last object was taken out (or where a new
+                    // project expects its first one): reuse it rather than add a second group.
+                    ?? itemGroups.FirstOrDefault(g => !g.HasElements);
 
         var bytes = File.ReadAllBytes(rnrprojPath);
         var hasBom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
@@ -223,7 +231,7 @@ public static class RnrProjRegistry
         var xInclude = System.Security.SecurityElement.Escape(include);
         var xName = System.Security.SecurityElement.Escape(objectName);
         var item = new System.Text.StringBuilder();
-        if (compileShape)
+        if (useCompile)
         {
             item.Append($"{style.ItemIndent}<{elementName} Include=\"{xInclude}\"{style.SelfClose}{newline}");
         }
@@ -286,7 +294,7 @@ public static class RnrProjRegistry
         // earlier registration (before this fix) left out. Undo removes only the item; an empty
         // folder entry left behind is harmless.
         var missingFolders = MissingFolders(root, ns,
-            !compileShape && DisplayFolders.TryGetValue(axSubfolder, out var newDisplay) ? newDisplay : null);
+            !useCompile && DisplayFolders.TryGetValue(axSubfolder, out var newDisplay) ? newDisplay : null);
         if (missingFolders.Count > 0)
         {
             string XFolder(string f)
