@@ -3758,7 +3758,68 @@ public static partial class ObjectModifyEngine
                     ? "Only controls the extension adds can be changed here; a base control's property is changed in Visual Studio."
                     : $"`d365fo get form {request.ObjectName}` lists the form's controls."));
         }
+        var binding = ControlExtensionBindings.Keys.FirstOrDefault(k =>
+            string.Equals(k, request.Property!.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (binding is not null)
+            return SetControlExtensionProperty(control, request.Member, binding, ControlExtensionBindings[binding], request.Value!);
         return SetControlMember(control, request.Member, request.Property!, request.Value!);
+    }
+
+    /// <summary>
+    /// Extension-control bindings: the property name, and the <c>FormControlExtension</c> that
+    /// declares it. They live in <c>ExtensionProperties</c>, not as members of the control.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> ControlExtensionBindings =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["tile"] = "TileButtonControl",
+            ["targetName"] = "FormPartControl",
+        };
+
+    /// <summary>
+    /// Write a tile (<c>tile</c>) or form-part (<c>targetName</c>) binding as an entry of the
+    /// <c>FormControlExtension</c> the control already carries; a control without that extension is refused.
+    /// </summary>
+    private static (object?, ToolResult<object>?) SetControlExtensionProperty(
+        XElement control, string controlName, string property, string extensionName, string value)
+    {
+        var extension = control.Elements().FirstOrDefault(e => e.Name.LocalName == "FormControlExtension");
+        var declared = extension is null || (string?)extension.Attribute(FormControlFactory.Xsi + "nil") == "true"
+            ? null
+            : LocalValue(extension, "Name");
+        if (!string.Equals(declared, extensionName, StringComparison.Ordinal))
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"'{property}' is a {extensionName} binding, and control '{controlName}' is " +
+                (declared is null ? "not an extension control." : $"a {declared}."),
+                $"Add the control with `d365fo modify add-control --type {extensionName}` first."));
+
+        var ns = extension!.Name.Namespace;
+        var properties = extension.Elements().FirstOrDefault(e => e.Name.LocalName == "ExtensionProperties");
+        if (properties is null)
+        {
+            properties = new XElement(ns + "ExtensionProperties");
+            extension.Add(properties);
+        }
+
+        var entry = properties.Elements().FirstOrDefault(e => LocalValue(e, "Name") == property);
+        var valueElement = entry?.Elements().FirstOrDefault(e => e.Name.LocalName == "Value");
+        var oldValue = valueElement is null ? null : AotXml.Scalar(valueElement);
+        if (entry is null)
+        {
+            properties.Add(new XElement(ns + "AxFormControlExtensionProperty",
+                new XElement(ns + "Name", property),
+                new XElement(ns + "Type", "String"),
+                new XElement(ns + "Value", value)));
+        }
+        else if (valueElement is null)
+            entry.Add(new XElement(entry.Name.Namespace + "Value", value));
+        else
+        {
+            valueElement.Attribute(FormControlFactory.Xsi + "nil")?.Remove();
+            valueElement.SetValue(value);
+        }
+
+        return (new { control = controlName, extension = extensionName, property, oldValue, newValue = value }, null);
     }
 
     /// <summary>
