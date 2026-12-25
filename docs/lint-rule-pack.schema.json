@@ -4,7 +4,10 @@
   "title": "Lint rule pack",
   "description": "Documented shape of a team rule pack, .d365fo/rules/<name>.json (or a file named by D365FO_LINT_RULES_PATH). Informational only — enforced in code by D365FO.Core.Analysis.LintRulePacks, which refuses a pack that does not fit (BAD_INPUT naming the file) rather than skipping it. Unknown properties are refused too, so a typo does not turn a rule off.",
   "type": "object",
-  "required": ["rules"],
+  "anyOf": [
+    { "required": ["rules"] },
+    { "required": ["overrides"] }
+  ],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
@@ -12,9 +15,29 @@
     "rules": {
       "type": "array",
       "items": { "$ref": "#/$defs/rule" }
+    },
+    "overrides": {
+      "type": "array",
+      "description": "The severity of built-in rules for this team. Each rule may be set in one pack only.",
+      "items": { "$ref": "#/$defs/override" }
     }
   },
   "$defs": {
+    "override": {
+      "type": "object",
+      "required": ["rule", "severity"],
+      "additionalProperties": false,
+      "properties": {
+        "rule": {
+          "type": "string",
+          "description": "A built-in lint category (`today-usage`, see `lint --list-rules`) or a `validate xpp` rule id (`SEL001`). Not a pack rule: a pack rule takes its severity in `rules`."
+        },
+        "severity": {
+          "enum": ["note", "warning", "error"],
+          "description": "The level lint sections, `--list-rules` and SARIF report for the rule, and the severity `validate xpp` gives its violations (an error makes validate exit 2, a note counts as neither error nor warning)."
+        }
+      }
+    },
     "rule": {
       "type": "object",
       "required": ["id", "severity", "message", "fix"],
