@@ -161,4 +161,64 @@ public class GenerateExtensionFieldTests
             Directory.Delete(dir, true);
         }
     }
+
+    private static (string Name, JsonElement Root) Extend(string? setting, string? suffix, string? installTo)
+    {
+        var previous = Environment.GetEnvironmentVariable("D365FO_EXTENSION_SUFFIX");
+        var dir = NewDir();
+        try
+        {
+            Environment.SetEnvironmentVariable("D365FO_EXTENSION_SUFFIX", setting);
+            var (exit, json) = Run(new GenerateExtensionCommand.Settings
+            {
+                Kind = "Table", Target = "CustTable", Suffix = suffix, InstallTo = installTo,
+                Out = Path.Combine(dir, "x.xml"), Output = "json",
+            });
+            Assert.Equal(0, exit);
+            Assert.Equal(json.RootElement.GetProperty("data").GetProperty("name").GetString(),
+                XDocument.Load(Path.Combine(dir, "x.xml")).Root!.Element("Name")!.Value);
+            return (json.RootElement.GetProperty("data").GetProperty("name").GetString()!, json.RootElement);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("D365FO_EXTENSION_SUFFIX", previous);
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Theory]
+    [InlineData("CNT", null, "ContosoApp", "CustTable.CNT")]    // the setting wins over the model name
+    [InlineData("CNT", null, null, "CustTable.CNT")]
+    [InlineData("CNT", ".FAB", "ContosoApp", "CustTable.FAB")]  // the flag wins, without a second dot
+    public void The_suffix_comes_from_the_flag_then_the_setting(string setting, string? suffix, string? installTo, string expected)
+        => Assert.Equal(expected, Extend(setting, suffix, installTo).Name);
+
+    [Theory]
+    [InlineData("dataset", "AssetBarCodeDPCNT_EventHandler")]
+    [InlineData("menu-redirect", "FmControllerCNT_EventHandler")]
+    public void A_report_extension_class_takes_the_configured_suffix(string pattern, string expected)
+    {
+        var previous = Environment.GetEnvironmentVariable("D365FO_EXTENSION_SUFFIX");
+        var saved = Console.Out;
+        var writer = new StringWriter();
+        var dir = NewDir();
+        try
+        {
+            Environment.SetEnvironmentVariable("D365FO_EXTENSION_SUFFIX", ".CNT");
+            Console.SetOut(writer);
+            new GenerateReportExtensionCommand().Execute(null!, new GenerateReportExtensionCommand.Settings
+            {
+                Pattern = pattern, Dp = "AssetBarCodeDP", TmpTable = "AssetBarCodeTmp",
+                Controller = "FmController", Report = "FmReport", Design = "Report",
+                InstallTo = "ContosoApp", Out = Path.Combine(dir, "x.xml"), Output = "json",
+            });
+            Assert.Equal(expected, JsonDocument.Parse(writer.ToString()).RootElement.GetProperty("data").GetProperty("name").GetString());
+        }
+        finally
+        {
+            Console.SetOut(saved);
+            Environment.SetEnvironmentVariable("D365FO_EXTENSION_SUFFIX", previous);
+            Directory.Delete(dir, true);
+        }
+    }
 }

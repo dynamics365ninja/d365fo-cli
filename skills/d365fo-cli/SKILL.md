@@ -207,7 +207,10 @@ from the `d365fo agent-prompt` / MCP server instructions.
 7. ALWAYS document every class and method, including private ones, with a meaningful
    `/// <summary>`, a `/// <param>` for every parameter and a `/// <returns>` for every
    non-void method. Match the layout of the surrounding code.
-8. NEVER call `[SysObsolete]` methods.
+8. NEVER call `[SysObsolete]` methods. `d365fo analyze obsolete --model <MODEL>` lists the
+   classes and methods marked `[SysObsolete]` that a model still uses, each with its message
+   (which names the replacement) and `error: true` when the use is a compile error. Fix the
+   `error` ones first.
 9. NEVER make instance fields `public` — default `protected`; expose via `parmFoo`.
 10. NEVER `doInsert`/`doUpdate`/`doDelete` for normal logic — migration only.
 11. Standard data events: `[DataEventHandler]`, NOT `[SubscribesTo + delegateStr]`.
@@ -297,7 +300,7 @@ terminal. Its `body` field holds the same text, and it works from any folder.
 | [`discovery-and-failure-recovery`](references/discovery-and-failure-recovery.md) | discover before use, recovering from METHOD_NOT_FOUND / *_NOT_FOUND / BAD_INPUT, which failures genuinely block |
 | [`document-attachments`](references/document-attachments.md) | DocuRef, DocuValue, DocuType, DocumentManagement::attachFile, attachment retrieval |
 | [`event-handler-authoring`](references/event-handler-authoring.md) | `[DataEventHandler]`, `[SubscribesTo]`, pre/post handlers, declaring delegates, subscriber order |
-| [`form-pattern-scaffolding`](references/form-pattern-scaffolding.md) | FormRun lifecycle, 9 form patterns, Display/Action/Output menu items |
+| [`form-pattern-scaffolding`](references/form-pattern-scaffolding.md) | FormRun lifecycle, 10 form patterns, Display/Action/Output menu items |
 | [`forms-and-navigation`](references/forms-and-navigation.md) | Form lifecycle extension points, menus and submenu nesting |
 | [`global-class-statics`](references/global-class-statics.md) | Global statics, bare vs qualified calls, overlap with predefined functions |
 | [`integration-dmf-dualwrite`](references/integration-dmf-dualwrite.md) | DMF, dual-write, virtual entities, uploaded-file readers |

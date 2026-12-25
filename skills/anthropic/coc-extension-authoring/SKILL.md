@@ -128,6 +128,19 @@ d365fo build --output json       # only on user request
 d365fo bp check --output json    # only on user request
 ```
 
+## After a platform or application update
+
+```sh
+d365fo analyze extension-health --model ContosoExt --output json
+```
+
+Run it once the index holds the new platform. It checks every wrapper (a method that calls
+`next` on its own name) against the method it wraps: gone, now `[Hookable(false)]`,
+`[Wrappable(false)]`, final or private, marked obsolete with the `SysObsolete` attribute, or a changed signature. It also
+checks event handlers and object extensions against their targets, and table extension fields
+against fields the base table now declares. Fix the `error` findings first: they stop the build or
+the wrapper never runs.
+
 ## Hard rules
 
 - Never duplicate an existing wrapper.

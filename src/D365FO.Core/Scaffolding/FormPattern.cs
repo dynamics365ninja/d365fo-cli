@@ -20,6 +20,9 @@ public enum FormPattern
     /// <summary>Header + lines (orders, journals). Reference: <c>SalesTable</c>.</summary>
     DetailsTransaction,
 
+    /// <summary>Header grid above a lines grid, with a splitter between. Reference: <c>CustCollectionAgencyFeeSetup_W</c>.</summary>
+    TaskParentChild,
+
     /// <summary>Modal popup dialog form. Reference: <c>ProjTableCreate</c>.</summary>
     Dialog,
 
@@ -43,9 +46,9 @@ public enum FormPattern
 /// here as it does to <c>get form-pattern</c> and the form-pattern validator.
 /// </summary>
 /// <remarks>
-/// Only the nine patterns <see cref="FormPatternTemplates"/> can actually build
+/// Only the ten patterns <see cref="FormPatternTemplates"/> can actually build
 /// resolve. A name the catalog knows but the scaffolder cannot emit (Wizard,
-/// DropDialog, FormPart*, the legacy Task* pair, …) is an error, not a silent
+/// DropDialog, FormPart*, the legacy Task pattern, …) is an error, not a silent
 /// downgrade: quietly handing back a <c>SimpleList</c> produced a form that
 /// looked generated-to-spec and was not (audit finding G5). An empty
 /// <c>--pattern</c> still means "no preference" and keeps the SimpleList default,

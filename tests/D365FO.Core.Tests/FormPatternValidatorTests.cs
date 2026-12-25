@@ -288,6 +288,77 @@ public class FormPatternValidatorTests
     </Controls>
 """), v => v.Rule == "FP005");
 
+    private const string TaskParentChildParts = """
+      <AxFormControl xmlns="" i:type="AxFormActionPaneControl"><Name>ActionPane</Name><Style>Standard</Style></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormTabControl"><Name>ParentTab</Name>
+        <Controls><AxFormControl xmlns="" i:type="AxFormTabPageControl"><Name>ParentPage</Name></AxFormControl></Controls>
+      </AxFormControl>
+      [BEFORE]
+      <AxFormControl xmlns="" i:type="AxFormGroupControl"><Name>Splitter</Name><Style>SplitterHorizontalContainer</Style></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormActionPaneControl"><Name>LinesToolbar</Name><Style>Strip</Style></AxFormControl>
+      <AxFormControl xmlns="" i:type="AxFormTabControl"><Name>ChildTab</Name>
+        <Controls><AxFormControl xmlns="" i:type="AxFormTabPageControl"><Name>ChildPage</Name></AxFormControl></Controls>
+      </AxFormControl>
+      [AFTER]
+""";
+
+    private static string TaskParentChildForm(string before, string after) => Form(
+        "<Pattern>TaskParentChild</Pattern><PatternVersion>1.2</PatternVersion><Controls>"
+        + TaskParentChildParts.Replace("[BEFORE]", before).Replace("[AFTER]", after) + "</Controls>");
+
+    private static string FooterGroup(string subPattern) =>
+        $"<AxFormControl xmlns=\"\" i:type=\"AxFormGroupControl\"><Name>Footer</Name><ColumnsMode>Fill</ColumnsMode><Pattern>{subPattern}</Pattern><PatternVersion>1.1</PatternVersion></AxFormControl>";
+
+    /// <summary>
+    /// The optional groups of a shipped TaskParentChild form are told apart by position and by the
+    /// splitter's Style: a footer is not the absent filter group, nor the splitter the absent footer.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Task_parent_child_footers_take_their_own_slots(bool parentFooter, bool childFooter)
+    {
+        var footer = FooterGroup("FieldsFieldGroups");
+        var report = FormPatternValidator.ValidateXml(TaskParentChildForm(
+            parentFooter ? footer : "", childFooter ? footer.Replace("Footer", "ChildFooter") : ""));
+
+        Assert.False(report.HasErrors, string.Join("; ", report.Violations.Select(v => $"{v.Rule} {v.Path}: {v.Excerpt}")));
+        // The version every shipped form declares, and a lines toolbar that is not an application bar.
+        Assert.DoesNotContain(report.Violations, v => v.Rule == "FP002" && v.Path == "Design");
+        Assert.DoesNotContain(report.Violations, v => v.Rule == "FP009");
+    }
+
+    [Fact]
+    public void Task_parent_child_without_a_splitter_or_a_lines_tab_is_an_error()
+    {
+        var full = TaskParentChildForm("", "");
+        var doc = System.Xml.Linq.XDocument.Parse(full);
+        System.Xml.Linq.XElement Control(System.Xml.Linq.XDocument d, string name) =>
+            d.Descendants().First(e => e.Name.LocalName == "Name" && e.Value == name).Parent!;
+
+        Control(doc, "Splitter").Remove();
+        Assert.Contains(FormPatternValidator.ValidateXml(doc.ToString()).Violations, v => v.Rule == "FP003" && v.Severity == "error");
+
+        doc = System.Xml.Linq.XDocument.Parse(full);
+        Control(doc, "ChildTab").Remove();
+        Assert.Contains(FormPatternValidator.ValidateXml(doc.ToString()).Violations, v => v.Rule == "FP003" && v.Severity == "error");
+    }
+
+    /// <summary>The registry allows it on this page; the catalog only has no model of it, which FP001 says.</summary>
+    [Fact]
+    public void A_registry_sub_pattern_the_catalog_does_not_model_is_no_FP007()
+    {
+        var page = "<Name>ParentPage</Name>";
+        var second = "</AxFormControl><AxFormControl xmlns=\"\" i:type=\"AxFormTabPageControl\"><Name>Postings</Name>"
+                     + "<Pattern>TabPageTabularFields</Pattern><PatternVersion>1.1</PatternVersion>";
+        var report = FormPatternValidator.ValidateXml(TaskParentChildForm("", "").Replace(page, page + second));
+
+        Assert.DoesNotContain(report.Violations, v => v.Rule == "FP007");
+        Assert.Contains(report.Violations, v => v.Rule == "FP001" && v.Severity == "warning");
+    }
+
     [Fact]
     public void FP002_unknown_version_is_error_newer_version_is_warning()
     {
@@ -484,6 +555,7 @@ public class FormPatternValidatorTests
     [InlineData(FormPattern.SimpleListDetails)]
     [InlineData(FormPattern.DetailsMaster)]
     [InlineData(FormPattern.DetailsTransaction)]
+    [InlineData(FormPattern.TaskParentChild)]
     [InlineData(FormPattern.Dialog)]
     [InlineData(FormPattern.TableOfContents)]
     [InlineData(FormPattern.Lookup)]
@@ -498,7 +570,7 @@ public class FormPatternValidatorTests
             caption: null,
             gridFields: new[] { "AccountNum", "CustGroup" },
             sections: Array.Empty<FormSectionSpec>(),
-            linesTable: pattern == FormPattern.DetailsTransaction ? "CustTrans" : null);
+            linesTable: FormLines.Has(pattern) ? "CustTrans" : null);
 
         var report = FormPatternValidator.ValidateXml(xml);
         Assert.False(report.HasErrors,
@@ -524,6 +596,7 @@ public class FormPatternValidatorTests
     [InlineData(FormPattern.SimpleListDetails)]
     [InlineData(FormPattern.DetailsMaster)]
     [InlineData(FormPattern.DetailsTransaction)]
+    [InlineData(FormPattern.TaskParentChild)]
     [InlineData(FormPattern.Dialog)]
     [InlineData(FormPattern.TableOfContents)]
     [InlineData(FormPattern.Lookup)]
@@ -542,12 +615,35 @@ public class FormPatternValidatorTests
                 new FormSectionSpec("SectionGeneral", "General"),
                 new FormSectionSpec("SectionSetup", "Setup"),
             },
-            linesTable: pattern == FormPattern.DetailsTransaction ? "CustTrans" : null);
+            linesTable: FormLines.Has(pattern) ? "CustTrans" : null);
 
         var report = FormPatternValidator.ValidateXml(xml);
         Assert.False(report.HasErrors,
             $"{pattern}: " + string.Join("; ", report.Violations
                 .Where(v => v.Severity == "error")
                 .Select(v => $"{v.Rule} {v.Path}: {v.Excerpt}")));
+    }
+
+    /// <summary>
+    /// A ledger account control is an <c>AxFormSegmentedEntryControl</c> that also carries the
+    /// <c>SegmentedEntryControl</c> extension (1,182 in the shipped forms). The patterns know it as
+    /// SegmentedEntry, so the extension name must not replace its type.
+    /// </summary>
+    [Fact]
+    public void A_segmented_entry_keeps_its_kernel_type_and_a_tile_takes_its_extension_name()
+    {
+        static FormControlNode Node(string axType, string type, string extension) =>
+            FormDesignWalker.Walk(System.Xml.Linq.XElement.Parse($"""
+                <Design xmlns:i="http://www.w3.org/2001/XMLSchema-instance"><Controls>
+                  <AxFormControl i:type="{axType}"><Name>C</Name><Type>{type}</Type>
+                    <FormControlExtension><Name>{extension}</Name><ExtensionComponents /><ExtensionProperties /></FormControlExtension>
+                  </AxFormControl>
+                </Controls></Design>
+                """)).Controls.Single();
+
+        Assert.Equal("SegmentedEntry", Node("AxFormSegmentedEntryControl", "SegmentedEntry", "SegmentedEntryControl").Type);
+        Assert.Equal("String", Node("AxFormStringControl", "String", "PowerFxEditorControl").Type);
+        Assert.Equal("TileButtonControl", Node("AxFormMenuFunctionButtonControl", "MenuFunctionButton", "TileButtonControl").Type);
+        Assert.Equal("FormPartControl", Node("AxFormContainerControl", "Container", "FormPartControl").Type);
     }
 }

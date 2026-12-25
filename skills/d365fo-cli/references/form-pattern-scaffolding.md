@@ -3,7 +3,7 @@
 # Authoring AxForm XML — pattern-correct
 
 > The CLI's `d365fo generate form` mirrors `d365fo-mcp-server`'s
-> `generate_object` (`objectType=form`). The nine D365FO patterns are validated against real
+> `generate_object` (`objectType=form`). The ten D365FO patterns are validated against real
 > AOT forms (`CustGroup`, `PaymTerm`, `CustTable`, `SalesTable`, …). Hand-rolled
 > XML loses ActionPane, QuickFilter, FastTabs, the right `PatternVersion`,
 > and the design-time hooks Visual Studio expects — **never hand-roll**.
@@ -65,6 +65,7 @@ generation even if the XML is well-formed.
 | `SimpleListDetails`  | List + detail panel on the right | `--table`, `--section Name:Caption` |
 | `DetailsMaster`      | Full master record (CustTable shape) | `--table`, FastTabs via `--section` |
 | `DetailsTransaction` | Header + lines (SalesTable / SalesLine) | `--table`, `--lines-table` |
+| `TaskParentChild`    | Header grid above a lines grid, both on one page | `--table`, `--lines-table` |
 | `Dialog`             | Popup parameter dialog | (datasource optional) |
 | `TableOfContents`    | Tabbed settings page (parameters form) | `--section` per tab |
 | `Lookup`             | Dropdown lookup form | `--table` |
@@ -74,13 +75,18 @@ generation even if the XML is well-formed.
 Aliases recognised: `master`, `transaction`, `toc`, `panorama`,
 `drop-dialog`, `dropdialog`, `simplelist-details`, etc.
 
-Beyond the nine templates, catalog patterns without a hand-written template
+`TaskParentChild` is the pattern of AX 2012 header-and-lines forms, and shipped setup and
+inquiry forms still use it. For a new order or journal, take `DetailsTransaction`. Its lines
+follow the selected header through the relation between the two tables: without one the command
+warns, and the lines grid shows the same rows whichever header is selected.
+
+Beyond the ten templates, catalog patterns without a hand-written template
 (`Wizard`, `DropDialog`, `TaskSingle`, `FormPartSectionList`,
 `FormPartFactboxCard`, `FormPartFactboxGrid`, …) are **expanded from the same
 pattern spec the validator enforces**: the required skeleton comes out
 structurally pattern-correct by construction and self-tests before writing. A
 pattern the expander cannot faithfully build (a required wildcard slot, or
-sibling slots sharing a control type — e.g. `TaskDouble`) is refused with the
+sibling slots sharing a control type) is refused with the
 reason; author those by hand from `d365fo get form-pattern <NAME>`. Expanded
 forms carry the required containers only — content and sub-patterns are yours
 to add.
@@ -105,6 +111,15 @@ d365fo generate form FmOrder \
     --field OrderId --field CustAccount --field DeliveryDate \
     --install-to FleetManagement
 
+# Header grid above a lines grid (TaskParentChild)
+d365fo generate form FmServicePlan \
+    --pattern TaskParentChild \
+    --table FmServicePlan \
+    --lines-table FmServicePlanLine \
+    --field PlanId --field Description \
+    --lines-field LineNum --lines-field TaskId \
+    --install-to FleetManagement
+
 # Dialog (no primary datasource needed)
 d365fo generate form FmRunImport --pattern dialog --install-to FleetManagement
 
@@ -116,7 +131,8 @@ d365fo generate form FmFleetWorkspace \
     --install-to FleetManagement
 ```
 
-`--field <F>` is repeatable — these become grid / detail columns. The
+`--field <F>` is repeatable — these become grid / detail columns; `--lines-field <F>` does the
+same for the lines grid of `DetailsTransaction` and `TaskParentChild`. The
 section template is `--section Name:Caption` (split on the first `:`).
 
 ## Changing an existing form
@@ -127,6 +143,10 @@ d365fo modify add-control ForecastParameters TransportDaysGroup --type Group --p
     --caption "@FAB:TransportDays" --pattern FieldsFieldGroups --pattern-version 1.1 --project FAB.rnrproj
 # Any property of an existing control, checked against its control type
 d365fo modify control-property ForecastParameters NewButton NeedsRecord --value No
+# A data source property (AllowCreate, AllowDelete, InsertIfEmpty, LinkType, …)
+d365fo modify datasource-property ForecastParameters ForecastParameters InsertIfEmpty --value No
+# Rename a control; its methods, quick filter targets and formControlStr follow
+d365fo modify rename-control ForecastParameters CopiedToolbar --new-name TransportBar
 # Repair only the subtree you changed, never the whole form
 d365fo form-pattern repair ForecastParameters.xml --control TabPageTransport --apply
 ```
@@ -145,6 +165,9 @@ d365fo form-pattern repair ForecastParameters.xml --control TabPageTransport --a
 - A datasource for a parameter table does not create its record: the form's `init`
   (or the table's `find()`, which `generate table --pattern parameter` writes) must
   call `<Table>::find()`, which creates the row on first use.
+- `generate datasource-method` / `control-method` write the method indented as
+  Visual Studio does for a nested class (declaration in column 9, body in 13).
+  An older method in column 5 fails BPIndentationError: `--overwrite` rewrites it.
 - `Custom` as a pattern or sub-pattern is a warning (VS: `BPWarningFormDesignOrControlsWithCustomPattern`), not an error.
 
 ## The deprecated alias
@@ -152,8 +175,8 @@ d365fo form-pattern repair ForecastParameters.xml --control TabPageTransport --a
 `d365fo generate simple-list <Name> --table <T>` still exists and produces exactly
 what `generate form <Name> --pattern SimpleList --table <T>` produces — it is a
 kept-for-compatibility alias, not a second scaffolder. Prefer the `--pattern` form:
-the alias reaches one of the nine patterns and cannot express any of the other
-eight, so a workflow built on it has to be rewritten the moment the form turns
+the alias reaches one of the ten patterns and cannot express any of the other
+nine, so a workflow built on it has to be rewritten the moment the form turns
 out to want SimpleListDetails or ListPage.
 
 ## Hard rules

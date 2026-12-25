@@ -329,4 +329,53 @@ public sealed class LabelAuditTests : IDisposable
         Assert.Equal(file, f);
         Assert.Equal(firstKey, keys[0]);
     }
+
+    [Fact]
+    public void Duplicates_groups_keys_with_the_same_text_in_one_file_and_language()
+    {
+        var data = Audit(checks: "duplicates");
+
+        // cs: UsedElsewhere and UsedInOtherLabel are both "Jinde". In en-US their texts differ.
+        var group = Assert.Single(data.GetProperty("duplicates").EnumerateArray());
+        Assert.Equal("cs", group.GetProperty("language").GetString());
+        Assert.Equal("Jinde", group.GetProperty("text").GetString());
+        Assert.Equal(new[] { "@ContosoExt:UsedElsewhere", "@ContosoExt:UsedInOtherLabel" },
+            group.GetProperty("labels").EnumerateArray().Select(e => e.GetString()!).ToArray());
+        Assert.Equal(1, data.GetProperty("counts").GetProperty("duplicates").GetInt32());
+        Assert.Equal(0, data.GetProperty("counts").GetProperty("duplicateKeys").GetInt32());
+        Assert.Equal(JsonValueKind.Null, data.GetProperty("unused").ValueKind);
+    }
+
+    [Fact]
+    public void Duplicates_treats_texts_that_differ_in_case_as_two_labels()
+    {
+        Write("AxLabelFile/LabelResources/en-US/ContosoCase.en-US.label.txt", "Upper=Vehicle\nLower=vehicle\n");
+
+        var data = Audit(checks: "duplicates");
+
+        Assert.DoesNotContain(data.GetProperty("duplicates").EnumerateArray(),
+            g => g.GetProperty("labels")[0].GetString()!.StartsWith("@ContosoCase:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Duplicates_reports_a_key_defined_twice_with_both_lines_and_texts()
+    {
+        Write("AxLabelFile/LabelResources/en-US/ContosoTwice.en-US.label.txt",
+            "VehicleId=Vehicle ID\n ;A comment\nFleetName=Fleet\nvehicleid=Vehicle number\n");
+
+        var data = Audit(checks: "duplicates");
+
+        var finding = Assert.Single(data.GetProperty("duplicateKeys").EnumerateArray());
+        Assert.Equal("@ContosoTwice:VehicleId", finding.GetProperty("label").GetString());
+        Assert.Equal(new[] { 1, 4 }, finding.GetProperty("lines").EnumerateArray().Select(e => e.GetInt32()).ToArray());
+        Assert.Equal(new[] { "Vehicle ID", "Vehicle number" },
+            finding.GetProperty("texts").EnumerateArray().Select(e => e.GetString()!).ToArray());
+    }
+
+    [Fact]
+    public void The_default_audit_runs_the_duplicates_check_too()
+    {
+        var data = Audit();
+        Assert.Equal(1, data.GetProperty("counts").GetProperty("duplicates").GetInt32());
+    }
 }

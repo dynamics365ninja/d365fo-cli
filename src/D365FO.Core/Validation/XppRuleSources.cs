@@ -77,7 +77,8 @@ public static class XppRuleSources
         "BP002", "BP004", "BP005", "BP006", "BP007",
         "TTS001", "TTS002", "TTS003",
         "CS001", "MAC001", "ATTR001", "ATTR003", "EXT001",
-        "RPT001", "RPT002", "RPT101", "RPT102",
+        "RPT001", "RPT002", "RPT101", "RPT102", "RPT103",
+        "TST001", "TST002", "TST003",
         "XML002", "XML003", "XML004", "XML005", "XML007", "XML008", "XML009", "XML010",
         "XML011", "XML012", "XML013", "XML014", "XML015",
         "ENT001", "ENT002", "ENT003", "TBL001",
@@ -85,6 +86,9 @@ public static class XppRuleSources
         "SEL011", "SEL012", "SEL013", "SEL014", "SEL015", "SEL016", "SEL017", "SEL018", "SEL019",
         "EXC001", "EXC002", "TYP001", "TYP002", "TYP003", "COL001", "COL002",
     };
+
+    /// <summary>Every rule id of the validator: those with a source and those pending one.</summary>
+    public static IReadOnlyCollection<string> All => [.. Sources.Keys, .. Pending];
 
     /// <summary>The rules that have a recorded source.</summary>
     public static IReadOnlyCollection<string> Rules => Sources.Keys;

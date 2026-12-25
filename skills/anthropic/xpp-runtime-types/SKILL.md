@@ -304,6 +304,15 @@ A macro library is an `AxMacroDictionary` element whose entire body is its
 - `#if.Never` / `#endif` conditional compilation should never ship. Dead code
   belongs deleted.
 
+When a macro library is still the right tool, generate it rather than writing
+the XML. The macros go into `Source` as `#define` lines and `Macros` stays empty,
+as in every shipped dictionary (`ApplicationFoundationFlights`):
+
+```sh
+d365fo generate macro-dictionary FmFleetFlights \
+  --define FmFleetTrackingFlight="'FmFleetTrackingFlight'" --install-to FleetManagement
+```
+
 ## Hard rules
 
 - `List` to accumulate, `container` to marshal. Never build a container in a loop.

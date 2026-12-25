@@ -10,7 +10,7 @@
       <Method>
         <Name>run</Name>
         <Source><![CDATA[    [SubscribesTo(classStr(FmVehicleService), delegateStr(FmVehicleService, OnInitialized))]
-    public static void run(XppPrePostArgs args)
+    public static void run(XppPrePostArgs _args)
     {
         // handler logic here
     }

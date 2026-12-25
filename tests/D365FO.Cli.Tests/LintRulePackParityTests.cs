@@ -175,6 +175,73 @@ public sealed class LintRulePackParityTests : IDisposable
         Assert.Equal(_pack, result.GetProperty("properties").GetProperty("pack").GetString());
     }
 
+    [Fact]
+    public void An_override_sets_the_severity_of_a_built_in_category_in_sections_and_sarif()
+    {
+        WriteOverrides("""{ "rule": "today-usage", "severity": "error" }""");
+
+        var cli = JsonDocument.Parse(RunCli("lint", "--category", "today-usage", "--output", "json")).RootElement;
+        var mcp = JsonSerializer.SerializeToElement(
+            new ToolHandlers(new MetadataRepository(_db)).Lint(["today-usage"]), D365Json.Options);
+        foreach (var answer in new[] { cli, mcp })
+        {
+            Assert.True(answer.GetProperty("ok").GetBoolean(), answer.ToString());
+            var section = answer.GetProperty("data").GetProperty("sections")[0];
+            Assert.Equal("error", section.GetProperty("severity").GetString());
+            Assert.Equal(Overrides, section.GetProperty("severitySetIn").GetString());
+        }
+
+        var rule = JsonDocument.Parse(RunCli("lint", "--category", "today-usage", "--format", "sarif")).RootElement
+            .GetProperty("runs")[0].GetProperty("tool").GetProperty("driver").GetProperty("rules")[0];
+        Assert.Equal("error", rule.GetProperty("defaultConfiguration").GetProperty("level").GetString());
+        Assert.Equal(Overrides, rule.GetProperty("properties").GetProperty("severitySetIn").GetString());
+    }
+
+    [Fact]
+    public void Cli_and_mcp_validate_run_the_pack_rules_and_the_overrides()
+    {
+        WriteOverrides("""{ "rule": "SEL001", "severity": "error" }""");
+        const string code = "public void purge()\n{\n    FmVehicle v;\n    date d = today();\n    delete_from v;\n}";
+        var file = Path.Combine(_root, "purge.xpp");
+        File.WriteAllText(file, code);
+
+        var cli = JsonDocument.Parse(RunCli("validate", "xpp", file, "--output", "json")).RootElement;
+        var mcp = JsonSerializer.SerializeToElement(
+            new ToolHandlers(new MetadataRepository(_db)).Validate("xpp", code, null, null), D365Json.Options);
+
+        foreach (var answer in new[] { cli, mcp })
+        {
+            Assert.True(answer.GetProperty("ok").GetBoolean(), answer.ToString());
+            var violations = answer.GetProperty("data").GetProperty("violations").EnumerateArray()
+                .ToDictionary(v => v.GetProperty("rule").GetString()!, v => v.GetProperty("severity").GetString());
+            Assert.Equal("error", violations["SEL001"]);
+            Assert.Equal("error", violations["fleet/vehicle-delete-from"]);
+            Assert.False(violations.ContainsKey("fleet/table-needs-label"));
+        }
+        Assert.Equal(2, cli.GetProperty("data").GetProperty("errors").GetInt32());
+    }
+
+    [Fact]
+    public void Validate_refuses_a_bad_pack_as_lint_does()
+    {
+        File.WriteAllText(_pack, "{ \"rules\": [ { \"id\": \"fleet/x\", ");
+
+        var cli = JsonDocument.Parse(RunCli("validate", "xpp", FixturePack(), "--output", "json")).RootElement;
+        var mcp = JsonSerializer.SerializeToElement(
+            new ToolHandlers(new MetadataRepository(_db)).Validate("xpp", "public void x() {}", null, null), D365Json.Options);
+
+        foreach (var answer in new[] { cli, mcp })
+        {
+            Assert.False(answer.GetProperty("ok").GetBoolean());
+            Assert.Equal("BAD_INPUT", answer.GetProperty("error").GetProperty("code").GetString());
+        }
+    }
+
+    private string Overrides => Path.Combine(_root, "repo", ".d365fo", "rules", "levels.json");
+
+    private void WriteOverrides(params string[] entries)
+        => File.WriteAllText(Overrides, $$"""{ "overrides": [ {{string.Join(", ", entries)}} ] }""");
+
     // The CLI names a finding's object `target`, the MCP tool `targetName` (both before rule packs).
     private static string? Target(JsonElement item)
         => (item.TryGetProperty("target", out var t) ? t : item.GetProperty("targetName")).GetString();
@@ -215,5 +282,27 @@ public sealed class LintRulePackParityTests : IDisposable
             Console.SetOut(originalOut);
         }
         return writer.ToString();
+    }
+
+    // A rule lowered to a note still lists its violation, so the verdict must not deny it.
+    [Fact]
+    public void A_rule_lowered_to_a_note_is_not_reported_as_no_violations()
+    {
+        File.Delete(_pack);
+        WriteOverrides("""{ "rule": "SEL001", "severity": "note" }""");
+        const string code = "public void stamp()\n{\n    date d = today();\n}";
+        var file = Path.Combine(_root, "stamp.xpp");
+        File.WriteAllText(file, code);
+
+        var cli = JsonDocument.Parse(RunCli("validate", "xpp", file, "--output", "json")).RootElement;
+        var mcp = JsonSerializer.SerializeToElement(
+            new ToolHandlers(new MetadataRepository(_db)).Validate("xpp", code, null, null), D365Json.Options);
+
+        foreach (var answer in new[] { cli, mcp })
+        {
+            var data = answer.GetProperty("data");
+            Assert.Equal("note", Assert.Single(data.GetProperty("violations").EnumerateArray()).GetProperty("severity").GetString());
+            Assert.Contains("Only notes", data.GetProperty("verdict").GetString());
+        }
     }
 }

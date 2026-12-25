@@ -211,7 +211,7 @@ public sealed class FindRefsCommand : Command<FindRefsCommand.Settings>
         public string Name { get; init; } = "";
 
         [CommandOption("--kind <KIND>")]
-        [System.ComponentModel.Description("Text scan: restrict to one artifact kind — class | table | form. With --xref: restrict to one reference kind — Call | Type | Implements | Extends | TestCall | Property | Attribute | TestHelperCall | Tag | Override (the CrossReferenceKind names MethodCall, TypeReference, … also work).")]
+        [System.ComponentModel.Description("Text scan: restrict to one artifact kind — class | table | form | dataentity | view | map. With --xref: restrict to one reference kind — Call | Type | Implements | Extends | TestCall | Property | Attribute | TestHelperCall | Tag | Override (the CrossReferenceKind names MethodCall, TypeReference, … also work).")]
         public string? Kind { get; init; }
 
         [CommandOption("--model <NAME>")]
@@ -219,7 +219,7 @@ public sealed class FindRefsCommand : Command<FindRefsCommand.Settings>
         public string? Model { get; init; }
 
         [CommandOption("-l|--limit <N>")]
-        [System.ComponentModel.Description("Most objects returned (default 200); with --lines, most methods (xref: references).")]
+        [System.ComponentModel.Description("Most objects returned (default 200); with --lines, most methods (xref: references). In the text scan 0 = all and custom models come first; --xref and --structural read 0 as 200. A cut answer says truncated: true.")]
         public int Limit { get; init; } = 200;
 
         [CommandOption("--lines <N>")]

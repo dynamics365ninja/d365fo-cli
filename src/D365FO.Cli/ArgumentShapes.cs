@@ -5,7 +5,7 @@ namespace D365FO.Cli;
 /// <c>search &lt;QUERY&gt;</c> runs <c>search any &lt;QUERY&gt;</c>,
 /// <c>security &lt;NAME&gt;</c> runs <c>security any &lt;NAME&gt;</c>,
 /// <c>find &lt;NAME&gt;</c> runs <c>find object &lt;NAME&gt;</c>,
-/// <c>search form|menu-item|map &lt;NAME&gt;</c> runs <c>search any &lt;NAME&gt; --kind &lt;kind&gt;</c>,
+/// <c>search form|menu-item|map|method &lt;NAME&gt;</c> runs <c>search any &lt;NAME&gt; --kind &lt;kind&gt;</c>,
 /// and <c>get class|table|form &lt;NAME&gt; --source</c> runs <c>read class|table|form &lt;NAME&gt;</c>.
 /// </summary>
 /// <remarks>
@@ -51,7 +51,7 @@ public static class ArgumentShapes
             ["find"] = ("object", new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "object", "coc", "relations", "usages", "fields", "extensions", "handlers", "refs",
-                "form-patterns", "related", "batch-jobs", "where-used", "menu-items",
+                "form-patterns", "related", "batch-jobs", "where-used", "menu-items", "menu-placement",
                 "event-handlers", "references", "tables-by-field",
             }),
             ["security"] = ("any", new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -72,6 +72,7 @@ public static class ArgumentShapes
             ["menu-item"] = "menuitem",
             ["menuitem"] = "menuitem",
             ["map"] = "map",
+            ["method"] = "method",
         };
 
     /// <summary><c>get</c> sub-commands whose full source <c>read</c> returns.</summary>

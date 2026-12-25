@@ -248,7 +248,7 @@ public class MethodSourceFtsTests : IDisposable
         var dsInit = Assert.Single(_repo.SearchMethodSource("\"addSortField\"", kind: "Form"));
         Assert.Equal("FmVehicle.init", dsInit.MethodName);
         Assert.Equal("FmVehicleList", dsInit.ObjectName);
-        Assert.Equal(SourceIndexLevel.WithForms, _repo.GetSourceIndexLevels()["TestModel"]);
+        Assert.Equal(SourceIndexLevel.WithEntitiesAndViews, _repo.GetSourceIndexLevels()["TestModel"]);
     }
 
     [Fact]
