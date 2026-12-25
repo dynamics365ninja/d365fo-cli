@@ -11,7 +11,7 @@ namespace D365FO.Core.Index;
 public static class ObjectLookup
 {
     public const string SupportedKindsHint =
-        "Use class, table, edt, enum, form, menu-item, menu, tile, query, view, entity, report, service, service-group, role, duty, or privilege.";
+        "Use class, table, map, edt, enum, form, menu-item, menu, tile, query, view, entity, report, service, service-group, role, duty, or privilege.";
 
     /// <summary>
     /// Lower-case the kind and strip separators: "menu-item" → "menuitem". Shares
@@ -32,10 +32,71 @@ public static class ObjectLookup
         if (normalized == "query") return FetchQuery(repo, name);
         if (normalized is "entity" or "dataentity") return FetchEntity(repo, name);
         if (normalized == "privilege") return FetchPrivilege(repo, name);
+        if (normalized == "map") return FetchMap(repo, name);
         var (data, code, message) = merged ? FetchMenu(repo, name, true) : Fetch(repo, kind, name);
+        if (data is null && code is not null && code.EndsWith("_NOT_FOUND", StringComparison.Ordinal)
+            && KernelTypeLookup.Result(normalized, name) is { } kernel)
+            return kernel;
         return data is null
             ? ToolResult<object>.Fail(code!, message!, code == "BAD_INPUT" ? SupportedKindsHint : null)
             : ToolResult<object>.Success(data);
+    }
+
+    /// <summary>
+    /// A map: its fields (each with its base type), the tables it is mapped onto and, read from the
+    /// map's XML, its methods. The index keeps no map methods, so without a readable source the
+    /// answer has the indexed parts and a warning.
+    /// </summary>
+    public static ToolResult<object> FetchMap(MetadataRepository repo, string name)
+    {
+        var map = repo.GetMap(name);
+        if (map is null) return ToolResult<object>.Fail("MAP_NOT_FOUND", $"Map '{name}' not found.",
+            NameSuggester.HintFor(repo, NameSuggester.Kind.Map, name));
+        var types = new FieldBaseTypes(repo.GetEdtBaseType);
+        var fields = map.Fields.Select(f => new
+        {
+            f.Name,
+            edtName = f.EdtName,
+            baseType = types.Of(f.Type, f.EdtName),
+            f.Label,
+        }).ToList();
+        var indexed = new { map = map.Map, fields, mappedTables = map.MappedTables };
+        return Enrich("map", map.Map.Name, map.Map.SourcePath, indexed, xml =>
+        {
+            // An index built before the map extract read i:type records every field as
+            // AxMapBaseField; the XML in hand has the concrete type.
+            var concrete = MapFieldTypes(xml);
+            return new
+            {
+                map = map.Map,
+                fields = map.Fields.Select(f => new
+                {
+                    f.Name,
+                    edtName = f.EdtName,
+                    baseType = types.Of(f.Type, f.EdtName)
+                        ?? (concrete.TryGetValue(f.Name, out var type) ? types.Of(type, null) : null),
+                    f.Label,
+                }).ToList(),
+                mappedTables = map.MappedTables,
+                methods = D365FO.Core.Extract.MetadataExtractor.MethodSummaries(xml)
+                    .Select(m => new { name = m.Name, signature = m.Signature, returnType = m.ReturnType, isStatic = m.IsStatic })
+                    .ToList(),
+            };
+        });
+    }
+
+    /// <summary>Field name → the concrete <c>i:type</c> (<c>AxMapFieldEnum</c>, …) in a map's XML.</summary>
+    private static Dictionary<string, string> MapFieldTypes(string xml)
+    {
+        var types = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var fields = System.Xml.Linq.XDocument.Parse(xml).Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "Fields");
+        foreach (var field in fields?.Elements() ?? [])
+        {
+            var name = field.Elements().FirstOrDefault(e => e.Name.LocalName == "Name")?.Value;
+            var type = field.Attributes().FirstOrDefault(a => a.Name.LocalName == "type")?.Value;
+            if (!string.IsNullOrWhiteSpace(name) && !string.IsNullOrWhiteSpace(type)) types[name] = type;
+        }
+        return types;
     }
 
     public static ToolResult<object> FetchFormDesign(MetadataRepository repo, string name)
@@ -131,7 +192,7 @@ public static class ObjectLookup
         return NormalizeKind(kind) switch
         {
             "class" => Wrap(repo.GetClassDetails(name), "CLASS_NOT_FOUND", $"Class '{name}' not found."),
-            "table" => WrapTable(repo.GetTableDetails(name), name),
+            "table" => WrapTable(repo, repo.GetTableDetails(name), name),
             "edt" => Wrap(repo.GetEdt(name), "EDT_NOT_FOUND", $"EDT '{name}' not found."),
             "enum" => Wrap(repo.GetEnum(name), "ENUM_NOT_FOUND", $"Enum '{name}' not found."),
             "form" => Wrap(repo.GetForm(name), "FORM_NOT_FOUND", $"Form '{name}' not found."),
@@ -194,16 +255,31 @@ public static class ObjectLookup
     private static (object?, string?, string?) Wrap<T>(T? data, string code, string message) where T : class
         => data is null ? (null, code, message) : (data, null, null);
 
-    private static (object?, string?, string?) WrapTable(TableDetails? details, string name)
-        => details is null
-            ? (null, "TABLE_NOT_FOUND", $"Table '{name}' not found in index.")
-            : (new
+    /// <summary>
+    /// A table from the index. Each field carries its <c>baseType</c>: the index records an EDT
+    /// field as <c>ExtendedDataType</c>, which is not the type a caller maps or selects against.
+    /// </summary>
+    private static (object?, string?, string?) WrapTable(MetadataRepository repo, TableDetails? details, string name)
+    {
+        if (details is null) return (null, "TABLE_NOT_FOUND", $"Table '{name}' not found in index.");
+        var types = new FieldBaseTypes(repo.GetEdtBaseType);
+        return (new
             {
                 table = details.Table,
-                fields = details.Fields,
+                fields = details.Fields.Select(f => new
+                {
+                    f.Name,
+                    f.Type,
+                    f.EdtName,
+                    baseType = types.Of(f.Type, f.EdtName, f.EnumType),
+                    f.Label,
+                    f.Mandatory,
+                    f.EnumType,
+                }).ToList(),
                 relations = details.Relations,
                 methods = details.Methods,
                 indexes = details.Indexes,
                 deleteActions = details.DeleteActions,
             }, null, null);
+    }
 }

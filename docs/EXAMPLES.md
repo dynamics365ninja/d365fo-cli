@@ -246,11 +246,11 @@ d365fo lint --model FAB --object ForecastShipDateParameters
 |---|---|
 | `table-no-index` | Tables without cluster/alternate index |
 | `string-without-edt` | String fields without an EDT |
-| `insert-in-loop` | `.insert()` inside a loop — suggest `RecordInsertList` |
-| `nested-select` | Nested `while select` loops |
+| `insert-in-loop` | A record `insert()` inside a loop — suggest `RecordInsertList` |
+| `nested-select` | A `while select` inside another loop |
 | `force-literals` | `forceLiterals` in a select — SQL injection risk |
 | `tts-try-catch` | `try` inside `ttsbegin`/`ttscommit` |
-| `batch-no-cango` | `RunBaseBatch` subclass without `canGoBatch()` |
+| `batch-no-cango` | `RunBaseBatch` subclass whose `canGoBatch()` returns `false` |
 | `doc-comment-missing` | Public/protected methods without `/// <summary>` |
 | … | (and 9 more — see ARCHITECTURE.md) |
 
@@ -503,6 +503,14 @@ d365fo generate duty FmReportingDuty --privilege FmReportsViewPriv \
   --into-role src/MyModel/AxSecurityRole/FmVehicleAdminRole.xml
 ```
 
+Add an OData action. The source is the public method without OData attributes; `static` binds the
+action to the entity collection, an instance method is bound to one record:
+
+```sh
+d365fo modify add-odata-action FmVehicleEntity GetOpenTrips --source-file getOpenTrips.xpp \
+  --collection return=String
+```
+
 An entity with OData actions (`[SysODataActionAttribute]` methods) needs an Invoke grant on each
 action. The entity grant does not cover them:
 
@@ -512,6 +520,10 @@ d365fo generate privilege FmVehicleEntityMaintain   --data-entity FmVehicleEntit
 
 # An action added later: grant it in the privilege that already grants the entity.
 d365fo modify add-entity-method-grant FmVehicleEntityMaintain FmVehicleEntity recalculate
+
+# An action that changes data needs Read and Update on the entity, not the full maintain set.
+d365fo generate privilege FmVehicleEntityUpdate --data-entity FmVehicleEntity --data-entity-access Read,Update   --data-entity-method recalculate --install-to FleetManagement
+d365fo modify add-entity-permission FmVehicleEntityMaintain FmVehicleEntity --access Read,Update
 
 # Find actions that no privilege of the entity grants.
 d365fo lint --category entity-action-not-granted
