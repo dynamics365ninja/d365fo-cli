@@ -34,7 +34,16 @@ public static class UdeEnvironment
     public static string ResolvePac(string? option) =>
         !string.IsNullOrWhiteSpace(option) ? option!
         : D365FoSettings.Resolve(PacPathKey) is { Length: > 0 } configured ? configured
-        : "pac";
+        : (OperatingSystem.IsWindows() ? FindOnPath(System.Environment.GetEnvironmentVariable("PATH")) : null) ?? "pac";
+
+    /// <summary>
+    /// The <c>pac</c> a Windows shell would run. Starting a process by the bare name finds only
+    /// <c>pac.exe</c>, and an install can put a <c>pac.cmd</c> on PATH instead.
+    /// </summary>
+    internal static string? FindOnPath(string? path) => (path ?? "")
+        .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .SelectMany(dir => new[] { "pac.exe", "pac.cmd" }.Select(name => Path.Combine(dir.Trim('"'), name)))
+        .FirstOrDefault(File.Exists);
 
     private static readonly Regex Field = new(@"^\s*(?<k>[A-Za-z][A-Za-z ]*?)\s*:\s*(?<v>\S.*?)\s*$", RegexOptions.CultureInvariant);
     private static readonly Regex ConnectedAs = new(@"^\s*Connected as\s+(?<v>\S+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);

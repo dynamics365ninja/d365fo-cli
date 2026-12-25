@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -184,6 +185,30 @@ public sealed class UdeStatusTests
 
         Assert.Equal(JsonValueKind.Null, data.GetProperty("endpoint").ValueKind);
         Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public void Pac_installed_as_a_cmd_file_is_found_on_path()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"pac-{Guid.NewGuid():N}");
+        var empty = Directory.CreateDirectory(Path.Combine(root, "a")).FullName;
+        var tools = Directory.CreateDirectory(Path.Combine(root, "b")).FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(tools, "pac.cmd"), "@echo Friendly Name: %1-%2");
+            var path = string.Join(Path.PathSeparator, empty, tools);
+            var found = UdeEnvironment.FindOnPath(path);
+            Assert.Equal(Path.Combine(tools, "pac.cmd"), found);
+            Assert.Null(UdeEnvironment.FindOnPath(empty));
+
+            if (OperatingSystem.IsWindows())
+            {
+                var run = ProcessRunner.Instance.Run(found!, ["env", "who"], TimeSpan.FromSeconds(30));
+                Assert.True(run.Succeeded, run.StdErr);
+                Assert.Contains("env-who", run.StdOut);
+            }
+        }
+        finally { Directory.Delete(root, recursive: true); }
     }
 
     [Fact]
