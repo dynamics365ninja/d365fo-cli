@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using D365FO.Core.Extract;
 using D365FO.Core.FormPatterns;
+using D365FO.Core.Guardrails;
 using D365FO.Core.Index;
 using D365FO.Core.Journal;
 using D365FO.Core.Metadata;
@@ -118,6 +119,12 @@ public static partial class ObjectModifyEngine
 
         /// <summary>Set a property (Caption, Style, MenuItemName, …) on one control of a form.</summary>
         SetControlProperty,
+
+        /// <summary>Set a property (AllowCreate, AllowDelete, InsertIfEmpty, LinkType, …) on one data source of a form.</summary>
+        SetDataSourceProperty,
+
+        /// <summary>Rename one control of a form, with the references the form holds to it.</summary>
+        RenameControl,
 
         /// <summary>Grant Invoke on a data entity method (OData action) in a security privilege.</summary>
         AddEntityMethodGrant,
@@ -295,7 +302,8 @@ public static partial class ObjectModifyEngine
 
         /// <summary>
         /// Force the extension path even when the base object is writable, and/or name the
-        /// suffix. Null means "decide automatically"; a non-null value always extends.
+        /// suffix. Null means "decide automatically"; a non-null value always extends. An empty
+        /// value extends with the default suffix.
         /// </summary>
         public string? ExtensionSuffix { get; init; }
 
@@ -493,14 +501,7 @@ public static partial class ObjectModifyEngine
     internal static string NormalizeKind(string? kind)
     {
         var k = (kind ?? string.Empty).Trim().ToLowerInvariant().Replace("-", "");
-        return k switch
-        {
-            "entity" or "dataentity" => "dataentityview",
-            "privilege" => "securityprivilege",
-            "duty" => "securityduty",
-            "role" => "securityrole",
-            _ => k,
-        };
+        return ObjectTypeRegistry.Find(k)?.Kind ?? k;
     }
 
     /// <summary>
@@ -580,6 +581,8 @@ public static partial class ObjectModifyEngine
         // ---- 2. Read the live object (or start a new extension) ----
         var (doc, preImage, readFailure) = ReadOrCreate(client, target!, kind);
         if (readFailure is not null) return readFailure;
+        // Whether the object exists is what the read found, not what the plan expected.
+        target = target! with { Exists = preImage is not null };
 
         // What the document looks like before any edit, to tell what the edit lost from what the
         // object already carried.
@@ -1064,6 +1067,20 @@ public static partial class ObjectModifyEngine
                     "The property name is required for `modify control-property` (Caption, Style, MenuItemName, …)."),
             Operation.SetControlProperty when request.Value is null =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify control-property`."),
+            Operation.SetDataSourceProperty when kind != "form" =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify datasource-property` applies to forms, not {kind}."),
+            Operation.SetDataSourceProperty when string.IsNullOrWhiteSpace(request.Property) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    "The property name is required for `modify datasource-property` (AllowCreate, AllowDelete, AllowEdit, InsertIfEmpty, LinkType, …)."),
+            Operation.SetDataSourceProperty when request.Value is null =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--value is required for `modify datasource-property`."),
+            Operation.RenameControl when kind != "form" =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"`modify rename-control` applies to forms, not {kind}."),
+            Operation.RenameControl when string.IsNullOrWhiteSpace(request.NewName) =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--new-name is required for `modify rename-control`."),
+            Operation.RenameControl when !System.Text.RegularExpressions.Regex.IsMatch(request.NewName!.Trim(), "^[A-Za-z_][A-Za-z0-9_]*$") =>
+                ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"'{request.NewName}' is not a control name: use letters, digits and underscores, not starting with a digit."),
 
             Operation.RemoveEnumValue when kind != "enum" =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
@@ -1223,6 +1240,8 @@ public static partial class ObjectModifyEngine
         Operation.SetDeleteActionProperty => "delete-action-property",
         Operation.AddDataSource => "add-data-source",
         Operation.SetControlProperty => "control-property",
+        Operation.SetDataSourceProperty => "datasource-property",
+        Operation.RenameControl => "rename-control",
         Operation.AddEntityMethodGrant => "add-entity-method-grant",
         Operation.AddMenuElement => "add-menu-element",
         Operation.MoveControl => "move-control",
@@ -1252,7 +1271,13 @@ public static partial class ObjectModifyEngine
     // ------------------------------------------------------------ target planning
 
     /// <summary>Where the write actually lands.</summary>
-    internal sealed record WriteTarget(string Kind, string Name, string Model, bool IsExtension, bool Exists);
+    /// <remarks>
+    /// <c>Exists</c> is planned from the index and the disk, then replaced by what the live read
+    /// found before anything is written: it decides between an update and a create, and a create
+    /// replaces the file. <c>ExistingFile</c> is the extension's file when one is on disk.
+    /// </remarks>
+    internal sealed record WriteTarget(
+        string Kind, string Name, string Model, bool IsExtension, bool Exists, string? ExistingFile = null);
 
     /// <summary>
     /// Decide whether to edit the base object or an extension of it. The rule is
@@ -1278,9 +1303,32 @@ public static partial class ObjectModifyEngine
                     $"{kind} objects have no extension form — there is nothing to extend.",
                     "Drop --extension, or make the change on the object itself."));
             }
+            if (PathGuard.ReadOnlyRootOfModel(baseModel) is { } readOnlyRoot)
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.ModelReadOnly,
+                    $"{kind} '{request.ObjectName}' is in model '{baseModel}' under the read-only root '{readOnlyRoot}', " +
+                    "and `modify` cannot put this kind in an extension.",
+                    ReadOnlyRootException.Hint));
+            }
             warnings.Add($"{kind} '{request.ObjectName}' lives in model '{baseModel}', which is not a configured custom model, " +
                          "and this kind has no extension form — modifying it in place.");
             return (new WriteTarget(kind, request.ObjectName, baseModel, IsExtension: false, Exists: true), null);
+        }
+
+        // AxTableExtension has no DeleteActions member, so the write could only be refused later:
+        // as "extension not found", or as CHANGE_NOT_APPLIED once an extension had been made for it.
+        var steps = request.Batch is { Count: > 0 } ? request.Batch : new[] { request };
+        if (steps.Any(s => s.Operation is Operation.AddDeleteAction or Operation.RemoveDeleteAction))
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"Delete actions cannot be changed through a table extension, and '{request.ObjectName}' " +
+                (forced
+                    ? "was asked to be changed through one (--extension / --require-extension)."
+                    : $"belongs to model '{baseModel}', which is not a configured custom model.") +
+                " The platform's table extension has no delete actions. Nothing was written.",
+                $"Handle the delete in code instead: a Deleted or Deleting data event handler (`d365fo generate event-handler <CLASS> --source-kind Table --source-object {request.ObjectName} --event Deleted`), " +
+                $"or Chain of Command on delete() (`d365fo generate coc {request.ObjectName} --method delete`). " +
+                "A table of your own model takes the action directly, without --extension."));
         }
 
         // Catch a type the AOT models but the provider exposes no channel for here,
@@ -1295,8 +1343,6 @@ public static partial class ObjectModifyEngine
 
         var extKind = extensionType.Kind;
 
-        var suffix = request.ExtensionSuffix is { Length: > 0 } s ? s : DefaultSuffix(request, repo);
-        var extName = $"{request.ObjectName}.{suffix}";
         var extModel = request.ExtensionModel ?? FirstCustomModel(repo);
         if (string.IsNullOrWhiteSpace(extModel))
         {
@@ -1306,52 +1352,122 @@ public static partial class ObjectModifyEngine
                 "Set D365FO_CUSTOM_MODELS, or pass --extension-model <MODEL>."));
         }
 
+        var suffix = ExistingSuffix(request, kind, extModel!, repo);
+        if (suffix is null)
+        {
+            if (ExtensionSuffix.Problem(request.ExtensionSuffix) is { } suffixProblem)
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, suffixProblem));
+            suffix = ExtensionSuffix.Resolve(request.ExtensionSuffix, "Extension", repo, extModel, out var suffixWarning);
+            if (suffixWarning is not null) warnings.Add(suffixWarning);
+        }
+        var extName = $"{request.ObjectName}.{suffix}";
+
+        // An extension name is unique across models and the provider reads by name alone, so one
+        // that lives in another model would be read there and written, contents and all, here.
+        var home = ExtensionHome(extensionType, extName, extModel, repo);
+        if (home is { } found && !string.Equals(found.Model, extModel, StringComparison.OrdinalIgnoreCase))
+        {
+            if (request.ExtensionModel is not null || !IsCustomModel(found.Model, repo))
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                    $"Extension '{extName}' already exists in model '{found.Model}', so it cannot be written to '{extModel}'. Nothing was written.",
+                    IsCustomModel(found.Model, repo)
+                        ? $"Pass --extension-model {found.Model} to change that one, or --extension <SUFFIX> with another suffix for a new one."
+                        : "Pass --extension <SUFFIX> with a suffix of your own."));
+            }
+            extModel = found.Model;
+        }
+
         if (!forced)
         {
-            warnings.Add($"{kind} '{request.ObjectName}' belongs to model '{baseModel}', which is not a configured custom model — " +
+            warnings.Add($"{kind} '{request.ObjectName}' belongs to model '{baseModel}', {NotOwned(baseModel)} — " +
                          $"the change was written to extension '{extName}' in '{extModel}' instead.");
         }
 
-        var exists = ExtensionExists(kind, extName, repo);
-        return (new WriteTarget(extKind, extName, extModel!, IsExtension: true, Exists: exists), null);
+        return (new WriteTarget(extKind, extName, extModel!, IsExtension: true, Exists: home is not null, home?.File), null);
     }
 
     /// <summary>
-    /// Reuse the suffix an existing extension of the same object already uses, so a model
-    /// does not accumulate <c>CustTable.Fleet</c> alongside <c>CustTable.Extension</c>.
-    /// Falls back to the conventional <c>Extension</c>.
+    /// The suffix an existing extension of the same object already uses in <paramref name="model"/>,
+    /// so the model does not accumulate <c>CustTable.Fleet</c> alongside <c>CustTable.Extension</c>.
+    /// Without a named model and a configured suffix, one in another custom model counts too. The
+    /// suffix of a Microsoft or ISV extension is not ours to write to. Null when the caller named a
+    /// suffix or there is no such extension.
     /// </summary>
-    private static string DefaultSuffix(ModifyRequest request, MetadataRepository? repo)
+    /// <remarks>
+    /// Only the object's own kind counts. CustTable is a table and a form, and Microsoft's models
+    /// extend both: taking any extension named the new table extension after whichever one the index
+    /// listed first.
+    /// </remarks>
+    private static string? ExistingSuffix(ModifyRequest request, string kind, string model, MetadataRepository? repo)
     {
-        if (repo is null) return "Extension";
+        if (repo is null || ExtensionSuffix.Normalize(request.ExtensionSuffix) is not null) return null;
         try
         {
-            var existing = repo.FindExtensions(request.ObjectName, null)
-                .Select(e => e.ExtensionName)
-                .FirstOrDefault(n => n.Contains('.'));
-            if (existing is not null) return existing[(existing.IndexOf('.') + 1)..];
+            var candidates = repo.FindExtensions(request.ObjectName, null)
+                .Where(e => string.Equals(e.Kind, kind, StringComparison.OrdinalIgnoreCase) && e.ExtensionName.Contains('.'))
+                .ToList();
+            var existing = (candidates.FirstOrDefault(e => string.Equals(e.Model, model, StringComparison.OrdinalIgnoreCase))
+                            // An explicit model is where the extension goes; do not borrow from others.
+                            ?? (request.ExtensionModel is null && ExtensionSuffix.Configured() is null
+                                ? candidates.FirstOrDefault(e => IsCustomModel(e.Model, repo))
+                                : null))
+                ?.ExtensionName;
+            return existing?[(existing.IndexOf('.') + 1)..];
         }
-        catch { /* index hiccup — the conventional suffix is always safe */ }
-        return "Extension";
+        catch { return null; /* index hiccup — the default suffix is always safe */ }
     }
 
-    private static bool ExtensionExists(string baseKind, string extensionName, MetadataRepository? repo)
+    /// <summary>
+    /// The model that already holds the extension, and its file when one is on disk; null when
+    /// neither the disk nor the index knows it.
+    /// </summary>
+    /// <remarks>
+    /// The disk is asked first. The index alone used to decide, and it holds no extension written
+    /// since its last refresh and held no data entity extension at all, so those were taken for
+    /// new and replaced by an empty document carrying only the added member.
+    /// </remarks>
+    private static (string Model, string? File)? ExtensionHome(
+        ObjectTypeInfo extensionType, string extensionName, string extensionModel, MetadataRepository? repo)
     {
-        if (repo is null) return false;
+        var roots = D365FoSettings.FromEnvironment().ModelRoots;
+        foreach (var model in new[] { extensionModel, ModelOnDisk(extensionType.Kind, extensionName) })
+        {
+            if (model is null || IndexSync.FindModelDir(roots, model) is not { } dir) continue;
+            var file = Path.Combine(dir, extensionType.AotSubfolder, extensionName + ".xml");
+            if (File.Exists(file)) return (model, file);
+        }
+
+        if (repo is null) return null;
         try
         {
-            var baseName = extensionName[..extensionName.IndexOf('.')];
-            // Scoped to the base kind: a menu item and a table may share a name, and so may
-            // their extensions, so CustTable.Fleet the menu item extension is not the table's.
-            return repo.FindExtensions(baseName, null)
-                .Any(e => string.Equals(e.Kind, baseKind, StringComparison.OrdinalIgnoreCase)
-                       && string.Equals(e.ExtensionName, extensionName, StringComparison.OrdinalIgnoreCase));
+            var row = repo.FindExtensions(extensionName[..extensionName.IndexOf('.')], null)
+                .Where(e => string.Equals(e.Kind + "Extension", extensionType.Kind, StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(e.ExtensionName, extensionName, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(e => string.Equals(e.Model, extensionModel, StringComparison.OrdinalIgnoreCase))
+                .FirstOrDefault();
+            if (row is null) return null;
+            if (string.IsNullOrWhiteSpace(row.SourcePath)) return (row.Model, null);
+            // A row whose file is gone is an extension deleted since the last refresh.
+            return File.Exists(row.SourcePath) ? (row.Model, row.SourcePath) : null;
         }
-        catch { return false; }
+        catch { return null; }
     }
 
+    /// <summary>Why <see cref="IsCustomModel"/> said no, as the end of a sentence about the model.</summary>
+    internal static string NotOwned(string? model)
+        => PathGuard.ReadOnlyRootOfModel(model) is { } root
+            ? $"which is in the read-only root '{root}'"
+            : "which is not a configured custom model";
+
+    /// <summary>
+    /// Whether objects of <paramref name="model"/> may be changed in place: it is one of
+    /// D365FO_CUSTOM_MODELS and not in a read-only root.
+    /// </summary>
     internal static bool IsCustomModel(string model, MetadataRepository? repo)
     {
+        if (PathGuard.ReadOnlyRootOfModel(model) is not null) return false;
+
         // The index's IsCustom flag is authoritative when available (it is computed from
         // D365FO_CUSTOM_MODELS at extract time); otherwise fall back to matching the
         // configured patterns directly.
@@ -1372,11 +1488,12 @@ public static partial class ObjectModifyEngine
     {
         var configured = D365FoSettings.FromEnvironment().CustomModels;
         // A literal (glob-free) entry names a model directly and is the safest default.
-        var literal = configured.FirstOrDefault(p => !p.Contains('*') && !p.Contains('?') && !p.StartsWith('!'));
+        var literal = configured.FirstOrDefault(p => !p.Contains('*') && !p.Contains('?') && !p.StartsWith('!')
+                                                     && PathGuard.ReadOnlyRootOfModel(p) is null);
         if (literal is not null) return literal;
 
         if (repo is null) return null;
-        try { return repo.ListModels().FirstOrDefault(m => m.IsCustom)?.Name; }
+        try { return repo.ListModels().FirstOrDefault(m => m.IsCustom && PathGuard.ReadOnlyRootOfModel(m.Name) is null)?.Name; }
         catch { return null; }
     }
 
@@ -1440,20 +1557,30 @@ public static partial class ObjectModifyEngine
     private static (XDocument? Doc, string? PreImage, ToolResult<object>? Failure) ReadOrCreate(
         BridgeClient client, WriteTarget target, string kind)
     {
-        if (!target.Exists)
-        {
-            // A brand-new extension object: start from the minimal shape the scaffolder
-            // emits, so the document the bridge deserializes is the same one
-            // `generate extension` would have produced. The registry owns the root
-            // element — PlanTarget already refused any kind it does not know.
-            var root = ExtensionTypeFor(kind)?.RootElement
-                       ?? ObjectTypeRegistry.Find(target.Kind)?.RootElement
-                       ?? throw new InvalidOperationException($"No registered AOT type for '{target.Kind}'.");
-            var fresh = new XDocument(new XElement(root, new XElement("Name", target.Name)));
-            return (fresh, null, null);
-        }
+        // An extension is always looked up live, whatever the index says: taking an existing one
+        // for new would replace everything it holds with the one member being added.
+        var (existing, existingXml, failure) = ReadObjectDocument(client, target.Kind, target.Name, target.IsExtension ? kind : null);
+        if (failure is null || !target.IsExtension || failure.Error!.Code != NotFoundCodeFor(kind))
+            return (existing, existingXml, failure);
 
-        return ReadObjectDocument(client, target.Kind, target.Name, target.IsExtension ? kind : null);
+        if (target.ExistingFile is not null)
+        {
+            return (null, null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                $"'{target.ExistingFile}' exists, but the metadata provider could not read {target.Kind} '{target.Name}'. " +
+                "Nothing was written, because writing it as a new extension would replace what the file holds.",
+                "Check that the file is valid XML and that D365FO_PACKAGES_PATH is the folder it is in (`d365fo doctor`)."));
+        }
+        if (target.Exists) return (null, null, failure);
+
+        // A brand-new extension object: start from the minimal shape the scaffolder
+        // emits, so the document the bridge deserializes is the same one
+        // `generate extension` would have produced. The registry owns the root
+        // element — PlanTarget already refused any kind it does not know.
+        var root = ExtensionTypeFor(kind)?.RootElement
+                   ?? ObjectTypeRegistry.Find(target.Kind)?.RootElement
+                   ?? throw new InvalidOperationException($"No registered AOT type for '{target.Kind}'.");
+        var fresh = new XDocument(new XElement(root, new XElement("Name", target.Name)));
+        return (fresh, null, null);
     }
 
     private static (XDocument? Doc, string? PreImage, ToolResult<object>? Failure) ReadObjectDocument(
@@ -1512,6 +1639,8 @@ public static partial class ObjectModifyEngine
             Operation.AddEnumValue => AddEnumValue(doc, request),
             Operation.AddControl => AddControl(doc, request, target, repo, warnings, client),
             Operation.SetControlProperty => SetControlProperty(doc, request, target),
+            Operation.SetDataSourceProperty => SetDataSourceProperty(doc, request, target),
+            Operation.RenameControl => RenameControl(doc, request, target, warnings),
             Operation.AddDataSource when request.Kind == "dataentityview" => AddEntityDataSource(doc, request, repo, warnings),
             Operation.AddDataSource => AddDataSource(doc, request, target, repo, warnings, client),
             Operation.AddIndex => AddIndex(doc, request, target, repo),
@@ -2820,6 +2949,11 @@ public static partial class ObjectModifyEngine
                 "Clear the property only on an object of a configured custom model."));
         }
 
+        if (target.IsExtension && path.Length == 1 && !request.Clear
+            && RootContracts(root) is { } extensionContracts
+            && extensionContracts.Any(c => c.IndexOf("PropertyModifications") >= 0))
+            return SetPropertyModification(root, request, target);
+
         // An extension's root holds the extension's own members (PropertyModifications, …), not
         // the base object's, so there is no contract to check a base property name against.
         var contracts = target.IsExtension ? null : RootContracts(root);
@@ -2979,7 +3113,8 @@ public static partial class ObjectModifyEngine
                     submenus.Count > 0 ? $"Its submenus: {string.Join(", ", submenus)}." : "It has no submenus. Add one first with --type SubMenu."));
             }
             parentName = LocalValue(parent, "Name");
-            container = parent.Elements().FirstOrDefault(e => e.Name.LocalName == "Elements") ?? AddChild(parent, ns + "Elements");
+            // A submenu's own list is in the submenu's namespace (none, see below).
+            container = parent.Elements().FirstOrDefault(e => e.Name.LocalName == "Elements") ?? AddChild(parent, parent.Name.Namespace + "Elements");
         }
 
         var siblings = container.Elements().Where(e => e.Name.LocalName == "AxMenuElement").ToList();
@@ -3003,27 +3138,31 @@ public static partial class ObjectModifyEngine
 
         var type = MenuElementTypes.Keys.First(k => string.Equals(k, request.MenuElementType ?? "MenuItem", StringComparison.OrdinalIgnoreCase));
         var targetName = string.IsNullOrWhiteSpace(request.MenuTarget) ? request.Member : request.MenuTarget!.Trim();
-        var element = new XElement(ns + "AxMenuElement",
+        // Menu elements are in NO namespace (Visual Studio writes <AxMenuElement xmlns="" …>, and so
+        // does NavigationScaffolder). An element in the menu's own namespace is skipped by the
+        // DataContract reader, so the provider refused it as "not present in the loaded object".
+        var itemNs = XNamespace.None;
+        var element = new XElement(itemNs + "AxMenuElement",
             new XAttribute(xsi + "type", MenuElementTypes[type]),
-            new XElement(ns + "Name", request.Member));
+            new XElement(itemNs + "Name", request.Member));
         switch (type)
         {
             case "SubMenu":
-                if (!string.IsNullOrWhiteSpace(request.Label)) element.Add(new XElement(ns + "Label", request.Label));
-                element.Add(new XElement(ns + "Elements"));
+                if (!string.IsNullOrWhiteSpace(request.Label)) element.Add(new XElement(itemNs + "Label", request.Label));
+                element.Add(new XElement(itemNs + "Elements"));
                 break;
             case "MenuItem":
-                element.Add(new XElement(ns + "MenuItemName", targetName));
+                element.Add(new XElement(itemNs + "MenuItemName", targetName));
                 // Display is the contract default and the platform omits it; Action/Output are written.
                 if (request.MenuItemType is not null && !string.Equals(request.MenuItemType, "Display", StringComparison.OrdinalIgnoreCase))
-                    element.Add(new XElement(ns + "MenuItemType",
+                    element.Add(new XElement(itemNs + "MenuItemType",
                         NavigationScaffolder.MenuItemTypes.First(t => string.Equals(t, request.MenuItemType, StringComparison.OrdinalIgnoreCase))));
                 break;
             case "Tile":
-                element.Add(new XElement(ns + "Tile", targetName));
+                element.Add(new XElement(itemNs + "Tile", targetName));
                 break;
             case "MenuReference":
-                element.Add(new XElement(ns + "MenuName", targetName));
+                element.Add(new XElement(itemNs + "MenuName", targetName));
                 break;
         }
 
@@ -3174,7 +3313,8 @@ public static partial class ObjectModifyEngine
             isBaseEnum ? null : new XElement(ns + "ExtendedDataType", request.Type!));
         if (!string.IsNullOrWhiteSpace(request.Label)) field.Add(new XElement(ns + "Label", request.Label));
         if (request.Mandatory) field.Add(new XElement(ns + "Mandatory", "Yes"));
-        if (isBaseEnum) field.Add(new XElement(ns + "EnumType", request.Type!));
+        var enumType = isBaseEnum ? request.Type : XppScaffolder.EnumTypeBehind(request.Type!, suffix, resolver.EnumType);
+        if (enumType is not null) field.Add(new XElement(ns + "EnumType", enumType));
         if (request.NoEdit) field.Add(new XElement(ns + "AllowEdit", "No"));
         if (request.NoEditOnCreate) field.Add(new XElement(ns + "AllowEditOnCreate", "No"));
 
@@ -3187,7 +3327,7 @@ public static partial class ObjectModifyEngine
         {
             field = request.Member,
             edt = isBaseEnum ? null : request.Type,
-            enumType = isBaseEnum ? request.Type : null,
+            enumType,
             axType = $"AxTableField{suffix}",
             mandatory = request.Mandatory,
             allowEdit = request.NoEdit ? "No" : null,
@@ -3244,11 +3384,12 @@ public static partial class ObjectModifyEngine
             var axType = $"AxDataEntityViewUnmappedField{suffix}";
             if (MetadataContracts.Find(axType) is null) axType = "AxDataEntityViewUnmappedField";
 
+            var enumType = isBaseEnum ? request.Type : XppScaffolder.EnumTypeBehind(request.Type!, suffix, resolver.EnumType);
             field = new XElement(ns + "AxDataEntityViewField",
                 new XAttribute(xsi + "type", axType),
                 new XElement(ns + "Name", request.Member),
                 isBaseEnum ? null : new XElement(ns + "ExtendedDataType", request.Type!),
-                isBaseEnum ? new XElement(ns + "EnumType", request.Type!) : null,
+                enumType is null ? null : new XElement(ns + "EnumType", enumType),
                 new XElement(ns + "IsComputedField", "No"));
             warnings.Add($"VIRTUAL_FIELD_UNSET: '{request.Member}' is empty until the entity sets it — in postLoad() " +
                          "for reads, and in mapEntityToDataSource() if a write should use it.");
@@ -3257,7 +3398,7 @@ public static partial class ObjectModifyEngine
                 field = request.Member,
                 kind = "virtual",
                 edt = isBaseEnum ? null : request.Type,
-                enumType = isBaseEnum ? request.Type : null,
+                enumType,
                 axType,
             };
         }
@@ -3737,7 +3878,204 @@ public static partial class ObjectModifyEngine
                     ? "Only controls the extension adds can be changed here; a base control's property is changed in Visual Studio."
                     : $"`d365fo get form {request.ObjectName}` lists the form's controls."));
         }
+        var binding = ControlExtensionBindings.Keys.FirstOrDefault(k =>
+            string.Equals(k, request.Property!.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (binding is not null)
+            return SetControlExtensionProperty(control, request.Member, binding, ControlExtensionBindings[binding], request.Value!);
         return SetControlMember(control, request.Member, request.Property!, request.Value!);
+    }
+
+    /// <summary>
+    /// Set one property (AllowCreate, AllowDelete, AllowEdit, InsertIfEmpty, LinkType, …) on a data
+    /// source of the form, or of the form extension's own data sources, checked against the
+    /// <c>AxFormDataSource</c> contract like a control property.
+    /// </summary>
+    private static (object?, ToolResult<object>?) SetDataSourceProperty(XDocument doc, ModifyRequest request, WriteTarget target)
+    {
+        var dataSource = doc.Root!.Elements().FirstOrDefault(e => e.Name.LocalName == "DataSources")?.Elements()
+            .FirstOrDefault(e => string.Equals(LocalValue(e, "Name"), request.Member, StringComparison.OrdinalIgnoreCase));
+        if (dataSource is null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.DataSourceNotFound,
+                $"Data source '{request.Member}' was not found on {target.Name}.",
+                target.IsExtension
+                    ? "Only data sources the extension adds can be changed here."
+                    : $"`d365fo get form {request.ObjectName}` lists the form's data sources."));
+        }
+        var property = request.Property!.Trim();
+        if (property.Equals("Fields", StringComparison.OrdinalIgnoreCase) || property.Equals("Table", StringComparison.OrdinalIgnoreCase))
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"A data source's {property} is not a property to overwrite here.",
+                "Point the form at another table with `d365fo generate form-clone --rebind`, or remove and add the data source."));
+        }
+        var (member, oldValue, newValue, failure) = SetContractMember(dataSource, request.Member, property, request.Value!);
+        return failure is not null
+            ? (null, failure)
+            : (new { dataSource = LocalValue(dataSource, "Name"), property = member, oldValue, newValue }, null);
+    }
+
+    /// <summary>
+    /// Elements of a form whose value names one of its controls (found over the shipped forms): the
+    /// design's and a grid's default action, a grid's new record action, a tab page's label action.
+    /// <c>DefaultButton</c> is not one: it is a NoYes on the button itself, and "Yes" is a control
+    /// name in some forms.
+    /// </summary>
+    private static readonly string[] ControlReferenceElements = ["DefaultAction", "NewRecordAction", "LabelAction"];
+
+    /// <summary>
+    /// Extension properties of a control (a quick filter) whose value names a control. A form part's
+    /// <c>targetName</c> is not one: it names the hosted form, and a third of the shipped form parts
+    /// give the control that same name.
+    /// </summary>
+    private static readonly string[] ControlReferenceExtensionProperties = ["targetControlName", "defaultColumnName"];
+
+    /// <summary>
+    /// Rename a control, and follow it into what the form holds about it: its override methods
+    /// under <c>SourceCode/DataControls</c>, the elements and quick filter properties that name it,
+    /// and <c>formControlStr(Form, Control)</c> in the form's X++. Other mentions in X++ are reported,
+    /// not rewritten: an AutoDeclaration name is also a common word.
+    /// </summary>
+    private static (object?, ToolResult<object>?) RenameControl(
+        XDocument doc, ModifyRequest request, WriteTarget target, List<string> warnings)
+    {
+        var root = doc.Root!;
+        var oldName = request.Member;
+        var newName = request.NewName!.Trim();
+        var control = FindFormControl(root, oldName);
+        if (control is null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.ControlNotFound,
+                $"Control '{oldName}' was not found on {target.Name}.",
+                target.IsExtension
+                    ? "Only controls the extension adds can be renamed here."
+                    : $"`d365fo get form {request.ObjectName}` lists the form's controls."));
+        }
+        oldName = LocalValue(control, "Name") ?? oldName;
+        if (!string.Equals(oldName, newName, StringComparison.OrdinalIgnoreCase) && FindFormControl(root, newName) is not null)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                $"{target.Name} already has a control named '{newName}'.", "Control names are unique in a form."));
+        }
+        control.Elements().First(e => e.Name.LocalName == "Name").SetValue(newName);
+
+        var updated = new List<string>();
+        bool Is(string? value) => string.Equals(value?.Trim(), oldName, StringComparison.OrdinalIgnoreCase);
+
+        foreach (var element in root.Descendants().Where(e => ControlReferenceElements.Contains(e.Name.LocalName) && !e.HasElements && Is(e.Value)).ToList())
+        {
+            element.SetValue(newName);
+            updated.Add($"{LocalValue(element.Parent!, "Name") ?? element.Parent!.Name.LocalName}.{element.Name.LocalName}");
+        }
+        foreach (var property in root.Descendants().Where(e => e.Name.LocalName == "AxFormControlExtensionProperty").ToList())
+        {
+            var name = LocalValue(property, "Name");
+            var value = property.Elements().FirstOrDefault(e => e.Name.LocalName == "Value");
+            if (name is null || !ControlReferenceExtensionProperties.Contains(name) || value is null || !Is(value.Value)) continue;
+            value.SetValue(newName);
+            var owner = property.Ancestors().FirstOrDefault(IsFormControl);
+            updated.Add($"{(owner is null ? "?" : LocalValue(owner, "Name"))}.{name}");
+        }
+
+        var sourceCode = root.Elements().FirstOrDefault(e => e.Name.LocalName == "SourceCode");
+        var methodsOwner = sourceCode?.Elements().FirstOrDefault(e => e.Name.LocalName == "DataControls")?.Elements()
+            .FirstOrDefault(e => Is(LocalValue(e, "Name")));
+        if (methodsOwner is not null)
+        {
+            methodsOwner.Elements().First(e => e.Name.LocalName == "Name").SetValue(newName);
+            updated.Add("SourceCode/DataControls");
+        }
+
+        var formName = LocalValue(root, "Name") ?? request.ObjectName;
+        var controlStr = new System.Text.RegularExpressions.Regex(
+            $@"(\bformControlStr\s*\(\s*{System.Text.RegularExpressions.Regex.Escape(formName)}\s*,\s*){System.Text.RegularExpressions.Regex.Escape(oldName)}(\s*\))",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var word = new System.Text.RegularExpressions.Regex($@"\b{System.Text.RegularExpressions.Regex.Escape(oldName)}\b");
+        var mentions = new List<string>();
+        foreach (var source in (sourceCode?.Descendants() ?? []).Where(e => e.Name.LocalName is "Source" or "Declaration"))
+        {
+            var text = source.Value;
+            var rewritten = controlStr.Replace(text, m => m.Groups[1].Value + newName + m.Groups[2].Value);
+            if (!ReferenceEquals(rewritten, text) && rewritten != text)
+            {
+                source.ReplaceNodes(new XCData(rewritten));
+                updated.Add($"formControlStr in {MethodLabel(source)}");
+            }
+            if (word.IsMatch(rewritten)) mentions.Add(MethodLabel(source));
+        }
+        if (mentions.Count > 0)
+            warnings.Add($"X++ in {string.Join(", ", mentions.Distinct())} still mentions '{oldName}'. " +
+                         $"Rename the uses of the control there (an AutoDeclaration name, element.control()), then build.");
+        if (target.IsExtension)
+            warnings.Add("Code in extension classes of the form was not searched: check them for the old name.");
+
+        return (new { control = newName, oldName, updated, xppMentions = mentions.Distinct().ToList() }, null);
+    }
+
+    /// <summary>The method a <c>Source</c> element belongs to, with its owner (data source or control) when nested.</summary>
+    private static string MethodLabel(XElement source)
+    {
+        if (source.Name.LocalName == "Declaration") return "classDeclaration";
+        var method = source.Parent is { } m ? LocalValue(m, "Name") : null;
+        var owner = source.Ancestors().Skip(2).FirstOrDefault(a => a.Name.LocalName is "DataSource" or "Control");
+        return owner is null ? method ?? "?" : $"{LocalValue(owner, "Name")}.{method}";
+    }
+
+    /// <summary>
+    /// Extension-control bindings: the property name, and the <c>FormControlExtension</c> that
+    /// declares it. They live in <c>ExtensionProperties</c>, not as members of the control.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> ControlExtensionBindings =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["tile"] = "TileButtonControl",
+            ["targetName"] = "FormPartControl",
+        };
+
+    /// <summary>
+    /// Write a tile (<c>tile</c>) or form-part (<c>targetName</c>) binding as an entry of the
+    /// <c>FormControlExtension</c> the control already carries; a control without that extension is refused.
+    /// </summary>
+    private static (object?, ToolResult<object>?) SetControlExtensionProperty(
+        XElement control, string controlName, string property, string extensionName, string value)
+    {
+        var extension = control.Elements().FirstOrDefault(e => e.Name.LocalName == "FormControlExtension");
+        var declared = extension is null || (string?)extension.Attribute(FormControlFactory.Xsi + "nil") == "true"
+            ? null
+            : LocalValue(extension, "Name");
+        if (!string.Equals(declared, extensionName, StringComparison.Ordinal))
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"'{property}' is a {extensionName} binding, and control '{controlName}' is " +
+                (declared is null ? "not an extension control." : $"a {declared}."),
+                $"Add the control with `d365fo modify add-control --type {extensionName}` first."));
+
+        var ns = extension!.Name.Namespace;
+        var properties = extension.Elements().FirstOrDefault(e => e.Name.LocalName == "ExtensionProperties");
+        if (properties is null)
+        {
+            properties = new XElement(ns + "ExtensionProperties");
+            extension.Add(properties);
+        }
+
+        var entry = properties.Elements().FirstOrDefault(e => LocalValue(e, "Name") == property);
+        var valueElement = entry?.Elements().FirstOrDefault(e => e.Name.LocalName == "Value");
+        var oldValue = valueElement is null ? null : AotXml.Scalar(valueElement);
+        if (entry is null)
+        {
+            properties.Add(new XElement(ns + "AxFormControlExtensionProperty",
+                new XElement(ns + "Name", property),
+                new XElement(ns + "Type", "String"),
+                new XElement(ns + "Value", value)));
+        }
+        else if (valueElement is null)
+            entry.Add(new XElement(entry.Name.Namespace + "Value", value));
+        else
+        {
+            valueElement.Attribute(FormControlFactory.Xsi + "nil")?.Remove();
+            valueElement.SetValue(value);
+        }
+
+        return (new { control = controlName, extension = extensionName, property, oldValue, newValue = value }, null);
     }
 
     /// <summary>
@@ -3747,20 +4085,33 @@ public static partial class ObjectModifyEngine
     /// </summary>
     private static (object?, ToolResult<object>?) SetControlMember(XElement control, string controlName, string property, string value)
     {
+        var (member, oldValue, newValue, failure) = SetContractMember(control, controlName, property, value);
+        return failure is not null
+            ? (null, failure)
+            : (new { control = controlName, property = member, oldValue, newValue }, null);
+    }
+
+    /// <summary>
+    /// Set <paramref name="property"/> on a form element (a control, a data source), checked
+    /// against the AOT contract of its element and <c>i:type</c>, enum values normalised.
+    /// </summary>
+    private static (string? Member, string? OldValue, string? NewValue, ToolResult<object>? Failure) SetContractMember(
+        XElement control, string controlName, string property, string value)
+    {
         var axType = control.Attribute(FormControlFactory.Xsi + "type")?.Value;
         var contract = MetadataContracts.ForElement(control.Name.LocalName, axType);
         if (contract is null)
         {
-            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                $"Control '{controlName}' ({axType ?? control.Name.LocalName}) has no known AOT contract, so '{property}' cannot be checked."));
+            return (null, null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"'{controlName}' ({axType ?? control.Name.LocalName}) has no known AOT contract, so '{property}' cannot be checked."));
         }
 
         var member = contract.Members.FirstOrDefault(m => string.Equals(m, property, StringComparison.OrdinalIgnoreCase));
         if (member is null || member is "Name" or "Controls" or "Methods")
-            return (null, UnknownProperty(new[] { contract }, new[] { $"{controlName} ({contract.Name})" }, property));
+            return (null, null, null, UnknownProperty(new[] { contract }, new[] { $"{controlName} ({contract.Name})" }, property));
         if (MetadataContracts.MemberContract(contract, member) is not null)
         {
-            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+            return (null, null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 $"{contract.Name}.{member} holds child elements, not a value."));
         }
 
@@ -3772,7 +4123,7 @@ public static partial class ObjectModifyEngine
             var match = allowed.FirstOrDefault(v => string.Equals(v, trimmed, StringComparison.OrdinalIgnoreCase));
             if (match is null)
             {
-                return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                return (null, null, null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     $"'{value}' is not a value of {enumName}, which {contract.Name}.{member} takes.",
                     $"Use one of: {string.Join(", ", allowed)}."));
             }
@@ -3783,7 +4134,7 @@ public static partial class ObjectModifyEngine
         var oldValue = existing?.Value;
         if (existing is not null) existing.SetValue(value);
         else control.Add(new XElement(control.Name.Namespace + member, value));
-        return (new { control = controlName, property = member, oldValue, newValue = value }, null);
+        return (member, oldValue, value, null);
     }
 
     /// <summary>
@@ -3869,6 +4220,8 @@ public static partial class ObjectModifyEngine
         Operation.SetEnumValueProperty => $"modify enum-value-property {request.ObjectName} {request.Member} {request.Property}{(request.Clear ? " --clear" : "")}",
         Operation.AddDataSource => $"modify add-data-source {request.ObjectName} {request.Member}",
         Operation.SetControlProperty => $"modify control-property {request.ObjectName} {request.Member} {request.Property}",
+        Operation.SetDataSourceProperty => $"modify datasource-property {request.ObjectName} {request.Member} {request.Property}",
+        Operation.RenameControl => $"modify rename-control {request.ObjectName} {request.Member} --new-name {request.NewName}",
         Operation.AddMenuElement => $"modify add-menu-element {request.ObjectName} {request.Member}",
         Operation.MoveControl => $"modify move-control {request.ObjectName} {request.Member}",
         _ => $"modify {kind} {request.ObjectName}",

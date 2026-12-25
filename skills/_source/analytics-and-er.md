@@ -23,7 +23,7 @@ metadata-only — no X++ required.
 | Element | Properties that matter |
 |---|---|
 | `AxTile` | `Label`, `Query` (the AOT query whose row count shows), `MenuItemName` (what opens on click), `Size` (Medium / Wide / ShortWide / Large — the `TileSize` enum has no Small) |
-| `AxKPI` | `Measurement`, `Value` (Measure + MeasureGroup), `Goal`, `ScoringPattern` (LessIsBetter / MoreIsBetter / CloserIsBetter), `RefreshFrequency`, `ShowStatus` |
+| `AxKPI` | `Measurement`, `Value` (Measure + MeasureGroup), `Goal`, `ScoringPattern` (MoreIsBetter, the default / LessIsBetter / CloserToGoalIsBetter), `RefreshFrequency`, `ShowStatus` |
 
 - A tile **without** a `Query` is a link tile; **with** one it becomes a cue and
   shows a live count.
@@ -53,6 +53,25 @@ d365fo generate tile FmOverdueRentalsTile --menu-item FmRental \
 one it cannot find in `unknownMenuItems` rather than refusing — the index is a
 mirror of what was extracted.
 
+```sh
+# A KPI: total revenue of the rental charges, against a fixed goal, with a monthly trend
+d365fo generate kpi FmRevenueKpi --measurement FMAggregateMeasurements \
+  --measure-group FMRentalCharges --measure TotalRevenue --goal 4000 \
+  --trend TransationDate:Month --label "@Fleet:Revenue" --install-to FleetManagement
+```
+
+`generate kpi` writes the shape `FMRevenue` ships. The goal is either a number
+(`--goal`) or another measure (`--goal-measure`, which writes
+`GoalType=BasedOnMeasure`), never both. `--range <Dimension>:<Attribute>=<value>`
+filters the value on a dimension value (`FilterType=Value`), and
+`<Dimension>:<Attribute>:<offset>` on a period (0 the current one, 1 the one
+before), as `FMRevenueExecutiveCurrentPrevious` compares this year with last
+year. `--goal-range` does the same for the goal. `--trend
+<Dimension>:<Attribute>[:TopTrend|BottomTrend]` adds an `AxKPITrend`.
+`--threshold-type Percentage` with `--good-threshold` and `--bad-threshold`
+colours the status. The measurement is not indexed, so its measure groups,
+measures and dimensions are not checked: the build proves them.
+
 ## 2. Aggregate measurements and the entity store
 
 An aggregate measurement is the star schema D365FO ships to analytics: measure
@@ -65,9 +84,9 @@ entity store (AxDW).
   denormalised data entity or view — and lists `Measures` and `Attributes`
   (`AxDimensionAttribute` → `KeyFields` → `DimensionField`).
 - **A measure's aggregation element is `<DefaultAggregate>`.** `AggregateFunction`
-  does not exist and is dropped silently, leaving the measure on `Sum`. Legal
-  values: `Sum`, `DistinctCount`, `AverageOfChildren`, `Max`, `Min`. A field with
-  no aggregation is a dimension attribute, not a measure.
+  does not exist and is dropped silently, leaving the measure on `Count`, the
+  default (shipped files never write it). The values used: `Sum`, `DistinctCount`,
+  `AverageOfChildren`, `Max`, `Min`.
 - Model the fact source as an entity or a view. The refresh reads it as-is, so a
   join done at query time is paid on every refresh.
 - Shared dimensions live in `AxAggregateDimension` elements so several measure
@@ -81,6 +100,29 @@ entity store (AxDW).
   output (`d365fo knowledge get ssrs-report-authoring`).
 - There is **no aggregate-measurement extension element**: adding a measure group
   to a Microsoft measurement means creating your own.
+
+```sh
+# A dimension: the first attribute is the key unless another is marked :key
+d365fo generate aggregate-dimension FmChargeTypeDim --table FMChargeType \
+  --attribute ChargeType --attribute ChargeDescription:Description --label "@Fleet:ChargeType"
+
+# A measurement: one group over a view, two measures, a date and a charge-type dimension
+d365fo generate aggregate-measurement FmRentalMeasurement \
+  --measure-group FmCharges:FMRentalChargeExtendedView \
+  --measure FmCharges:NoRentals:RentalId \
+  --measure FmCharges:TotalRevenue:ExtendedAmount:Sum \
+  --dimension FmCharges:TransationDate:Date_:DateKey:Date=TranDate \
+  --dimension FmCharges:ChargeType:FmChargeTypeDim:ChargeType:ChargeType=ChargeType
+```
+
+Both write the shape `FMAggregateMeasurements` and `FMChargeType` ship. A
+dimension attribute names one field for its name, value and key. A measure
+without an aggregate is a `Count`. A measure-group dimension joins an aggregate
+dimension's attribute on `<DimensionField>=<GroupField>` and writes
+`UseTableRelations=No`, as 1 138 of the shipped dimensions with an explicit
+relation do. The tables are checked against the index. The aggregate dimensions
+are not indexed, so a measurement's dimensions are not checked: the build proves
+them.
 
 ### Aggregate data entities
 
@@ -164,6 +206,7 @@ public class FmErInvoiceProvider
     /// <summary>
     /// Every string a format reads is a label, never a literal.
     /// </summary>
+    /// <returns>The label of the totals caption.</returns>
     public Description parmTotalsCaption()
     {
         return "@Fleet:ErInvoiceTotals";

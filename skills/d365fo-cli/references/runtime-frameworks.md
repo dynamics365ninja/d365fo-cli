@@ -72,6 +72,7 @@ public final class MyEnhancedValidationFeature implements IFeatureMetadata
     /// <summary>
     /// The only way callers should ask — nothing outside this class touches FeatureStateProvider.
     /// </summary>
+    /// <returns>true when the feature is enabled; otherwise, false.</returns>
     internal static boolean isEnabled()
     {
         return FeatureStateProvider::isFeatureEnabled(MyEnhancedValidationFeature::instance());
@@ -150,6 +151,8 @@ public class MyExpressProcessor extends MyProcessorBase
 /// <summary>
 /// Resolves the processor for a shipping type. No if/switch chain to maintain.
 /// </summary>
+/// <param name="_record">The record to process.</param>
+/// <param name="_type">The shipping type that selects the processor.</param>
 public static void runProcessor(MyTable _record, MyProcessorType _type)
 {
     MyProcessorBase processor = SysExtensionAppClassFactory::getClassFromSysAttribute(

@@ -131,7 +131,7 @@ public class FormPatternExpanderTests
     [Fact]
     public void Ambiguous_or_wildcard_patterns_are_refused_with_the_reason()
     {
-        // TaskDouble's sibling slots share a control type — dropping optionals would shift
+        // TaskParentChild's (alias TaskDouble) sibling slots share a control type — dropping optionals would shift
         // the validator's type-based matcher onto the wrong slot.
         var taskDouble = Resolve("TaskDouble");
         Assert.False(FormPatternExpander.CanExpand(taskDouble, out var reason));
@@ -142,7 +142,7 @@ public class FormPatternExpanderTests
     [Fact]
     public void Templated_patterns_stay_on_their_templates()
     {
-        // The nine hand-written templates are VM-proven; the expander exists only for the
+        // Most hand-written templates are VM-proven; the expander exists only for the
         // patterns they do not cover. The command routes them first, so this is a guard on
         // the routing premise: every templated pattern still resolves through the enum.
         foreach (var name in Enum.GetNames<D365FO.Core.Scaffolding.FormPattern>())

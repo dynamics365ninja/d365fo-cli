@@ -34,7 +34,7 @@ public sealed record FormExpandOptions(
 ///
 /// Scope &amp; safety (upstream's rules, kept):
 /// <list type="bullet">
-/// <item>covers patterns with no hand-written template — the nine templated patterns keep
+/// <item>covers patterns with no hand-written template — the ten templated patterns keep
 /// their proven templates;</item>
 /// <item><c>requiresSubPattern</c> containers are emitted without a declared sub-pattern
 /// unless exactly one is allowed (an FP006 warning, never an error);</item>

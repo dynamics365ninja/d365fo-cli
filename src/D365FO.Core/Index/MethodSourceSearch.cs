@@ -111,10 +111,11 @@ public sealed record SourceRefResult(
 /// surfaces stay in parity.
 ///
 /// When the opt-in <c>MethodSourceFts</c> index is populated
-/// (<c>index extract --index-source</c>) class, table and form methods are
-/// answered by a single FTS5 <c>MATCH</c> instead of opening every source XML on
-/// disk. Forms of a model indexed before form bodies joined the index
-/// (<see cref="SourceIndexLevel.ClassesAndTables"/>) are still scanned from disk,
+/// (<c>index extract --index-source</c>) class, table, form, data entity, view and
+/// map methods are answered by a single FTS5 <c>MATCH</c> instead of opening every
+/// source XML on disk. The kinds a model's index was built without (forms before
+/// <see cref="SourceIndexLevel.WithForms"/>, data entities, views and maps before
+/// <see cref="SourceIndexLevel.WithEntitiesAndViews"/>) are still scanned from disk,
 /// and only those. With no FTS index the whole corpus falls back to a disk scan,
 /// preserving the previous behaviour.
 /// </summary>
@@ -140,7 +141,7 @@ public static class MethodSourceSearch
     /// The symbol. <c>Owner.member</c> (or <c>Owner::member</c>) searches the member's name and keeps
     /// the methods that also mention <c>Owner</c>, or belong to it — see <see cref="SourceRefResult.Member"/>.
     /// </param>
-    /// <param name="kind">class | table | form, or null for all three.</param>
+    /// <param name="kind">class | table | form | dataentity | view | map, or null for all of them.</param>
     /// <param name="model">One model to search. Wins over <paramref name="allModels"/>.</param>
     /// <param name="limit">Most hits returned.</param>
     /// <param name="sampleLinesPerHit">Matching lines read back per hit; 0 opens no source file on the index path.</param>
@@ -197,18 +198,27 @@ public static class MethodSourceSearch
         var ftsRows = ftsModels.Count > 0 ? repo.CountMethodSource() : 0;
         if (ftsRows == 0) ftsModels.Clear();
 
-        if (ftsModels.Count > 0 && normKind is null or "Class" or "Table" or "Form")
+        if (ftsModels.Count > 0 && normKind is null or "Class" or "Table" or "Form" or "DataEntity" or "View" or "Map")
         {
             // Quote the token so identifiers with FTS-special characters can't break MATCH
             // syntax. unicode61 tokenization makes this an identifier-token match, close to the
             // \bword\b disk scan.
             static string Quote(string t) => "\"" + t.Replace("\"", "\"\"") + "\"";
-            IEnumerable<MethodSourceMatch> rows = member is null
-                ? repo.SearchMethodSource(Quote(token), limit, ftsModels, normKind, objectName: null, bodyOf: token)
-                : repo.SearchMethodSource(Quote(token) + " AND " + Quote(member.Owner), limit, ftsModels, normKind, objectName: null, bodyOf: token)
-                    .Concat(repo.SearchMethodSource(Quote(token), limit, ftsModels, normKind, objectName: member.Owner, bodyOf: token))
+            // Custom models first, then the rest: a cut answer keeps the code the caller owns
+            // instead of filling up with standard methods. Each part is read page by page past
+            // the repository's row cap, so the limit, not the cap, decides where the answer stops.
+            var custom = CustomSet(states, customModelPatterns);
+            var parts = new[]
+            {
+                ftsModels.Where(custom.Contains).ToList(),
+                ftsModels.Where(m => !custom.Contains(m)).ToList(),
+            }.Where(p => p.Count > 0);
+            IEnumerable<MethodSourceMatch> Rows(IReadOnlyCollection<string> models) => member is null
+                ? Paged((n, o) => repo.SearchMethodSource(Quote(token), n, models, normKind, objectName: null, bodyOf: token, offset: o))
+                : Paged((n, o) => repo.SearchMethodSource(Quote(token) + " AND " + Quote(member.Owner), n, models, normKind, objectName: null, bodyOf: token, offset: o))
+                    .Concat(Paged((n, o) => repo.SearchMethodSource(Quote(token), n, models, normKind, objectName: member.Owner, bodyOf: token, offset: o)))
                     .DistinctBy(r => (r.Kind, r.ObjectName, r.MethodName, r.Model));
-            foreach (var mm in rows)
+            foreach (var mm in parts.SelectMany(Rows))
             {
                 if (hits.Count >= limit) { truncated = true; break; }
                 // The tokenizer drops the '@' and the ':', so "@File:Key" matches the words
@@ -237,17 +247,24 @@ public static class MethodSourceSearch
             }
         }
 
-        // From disk: class and table methods of models with no source index, and forms of models
-        // whose index has no form bodies (built before forms joined it, or not built at all).
+        // From disk: class and table methods of models with no source index, and the forms, data
+        // entities, views and maps of models whose index was built before those kinds joined it.
         var ftsSet = new HashSet<string>(ftsModels, StringComparer.OrdinalIgnoreCase);
         int Covered(string m) => ftsSet.Contains(m) ? levels.GetValueOrDefault(m) : SourceIndexLevel.None;
         var diskModels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var customModels = CustomSet(states, customModelPatterns);
         var sources = repo.EnumerateSourcePaths(model)
             .Where(s => normKind is null || string.Equals(s.Kind, normKind, StringComparison.OrdinalIgnoreCase))
             .Where(s => inScope.Contains(s.Model))
-            .Where(s => s.Kind == "Form"
-                ? Covered(s.Model) < SourceIndexLevel.WithForms
-                : Covered(s.Model) < SourceIndexLevel.ClassesAndTables)
+            .Where(s => s.Kind switch
+            {
+                "Form" => Covered(s.Model) < SourceIndexLevel.WithForms,
+                // Indexed before entity, view and map bodies joined the index: read from disk.
+                "DataEntity" or "View" or "Map" => Covered(s.Model) < SourceIndexLevel.WithEntitiesAndViews,
+                _ => Covered(s.Model) < SourceIndexLevel.ClassesAndTables,
+            })
+            // Custom models first here too (a stable sort keeps the order within each part).
+            .OrderBy(s => customModels.Contains(s.Model) ? 0 : 1)
             .Select(s => { diskModels.Add(s.Model); return s; });
         ScanSources(sources, token, rx, Keep, limit, sampleLinesPerHit, hits, ref scanned, ref truncated);
 
@@ -336,6 +353,30 @@ public static class MethodSourceSearch
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Every row of a query that the repository answers <see cref="MetadataRepository.MaxRowLimit"/>
+    /// rows at a time, read lazily: the caller stops pulling once it has enough.
+    /// </summary>
+    private static IEnumerable<MethodSourceMatch> Paged(Func<int, int, IReadOnlyList<MethodSourceMatch>> page)
+    {
+        const int size = MetadataRepository.MaxRowLimit;
+        for (var offset = 0; ; offset += size)
+        {
+            var rows = page(size, offset);
+            foreach (var row in rows) yield return row;
+            if (rows.Count < size) yield break;
+        }
+    }
+
+    /// <summary>The custom models: extracted as custom, or named by <c>D365FO_CUSTOM_MODELS</c>.</summary>
+    private static HashSet<string> CustomSet(IReadOnlyList<ModelSourceState> states, IEnumerable<string>? customModelPatterns)
+    {
+        var matcher = new ModelMatcher(customModelPatterns ?? D365FoSettings.FromEnvironment().CustomModels);
+        return new HashSet<string>(
+            states.Where(s => s.IsCustom || matcher.IsMatch(s.Name)).Select(s => s.Name),
+            StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -611,6 +652,9 @@ public static class MethodSourceSearch
             "class" => "Class",
             "table" => "Table",
             "form"  => "Form",
+            "dataentity" or "dataentityview" or "entity" => "DataEntity",
+            "view"  => "View",
+            "map"   => "Map",
             _       => kind, // pass through unknown values; they simply match nothing
         };
     }

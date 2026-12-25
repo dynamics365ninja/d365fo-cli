@@ -73,6 +73,36 @@ d365fo index extract --packages K:\AosService\PackagesLocalDirectory `
 
 ---
 
+## Several repos, one you may change
+
+A foundation repo, a regional repo and a local repo, each with its own `Metadata` folder: your
+work goes into one and needs to see the others.
+
+```sh
+$env:D365FO_CUSTOM_PACKAGES_PATH      = "C:\Repos\Local\Metadata"
+$env:D365FO_ADDITIONAL_METADATA_PATHS = "C:\Repos\Regional\Metadata;C:\Repos\Foundation\Metadata"
+```
+
+The roots in `D365FO_ADDITIONAL_METADATA_PATHS` are indexed and read like any other, and nothing
+writes to them:
+
+- `generate`, `labels`, `delete`, `move`, `undo` and `models` refuse a path or model there. So does
+  one reached through a junction in the packages folder.
+- `modify` puts the change in an extension in your own model, as it does for Microsoft objects. A
+  kind it cannot extend is refused with `MODEL_READ_ONLY`.
+- `build` refuses a model there, because a build writes into the package.
+- The bridge opens them in read-only mode. Opened for writing, the metadata provider creates its
+  empty `Ax*` and `XppMetadata` folders in every package, even when nothing is written.
+
+xppc reads a referenced package from its compiled assembly, not from its source. The other repos
+therefore need a `bin` folder, from a build in their own workspace. When a build fails and a
+referenced package has none, the answer names it.
+
+When one root lies inside another, the deeper one decides. After changing the list, run
+`d365fo index extract`.
+
+---
+
 ## When the installation is somewhere unusual
 
 ```sh

@@ -214,8 +214,7 @@ public class {FormName} extends FormRun
                                 <Width>-1</Width>
                                 <WidthMode>SizeToAvailable</WidthMode>
                                 <FormControlExtension i:nil="true" />
-                                <Controls />
-                                <DataGroup>Overview</DataGroup>
+{LinesGridControls}                                <DataGroup>Overview</DataGroup>
                                 <DataSource>{LinesDsName}</DataSource>
                                 <Style>Tabular</Style>
                                 <VisibleRows>5</VisibleRows>
