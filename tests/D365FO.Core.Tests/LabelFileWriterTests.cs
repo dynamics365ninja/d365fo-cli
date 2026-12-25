@@ -178,6 +178,56 @@ public class LabelFileWriterTests
         Assert.Equal(expected, LabelFileWriter.IsExtensionLabelFile(input));
     }
 
+    // The writer ended every line with Environment.NewLine, so one label added on Linux turned
+    // a CRLF file (as Visual Studio writes it) into LF, and the one-line change became a
+    // whole-file diff. Each case below must hold on every OS.
+    [Theory]
+    [InlineData("\r\n")]
+    [InlineData("\n")]
+    public void Edits_keep_the_files_line_ending(string eol)
+    {
+        var path = NewTempFile();
+        try
+        {
+            File.WriteAllText(path, $"ContosoA=Alpha{eol} ;Alpha description{eol}ContosoB=Beta{eol}");
+            LabelFileWriter.CreateOrUpdate(path, "ContosoC", "Gamma");
+            LabelFileWriter.Update(path, "ContosoA", "Alpha 2");
+            LabelFileWriter.Rename(path, "ContosoB", "ContosoB2");
+            LabelFileWriter.Delete(path, "ContosoC");
+            var text = File.ReadAllText(path);
+            Assert.Equal($"ContosoA=Alpha 2{eol} ;Alpha description{eol}ContosoB2=Beta{eol}", text);
+        }
+        finally { SafeDelete(path); }
+    }
+
+    [Fact]
+    public void New_label_file_is_written_with_crlf_on_every_os()
+    {
+        var path = NewTempFile();
+        try
+        {
+            LabelFileWriter.CreateOrUpdate(path, "ContosoA", "Alpha");
+            LabelFileWriter.CreateOrUpdate(path, "ContosoB", "Beta");
+            var text = File.ReadAllText(path);
+            Assert.Contains("\r\n", text);
+            Assert.DoesNotContain(text.Replace("\r\n", ""), c => c == '\n' || c == '\r');
+        }
+        finally { SafeDelete(path); }
+    }
+
+    [Fact]
+    public void Edit_keeps_a_missing_final_newline_missing()
+    {
+        var path = NewTempFile();
+        try
+        {
+            File.WriteAllText(path, "ContosoA=Alpha\r\nContosoB=Beta");
+            LabelFileWriter.Update(path, "ContosoA", "Alpha 2");
+            Assert.Equal("ContosoA=Alpha 2\r\nContosoB=Beta", File.ReadAllText(path));
+        }
+        finally { SafeDelete(path); }
+    }
+
     private static void SafeDelete(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); } catch { }

@@ -30,6 +30,7 @@ public static class NameSuggester
         Role,
         Duty,
         Privilege,
+        Map,
     }
 
     public static IReadOnlyList<string> Suggest(MetadataRepository repo, Kind kind, string name, int limit = 5)
@@ -71,6 +72,7 @@ public static class NameSuggester
         Kind.Entity => repo.SearchDataEntities(needle, 50).Select(x => x.Name).ToList(),
         Kind.Report => repo.SearchReports(needle, 50).Select(x => x.Name).ToList(),
         Kind.Service => repo.SearchServices(needle, 50).Select(x => x.Name).ToList(),
+        Kind.Map => repo.SearchMaps(needle, 50).Select(x => x.Name).ToList(),
         _ => Array.Empty<string>(),
     };
 
