@@ -163,6 +163,9 @@ namespace D365FO.Core.ObjectTypes
             public const string MenuItemDisplay = "AxMenuItemDisplay";
             public const string MenuItemAction = "AxMenuItemAction";
             public const string MenuItemOutput = "AxMenuItemOutput";
+            public const string MenuItemDisplayExtension = "AxMenuItemDisplayExtension";
+            public const string MenuItemActionExtension = "AxMenuItemActionExtension";
+            public const string MenuItemOutputExtension = "AxMenuItemOutputExtension";
 
             public const string Report = "AxReport";
             public const string Service = "AxService";
@@ -182,12 +185,14 @@ namespace D365FO.Core.ObjectTypes
             public const string LabelFile = "AxLabelFile";
             public const string Resource = "AxResource";
             public const string Tile = "AxTile";
+            public const string Skill = "AxSkill";
             public const string Menu = "AxMenu";
             public const string FormPart = "AxFormPart";
             public const string CompositeDataEntityView = "AxCompositeDataEntityView";
             public const string AggregateDataEntity = "AxAggregateDataEntity";
             public const string AggregateMeasurement = "AxAggregateMeasurement";
             public const string AggregateDimension = "AxAggregateDimension";
+            public const string Kpi = "AxKPI";
             public const string MapExtension = "AxMapExtension";
             public const string MenuExtension = "AxMenuExtension";
         }
@@ -235,6 +240,11 @@ namespace D365FO.Core.ObjectTypes
                 New("menuextension", "AxMenuExtension", "MenuExtensions", "extension", null, "MenuExtension", ns: NsV1),
                 New("securitydutyextension", "AxSecurityDutyExtension", "SecurityDutyExtensions", "extension", null, "SecurityDutyExtension"),
                 New("securityroleextension", "AxSecurityRoleExtension", "SecurityRoleExtensions", "extension", null, "SecurityRoleExtension"),
+                // A menu item extension carries only PropertyModifications. The folders ship in
+                // every model; the standard application has action menu item extensions only.
+                New("menuitemdisplayextension", "AxMenuItemDisplayExtension", "MenuItemDisplayExtensions", "extension", null, "MenuItemDisplayExtension", ns: NsV1),
+                New("menuitemactionextension", "AxMenuItemActionExtension", "MenuItemActionExtensions", "extension", null, "MenuItemActionExtension", ns: NsV1),
+                New("menuitemoutputextension", "AxMenuItemOutputExtension", "MenuItemOutputExtensions", "extension", null, "MenuItemOutputExtension", ns: NsV1),
 
                 // ── Families the provider exposes; generation now routes through it ──
                 New("menuitemdisplay", "AxMenuItemDisplay", "MenuItemDisplays", "menu-item", null, "MenuItemDisplay", ns: NsV1),
@@ -264,11 +274,14 @@ namespace D365FO.Core.ObjectTypes
                 New("resource", "AxResource", "Resources", "resource", null, "Resource"),
 
                 // ── Read into the index (AotObjects), with no generator here yet ────
-                New("kpi", "AxKPI", null, null, null, "KPI"),
+                New("kpi", "AxKPI", "KPIs", "kpi", null, "KPI"),
                 New("aggregatemeasurement", "AxAggregateMeasurement", "AggregateMeasurements", "aggregate-measurement", null, "AggregateMeasurement", ns: NsV2),
                 New("aggregatedimension", "AxAggregateDimension", "AggregateDimensions", "aggregate-dimension", null, "AggregateDimension", ns: NsV2),
                 New("licensecode", "AxLicenseCode", null, null, null, "LicenseCode"),
                 New("macrodictionary", "AxMacroDictionary", null, null, null, "MacroDictionary"),
+                // A built-in business skill: the element plus its SKILL.md folder beside it. Written
+                // to disk only (the provider would not carry the SKILL.md folder with it).
+                New("skill", "AxSkill", null, "skill", null, "Skill", indexed: false, ns: NsV1),
 
                 // ── Names that exist in this codebase but not on any AOS ────────────
                 // Kept so the parity test can assert nothing reads them: an extractor

@@ -15,7 +15,7 @@ metadata-only — no X++ required.
 | Element | Properties that matter |
 |---|---|
 | `AxTile` | `Label`, `Query` (the AOT query whose row count shows), `MenuItemName` (what opens on click), `Size` (Medium / Wide / ShortWide / Large — the `TileSize` enum has no Small) |
-| `AxKPI` | `Measurement`, `Value` (Measure + MeasureGroup), `Goal`, `ScoringPattern` (LessIsBetter / MoreIsBetter / CloserIsBetter), `RefreshFrequency`, `ShowStatus` |
+| `AxKPI` | `Measurement`, `Value` (Measure + MeasureGroup), `Goal`, `ScoringPattern` (MoreIsBetter, the default / LessIsBetter / CloserToGoalIsBetter), `RefreshFrequency`, `ShowStatus` |
 
 - A tile **without** a `Query` is a link tile; **with** one it becomes a cue and
   shows a live count.
@@ -44,6 +44,25 @@ d365fo generate tile FmOverdueRentalsTile --menu-item FmRental \
 `--kpi <AxKPI>`. The command checks the menu item against the index and reports
 one it cannot find in `unknownMenuItems` rather than refusing — the index is a
 mirror of what was extracted.
+
+```sh
+# A KPI: total revenue of the rental charges, against a fixed goal, with a monthly trend
+d365fo generate kpi FmRevenueKpi --measurement FMAggregateMeasurements \
+  --measure-group FMRentalCharges --measure TotalRevenue --goal 4000 \
+  --trend TransationDate:Month --label "@Fleet:Revenue" --install-to FleetManagement
+```
+
+`generate kpi` writes the shape `FMRevenue` ships. The goal is either a number
+(`--goal`) or another measure (`--goal-measure`, which writes
+`GoalType=BasedOnMeasure`), never both. `--range <Dimension>:<Attribute>=<value>`
+filters the value on a dimension value (`FilterType=Value`), and
+`<Dimension>:<Attribute>:<offset>` on a period (0 the current one, 1 the one
+before), as `FMRevenueExecutiveCurrentPrevious` compares this year with last
+year. `--goal-range` does the same for the goal. `--trend
+<Dimension>:<Attribute>[:TopTrend|BottomTrend]` adds an `AxKPITrend`.
+`--threshold-type Percentage` with `--good-threshold` and `--bad-threshold`
+colours the status. The measurement is not indexed, so its measure groups,
+measures and dimensions are not checked: the build proves them.
 
 ## 2. Aggregate measurements and the entity store
 

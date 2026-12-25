@@ -179,6 +179,9 @@ kind of zero is how a method disappears from a build three weeks later.
 ```sh
 d365fo explain-error BPErrorPrivilegeNotCoveredByDuty
 d365fo bp-moniker search "not covered"       # case-sensitive, like xppbp itself
+d365fo modify add-bp-suppression FleetManagement BPErrorPrivilegeNotCoveredByDuty \
+  --path dynamics://SecurityPrivilege/FMCustomerEntityView --justification "Granted by the fleet role directly."
+d365fo bp-moniker suppressions FleetManagement --stale   # unknown moniker, object or method gone, a second copy
 ```
 
 `explain-error` maps a compiler or best-practice code to what it actually means and the fix; the moniker
