@@ -16,6 +16,15 @@ namespace D365FO.Core.Analysis;
 /// class offer". The brief keeps what a caller needs to call the class or pick the method to read
 /// (<c>d365fo get method</c> returns one body), and drops the rest. The default output is unchanged.
 /// </remarks>
+/// <summary>A class method in a brief. <c>Static</c> is true or left out; the parameters are null when no source was read.</summary>
+public sealed record BriefClassMethod(
+    [property: System.Text.Json.Serialization.JsonPropertyName("name")] string Name,
+    [property: System.Text.Json.Serialization.JsonPropertyName("signature")] string? Signature,
+    [property: System.Text.Json.Serialization.JsonPropertyName("access")] string Access,
+    [property: System.Text.Json.Serialization.JsonPropertyName("static")] bool? Static,
+    [property: System.Text.Json.Serialization.JsonPropertyName("returnType")] string? ReturnType,
+    [property: System.Text.Json.Serialization.JsonPropertyName("parameters")] IReadOnlyList<MethodParameter>? Parameters);
+
 public static class ClassBrief
 {
     /// <summary>Scalar members of the bridge payload that are source text, not properties.</summary>
@@ -28,14 +37,43 @@ public static class ClassBrief
     /// Brief shape from the index. Inherited methods are counted, not listed: a class that
     /// extends <c>RunBaseBatch</c> inherits well over a hundred.
     /// </summary>
-    public static object FromIndex(ClassDetails details) => new
+    public static object FromIndex(ClassDetails details)
     {
-        detail = TableBrief.Detail,
-        @class = details.Class,
-        visibility = Visibility(details.Class.SourcePath),
-        methods = details.Methods.Select(m => new { name = m.Name, signature = m.Signature }).ToList(),
-        inheritedMethodCount = details.InheritedMethods.Count,
-    };
+        var source = Read(details.Class.SourcePath);
+        return new
+        {
+            detail = TableBrief.Detail,
+            @class = details.Class,
+            visibility = Visibility(source?.Declaration),
+            methods = details.Methods.Select(m => Method(m.Name, Body(source, m.Name), m.Signature)).ToList(),
+            inheritedMethodCount = details.InheritedMethods.Count,
+        };
+    }
+
+    /// <summary>
+    /// One method in a brief: the whole declaration on one line, its access, <c>static</c> when
+    /// set, its return type and its parameters with their default values, read from the method's
+    /// source (<see cref="MethodShape"/>). Without a readable source, the index's signature and the
+    /// access it declares.
+    /// </summary>
+    public static BriefClassMethod Method(string name, string? source, string? indexedSignature)
+    {
+        if (MethodShape.FromSource(name, source) is { } shape)
+            return new BriefClassMethod(shape.Name, shape.Signature, shape.Access, shape.Static ? true : null,
+                shape.ReturnType, shape.Parameters);
+        return new BriefClassMethod(name, indexedSignature, MethodShape.AccessOf(indexedSignature), null, null, null);
+    }
+
+    private static D365FO.Core.Extract.XppSourceReader.SourceResult? Read(string? sourcePath)
+    {
+        if (string.IsNullOrEmpty(sourcePath)) return null;
+        try { return D365FO.Core.Extract.XppSourceReader.Read(sourcePath); }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    private static string? Body(D365FO.Core.Extract.XppSourceReader.SourceResult? source, string method)
+        => source?.Methods.FirstOrDefault(b => b.Name.Equals(method, StringComparison.OrdinalIgnoreCase))?.Body;
 
     /// <summary>
     /// Brief shape from the bridge payload (the serialised AxClass, PascalCase members).
@@ -55,7 +93,13 @@ public static class ClassBrief
 
         var methods = new JsonArray();
         foreach (var method in BriefJson.Items(payload, "Methods"))
-            methods.Add(BriefJson.Method(method, signatures));
+        {
+            var name = BriefJson.Text(method, "Name");
+            var shape = name is null ? null : MethodShape.FromSource(name, BriefJson.Text(method, "Source"));
+            methods.Add(shape is null
+                ? BriefJson.Method(method, signatures)
+                : JsonSerializer.SerializeToNode(Method(name!, BriefJson.Text(method, "Source"), null), D365Json.Options));
+        }
 
         var result = new JsonObject
         {
@@ -64,7 +108,7 @@ public static class ClassBrief
             ["methods"] = methods,
         };
         if (indexed is not null)
-            result["visibility"] = JsonSerializer.SerializeToNode(Visibility(indexed.Class.SourcePath));
+            result["visibility"] = JsonSerializer.SerializeToNode(Visibility(Read(indexed.Class.SourcePath)?.Declaration));
         return result;
     }
 
@@ -72,9 +116,8 @@ public static class ClassBrief
     /// Who may extend the class, from its declaration: <c>internal</c> classes cannot be extended
     /// from another model, and <c>[InternalUseOnly]</c> ones are not meant to be.
     /// </summary>
-    public static object? Visibility(string? sourcePath)
+    public static object? Visibility(string? declaration)
     {
-        var declaration = string.IsNullOrEmpty(sourcePath) ? null : D365FO.Core.Extract.XppSourceReader.Read(sourcePath)?.Declaration;
         if (declaration is null) return null;
         var facts = D365FO.Core.Scaffolding.CocPlanner.ReadClassFacts(declaration);
         return new

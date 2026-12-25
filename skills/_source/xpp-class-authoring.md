@@ -128,7 +128,7 @@ d365fo generate sysoperation <Name> \
 
 For teams maintaining older codebases that cannot yet migrate to SysOperation. New code should use SysOperation instead.
 
-Key overrides: `pack()`, `unpack()`, `dialog()`, `getFromDialog()`, `canGoBatch()` (must return `true` for batch-capable jobs), `run()`.
+Key overrides: `pack()`, `unpack()`, `dialog()`, `getFromDialog()`, `canGoBatch()` (`RunBaseBatch` already returns `true`, override it only to return `false` for a job that must not run in batch), `run()`.
 
 **Scaffold with the CLI:**
 
