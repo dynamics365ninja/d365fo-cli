@@ -160,8 +160,8 @@ public sealed class ModifyAddEntityMethodGrantCommand : Command<ModifyAddEntityM
         [System.ComponentModel.Description("X++ method name of the OData action, not the action name given in its SysODataActionAttribute.")]
         public string Method { get; init; } = "";
 
-        [CommandOption("--entity-access <LEVEL>")]
-        [System.ComponentModel.Description("view | maintain. When the privilege does not grant the entity yet, add that grant on it too. Without it, such a privilege is refused.")]
+        [CommandOption("--entity-access <ACCESS>")]
+        [System.ComponentModel.Description("view | maintain | a level | a list such as Read,Update. When the privilege does not grant the entity yet, add that grant on it too. Without it, such a privilege is refused.")]
         public string? EntityAccess { get; init; }
     }
 
@@ -174,6 +174,40 @@ public sealed class ModifyAddEntityMethodGrantCommand : Command<ModifyAddEntityM
             Member = settings.Method,
             DataEntity = settings.Entity,
             Access = settings.EntityAccess,
+            Model = settings.Model,
+            ExtensionSuffix = settings.ResolvedExtensionSuffix,
+            ExtensionModel = settings.ExtensionModel,
+            RequireExtension = settings.RequireExtension,
+        });
+}
+
+/// <summary><c>d365fo modify add-entity-permission</c> — grant a data entity in a privilege, or change the grant's permissions.</summary>
+public sealed class ModifyAddEntityPermissionCommand : Command<ModifyAddEntityPermissionCommand.Settings>
+{
+    public sealed class Settings : ModifyObjectSettings
+    {
+        [CommandArgument(0, "<PRIVILEGE>")]
+        [System.ComponentModel.Description("Security privilege to grant on.")]
+        public string Privilege { get; init; } = "";
+
+        [CommandArgument(1, "<ENTITY>")]
+        [System.ComponentModel.Description("Data entity to grant.")]
+        public string Entity { get; init; } = "";
+
+        [CommandOption("--access <ACCESS>")]
+        [System.ComponentModel.Description("Required. view (Read) | maintain (Correct, Create, Delete, Read, Update) | one level, cumulative (Update = Read, Update) | a list of permissions (Read,Update). An existing grant on the entity is replaced; its method and field grants are kept.")]
+        public string? Access { get; init; }
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddEntityPermission,
+            Kind = "securityprivilege",
+            ObjectName = settings.Privilege,
+            Member = settings.Entity,
+            DataEntity = settings.Entity,
+            Access = settings.Access,
             Model = settings.Model,
             ExtensionSuffix = settings.ResolvedExtensionSuffix,
             ExtensionModel = settings.ExtensionModel,

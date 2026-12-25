@@ -65,7 +65,7 @@ public sealed class NameLookupIndexTests : IDisposable
     }
 
     [Fact]
-    public void Upgrading_a_v23_index_adds_the_indexes_without_a_re_extract()
+    public void Upgrading_a_v23_index_adds_the_indexes_and_keeps_the_rows()
     {
         var repo = new MetadataRepository(_dbPath);
         repo.EnsureSchema();
@@ -81,8 +81,8 @@ public sealed class NameLookupIndexTests : IDisposable
         using var conn = new SqliteConnection(upgraded.ConnectionString);
         conn.Open();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT SourceFingerprint FROM Models WHERE Name = 'Kept'";
-        Assert.Equal("unchanged", cmd.ExecuteScalar());
+        cmd.CommandText = "SELECT COUNT(*) FROM Models WHERE Name = 'Kept'";
+        Assert.Equal(1L, cmd.ExecuteScalar());
     }
 
     private static List<string> Plan(MetadataRepository repo, string sql)

@@ -95,7 +95,10 @@ public static partial class ReferenceResolver
                 $"{target} declares no {noun} \"{member}\"" +
                 (IsKernelMember(declaring, member) ? " (a kernel method it does not override does not count)" : "") +
                 $", so the compiler rejects {spec.Spelling}(). Check with `d365fo get " +
-                $"{(declaring == DeclaringKind.Table ? "table" : "class")} {target}`; if it was just added, refresh the index.");
+                $"{(declaring == DeclaringKind.Table ? "table" : "class")} {target}`. " +
+                $"If you are adding it in this change, add it to {target} first, then this method: a write " +
+                "through d365fo refreshes the index itself, so only an edit made outside d365fo needs " +
+                "`d365fo index sync <MODEL>`.");
         }
 
         if (found.State != MemberState.Found || found.Source is null) return null;
@@ -125,6 +128,29 @@ public static partial class ReferenceResolver
         => Regex.Matches(cleaned, @"\bclass\s+(\w+)|\bExtensionOf\s*\(\s*\w+Str\s*\(\s*(\w+)", RegexOptions.IgnoreCase)
             .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The finding for a call that reaches an <c>internal</c> method of a standard model, or null.
+    /// Custom code is in another model, and the compiler rejects the call there unless the model
+    /// grants it <c>InternalsVisibleTo</c>. A warning, not an error: the snippet's own model is not
+    /// known here, and Microsoft grants that access to some of its own models.
+    /// </summary>
+    private static ReferenceViolation? InternalCall(IReferenceIndex index, string owner, string member, DeclaringKind kind, int line)
+    {
+        var found = SafeLookupMember(index, owner, member, kind);
+        if (found.State != MemberState.Found || found.Source is null) return null;
+        if (Analysis.MethodShape.FromSource(member, found.Source) is not { Access: "internal" } decl) return null;
+        var declaring = found.Owner ?? owner;
+        string? model;
+        try { model = index.StandardModelOf(declaring); }
+        catch { model = null; }
+        if (model is null) return null;
+
+        return new ReferenceViolation("internal-member", "warning", line, $"{declaring}.{decl.Name}",
+            $"{declaring}.{decl.Name} is internal to model {model}: code in another model cannot call it unless " +
+            $"{model} grants that model InternalsVisibleTo. Check the access with `d365fo get method {declaring} {decl.Name}`, " +
+            "and call a public member instead.");
+    }
 
     /// <summary>The finding for a call that reaches a <c>[SysObsolete]</c> method, or null.</summary>
     private static ReferenceViolation? ObsoleteCall(
@@ -242,7 +268,8 @@ public static partial class ReferenceResolver
                 yield return new ReferenceViolation("coc-target", "error", line, identifier,
                     $"Chain of Command wrapper of a method {target} does not have: \"{name}\" is declared on none of " +
                     $"{string.Join(" → ", found.Chain)} and is not a kernel method, so \"next {name}()\" cannot compile. " +
-                    "If an update renamed or removed it, find the replacement; if it was just added, refresh the index.");
+                    "If an update renamed or removed it, find the replacement. If it was just added outside d365fo, " +
+                    "run `d365fo index sync <MODEL>`.");
                 continue;
             }
 

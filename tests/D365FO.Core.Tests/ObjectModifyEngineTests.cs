@@ -297,6 +297,894 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("MenuItemDisplay", reference.Element("ObjectType")!.Value);
     }
 
+    // ---- index and enum value properties ----------------------------------------------
+
+    private ToolResult<object> ModifyMemberProperty(BridgeCapture capture, ObjectModifyEngine.Operation operation,
+        string kind, string name, string member, string property, string? value = null, bool clear = false,
+        string model = "FleetCustom", string? extensionModel = null)
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation, Kind = kind, ObjectName = name, Member = member, Property = property,
+            Value = value, Clear = clear, Model = model, ExtensionModel = extensionModel,
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    private const string IndexedTableXml =
+        "<AxTable><Name>FmVehicle</Name><Indexes><AxTableIndex><Name>VehicleIdx</Name><AllowDuplicates>No</AllowDuplicates>"
+        + "<Fields><AxTableIndexField><DataField>VehicleId</DataField></AxTableIndexField></Fields></AxTableIndex></Indexes></AxTable>";
+
+    private const string StatusEnumXml =
+        "<AxEnum><Name>FmVehicleStatus</Name><EnumValues>"
+        + "<AxEnumValue><Name>Available</Name><Label>@Fleet:Available</Label><Value>0</Value></AxEnumValue>"
+        + "<AxEnumValue><Name>Rented</Name><Value>1</Value></AxEnumValue></EnumValues></AxEnum>";
+
+    [Fact]
+    public void Index_property_sets_a_contract_property_in_its_canonical_spelling()
+    {
+        var capture = new BridgeCapture(IndexedTableXml);
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetIndexProperty,
+            "table", "FmVehicle", "vehicleidx", "alternatekey", "true");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var index = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("Indexes")!.Element("AxTableIndex")!;
+        Assert.Equal("Yes", index.Element("AlternateKey")!.Value);
+    }
+
+    [Fact]
+    public void Index_property_clear_removes_the_property()
+    {
+        var capture = new BridgeCapture(IndexedTableXml);
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetIndexProperty,
+            "table", "FmVehicle", "VehicleIdx", "AllowDuplicates", clear: true);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Null(XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants("AllowDuplicates").SingleOrDefault());
+    }
+
+    [Theory]
+    [InlineData("Fields", "x")]          // not a property to overwrite
+    [InlineData("Uniqueness", "Yes")]    // not in the contract
+    [InlineData("IndexType", "Sideways")] // not a value of the enum
+    public void Index_property_refuses_what_the_contract_does_not_allow(string property, string value)
+    {
+        var capture = new BridgeCapture(IndexedTableXml);
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetIndexProperty,
+            "table", "FmVehicle", "VehicleIdx", property, value);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void An_index_of_the_base_table_is_not_changed_through_the_extension()
+    {
+        var capture = new BridgeCapture(readXml: null);
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetIndexProperty,
+            "table", "VendInvoiceInfoTable", "NumIdx", "Enabled", "No", model: "ApplicationSuite", extensionModel: "FleetCustom");
+
+        Assert.False(result.Ok);
+        Assert.Contains("extension", result.Error!.Hint, StringComparison.Ordinal);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void Enum_value_property_sets_the_label_of_one_value()
+    {
+        var capture = new BridgeCapture(StatusEnumXml);
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetEnumValueProperty,
+            "enum", "FmVehicleStatus", "Rented", "Label", "@Fleet:Rented");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var value = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("EnumValues")!.Elements()
+            .Single(e => e.Element("Name")!.Value == "Rented");
+        Assert.Equal("@Fleet:Rented", value.Element("Label")!.Value);
+    }
+
+    [Theory]
+    [InlineData("Value")]
+    [InlineData("Name")]
+    public void Enum_value_property_does_not_renumber_or_rename_a_value(string property)
+    {
+        var capture = new BridgeCapture(StatusEnumXml);
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetEnumValueProperty,
+            "enum", "FmVehicleStatus", "Rented", property, "5");
+
+        Assert.False(result.Ok);
+        Assert.Contains("add-enum-value", result.Error!.Hint, StringComparison.Ordinal);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void Enum_value_property_needs_a_value_or_clear_but_not_both()
+    {
+        var neither = ModifyMemberProperty(new BridgeCapture(StatusEnumXml), ObjectModifyEngine.Operation.SetEnumValueProperty,
+            "enum", "FmVehicleStatus", "Rented", "Label");
+        var both = ModifyMemberProperty(new BridgeCapture(StatusEnumXml), ObjectModifyEngine.Operation.SetEnumValueProperty,
+            "enum", "FmVehicleStatus", "Rented", "Label", "@Fleet:Rented", clear: true);
+
+        Assert.Equal(D365FoErrorCodes.BadInput, neither.Error!.Code);
+        Assert.Equal(D365FoErrorCodes.BadInput, both.Error!.Code);
+    }
+
+    [Fact]
+    public void Enum_value_property_on_a_missing_value_is_member_not_found()
+    {
+        var result = ModifyMemberProperty(new BridgeCapture(StatusEnumXml), ObjectModifyEngine.Operation.SetEnumValueProperty,
+            "enum", "FmVehicleStatus", "Scrapped", "Label", "@Fleet:Scrapped");
+
+        Assert.Equal(D365FoErrorCodes.MemberNotFound, result.Error!.Code);
+    }
+
+    // ---- full-text indexes and table-to-map mappings ---------------------------------
+
+    private const string RentalTableXml =
+        "<AxTable><Name>FmRental</Name><Fields>"
+        + "<AxTableField i:type=\"AxTableFieldString\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>RentalId</Name></AxTableField>"
+        + "<AxTableField i:type=\"AxTableFieldString\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>Description</Name></AxTableField>"
+        + "<AxTableField i:type=\"AxTableFieldString\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>CustAccount</Name></AxTableField>"
+        + "</Fields></AxTable>";
+
+    private ToolResult<object> ModifyTableMapping(BridgeCapture capture, ObjectModifyEngine.Operation operation,
+        string member, string[]? fields = null, string table = "FmRental", string model = "FleetCustom", string? extensionModel = null)
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation, Kind = "table", ObjectName = table, Member = member, Fields = fields,
+            Model = model, ExtensionModel = extensionModel,
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    private void SeedRentalMap() =>
+        _repo.ApplyExtract(ExtractBatch.Empty("FleetCustom") with
+        {
+            Publisher = "Contoso",
+            Layer = "usr",
+            IsCustom = true,
+            Tables = new[] { new ExtractedTable("FmVehicle", null, "x", Array.Empty<ExtractedTableField>()) },
+            Maps = new[]
+            {
+                new ExtractedMap("FmRentalMap", null, null, new[]
+                {
+                    new ExtractedMapField("Id", "String", null, null),
+                    new ExtractedMapField("AccountNum", "String", null, null),
+                }),
+            },
+        });
+
+    [Fact]
+    public void Add_full_text_index_writes_the_shipped_shape()
+    {
+        var capture = new BridgeCapture(RentalTableXml);
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddFullTextIndex, "FullTextIdx", ["Description"]);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var index = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("FullTextIndexes")!.Element("AxTableFullTextIndex")!;
+        Assert.Equal("FullTextIdx", index.Element("Name")!.Value);
+        Assert.Equal("Description", index.Element("Fields")!.Element("AxTableIndexField")!.Element("DataField")!.Value);
+    }
+
+    [Fact]
+    public void A_table_takes_one_full_text_index_only()
+    {
+        var capture = new BridgeCapture(RentalTableXml.Replace("</AxTable>",
+            "<FullTextIndexes><AxTableFullTextIndex><Name>FullTextIdx</Name></AxTableFullTextIndex></FullTextIndexes></AxTable>"));
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddFullTextIndex, "SecondIdx", ["Description"]);
+
+        Assert.False(result.Ok);
+        Assert.Contains("only one", result.Error!.Message, StringComparison.Ordinal);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void A_full_text_index_on_a_field_the_table_lacks_is_refused()
+    {
+        var capture = new BridgeCapture(RentalTableXml);
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddFullTextIndex, "FullTextIdx", ["Notes"]);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.FieldNotFound, result.Error!.Code);
+    }
+
+    [Fact]
+    public void A_table_of_another_model_gets_the_full_text_index_in_its_extension()
+    {
+        var capture = new BridgeCapture(readXml: null);
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddFullTextIndex, "FullTextIdx", ["Num"],
+            table: "VendInvoiceInfoTable", model: "ApplicationSuite", extensionModel: "FleetCustom");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("tableextension", (string?)capture.WriteArgs!["kind"]);
+        Assert.Contains(XDocument.Parse((string)capture.WriteArgs["xml"]!).Descendants(), e => e.Name.LocalName == "AxTableFullTextIndex");
+    }
+
+    [Fact]
+    public void An_extension_does_not_add_a_second_full_text_index_to_the_table()
+    {
+        var capture = new BridgeCapture("<AxTable><Name>VendInvoiceInfoTable</Name><FullTextIndexes><AxTableFullTextIndex>"
+            + "<Name>FullTextIdx</Name></AxTableFullTextIndex></FullTextIndexes></AxTable>");
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddFullTextIndex, "ExtIdx", ["Num"],
+            table: "VendInvoiceInfoTable", model: "ApplicationSuite", extensionModel: "FleetCustom");
+
+        Assert.False(result.Ok);
+        Assert.Contains("VendInvoiceInfoTable already has full-text index 'FullTextIdx'", result.Error!.Message, StringComparison.Ordinal);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    // CustInvoiceStandardLineTemplate maps CustInvoiceLineMap.TaxItemGroup to a field it inherits.
+    [Fact]
+    public void Add_mapping_takes_a_field_the_table_inherits()
+    {
+        SeedRentalMap();
+        _repo.ApplyExtract(ExtractBatch.Empty("FleetBase") with
+        {
+            IsCustom = true,
+            Tables = new[] { new ExtractedTable("FmContract", null, "x", new[] { new ExtractedTableField("Owner", "String", null, null, false) }) },
+        });
+        var xml = RentalTableXml.Replace("</Name><Fields>", "</Name><Extends>FmContract</Extends><Fields>", StringComparison.Ordinal);
+
+        var inherited = ModifyTableMapping(new BridgeCapture(xml), ObjectModifyEngine.Operation.AddMapping, "FmRentalMap", ["AccountNum=Owner"]);
+        Assert.True(inherited.Ok, inherited.Error?.Message);
+
+        var unknown = ModifyTableMapping(new BridgeCapture(xml), ObjectModifyEngine.Operation.AddMapping, "FmRentalMap", ["AccountNum=Nonsense"]);
+        Assert.Equal(D365FoErrorCodes.FieldNotFound, unknown.Error!.Code);
+    }
+
+    [Fact]
+    public void Add_mapping_pairs_the_map_field_with_the_table_field()
+    {
+        SeedRentalMap();
+        var capture = new BridgeCapture(RentalTableXml);
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddMapping, "FmRentalMap",
+            ["Id=RentalId", "AccountNum=CustAccount"]);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var mapping = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("Mappings")!.Element("AxTableMapping")!;
+        Assert.Equal("FmRentalMap", mapping.Element("MappingTable")!.Value);
+        var first = mapping.Element("Connections")!.Elements("AxTableMappingConnection").First();
+        // MapField is the map's field, MapFieldTo the table's, as CustTrans maps to CustVendTrans.
+        Assert.Equal("Id", first.Element("MapField")!.Value);
+        Assert.Equal("RentalId", first.Element("MapFieldTo")!.Value);
+    }
+
+    [Fact]
+    public void Add_mapping_adds_to_and_repoints_an_existing_mapping()
+    {
+        SeedRentalMap();
+        var capture = new BridgeCapture(RentalTableXml.Replace("</AxTable>",
+            "<Mappings><AxTableMapping><MappingTable>FmRentalMap</MappingTable><Connections>"
+            + "<AxTableMappingConnection><MapField>Id</MapField><MapFieldTo>Description</MapFieldTo></AxTableMappingConnection>"
+            + "</Connections></AxTableMapping></Mappings></AxTable>"));
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddMapping, "FmRentalMap",
+            ["Id=RentalId", "AccountNum=CustAccount"]);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var mappings = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("Mappings")!.Elements().ToList();
+        var connections = Assert.Single(mappings).Element("Connections")!.Elements().ToList();
+        Assert.Equal(2, connections.Count);
+        Assert.Equal("RentalId", connections.Single(c => c.Element("MapField")!.Value == "Id").Element("MapFieldTo")!.Value);
+    }
+
+    [Fact]
+    public void Add_mapping_refuses_a_field_the_indexed_map_lacks()
+    {
+        SeedRentalMap();
+        var capture = new BridgeCapture(RentalTableXml);
+
+        var result = ModifyTableMapping(capture, ObjectModifyEngine.Operation.AddMapping, "FmRentalMap", ["Code=RentalId"]);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.FieldNotFound, result.Error!.Code);
+        Assert.Contains("AccountNum, Id", result.Error.Hint, StringComparison.Ordinal);   // there is no `get map` to send the caller to
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void Remove_mapping_and_full_text_index_take_the_member_out()
+    {
+        var xml = RentalTableXml.Replace("</AxTable>",
+            "<FullTextIndexes><AxTableFullTextIndex><Name>FullTextIdx</Name></AxTableFullTextIndex></FullTextIndexes>"
+            + "<Mappings><AxTableMapping><MappingTable>FmRentalMap</MappingTable></AxTableMapping></Mappings></AxTable>");
+
+        var capture = new BridgeCapture(xml);
+        var mapping = ModifyTableMapping(capture, ObjectModifyEngine.Operation.RemoveMapping, "fmrentalmap");
+        Assert.True(mapping.Ok, mapping.Error?.Message);
+        Assert.Null(XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("Mappings"));
+
+        var capture2 = new BridgeCapture(xml);
+        var index = ModifyTableMapping(capture2, ObjectModifyEngine.Operation.RemoveFullTextIndex, "FullTextIdx");
+        Assert.True(index.Ok, index.Error?.Message);
+        Assert.Null(XDocument.Parse((string)capture2.WriteArgs!["xml"]!).Root!.Element("FullTextIndexes"));
+    }
+
+    [Theory]
+    [InlineData(ObjectModifyEngine.Operation.AddMapping, "Id")]         // no '='
+    [InlineData(ObjectModifyEngine.Operation.AddMapping, "=RentalId")]  // no map field
+    public void Add_mapping_refuses_a_connection_it_cannot_read(ObjectModifyEngine.Operation operation, string connection)
+    {
+        var capture = new BridgeCapture(RentalTableXml);
+
+        var result = ModifyTableMapping(capture, operation, "FmRentalMap", [connection]);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+    }
+
+    // ---- query data sources and fields -------------------------------------------
+
+    private const string RentalQueryXml =
+        "<AxQuery xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" i:type=\"AxQuerySimple\"><Name>FmRentalQuery</Name>"
+        + "<DataSources><AxQuerySimpleRootDataSource><Name>FmRental</Name><DynamicFields>Yes</DynamicFields><Table>FmRental</Table>"
+        + "<DataSources><AxQuerySimpleEmbeddedDataSource><Name>FmVehicle</Name><DynamicFields>Yes</DynamicFields>"
+        + "<Table>FmVehicle</Table><JoinMode>InnerJoin</JoinMode><UseRelations>Yes</UseRelations></AxQuerySimpleEmbeddedDataSource>"
+        + "</DataSources></AxQuerySimpleRootDataSource></DataSources></AxQuery>";
+
+    private ToolResult<object> ModifyQuery(BridgeCapture capture, ObjectModifyEngine.Operation operation, string member,
+        string? table = null, string? parent = null, string? joinMode = null, string[]? links = null,
+        string? dataSource = null, string model = "FleetCustom", string? extensionModel = null)
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation, Kind = "query", ObjectName = "FmRentalQuery", Member = member,
+            Table = table, JoinSource = parent, LinkType = joinMode, Fields = links, DataSourceName = dataSource,
+            Model = model, ExtensionModel = extensionModel,
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    private static XElement QueryDataSource(BridgeCapture capture, string name) =>
+        XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants()
+            .Single(e => e.Name.LocalName.EndsWith("DataSource", StringComparison.Ordinal) && e.Element("Name")?.Value == name);
+
+    [Fact]
+    public void Add_query_data_source_joins_under_a_nested_data_source_with_explicit_links()
+    {
+        var capture = new BridgeCapture(RentalQueryXml);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryDataSource, "FmTruck",
+            table: "FmTruck", parent: "FmVehicle", joinMode: "outerjoin", links: ["VehicleId=VehicleId"]);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var added = QueryDataSource(capture, "FmTruck");
+        Assert.Equal("AxQuerySimpleEmbeddedDataSource", added.Name.LocalName);
+        Assert.Equal("FmVehicle", added.Parent!.Parent!.Element("Name")!.Value);
+        Assert.Equal("OuterJoin", added.Element("JoinMode")!.Value);
+        Assert.Null(added.Element("UseRelations"));
+        var relation = added.Element("Relations")!.Element("AxQuerySimpleDataSourceRelation")!;
+        // Field is the parent's field, RelatedField the joined data source's, as shipped queries have it.
+        Assert.Equal("VehicleId", relation.Element("Field")!.Value);
+        Assert.Equal("FmVehicle", relation.Element("JoinDataSource")!.Value);
+        Assert.Equal("VehicleId", relation.Element("RelatedField")!.Value);
+        Assert.Equal("VehicleId", relation.Element("Name")!.Value);
+    }
+
+    [Fact]
+    public void Add_query_data_source_without_links_uses_the_table_relations_under_the_only_root()
+    {
+        var capture = new BridgeCapture(RentalQueryXml);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryDataSource, "CustTable", table: "CustTable");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var added = QueryDataSource(capture, "CustTable");
+        Assert.Equal("FmRental", added.Parent!.Parent!.Element("Name")!.Value);
+        Assert.Equal("InnerJoin", added.Element("JoinMode")!.Value);
+        Assert.Equal("Yes", added.Element("UseRelations")!.Value);
+        Assert.Equal("Yes", added.Element("DynamicFields")!.Value);
+    }
+
+    [Fact]
+    public void The_first_data_source_of_an_empty_query_is_its_root()
+    {
+        var capture = new BridgeCapture("<AxQuery xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" i:type=\"AxQuerySimple\"><Name>FmRentalQuery</Name></AxQuery>");
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryDataSource, "FmVehicle", table: "FmVehicle");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("AxQuerySimpleRootDataSource", QueryDataSource(capture, "FmVehicle").Name.LocalName);
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.StartsWith("TABLE_NOT_INDEXED", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("FmVehicle", "FmTruck", null, null)]          // name taken by a nested data source
+    [InlineData("FmTruck", "FmTruck", "NoSuchParent", null)]  // unknown parent
+    [InlineData("FmTruck", "FmTruck", null, "Sideways")]      // unknown join mode
+    public void Add_query_data_source_refuses_what_it_cannot_write(string name, string table, string? parent, string? joinMode)
+    {
+        var capture = new BridgeCapture(RentalQueryXml);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryDataSource, name,
+            table: table, parent: parent, joinMode: joinMode);
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void A_query_of_another_model_is_not_changed_through_its_extension()
+    {
+        var capture = new BridgeCapture(readXml: null);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryDataSource, "FmTruck",
+            table: "FmTruck", model: "ApplicationSuite", extensionModel: "FleetCustom");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Contains("generate extension Query", result.Error.Hint, StringComparison.Ordinal);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void Remove_query_data_source_removes_a_nested_one_and_drops_the_empty_container()
+    {
+        var capture = new BridgeCapture(RentalQueryXml);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.RemoveQueryDataSource, "fmvehicle");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var root = QueryDataSource(capture, "FmRental");
+        Assert.Null(root.Element("DataSources"));
+    }
+
+    [Fact]
+    public void Add_query_field_lists_the_field_and_turns_dynamic_fields_off()
+    {
+        var capture = new BridgeCapture(RentalQueryXml);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryField, "VehicleId", dataSource: "FmVehicle");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var ds = QueryDataSource(capture, "FmVehicle");
+        Assert.Equal("No", ds.Element("DynamicFields")!.Value);
+        var field = ds.Element("Fields")!.Element("AxQuerySimpleDataSourceField")!;
+        Assert.Equal("VehicleId", field.Element("Field")!.Value);
+        Assert.Equal("VehicleId", field.Element("Name")!.Value);
+        Assert.Contains(result.Warnings ?? [], w => w.StartsWith("DYNAMIC_FIELDS_OFF", StringComparison.Ordinal));
+    }
+
+    // The metadata model keys fields and relations by Name: with two that have none, the provider
+    // refuses the query ("Element named: '' of type 'AxQuerySimpleDataSourceField' already exists").
+    [Fact]
+    public void Query_fields_and_links_each_have_a_name_of_their_own()
+    {
+        var links = new BridgeCapture(RentalQueryXml);
+        var joined = ModifyQuery(links, ObjectModifyEngine.Operation.AddQueryDataSource, "FmTruck",
+            table: "FmTruck", links: ["VehicleId=VehicleId", "VehicleId=TruckId", "Plate=Plate"]);
+        Assert.True(joined.Ok, joined.Error?.Message);
+        Assert.Equal(["VehicleId", "VehicleId_1", "Plate"],
+            QueryDataSource(links, "FmTruck").Element("Relations")!.Elements().Select(e => e.Element("Name")?.Value));
+
+        var fields = new BridgeCapture(RentalQueryXml);
+        using var harness = FakeBridge.Create(fields.Respond);
+        ObjectModifyEngine.ModifyRequest Step(string field) => new()
+        {
+            Operation = ObjectModifyEngine.Operation.AddQueryField, Kind = "query", ObjectName = "FmRentalQuery",
+            Member = field, DataSourceName = "FmVehicle",
+        };
+        var listed = ObjectModifyEngine.ModifyCore(Step("batch") with
+        {
+            Model = "FleetCustom", Batch = [Step("VehicleId"), Step("Plate")],
+        }, _repo, harness.Client, _journalDb);
+        Assert.True(listed.Ok, listed.Error?.Message);
+        Assert.Equal(["VehicleId", "Plate"],
+            QueryDataSource(fields, "FmVehicle").Element("Fields")!.Elements().Select(e => e.Element("Name")?.Value));
+    }
+
+    [Fact]
+    public void Removing_a_query_data_source_names_what_still_uses_it()
+    {
+        var capture = new BridgeCapture(RentalQueryXml.Replace("</AxQuerySimpleRootDataSource>",
+            "<OrderBy><AxQuerySimpleOrderByField><Name>Plate</Name><DataSource>FmVehicle</DataSource><Field>Plate</Field>"
+            + "</AxQuerySimpleOrderByField></OrderBy></AxQuerySimpleRootDataSource>", StringComparison.Ordinal));
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.RemoveQueryDataSource, "FmVehicle");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Contains(result.Warnings ?? [], w =>
+            w.StartsWith("DATA_SOURCE_STILL_USED", StringComparison.Ordinal) && w.Contains("OrderBy 'Plate' (FmVehicle)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_query_field_the_table_inherits_is_not_reported_as_unknown()
+    {
+        _repo.ApplyExtract(ExtractBatch.Empty("FleetCustom") with
+        {
+            IsCustom = true,
+            Tables = new[]
+            {
+                new ExtractedTable("FmAsset", null, "x", new[] { new ExtractedTableField("Owner", "String", null, null, false) }),
+                new ExtractedTable("FmVehicle", null, "x", new[] { new ExtractedTableField("Plate", "String", null, null, false) }) { TableExtends = "FmAsset" },
+            },
+        });
+        string[] Unknown(string field) => (ModifyQuery(new BridgeCapture(RentalQueryXml), ObjectModifyEngine.Operation.AddQueryField,
+            field, dataSource: "FmVehicle").Warnings ?? []).Where(w => w.StartsWith("FIELD_NOT_INDEXED", StringComparison.Ordinal)).ToArray();
+
+        Assert.Empty(Unknown("Owner"));
+        Assert.Single(Unknown("Nonsense"));
+    }
+
+    [Fact]
+    public void Add_query_field_needs_the_data_source_when_the_query_has_several()
+    {
+        var capture = new BridgeCapture(RentalQueryXml);
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.AddQueryField, "VehicleId");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+    }
+
+    [Fact]
+    public void Removing_the_last_listed_field_turns_dynamic_fields_back_on()
+    {
+        var capture = new BridgeCapture(
+            "<AxQuery xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" i:type=\"AxQuerySimple\"><Name>FmRentalQuery</Name>"
+            + "<DataSources><AxQuerySimpleRootDataSource><Name>FmRental</Name><DynamicFields>No</DynamicFields>"
+            + "<Fields><AxQuerySimpleDataSourceField><Field>RentalId</Field></AxQuerySimpleDataSourceField></Fields>"
+            + "<Table>FmRental</Table></AxQuerySimpleRootDataSource></DataSources></AxQuery>");
+
+        var result = ModifyQuery(capture, ObjectModifyEngine.Operation.RemoveQueryField, "RentalId");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var ds = QueryDataSource(capture, "FmRental");
+        Assert.Null(ds.Element("Fields"));
+        Assert.Equal("Yes", ds.Element("DynamicFields")!.Value);
+    }
+
+    // ---- service operations and service group members ---------------------------
+
+    private const string ServiceXml =
+        "<AxService><Name>FmRentalService</Name><Class>FmRentalServiceClass</Class>"
+        + "<ExternalName>FmRentalService</ExternalName><ServiceOperations>"
+        + "<AxServiceOperation><Name>getRental</Name><Method>getRental</Method></AxServiceOperation>"
+        + "</ServiceOperations></AxService>";
+
+    private void SeedRentalService() =>
+        _repo.ApplyExtract(ExtractBatch.Empty("FleetCustom") with
+        {
+            Publisher = "Contoso",
+            Layer = "usr",
+            IsCustom = true,
+            Tables = new[] { new ExtractedTable("FmVehicle", null, "x", Array.Empty<ExtractedTableField>()) },
+            Classes = new[]
+            {
+                new ExtractedClass("FmRentalServiceClass", null, false, false, null, new[]
+                {
+                    new ExtractedMethod("getRental", "public FmRentalContract getRental(str _id)", "FmRentalContract", false),
+                    new ExtractedMethod("closeRental", "public void closeRental(str _id)", "void", false),
+                }),
+            },
+            Services = new[]
+            {
+                new ExtractedService("FmRentalService", "FmRentalServiceClass", null,
+                    new[] { new ExtractedServiceOperation("getRental", "getRental") }),
+            },
+            ServiceGroups = new[] { new ExtractedServiceGroup("FmRentalServices", null, new[] { "FmRentalService" }) },
+        });
+
+    private ToolResult<object> ModifyService(BridgeCapture capture, ObjectModifyEngine.Operation operation,
+        string kind, string name, string member, string? method = null)
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation, Kind = kind, ObjectName = name, Member = member,
+            ServiceMethod = method, Model = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    [Fact]
+    public void Add_service_operation_names_the_operation_and_the_method_it_calls()
+    {
+        SeedRentalService();
+        var capture = new BridgeCapture(ServiceXml);
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.AddServiceOperation,
+            "service", "FmRentalService", "close", method: "closeRental");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var added = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!
+            .Element("ServiceOperations")!.Elements("AxServiceOperation").Last();
+        Assert.Equal("close", added.Element("Name")!.Value);
+        Assert.Equal("closeRental", added.Element("Method")!.Value);
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.StartsWith("SERVICE_METHOD_NOT_FOUND", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_operation_whose_method_the_class_lacks_is_written_with_a_warning()
+    {
+        SeedRentalService();
+        var capture = new BridgeCapture(ServiceXml);
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.AddServiceOperation,
+            "service", "FmRentalService", "extendRental");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var added = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!
+            .Element("ServiceOperations")!.Elements().Last();
+        Assert.Equal("extendRental", added.Element("Method")!.Value);
+        Assert.Contains(result.Warnings ?? [], w => w.StartsWith("SERVICE_METHOD_NOT_FOUND", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_operation_the_service_already_has_is_refused()
+    {
+        var capture = new BridgeCapture(ServiceXml);
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.AddServiceOperation,
+            "service", "FmRentalService", "GETRENTAL");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, result.Error!.Code);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void Remove_service_operation_takes_it_out_and_drops_the_empty_collection()
+    {
+        var capture = new BridgeCapture(ServiceXml);
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.RemoveServiceOperation,
+            "service", "FmRentalService", "getRental");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Null(XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("ServiceOperations"));
+    }
+
+    [Fact]
+    public void Add_group_service_names_the_service_twice_as_shipped_groups_do()
+    {
+        SeedRentalService();
+        var capture = new BridgeCapture("<AxServiceGroup><Name>FmRentalServices</Name><AutoDeploy>Yes</AutoDeploy></AxServiceGroup>");
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.AddGroupService,
+            "servicegroup", "FmRentalServices", "FmRentalService");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var member = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!
+            .Element("Services")!.Element("AxServiceGroupService")!;
+        Assert.Equal("FmRentalService", member.Element("Name")!.Value);
+        Assert.Equal("FmRentalService", member.Element("Service")!.Value);
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.StartsWith("SERVICE_NOT_INDEXED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Add_group_service_warns_about_a_service_the_index_does_not_have()
+    {
+        var capture = new BridgeCapture("<AxServiceGroup><Name>FmRentalServices</Name></AxServiceGroup>");
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.AddGroupService,
+            "servicegroup", "FmRentalServices", "FmNoSuchService");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Contains(result.Warnings ?? [], w => w.StartsWith("SERVICE_NOT_INDEXED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Remove_group_service_finds_the_member_by_its_service()
+    {
+        var capture = new BridgeCapture("<AxServiceGroup><Name>FmRentalServices</Name><Services>"
+            + "<AxServiceGroupService><Name>Rental</Name><Service>FmRentalService</Service></AxServiceGroupService>"
+            + "<AxServiceGroupService><Name>FmTruckService</Name><Service>FmTruckService</Service></AxServiceGroupService>"
+            + "</Services></AxServiceGroup>");
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.RemoveGroupService,
+            "servicegroup", "FmRentalServices", "FmRentalService");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var left = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("Services")!.Elements().ToList();
+        Assert.Equal("FmTruckService", Assert.Single(left).Element("Service")!.Value);
+
+        // The command is `get service-group`; `get servicegroup` does not exist.
+        var missing = ModifyService(capture, ObjectModifyEngine.Operation.RemoveGroupService,
+            "servicegroup", "FmRentalServices", "FmNoSuchService");
+        Assert.Contains("d365fo get service-group FmRentalServices", missing.Error!.Hint, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(ObjectModifyEngine.Operation.AddServiceOperation, "servicegroup")]
+    [InlineData(ObjectModifyEngine.Operation.RemoveServiceOperation, "class")]
+    [InlineData(ObjectModifyEngine.Operation.AddGroupService, "service")]
+    [InlineData(ObjectModifyEngine.Operation.RemoveGroupService, "table")]
+    public void Service_operations_refuse_other_kinds(ObjectModifyEngine.Operation operation, string kind)
+    {
+        var capture = new BridgeCapture(readXml: null);
+
+        var result = ModifyService(capture, operation, kind, "FmRentalService", "x");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void A_batch_step_takes_the_service_method()
+    {
+        var steps = BatchStepParser.Parse(
+            """[{"operation":"add-service-operation","member":"close","method":"closeRental"}]""",
+            "service", "FmRentalService", "FleetCustom");
+
+        var step = Assert.Single(steps);
+        Assert.Equal(ObjectModifyEngine.Operation.AddServiceOperation, step.Operation);
+        Assert.Equal("closeRental", step.ServiceMethod);
+    }
+
+    // ---- privileges in duties and roles, duties in roles ---------------------------
+
+    /// <summary>A Microsoft duty and role, as the index has them, for the extension cases.</summary>
+    private void SeedStandardSecurity() =>
+        _repo.ApplyExtract(ExtractBatch.Empty("ApplicationSuite") with
+        {
+            Publisher = "Microsoft",
+            Layer = "app",
+            IsCustom = false,
+            Tables = new[] { new ExtractedTable("CustTable", null, "x", Array.Empty<ExtractedTableField>()) },
+            Duties = new[] { new ExtractedSecurityDuty("CustInvoiceInvoiceMaintain", null, new[] { "CustInvoiceJournalView" }) },
+            Roles = new[] { new ExtractedSecurityRole("AccountsReceivableClerk", null, new[] { "CustInvoiceInvoiceMaintain" }, Array.Empty<string>()) },
+            Privileges = new[] { new ExtractedSecurityPrivilege("CustTableMaintain", null, Array.Empty<ExtractedSecurityEntryPoint>()) },
+        });
+
+    private ToolResult<object> ModifySecurity(BridgeCapture capture, ObjectModifyEngine.Operation operation,
+        string kind, string name, string member, string? model = null, string? extensionModel = null)
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation, Kind = kind, ObjectName = name, Member = member,
+            Model = model ?? "FleetCustom", ExtensionModel = extensionModel,
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    [Fact]
+    public void Add_privilege_puts_a_privilege_reference_in_the_duty()
+    {
+        var capture = new BridgeCapture("<AxSecurityDuty><Name>FmVehicleMaintain</Name></AxSecurityDuty>");
+
+        var result = ModifySecurity(capture, ObjectModifyEngine.Operation.AddPrivilegeReference,
+            "duty", "FmVehicleMaintain", "FmVehicleListMaintain");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var reference = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!
+            .Element("Privileges")!.Elements().Single();
+        Assert.Equal("AxSecurityPrivilegeReference", reference.Name.LocalName);
+        Assert.Equal("FmVehicleListMaintain", reference.Element("Name")!.Value);
+        // The privilege is not indexed: written as given, and said so.
+        Assert.Contains(result.Warnings ?? [], w => w.StartsWith("PRIVILEGE_NOT_INDEXED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Add_duty_puts_a_duty_reference_in_the_role()
+    {
+        SeedStandardSecurity();
+        var capture = new BridgeCapture("<AxSecurityRole><Name>FmFleetManager</Name></AxSecurityRole>");
+
+        var result = ModifySecurity(capture, ObjectModifyEngine.Operation.AddDutyReference,
+            "role", "FmFleetManager", "CustInvoiceInvoiceMaintain");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var reference = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!
+            .Element("Duties")!.Elements().Single();
+        Assert.Equal("AxSecurityDutyReference", reference.Name.LocalName);
+        Assert.Equal("CustInvoiceInvoiceMaintain", reference.Element("Name")!.Value);
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.Contains("NOT_INDEXED", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Add_privilege_to_a_role_writes_the_role_privileges_collection()
+    {
+        SeedStandardSecurity();
+        var capture = new BridgeCapture("<AxSecurityRole><Name>FmFleetManager</Name></AxSecurityRole>");
+
+        var result = ModifySecurity(capture, ObjectModifyEngine.Operation.AddPrivilegeReference,
+            "role", "FmFleetManager", "CustTableMaintain");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var root = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!;
+        Assert.Null(root.Element("Duties"));
+        Assert.Equal("CustTableMaintain", root.Element("Privileges")!.Element("AxSecurityPrivilegeReference")!.Element("Name")!.Value);
+    }
+
+    [Fact]
+    public void A_privilege_the_duty_already_has_is_refused()
+    {
+        var capture = new BridgeCapture("<AxSecurityDuty><Name>FmVehicleMaintain</Name><Privileges>"
+            + "<AxSecurityPrivilegeReference><Name>FmVehicleListMaintain</Name></AxSecurityPrivilegeReference>"
+            + "</Privileges></AxSecurityDuty>");
+
+        var result = ModifySecurity(capture, ObjectModifyEngine.Operation.AddPrivilegeReference,
+            "duty", "FmVehicleMaintain", "FmVehicleListMaintain");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, result.Error!.Code);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void Remove_privilege_takes_the_reference_out_and_drops_the_empty_collection()
+    {
+        var capture = new BridgeCapture("<AxSecurityDuty><Name>FmVehicleMaintain</Name><Privileges>"
+            + "<AxSecurityPrivilegeReference><Name>FmVehicleListMaintain</Name></AxSecurityPrivilegeReference>"
+            + "</Privileges></AxSecurityDuty>");
+
+        var result = ModifySecurity(capture, ObjectModifyEngine.Operation.RemovePrivilegeReference,
+            "duty", "FmVehicleMaintain", "fmvehiclelistmaintain");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Null(XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("Privileges"));
+    }
+
+    [Fact]
+    public void A_duty_of_another_model_gets_the_privilege_in_its_extension()
+    {
+        SeedStandardSecurity();
+        var capture = new BridgeCapture(readXml: null);
+
+        var result = ModifySecurity(capture, ObjectModifyEngine.Operation.AddPrivilegeReference,
+            "duty", "CustInvoiceInvoiceMaintain", "CustTableMaintain", model: "ApplicationSuite", extensionModel: "FleetCustom");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("securitydutyextension", (string?)capture.WriteArgs!["kind"]);
+        Assert.Equal("CustInvoiceInvoiceMaintain.Extension", (string?)capture.WriteArgs["name"]);
+        var root = XDocument.Parse((string)capture.WriteArgs["xml"]!).Root!;
+        Assert.Equal("CustTableMaintain", root.Descendants().Single(e => e.Name.LocalName == "AxSecurityPrivilegeReference")
+            .Elements().Single(e => e.Name.LocalName == "Name").Value);
+    }
+
+    [Fact]
+    public void An_extension_does_not_repeat_or_remove_a_grant_of_the_object_it_extends()
+    {
+        SeedStandardSecurity();
+
+        var add = ModifySecurity(new BridgeCapture(readXml: null), ObjectModifyEngine.Operation.AddDutyReference,
+            "role", "AccountsReceivableClerk", "CustInvoiceInvoiceMaintain", model: "ApplicationSuite", extensionModel: "FleetCustom");
+        Assert.False(add.Ok);
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, add.Error!.Code);
+
+        var remove = ModifySecurity(new BridgeCapture(readXml: null), ObjectModifyEngine.Operation.RemoveDutyReference,
+            "role", "AccountsReceivableClerk", "CustInvoiceInvoiceMaintain", model: "ApplicationSuite", extensionModel: "FleetCustom");
+        Assert.False(remove.Ok);
+        Assert.Equal(D365FoErrorCodes.MemberNotFound, remove.Error!.Code);
+        Assert.Contains("extension only adds", remove.Error.Hint, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("duty")]
+    [InlineData("privilege")]
+    public void Add_duty_applies_to_roles_only(string kind)
+    {
+        var result = ModifySecurity(new BridgeCapture(readXml: null), ObjectModifyEngine.Operation.AddDutyReference,
+            kind, "FmVehicleMaintain", "FmVehicleDuty");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+    }
+
+    [Fact]
+    public void Add_privilege_does_not_apply_to_a_privilege()
+    {
+        var result = ModifySecurity(new BridgeCapture(readXml: null), ObjectModifyEngine.Operation.AddPrivilegeReference,
+            "privilege", "FmVehicleListMaintain", "FmOther");
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+    }
+
     // ---- entity method (OData action) grants -----------------------------------
 
     private ToolResult<object> GrantMethod(BridgeCapture capture, string method, string? entityAccess = null,
@@ -413,6 +1301,91 @@ public sealed class ObjectModifyEngineTests : IDisposable
         }, _repo, harness.Client, _journalDb);
         Assert.Equal(D365FoErrorCodes.BadInput, noEntity.Error!.Code);
         Assert.Equal("add-entity-method-grant", ObjectModifyEngine.OperationName(ObjectModifyEngine.Operation.AddEntityMethodGrant));
+    }
+
+    // ---- entity permissions (gap: only view or maintain) -----------------------
+
+    private static string[] EntityGrant(BridgeCapture capture)
+    {
+        var written = XDocument.Parse((string)capture.WriteArgs!["xml"]!);
+        var permission = written.Descendants().Single(e => e.Name.LocalName == "AxSecurityDataEntityPermission");
+        Assert.Equal(new[] { "Grant", "Name", "Fields", "Methods" }, permission.Elements().Select(e => e.Name.LocalName).ToArray());
+        return permission.Elements().First().Elements()
+            .Select(e => $"{e.Name.LocalName}={e.Value}").ToArray();
+    }
+
+    [Fact]
+    public void Add_entity_permission_adds_the_grant_to_a_privilege_without_the_entity()
+    {
+        var capture = new BridgeCapture("<AxSecurityPrivilege><Name>FmVehicleEntityMaintain</Name></AxSecurityPrivilege>");
+
+        var result = GrantMethod(capture, "FmVehicleEntity", entityAccess: "Read,Update",
+            op: ObjectModifyEngine.Operation.AddEntityPermission);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(new[] { "Read=Allow", "Update=Allow" }, EntityGrant(capture));
+    }
+
+    [Fact]
+    public void Add_entity_permission_takes_the_entity_as_data_entity_alone_as_a_batch_step_gives_it()
+    {
+        // A batch or MCP step names the entity with dataEntity, as for the method grants, and no member.
+        var capture = new BridgeCapture("<AxSecurityPrivilege><Name>FmVehicleEntityMaintain</Name></AxSecurityPrivilege>");
+
+        var result = GrantMethod(capture, "", entityAccess: "maintain", op: ObjectModifyEngine.Operation.AddEntityPermission);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(5, EntityGrant(capture).Length);
+    }
+
+    [Fact]
+    public void Add_entity_permission_replaces_the_grant_and_keeps_the_method_grants()
+    {
+        var maintain = D365FO.Core.Scaffolding.XppScaffolder.Privilege(
+            "FmVehicleEntityMaintain", null, null, dataEntity: "FmVehicleEntity", dataEntityAccess: "maintain",
+            dataEntityMethods: ["resetCounter"]);
+        var capture = new BridgeCapture(maintain.ToString());
+
+        var result = GrantMethod(capture, "FmVehicleEntity", entityAccess: "update",
+            op: ObjectModifyEngine.Operation.AddEntityPermission);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(new[] { "Read=Allow", "Update=Allow" }, EntityGrant(capture));
+        var written = XDocument.Parse((string)capture.WriteArgs!["xml"]!);
+        Assert.Single(written.Descendants(), e => e.Name.LocalName == "AxSecurityDataEntityMethodPermission");
+        Assert.Contains("\"previousAccess\":\"Correct,Create,Delete,Read,Update\"", System.Text.Json.JsonSerializer.Serialize(result.Data));
+    }
+
+    [Fact]
+    public void Add_entity_permission_refuses_the_same_grant_invoke_and_a_missing_access()
+    {
+        var view = D365FO.Core.Scaffolding.XppScaffolder.Privilege(
+            "FmVehicleEntityMaintain", null, null, dataEntity: "FmVehicleEntity", dataEntityAccess: "view").ToString();
+
+        var same = GrantMethod(new BridgeCapture(view), "FmVehicleEntity", entityAccess: "Read",
+            op: ObjectModifyEngine.Operation.AddEntityPermission);
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, same.Error!.Code);
+
+        var invoke = GrantMethod(new BridgeCapture(view), "FmVehicleEntity", entityAccess: "Read,Invoke",
+            op: ObjectModifyEngine.Operation.AddEntityPermission);
+        Assert.Equal(D365FoErrorCodes.BadInput, invoke.Error!.Code);
+        Assert.Contains("add-entity-method-grant", invoke.Error.Message);
+
+        var none = GrantMethod(new BridgeCapture(view), "FmVehicleEntity",
+            op: ObjectModifyEngine.Operation.AddEntityPermission);
+        Assert.Equal(D365FoErrorCodes.BadInput, none.Error!.Code);
+        Assert.Equal("add-entity-permission", ObjectModifyEngine.OperationName(ObjectModifyEngine.Operation.AddEntityPermission));
+    }
+
+    [Fact]
+    public void Add_entity_method_grant_takes_a_permission_list_for_the_entity_grant()
+    {
+        var capture = new BridgeCapture("<AxSecurityPrivilege><Name>FmVehicleEntityMaintain</Name></AxSecurityPrivilege>");
+
+        var result = GrantMethod(capture, "resetCounter", entityAccess: "Read,Update");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal(new[] { "Read=Allow", "Update=Allow" }, EntityGrant(capture));
     }
 
     // ---- contract order (the write path had no canonicalisation) --------------
@@ -806,6 +1779,54 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("ExactlyOne", relation.Element("RelatedTableCardinality")!.Value);
         Assert.Equal("Composition", relation.Element("RelationshipType")!.Value);
         Assert.Equal("No", relation.Element("Validate")!.Value);
+    }
+
+    [Fact]
+    public void Add_relation_writes_several_field_pairs_a_name_OnDelete_and_a_foreign_key_type()
+    {
+        var (result, capture) = AddRelation("MarkupCode", r => r with
+        {
+            RelatedTable = "FmHeader", RelatedField = "Code",
+            RelationConstraints = ["VIN=Vin", "Plate"], RelationName = "FmHeader", OnDelete = "cascade", ForeignKey = true,
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var xsi = XNamespace.Get("http://www.w3.org/2001/XMLSchema-instance");
+        var relation = WrittenRelation(capture, "FmHeader");
+        Assert.Equal("AxTableRelationForeignKey", (string?)relation.Attribute(xsi + "type"));
+        Assert.Equal("Cascade", relation.Element("OnDelete")!.Value);
+        Assert.Equal(new[] { "Name", "Cardinality", "OnDelete", "RelatedTable", "RelatedTableCardinality", "RelationshipType", "Constraints" },
+            relation.Elements().Select(e => e.Name.LocalName));
+        Assert.Equal(new[] { ("MarkupCode", "Code"), ("VIN", "Vin"), ("Plate", "Plate") },
+            relation.Element("Constraints")!.Elements()
+                .Select(c => (c.Element("Field")!.Value, c.Element("RelatedField")!.Value)));
+    }
+
+    [Theory]
+    [InlineData("MarkupCode=Code", null, null)]
+    [InlineData("=Code", null, null)]
+    [InlineData(null, "Sometimes", null)]
+    [InlineData(null, null, "VinLookup")]
+    public void Add_relation_refuses_a_repeated_field_a_bad_pair_a_bad_OnDelete_and_a_name_in_use(
+        string? constraint, string? onDelete, string? name)
+    {
+        var (result, capture) = AddRelation("MarkupCode", r => r with
+        {
+            RelationConstraints = constraint is null ? null : [constraint], OnDelete = onDelete, RelationName = name,
+        });
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void A_batch_step_carries_the_relation_options()
+    {
+        var step = Assert.Single(BatchStepParser.Parse(
+            """[{"operation":"add-relation","member":"ImportId","relatedTable":"FmHeader","constraints":["InvoiceId"],"relationName":"FmHeader","onDelete":"Cascade","foreignKey":true}]""",
+            "table", "FmLine", null));
+        Assert.Equal(new[] { "InvoiceId" }, step.RelationConstraints);
+        Assert.Equal(("FmHeader", "Cascade", true), (step.RelationName, step.OnDelete, step.ForeignKey));
     }
 
     [Fact]
@@ -2854,6 +3875,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
     [Theory]
     [InlineData("", "<AxEnumValue><Name>None</Name></AxEnumValue><AxEnumValue><Name>Open</Name><Value>4</Value></AxEnumValue>", "5")]
     [InlineData("<UseEnumValue>Yes</UseEnumValue>", "<AxEnumValue><Name>None</Name></AxEnumValue>", "1")]
+    [InlineData("", "<AxEnumValue><Name>Open</Name><Value>254</Value></AxEnumValue>", "256")] // xppc reserves 255
     [InlineData("", "", null)] // the first member is 0, which is left out
     [InlineData("<UseEnumValue>No</UseEnumValue>", "<AxEnumValue><Name>None</Name></AxEnumValue><AxEnumValue><Name>Open</Name><Value>1</Value></AxEnumValue>", null)]
     public void A_new_member_is_numbered_when_the_enum_stores_values(string useEnumValue, string members, string? expected)
@@ -3295,5 +4317,188 @@ public sealed class ObjectModifyEngineTests : IDisposable
         }
 
         public override string? ReadLine() => _queued.Count == 0 ? null : _queued.Dequeue();
+    }
+
+    // ---- clearing member properties, delete-action and entity relation properties (gaps 55, 57, 58) ----
+
+    private const string MemberTableXml =
+        "<AxTable xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicle</Name>" +
+        "<DeleteActions><AxTableDeleteAction><Name>FmTrip</Name><DeleteAction>Cascade</DeleteAction>" +
+        "<Relation></Relation><Table>FmTrip</Table></AxTableDeleteAction></DeleteActions>" +
+        "<FieldGroups><AxTableFieldGroup><Name>Overview</Name><Fields>" +
+        "<AxTableFieldGroupField><DataField>VIN</DataField></AxTableFieldGroupField></Fields></AxTableFieldGroup>" +
+        "<AxTableFieldGroup><Name>General</Name><Label>@Fleet:Old</Label><Fields /></AxTableFieldGroup></FieldGroups>" +
+        "<Fields><AxTableField i:type=\"AxTableFieldString\"><Name>VIN</Name><ExtendedDataType>VIN</ExtendedDataType>" +
+        "<Label>@Fleet:VIN</Label></AxTableField></Fields>" +
+        "<Relations><AxTableRelation i:type=\"AxTableRelationForeignKey\"><Name>FmVin</Name><OnDelete>Cascade</OnDelete>" +
+        "<RelatedTable>FmVin</RelatedTable><Constraints /></AxTableRelation></Relations></AxTable>";
+
+    private (ToolResult<object> Result, BridgeCapture Capture) ModifyMember(
+        ObjectModifyEngine.Operation operation, string member, string? property = null, string? value = null,
+        bool clear = false, string[]? fields = null, string? label = null) =>
+        Positioned(MemberTableXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation, Kind = "table", ObjectName = "FmVehicle", Member = member,
+            Property = property, Value = value, Clear = clear, Fields = fields, Label = label, Model = "FleetCustom",
+        });
+
+    private static XElement Written(BridgeCapture capture, string element, string name) =>
+        XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants(element)
+            .Single(e => e.Element("Name")?.Value == name);
+
+    [Fact]
+    public void Field_property_clear_removes_the_property()
+    {
+        var (result, capture) = ModifyMember(ObjectModifyEngine.Operation.SetFieldProperty, "VIN", "label", clear: true);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var field = Written(capture, "AxTableField", "VIN");
+        Assert.Null(field.Element("Label"));
+        Assert.Equal("VIN", field.Element("ExtendedDataType")!.Value);
+    }
+
+    [Fact]
+    public void Clear_of_a_property_that_is_not_set_changes_nothing_and_says_so()
+    {
+        var (result, capture) = ModifyMember(ObjectModifyEngine.Operation.SetFieldProperty, "VIN", "HelpText", clear: true);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Null(capture.WriteVerb);   // no write, so no journal entry for the next undo to spend itself on
+        Assert.Contains("\"cleared\":false", System.Text.Json.JsonSerializer.Serialize(result.Data), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(ObjectModifyEngine.Operation.SetFieldProperty, "VIN", "Label")]
+    [InlineData(ObjectModifyEngine.Operation.SetRelationProperty, "FmVin", "OnDelete")]
+    [InlineData(ObjectModifyEngine.Operation.SetDeleteActionProperty, "FmTrip", "Relation")]
+    public void Value_and_clear_together_are_refused(ObjectModifyEngine.Operation operation, string member, string property)
+    {
+        var (result, capture) = ModifyMember(operation, member, property, value: "X", clear: true);
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Relation_property_clear_and_a_foreign_key_member_use_the_relations_own_contract()
+    {
+        var (result, capture) = ModifyMember(ObjectModifyEngine.Operation.SetRelationProperty, "FmVin", "onDelete", clear: true);
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Null(Written(capture, "AxTableRelation", "FmVin").Element("OnDelete"));
+
+        (result, capture) = ModifyMember(ObjectModifyEngine.Operation.SetRelationProperty, "FmVin", "EDTRelation", "true");
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("Yes", Written(capture, "AxTableRelation", "FmVin").Element("EDTRelation")!.Value);
+    }
+
+    [Fact]
+    public void Delete_action_property_sets_the_relation_it_follows()
+    {
+        var (result, capture) = ModifyMember(ObjectModifyEngine.Operation.SetDeleteActionProperty, "fmtrip", "relation", "FmVehicle");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var action = Written(capture, "AxTableDeleteAction", "FmTrip");
+        Assert.Equal("FmVehicle", action.Element("Relation")!.Value);
+        Assert.Single(action.Elements("Relation"));
+    }
+
+    [Theory]
+    [InlineData("Name", null)]
+    [InlineData("Nonsense", null)]
+    [InlineData("DeleteAction", "Sometimes")]
+    public void Delete_action_property_refuses_a_name_an_unknown_property_and_a_bad_value(string property, string? value)
+    {
+        var (result, capture) = ModifyMember(ObjectModifyEngine.Operation.SetDeleteActionProperty, "FmTrip", property, value ?? "X");
+
+        Assert.False(result.Ok);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Delete_action_property_names_a_missing_delete_action()
+    {
+        var (result, _) = ModifyMember(ObjectModifyEngine.Operation.SetDeleteActionProperty, "FmDriver", "Relation", "X");
+
+        Assert.False(result.Ok);
+        Assert.Contains("delete action", result.Error!.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Add_field_group_with_only_a_label_labels_a_group_the_table_has()
+    {
+        var (result, capture) = ModifyMember(ObjectModifyEngine.Operation.AddFieldGroup, "Overview", label: "@Fleet:Overview");
+        Assert.True(result.Ok, result.Error?.Message);
+        var group = Written(capture, "AxTableFieldGroup", "Overview");
+        Assert.Equal("@Fleet:Overview", group.Element("Label")!.Value);
+        Assert.Equal("Label", group.Elements().ElementAt(1).Name.LocalName);
+        Assert.Single(group.Element("Fields")!.Elements());
+
+        (result, capture) = ModifyMember(ObjectModifyEngine.Operation.AddFieldGroup, "General", label: "@Fleet:General");
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("@Fleet:General", Written(capture, "AxTableFieldGroup", "General").Element("Label")!.Value);
+    }
+
+    [Fact]
+    public void Add_field_group_with_only_a_label_refuses_a_missing_group_and_an_unchanged_label()
+    {
+        var (missing, capture) = ModifyMember(ObjectModifyEngine.Operation.AddFieldGroup, "Details", label: "@Fleet:Details");
+        Assert.False(missing.Ok);
+        Assert.Null(capture.WriteVerb);
+
+        var (same, _) = ModifyMember(ObjectModifyEngine.Operation.AddFieldGroup, "General", label: "@Fleet:Old");
+        Assert.False(same.Ok);
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, same.Error!.Code);
+    }
+
+    // AxTableFieldGroupExtension has Name, Tags and Fields: a Label written there is dropped, and
+    // the provider check then refuses the fields that came with it.
+    [Fact]
+    public void A_label_is_not_written_on_a_base_group_the_extension_already_extends()
+    {
+        const string ext = "<AxTableExtension><Name>FmVehicle.Extension</Name><FieldGroupExtensions><AxTableFieldGroupExtension>"
+            + "<Name>Overview</Name><Fields /></AxTableFieldGroupExtension></FieldGroupExtensions></AxTableExtension>";
+        (XDocument Doc, string Error, IReadOnlyList<string> Warnings) Apply(string[]? fields)
+        {
+            var doc = XDocument.Parse(ext);
+            var warnings = new List<string>();
+            var request = new ObjectModifyEngine.ModifyRequest
+            {
+                Operation = ObjectModifyEngine.Operation.AddFieldGroup, Kind = "table", ObjectName = "FmVehicle",
+                Member = "Overview", Fields = fields, Label = "@Fleet:Overview",
+            };
+            using var harness = FakeBridge.Create(new BridgeCapture(ext).Respond);
+            var (_, failure) = ObjectModifyEngine.AddFieldGroup(doc, request,
+                new ObjectModifyEngine.WriteTarget("tableextension", "FmVehicle.Extension", "FleetCustom", true, true), warnings, harness.Client);
+            return (doc, failure?.Error?.Message ?? "", warnings);
+        }
+
+        var labelOnly = Apply(null);
+        Assert.Contains("cannot change the label", labelOnly.Error, StringComparison.Ordinal);
+
+        var withField = Apply(["Plate"]);
+        Assert.Equal("", withField.Error);
+        Assert.Empty(withField.Doc.Descendants("Label"));
+        Assert.Contains(withField.Warnings, w => w.Contains("The label was not written", StringComparison.Ordinal));
+    }
+
+    private const string EntityRelationXml =
+        "<AxDataEntityView xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\"><Name>FmVehicleEntity</Name>" +
+        "<Fields /><Relations><AxDataEntityViewRelation i:type=\"AxDataEntityViewRelationForeignKey\">" +
+        "<Name>Driver</Name><RelatedDataEntity>FmDriverEntity</RelatedDataEntity><Constraints /></AxDataEntityViewRelation>" +
+        "</Relations></AxDataEntityView>";
+
+    [Fact]
+    public void Relation_property_sets_a_role_on_a_data_entity_relation()
+    {
+        SeedEntity();
+        var (result, capture) = Positioned(EntityRelationXml, new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetRelationProperty, Kind = "entity", ObjectName = "FmVehicleEntity",
+            Member = "driver", Property = "relatedDataEntityRole", Value = "Vehicles",
+        });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("Vehicles", Written(capture, "AxDataEntityViewRelation", "Driver").Element("RelatedDataEntityRole")!.Value);
     }
 }
