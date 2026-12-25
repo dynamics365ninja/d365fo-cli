@@ -10,6 +10,7 @@ namespace D365FO.Core.Tests;
 /// and most of those calls timed out: an entity by the OData entity set an integration error
 /// names, and the menu items that open a given form.
 /// </summary>
+[Collection(EnvironmentCollectionDefinition.Name)]
 public class EntityAndMenuItemLookupTests : IDisposable
 {
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"d365fo-test-{Guid.NewGuid():N}.sqlite");
@@ -89,6 +90,7 @@ public class EntityAndMenuItemLookupTests : IDisposable
     [Fact]
     public void Get_object_info_entity_reports_matchedOn_over_mcp()
     {
+        using var _ = new NoMetadataSource();
         var handlers = new ToolHandlers(Seed());
 
         using var doc = JsonDocument.Parse(JsonSerializer.Serialize(handlers.GetDataEntity("CustomersV3").Data,
@@ -182,5 +184,41 @@ public class EntityAndMenuItemLookupTests : IDisposable
         Assert.False(result.Ok);
         Assert.Equal("BAD_INPUT", result.Error!.Code);
         Assert.False(string.IsNullOrEmpty(result.Error.Hint));
+    }
+
+    /// <summary>
+    /// No bridge and no packages folder, as on a build server. The entity is then returned from
+    /// the index alone. On a OneBox the host's settings switch the bridge on: the bridge read
+    /// failed, or the reader found the real entity in PackagesLocalDirectory, and the test
+    /// depended on the machine it ran on.
+    /// </summary>
+    private sealed class NoMetadataSource : IDisposable
+    {
+        private static readonly string[] Keys =
+        [
+            "D365FO_BRIDGE_ENABLED", "D365FO_PACKAGES_PATH", "D365FO_CUSTOM_PACKAGES_PATH",
+            "D365FO_EXTRA_PACKAGES_PATH", D365FoSettings.ConfigDirKey, D365FoProfiles.ProfileKey,
+        ];
+        private readonly Dictionary<string, string?> _saved = Keys.ToDictionary(k => k, Environment.GetEnvironmentVariable);
+        private readonly string? _flagProfile = D365FoProfiles.FlagProfile;
+        private readonly string _configDir = Path.Combine(Path.GetTempPath(), "d365fo-nosource-" + Guid.NewGuid().ToString("N"));
+
+        public NoMetadataSource()
+        {
+            Directory.CreateDirectory(_configDir);
+            foreach (var key in Keys) Environment.SetEnvironmentVariable(key, null);
+            Environment.SetEnvironmentVariable(D365FoSettings.ConfigDirKey, _configDir);
+            Environment.SetEnvironmentVariable("D365FO_BRIDGE_ENABLED", "0");
+            D365FoProfiles.FlagProfile = null;
+            D365FoSettings.ClearCacheForTests();
+        }
+
+        public void Dispose()
+        {
+            foreach (var (key, value) in _saved) Environment.SetEnvironmentVariable(key, value);
+            D365FoProfiles.FlagProfile = _flagProfile;
+            D365FoSettings.ClearCacheForTests();
+            try { Directory.Delete(_configDir, recursive: true); } catch (IOException) { }
+        }
     }
 }

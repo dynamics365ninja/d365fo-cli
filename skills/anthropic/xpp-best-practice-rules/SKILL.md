@@ -30,9 +30,23 @@ d365fo labels resolve @SYS12345                          # confirm an existing t
 
 If no match → create the label via your model's labels file, then reference it. Never inline.
 
-### `BPErrorEDTNotMigrated` — modern EDT relations
+### `BPErrorEDTNotMigrated` — migrate a field's EDT relation to the table
 
-EDT relations must use the `EDT.Relations` element, **not** the legacy table-level relations on the EDT. The CLI's `d365fo generate edt` and `d365fo generate extension edt` already emit the modern shape. Use supported writers for subsequent changes; never hand-edit the AOT XML.
+A table field whose EDT (or an EDT it extends) references a table needs a table relation that is
+marked as a migrated EDT relation: `EDTRelation=Yes` on the relation, and the field's EDT as
+`SourceEDT` on its constraint. A relation without these marks does not clear the error. Decide per
+field:
+
+- **The table needs the relation** (joins, lookups, delete actions, an entity over it):
+  `d365fo generate table-relation <Table> --field <F> --apply-to <table-xml>`. When the field
+  already has a relation without the marks, the output lists it under `notMigrated`: add
+  `--migrate` to mark it.
+- **The table does not need it:**
+  `d365fo modify field-property <Table> <F> IgnoreEDTRelation --value Yes`. 13,180 shipped fields
+  do this (for example `SalesLine.ItemId`).
+
+An EDT with no table reference anywhere in its `Extends` chain has no EDT relation, so this error
+does not apply. Use `d365fo modify add-relation` for a relation you want anyway.
 
 ### `BPCheckNestedLoopinCode` — no nested data-access loops
 
@@ -190,7 +204,7 @@ d365fo search batch FreeTextInvoice PrintFreeTxt FreeInv --output json
 <!-- canon:bp -->
 - `BPUpgradeCodeToday` — never `today()`.
 - `BPErrorLabelIsText` — `info`/`warning`/`error` need labels.
-- `BPErrorEDTNotMigrated` — modern `EDT.Relations` element only.
+- `BPErrorEDTNotMigrated` — a field whose EDT references a table needs a table relation marked `EDTRelation=Yes` with `SourceEDT` (`generate table-relation --apply-to <xml>`, `--migrate` for an existing one), or `IgnoreEDTRelation=Yes` on the field when no relation is wanted.
 - `BPCheckNestedLoopinCode` — no nested `while select`.
 - `BPCheckAlternateKeyAbsent` — every table needs a unique alternate key.
 - `BPErrorUnknownLabel` — referenced labels must exist.

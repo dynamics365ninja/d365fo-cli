@@ -130,8 +130,8 @@ public void post(boolean _print)
 - No parameters → the parentheses are optional when applied (`[MyMarker]`).
 - **Naming:** end the class name with `Attribute`. When applying it, the suffix may be omitted: `[MyRetention(30)]` means `[MyRetentionAttribute(30)]`. The suffix is a convention, not a requirement.
 - Expose what the constructor stored through `parmX()` accessors. Each attribute defines its own accessor names (`SysEntryPointAttribute` has `parmChecked()`), there is no common getter on `SysAttribute`.
-- **Reading it back is reflection:** `DictClass` (classes and interfaces) and `DictMethod` (methods on classes, interfaces and tables) offer `getAttribute`, `getAttributes`, `getAllAttributes` and `getAttributedClasses`. `getAttribute` returns an `Object`: test it with `is` before the `as`.
-- X++ has **no API that lists every class or method carrying a given attribute.** That information exists only in the cross-reference (`d365fo find references <Attribute>`).
+- **Reading it back is reflection:** `DictClass` (classes and interfaces) and `DictMethod` (methods on classes, interfaces and tables) offer `getAttribute`, `getAttributes` and `getAllAttributes`. `getAttribute` returns an `Object`: test it with `is` before the `as`.
+- **Classes carrying an attribute:** `DictClass::getAttributedClasses(classStr(MyAttribute))` returns an `Array` of their class ids (Microsoft's `BusinessEventsCatalogHelper` uses it). The reference says X++ cannot do this. For **methods** there is no such call (`DictMethod` has no `getAttributedClasses`): use the cross-reference (`d365fo find references <Attribute>`).
 
 ```xpp
 /// <summary>
@@ -172,7 +172,7 @@ if (found is MyRetentionAttribute)
 
 > **Source:** [learn:xpp-static-classes](https://learn.microsoft.com/en-us/dynamics365/fin-ops-core/dev-itpro/dev-ref/xpp-static-classes).
 
-- A `static class` holds only static members and cannot be instantiated.
+- A `static class` is meant to hold only static members. The reference says it cannot be instantiated, but `new MyStaticClass()` compiles and returns an object (run on xppc 7.0.8358.21), so do not rely on `static` to block it.
 - **Static fields are per user session.** Two sessions never share a static field's value. A static field is therefore **not an AOS-wide cache**: every session fills its own copy. For a value shared across sessions use `SysGlobalObjectCache` (`d365fo knowledge get performance-and-caching`).
 - **The static constructor is `static void TypeNew()`**: no parameters, never called explicitly. The runtime runs it **once per session**, before the first static or instance call on the class. Use it to initialise static fields (the singleton pattern below). A singleton built this way is one instance per session, not per AOS.
 - Inside its own class, access modifiers never restrict calls: a static method may call a `private new()`. It must construct an instance before it can call an instance method.
