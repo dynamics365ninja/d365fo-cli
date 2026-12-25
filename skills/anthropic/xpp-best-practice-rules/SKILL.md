@@ -127,8 +127,13 @@ d365fo lint --category do-insert-update     # doInsert/doUpdate/doDelete usage
 d365fo lint --category doc-comment-missing  # BPXmlDocNoDocumentationComments
 
 # Full BP — only on the Windows VM, only on user request:
-d365fo bp check --output json
+d365fo bp check --model MyModel --output json
+# Only the objects of the project you changed, errors first:
+d365fo bp check --model MyModel --project path/to/MyProject.rnrproj --output json
 ```
+
+`bp check` returns `counts`, `byMoniker` and `diagnostics` (object, path, line, message). Read
+`diagnostics` and fix by moniker; `--moniker <M>` lists one rule's findings.
 
 The built-in categories are: `table-no-index`, `ext-named-not-attributed`, `string-without-edt`, `today-usage`, `do-insert-update`, `doc-comment-missing`, `nested-select`, `insert-in-loop`, `tts-try-catch`, `empty-table-method`, `batch-no-cango`, `force-literals`, `public-instance-field`, `cache-lookup-mismatch`, `missing-delete-action`, `no-alternate-key`, `interface-method-no-body`, `table-no-declaration`, `entity-no-declaration`, `entity-no-query-declaration`, `entity-relation-not-written`, `staging-index-shape`, `entity-action-not-granted`, `jobject-add-anytype`, `suppress-unknown-label`, `label-is-text`. `label-is-text` reads every AOT file of the model (reports, label files and resources aside): a `Label`, `HelpText` or `Caption`, or a form control's `Text`, that is plain text instead of a label id fails `BPErrorLabelIsText` or `BPErrorHelpIsText`. `interface-method-no-body` reads the model's `AxClass` files (an interface method needs an empty `{ }` body, not a `;`) and warns when it cannot find a model's folder. `table-no-declaration` reads the `AxTable` files: a table (not a staging table) without `<Declaration>` misbehaves at run time. The entity categories read the `AxDataEntityView` files: an entity without `<Declaration>` never writes a row, an entity whose `ViewMetadata` has no `classDeclaration` is not in Visual Studio's shape, a written joined data source with `UseRelations=Yes` and no `<Relations>` is skipped by the persister, and a DMF staging table needs an index that starts with `DefinitionGroup, ExecutionId`. `jobject-add-anytype` reads the method sources: an anytype value (`conPeek(…)`, an enumerator's `current()`) passed straight to `JObject.Add(name, value)` or `set_Item` compiles and fails at run time with "Unable to cast object of type 'System.String' to type 'Newtonsoft.Json.Linq.JToken'", so assign it to a typed local first (`str id = conPeek(ids, i); obj.Add('id', id);`). `suppress-unknown-label` reads the method sources: a method-level attribute that suppresses `BPErrorUnknownLabel` (or `BPUnusedStrFmtArgument`) is right for labels of another package, which xppbp cannot read, but it hides every unknown label of the method, so a label of the model's own that was never created builds clean and users see the raw id. It is reported when the method also uses a label that does not resolve or one of its own label file. Suppress only the other package's label in the model's best practice suppressions (Edit Best Practice Suppressions in Visual Studio), naming the label, instead. The method-flag categories are populated at extract time by scanning `<Source>` text — no full body is stored. Re-run `d365fo index refresh` after editing source before linting.
 
@@ -174,7 +179,10 @@ d365fo search batch FreeTextInvoice PrintFreeTxt FreeInv --output json
 6. EDT-label exception: when adding a field whose EDT carries a label, do NOT
    set `--label` on the field — it inherits.
 7. ALWAYS write meaningful `/// <summary>` on public/protected members.
-8. NEVER call `[SysObsolete]` methods.
+8. NEVER call `[SysObsolete]` methods. `d365fo analyze obsolete --model <MODEL>` lists the
+   classes and methods marked `[SysObsolete]` that a model still uses, each with its message
+   (which names the replacement) and `error: true` when the use is a compile error. Fix the
+   `error` ones first.
 9. NEVER make instance fields `public` — default `protected`; expose via `parmFoo`.
 10. NEVER `doInsert`/`doUpdate`/`doDelete` for normal logic — migration only.
 11. Standard data events: `[DataEventHandler]`, NOT `[SubscribesTo + delegateStr]`.

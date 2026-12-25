@@ -296,6 +296,24 @@ public class McpGenerateObjectTypeTests : IDisposable
     }
 
     [Fact]
+    public void Menu_item_extension_over_mcp_carries_property_modifications()
+    {
+        var envelope = Generate("""{"objectType":"extension","extensionKind":"menuItemAction","target":"ReqCalcExplode","suffix":"Contoso","propertyModifications":["Object=ContosoPlanningRunner"]}""");
+        AssertOk(envelope);
+        var data = envelope.GetProperty("data");
+        Assert.Equal("AxMenuItemActionExtension", data.GetProperty("kind").GetString());
+        var xml = data.GetProperty("xml").GetString()!;
+        AssertAotDocument(xml);
+        Assert.Contains("<Name>Object</Name>", xml);
+
+        // A member the menu item type does not have is refused, and so is an extension that changes nothing.
+        Assert.False(Generate("""{"objectType":"extension","extensionKind":"menuItemAction","target":"ReqCalcExplode","propertyModifications":["Objekt=X"]}""").GetProperty("ok").GetBoolean());
+        Assert.False(Generate("""{"objectType":"extension","extensionKind":"menuItemAction","target":"ReqCalcExplode"}""").GetProperty("ok").GetBoolean());
+        // Other kinds have no PropertyModifications to put them in.
+        Assert.False(Generate("""{"objectType":"extension","extensionKind":"form","target":"CustTable","propertyModifications":["Caption=X"]}""").GetProperty("ok").GetBoolean());
+    }
+
+    [Fact]
     public void Label_file_over_mcp_hands_back_the_content_it_cannot_write()
     {
         var envelope = Generate("""{"objectType":"label-file","name":"ConFleet","model":"Contoso","entries":["Vehicles=Fleet vehicles","Make=Make"]}""");

@@ -1,0 +1,14 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<AxMenuItemDisplayExtension xmlns="Microsoft.Dynamics.AX.Metadata.V1">
+  <Name>CustTable.Extension</Name>
+  <PropertyModifications>
+    <AxPropertyModification xmlns="">
+      <Name>Label</Name>
+      <Value>@ConFleet:Customers</Value>
+    </AxPropertyModification>
+    <AxPropertyModification xmlns="">
+      <Name>HelpText</Name>
+      <Value>@ConFleet:CustomersHelp</Value>
+    </AxPropertyModification>
+  </PropertyModifications>
+</AxMenuItemDisplayExtension>
