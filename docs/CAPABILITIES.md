@@ -166,6 +166,62 @@ creating or restoring its cross-reference database. `platform bind` only points 
 is already on disk. An empty cross-reference database for a custom model is filled by
 `d365fo build --model <Model> --xref`.
 
+### `ude status` — which environment a deploy would reach
+
+```sh
+d365fo ude status                        # pac env who, the XPP config, and a probe of the endpoint
+d365fo ude status --no-network           # without the probe
+d365fo ude status --environment https://contoso-dev.crm.dynamics.com
+```
+
+Visual Studio deploys to the environment it is connected to, and `pac package deploy` to the one the
+Power Platform CLI is connected to. Neither is necessarily the environment the XPP config, and so the
+compiled code, was made for. `ude status` puts the three side by side:
+
+- `pac`: the result of `pac env who` (user, environment name, unique name, URL, environment id). `pac`
+  is `--pac`, then `D365FO_PAC_PATH`, then `pac` on PATH. Not installed or not signed in is a
+  warning with the command that fixes it.
+- `xppConfig`: this machine's newest XPP config, as `platform status` reads it.
+- `sameEnvironment`: whether the config's environment name is the first label of pac's host, its
+  unique name or its display name. A mismatch is the warning `environment-mismatch`.
+- `endpoint`: one unauthenticated `GET <url>/api/data/v9.2/`. It sends no token and reads no data. A
+  reachable environment answers 401 with the sign-in it expects, whose tenant id is reported. 5xx or
+  no answer is the warning `endpoint-unreachable`. Only https URLs are probed.
+
+It reads only. It does not say which models are deployed or when the last deployment ran: that needs
+a signed-in call to the environment. CLI-only, like `platform status`. Run it before `ude deploy`.
+
+### `ude deploy` — deploy to a UDE, only when the target is named
+
+```sh
+d365fo ude deploy --package out/FleetManagement.zip --dry-run                    # the plan, nothing deployed
+d365fo ude deploy --package out/FleetManagement.zip --confirm contoso-dev        # deploy, no database sync
+d365fo ude deploy --solution-root . --db-sync Module --modules FleetManagement --confirm contoso-dev
+```
+
+Runs `pac package deploy --package-type erp` (Power Platform CLI, .NET Framework build, so Windows)
+with a deployable package `.zip` (`pac package compile --package-type erp` writes one per model) or a
+solution root with `.erp/xpp.json`.
+
+- **Confirmation.** Nothing is deployed unless `--confirm` names the target: its host
+  (`contoso-dev.crm.dynamics.com`), the first label of the host (`contoso-dev`), its URL or its
+  environment id. Without it the answer is `CONFIRMATION_REQUIRED` with the name to pass. `yes` or
+  another environment's name refuses too.
+- **Dry run.** `--dry-run` runs only `pac env who` and returns the plan: the target, the environment
+  pac is connected to, the package, the database sync and the exact pac command line.
+- **Target.** `--environment`, else the environment pac is connected to. It is always passed to pac as
+  `--environment`, so a `pac auth select` elsewhere between the plan and the deploy cannot redirect
+  it. A target other than pac's connection, or other than this machine's newest XPP config, is a
+  warning in the plan.
+- **Database sync.** `None` unless `--db-sync Full` or `--db-sync Module --modules …`. Incremental
+  sync needs an argument file and is left to pac itself, and Release packages (which force a full
+  sync) are not offered.
+- **Failure.** A non-zero exit is `DEPLOY_FAILED` with pac's last lines and where the operation logs
+  are (Operation History in the Finance and Operations Package Manager app). pac is stopped after two
+  hours (`DEPLOY_TIMED_OUT`): the deployment may still be running in the environment.
+
+CLI-only: it changes a live environment, and the confirmation is a person typing its name.
+
 ## Search & Discovery
 
 ### `search`
@@ -185,7 +241,7 @@ search any <query> [--kind k,k,…]   — UNIONs all types, returns byKind count
                                       aggregate measurements and dimensions, license codes, macro
                                       dictionaries and resources included)
 search <query>                      — the same: a first word that is not a sub-command runs `search any`
-search form|menu-item|map <query>   — runs `search any <query> --kind form|menuitem|map`
+search form|menu-item|map|method <query> — runs `search any <query> --kind form|menuitem|map|method`
 ```
 
 `form`, `menu-item` and `map` have no sub-command of their own, but agents type them anyway.
@@ -195,6 +251,10 @@ returns the exact match before the names that only contain it. `get map <NAME>` 
 `search form CustTable` used to become `search any form CustTable` and fail on the stray second
 word. It now runs `search any CustTable --kind form`, with every other option passed on. Adding
 `--kind` as well is not rewritten, so two filters fail rather than one being dropped.
+
+`search method <query>` finds class and table methods by name and answers `Owner.method`. Methods are
+not part of the search over every kind: when that finds nothing and a method has the name, a warning
+says so.
 
 **Relative paths.** `--relative-paths` (MCP `relativePaths: true`, or `D365FO_RELATIVE_PATHS=1` for
 every call) shortens the file of each hit to `<Package>\<Model>\<AxFolder>\<Name>.xml` and lists the
@@ -337,6 +397,7 @@ find form-patterns [--pattern P]      — Form pattern histogram / filter
 find batch-jobs [--model M]           — RunBaseBatch subclasses
 find <NAME> | find object <NAME>    — What a name is: kind, model and file of every indexed object with that exact name (case-insensitive; an extension by its own name). A bare `find <NAME>` runs `find object`; a second positional (`find field DealId`) keeps the sub-command hint. MCP: `search(type=object, query=<NAME>)`
 find menu-items <object>              — Display/Action/Output menu items whose Object is exactly <object> (case-insensitive), custom models first, each with kind, objectType, label and model. The answer's `objectIndexedAs` names what the index holds under that name, and an empty answer for a name it does not know carries a `hint`. MCP: `search(type=menu-items, query=<object>)`
+find menu-placement <name>            — Where a menu item sits in the navigation. Every menu under the metadata roots is read with its extensions merged (an extension that will not merge is left out and named in a warning). Each placement has the menu, the sub-menu `elementPath`, `reachableFromMainMenu` and `navigation`: the labelled routes from MainMenu through menu references, such as `Accounts receivable > Customers > All customers`. A Display, an Action and an Output item that share a name are placed separately. At most 10 routes are listed per placement, with `routesTruncated: true` when there are more. An object name places every menu item that opens it. An empty answer carries a `hint`: the item may be reached from a tile, a button or code. Needs the packages path. MCP: `search(type=menu-placement, query=<name>)`
 ```
 
 `get menu-item` and `find menu-items` report `objectType: Form` with `objectTypeIsDefault: true` for a menu item whose XML has no `<ObjectType>`: the platform omits it when it is the default, which is most display menu items.
@@ -388,7 +449,7 @@ read form <F> [--lines 10-40]
 
 ## Lint
 
-`d365fo lint` runs 24 in-process heuristics against the index without touching the VM.
+`d365fo lint` runs in-process heuristics against the index without touching the VM.
 
 ```sh
 d365fo lint                                         # all rules, custom models only
@@ -399,6 +460,8 @@ d365fo lint --category insert-in-loop,force-literals  # specific rules
 d365fo lint --format sarif > lint.sarif             # SARIF 2.1.0 for CI
 d365fo lint --model FAB --object ForecastParameters   # findings on one object (repeat --object)
 d365fo lint --model FAB --changed                   # objects changed against HEAD or untracked
+d365fo lint --write-baseline .d365fo/lint-baseline.json  # record today's findings
+d365fo lint --baseline .d365fo/lint-baseline.json    # report only findings not in the baseline
 ```
 
 Each section counts every finding. With `--limit`, it lists the first N and adds `shown` and
@@ -408,6 +471,17 @@ takes a model name in any case and refuses an unknown one with `MODEL_NOT_FOUND`
 never cut. `--object` (MCP `objects[]`) keeps the findings on those objects (a method finding
 `Class::method` belongs to `Class`); `--changed` takes the objects from git — the `--model` folder's
 files changed against HEAD plus the untracked ones.
+
+`--write-baseline <PATH>` writes every finding of the run to a baseline file
+(`"kind": "d365fo-findings-baseline"`, `"tool": "lint"`, sorted, so it diffs well in git).
+`--baseline <PATH>` then lists only the findings the file does not hold, in the sections and in
+SARIF output. A finding is matched by its category, its target and its text with line numbers
+left out, so code that moves down a file stays known. Matching counts: two identical findings
+against one in the baseline report one as new. The answer's `baseline` block gives `known` (hidden
+by the baseline) and `notFound` (baseline findings this run did not meet, fixed or moved). Write
+the baseline with the same scope (`--model`, `--category`) as the runs that use it, or its
+findings never match, which the answer warns about. A missing or foreign file is refused with
+`BAD_INPUT`, never read as empty. Both options are CLI-only, like `--changed`.
 
 ### Rule catalogue
 
@@ -438,6 +512,8 @@ files changed against HEAD plus the untracked ones.
 | `entity-action-not-granted` | Data entity OData action (`[SysODataActionAttribute]` method) with no Invoke grant in any privilege that grants the entity. Reads the entity and privilege files of the models in scope; an entity that none of those privileges grants is not judged, and actions that a class extension adds are not seen | warning |
 | `suppress-unknown-label` | Method-level `SuppressBPWarning('BPErrorUnknownLabel')` or `('BPUnusedStrFmtArgument')` on a method that uses a label that does not resolve, or one of its own model's label file. The suppression is right for labels of another package, which xppbp cannot read, so a method whose labels all come from another package and resolve is not reported. Fix: create the label, or suppress only the other package's label in the model's best practice suppressions | warning |
 | `jobject-add-anytype` | Anytype value (`conPeek`, an enumerator's `current()`) passed straight to `JObject.Add(name, value)` or `set_Item` on a `JObject` or `JArray`: it compiles and fails at run time with a cast to `JToken`. Assign it to a typed local first. `JArray.Add(value)` takes `object` and is not reported | warning |
+| `label-is-text` | `Label`, `HelpText` or `Caption` property, or a form control's `Text`, whose value is plain text and not a label id (`@SYS123`, `@Fleet:Key`): the text is never translated, and xppbp reports `BPErrorLabelIsText` or `BPErrorHelpIsText` (not on the labels of enum values, submenus and menu items). A label without a letter (`-`, `20`) is left alone. Reads every AOT file of the models in scope except reports (RDL expressions), label files and resources. Extension property modifications are not read | error |
+| `operational-domain-property`, `subscriber-access-level-property` | The eight `BPCheckTable…`/`BPCheckMenuItem…` `OperationalDomainProperty` and `SubscriberAccessLevelProperty` rules that the BP extensions of the newer build packages report in an Azure DevOps build pipeline, and the xppbp of an older development platform does not. Table: both set, OperationalDomain Local for TempDB, InMemory and Staging tables (with No Access, all six rights Deny), and some right set on the others. A missing domain names the expected one (Company or Shared from `SaveDataPerCompany`). A regular table that states another domain is not judged, because shipped tables do that on purpose. A table that extends another is skipped. Menu item: both set, an Action item on a class No Access, a Display item on a class some right, a Display item on a form whose data source tables are all Local (read through the index) Local with No Access. Each finding names the moniker and the pipeline's message | warning |
 
 ### Team rule packs
 
@@ -489,8 +565,21 @@ d365fo lint --category fleet/table-needs-label # one pack rule
 - **A bad pack is refused.** Invalid JSON, an unknown property, a regular expression that does not
   compile, an unknown kind or a missing field fails the run with `BAD_INPUT` naming the file. A
   skipped pack would read as a clean result.
-- **Not yet.** A pack cannot change the severity of a built-in rule, and `validate` does not read
-  packs.
+- **Severities of built-in rules.** A pack's `overrides` set the severity of a built-in lint
+  category or a `validate xpp` rule id to `note`, `warning` or `error`. Lint sections and
+  `--list-rules` then show the new `severity` with `severitySetIn` (the pack file), and SARIF
+  carries it as the rule's level. A rule set in two packs, an unknown rule and a pack rule id are
+  refused.
+
+  ```json
+  { "overrides": [ { "rule": "today-usage", "severity": "error" }, { "rule": "SEL001", "severity": "error" } ] }
+  ```
+- **`validate xpp` reads packs too** (CLI and MCP `validate`, mode `xpp`), from the same places.
+  The overrides set the severity of its violations, so an override to `error` makes it exit 2. An
+  AOT document is checked by the pack rules of its root kind (an `AxTable` file by the `AxTable`
+  rules, each method on its own with its line). Plain X++ has no kind, so it is checked by the
+  `source` rules of kind `AxClass`, the code as one method. A bad pack is refused as in lint, and
+  `data.packs` names the files that loaded.
 
 ---
 
@@ -509,11 +598,11 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `generate table` | `AxTable` XML with fields, indexes, relations (9 patterns). A regular table also gets static `find()` and `exist()` keyed on its alternate key, in the shape `generate find-methods` writes (`--no-find-methods` skips; a parameter table keeps its own `find()`, a TempDB/InMemory table gets none). MCP `generate_object objectType=table` writes them too. |
 | `generate class` | `AxClass` skeleton; `--access public|internal` and `--abstract` set the class header (warning when the `--extends` base is final, internal or `[InternalUseOnly]`); `--summary` writes a `/// <summary>` doc comment, `--attribute` and `--member` (repeatable) attributes and member variables into the declaration |
 | `generate coc` | Chain-of-Command extension class. Each `--method` wrapper repeats the target's access modifier, `static`, return type and parameters (defaults dropped) read from the indexed AOT file, and a non-void wrapper returns what `next` returns. Refused with `COC_TARGET_NOT_EXTENSIBLE`: an `internal` class of another model, a private/internal method, a final one without `[Wrappable(true)]`, `[Hookable(false)]`, `[Wrappable(false)]`, `[InternalUseOnly]`. A table's or data entity's inherited data method it does not declare (`validateWrite`, `insert`, …) gets the platform's signature; `aosValidate*` is refused, and so are `insert`/`update`/`delete` on a view (read-only). On a view or map an undeclared inherited method is not guessed (wrapping one is documented for tables and data entities only). A declaration the index cannot read fails `COC_SIGNATURE_UNRESOLVED` (`--allow-stub` writes an unchecked stub instead: the signature from the index's signature line or the kernel's when known, else only the return type the index has, and `public void m()` only when nothing is known; its warning says which, and calls a guess a guess). `--name <Class>` or `--suffix <S>` (→ `<Target>_<S>_Class_Extension`, `_Table_`/`_Form_` for those targets) name the class; with `--install-to` and neither, a warning names the suffix most extension classes in that model use |
-| `generate form` | `AxForm` XML (9 patterns: SimpleList, DetailsMaster, Workspace …) |
+| `generate form` | `AxForm` XML (10 patterns: SimpleList, DetailsMaster, TaskParentChild, Workspace …) |
 | `generate datasource-method` | Add/override a method on a form datasource (form-level `SourceCode`); `--list` shows overridable methods |
 | `generate control-method` | Add/override a method on a form control (form-level `SourceCode`); `--list` shows overridable methods |
 | `generate entity` | `AxDataEntityView` — fields (`--field` adds to `--all-fields`), keys (`--key` repeatable or comma-separated, each checked against the entity's fields; `--key-recid` keys on RecId), `--relation` (constraint-joined; `…:<Cardinality>:<RelationshipType>:<RelatedCardinality>`, this entity's side then the related entity's), `--computed-field` (unmapped, method-backed). `--label` (a `@File:Key` token also labels the privileges `@File:KeyView` / `@File:KeyMaintain` when those labels exist, else `PRIVILEGE_LABEL_MISSING`), `PrimaryCompanyContext=DataAreaId` when the root table saves data per company (`--primary-company-context <FIELD>\|none`), `--set-based`. The default staging name follows the `--install-to` model's entities when they clearly drop `Entity` (`<X>Entity` → `<X>Staging`). `--overwrite` warns `OVERWRITE_DROPS` with the properties and methods of the old file the new one does not have. `--data-management` also emits the DMF staging table. A public entity (one with a key) also gets `<Entity>View` / `<Entity>Maintain` privileges, as VS's wizard writes them (`--no-privileges` skips) |
-| `generate extension` | `AxTableExtension` / `AxFormExtension` / `AxEdtExtension` / `AxEnumExtension` / `AxViewExtension` / `AxQuerySimpleExtension` / `AxDataEntityViewExtension` / `AxMapExtension` / `AxMenuExtension` (`--submenu`, `--item <Parent>/<MenuItem>`, `--after`) / `AxSecurityDutyExtension` / `AxSecurityRoleExtension` |
+| `generate extension` | `AxTableExtension` / `AxFormExtension` / `AxEdtExtension` / `AxEnumExtension` / `AxViewExtension` / `AxQuerySimpleExtension` / `AxDataEntityViewExtension` / `AxMapExtension` / `AxMenuExtension` (`--submenu`, `--item <Parent>/<MenuItem>`, `--after`) / `AxSecurityDutyExtension` / `AxSecurityRoleExtension` / `AxMenuItemDisplayExtension` / `AxMenuItemActionExtension` / `AxMenuItemOutputExtension` (`--set-property <Member>=<Value>`, checked against the base menu item type). Without `--suffix` the name takes `D365FO_EXTENSION_SUFFIX`, else the `--install-to` model name (with a warning when most extensions of that model use another suffix), else `Extension` |
 | `generate event-handler` | X++ event subscriber class with correct attribute |
 | `generate privilege` | `AxSecurityPrivilege` (entry point and/or `--data-entity` OData/DMF grant). `--data-entity-access` is `view` (Read, default), `maintain` (Correct, Create, Delete, Read, Update), one level (cumulative: `Update` = Read, Update) or a list of permissions (`Read,Update`, the smallest grant an action that changes data needs). `--data-entity-method <NAME>` (repeatable) grants Invoke on an entity method (OData action) in an `AxSecurityDataEntityMethodPermission`; `*` grants every `[SysODataActionAttribute]` method the entity file has. The name is the X++ method, not the action name in the attribute (shipped grants name the method). The entity grant does not cover an action, so the result warns `ENTITY_ACTION_NOT_GRANTED` with each action of the entity that the privilege leaves out, and `ENTITY_METHOD_NOT_ACTION` for a name that is not an action. Actions are not granted by default: a view privilege that can invoke every action is wider than it looks. Only `Invoke` is written; most shipped method grants carry all six permissions, and both work. MCP: `generate_object` `dataEntityMethods`, `dataEntityAccess` |
 | `generate duty` | `AxSecurityDuty` — privileges plus `--description`, `--context-string`, `--disabled` |
@@ -530,9 +619,15 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `generate label-file` | `AxLabelFile` manifest for one language plus the `.label.txt` it points at (`--entry Key=Text`) |
 | `generate menu` | `AxMenu` — sub-menus, menu items (`[<submenu>/]<item>[:Action|Output]`), tiles, menu references |
 | `generate resource` | `AxResource` manifest; `--source` copies the file into `ResourceContent/<Type>/` |
+| `generate skill` | `AxSkill` built-in business skill: the element, its `SKILL.md` (checked as the platform's skill sync reads it) and resources, journaled as one write |
 | `generate tile` | `AxTile` bound to a menu item — Standard / Count (`--query`) / KPI (`--kpi`) / Link |
 | `generate workflow-category` | `AxWorkflowCategory` under a `ModuleAxapta` module (validated against the enum) |
 | `generate composite-entity` | `AxCompositeDataEntityView` — root entities with embedded entities bound by relation |
+| `generate license-code` | `AxLicenseCode` for an ISV solution: `--certificate <Resource>` (the resource holding the certificate's public key, as Microsoft Learn's ISV licensing steps set it) or `--public-key <number>`, `--label`, `--group`, `--package`, `--type` (contract enums, defaults System, AdditionalModules and Boolean left out) and up to five `--prerequisite` license codes. MCP: `generate_object` `objectType=license-code` (`licenseGroup`, `licenseType`). |
+| `generate macro-dictionary` | `AxMacroDictionary` whose `Source` holds one `#define.<Name>(<Value>)` line per `--define <Name>=<Value>`, with `Macros` empty, as every shipped dictionary has it. MCP: `generate_object` `objectType=macro-dictionary` (`defines`). |
+| `generate aggregate-measurement` | `AxAggregateMeasurement` (V2) with `--measure-group <Group>:<Table>`, `--measure <Group>:<Measure>:<Field>[:<Aggregate>]` (Count, the default, left out) and `--dimension <Group>:<Dimension>:<AggregateDimension>:<Attribute>:<DimensionField>=<GroupField>` (`UseTableRelations=No` plus one explicit relation), the shape `FMAggregateMeasurements` ships. Each group needs a measure, and every measure and dimension a group that was given. Group tables are checked by the grounding gate, aggregate dimensions are not indexed. MCP: `generate_object` `objectType=aggregate-measurement`. |
+| `generate aggregate-dimension` | `AxAggregateDimension` (V2) over `--table` with `--attribute <Field>` or `<Name>:<Field>[:key]` (`NameField`, `ValueField` and `KeyFields` on that field, one `Usage=Key`, the first when none is marked), the shape `FMChargeType` ships. MCP: `generate_object` `objectType=aggregate-dimension`. |
+| `generate kpi` | `AxKPI` scoring one measure of an aggregate measurement (`--measurement`, `--measure-group`, `--measure`) against `--goal <number>` or `--goal-measure` (`GoalType=BasedOnMeasure`), as `FMRevenue` and `FMRevenueExecutiveCurrentPrevious` ship. `--scoring-pattern`, `--threshold-type` with `--good-threshold`/`--bad-threshold`, `--refresh-frequency` are checked against the contract enums. `--range` / `--goal-range` `<Dimension>:<Attribute>=<value>` (value filter) or `<Dimension>:<Attribute>:<offset>` (period), `--trend <Dimension>:<Attribute>[:TopTrend\|BottomTrend]`. The measurement is not indexed and is not checked. MCP: `generate_object` `objectType=kpi`. |
 | `generate aggregate-entity` | `AxAggregateDataEntity` — read-only projection of an aggregate measurement's measures and dimension attributes |
 | `generate sysoperation` | Contract + Service + Controller class triple |
 | `generate number-sequence` | Module extension + EDT + form handler class |
@@ -551,9 +646,11 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `modify declaration` | Replace the declaration of a live class/table/form/entity — doc comment, attributes, header, member variables — with `--source` / `--source-file`. Same reference/BP gate and journal as `modify method`; a source that declares another class or contains methods is refused. A table or entity without a declaration gets this one, and an entity also gets the `classDeclaration` of its `ViewMetadata` query when it has none (method edits of such a table or entity add the default declarations and warn). MCP: `modify_method` `action=declaration`. |
 | `modify remove-method` | Remove one method from a class/table/form of a custom model; journaled. Callers are not checked (`find refs`). MCP: `modify_method` `action=remove`. |
 | `modify rename <class\|table\|edt\|enum> <Old> <New>` | Rename a class, table, EDT or base enum of a custom model: creates it under the new name with its own self-references rewritten (its X++ outside strings and comments, and for a table the relations and delete actions that point at itself), deletes the old one, journals both (`undo --steps 2`, `--project` entry included), and lists what still names the old object: metadata references in `references`, methods in `codeReferences`. An object of a model outside `D365FO_CUSTOM_MODELS`, a name already taken, an extension and every other kind are refused. MCP: `modify_method` `action=rename` + `newName`. |
-| `modify control-property` | Set a property of one form control (`Caption`, `Text`, `Style`, `Pattern`, `PatternVersion`, `Command`, `NormalImage`, `ButtonDisplay`, `MultiSelect`, `NeedsRecord`, `Skip`, `WidthMode`, `FrameType`, `AllowUserSetup`, `ColumnsMode`, `DataGroup`, `MenuItemName`/`MenuItemType`, …), checked against the control type's AOT contract and its enum values. A batch operation too; MCP: `modify_object` `action=control-property`. |
+| `modify datasource-property` | Set a property of one form data source (`AllowCreate`, `AllowDelete`, `AllowEdit`, `InsertIfEmpty`, `LinkType`, `JoinSource`, `DelayActive`, …), checked against the `AxFormDataSource` contract and its enum values. `Fields` and `Table` are refused. A batch operation too; MCP: `modify_object` `action=datasource-property`. |
+| `modify rename-control` | `<FORM> <CONTROL> --new-name <NAME>`: rename a control. Its override methods (`SourceCode/DataControls`), `DefaultAction` / `NewRecordAction` / `LabelAction`, the quick filter `targetControlName` / `defaultColumnName` and `formControlStr(<Form>, <Control>)` in the form's X++ follow. Other mentions in X++ (an AutoDeclaration name, `element.control()`) are listed in `xppMentions`, not rewritten. |
+| `modify control-property` | Set a property of one form control (`Caption`, `Text`, `Style`, `Pattern`, `PatternVersion`, `Command`, `NormalImage`, `ButtonDisplay`, `MultiSelect`, `NeedsRecord`, `Skip`, `WidthMode`, `FrameType`, `AllowUserSetup`, `ColumnsMode`, `DataGroup`, `MenuItemName`/`MenuItemType`, …), checked against the control type's AOT contract and its enum values. `tile` (on a TileButtonControl) and `targetName` (on a FormPartControl) are written as entries of the control's `FormControlExtension`; a control without that extension is refused. A batch operation too; MCP: `modify_object` `action=control-property`. |
 | `modify data-source-field-property` | `<FORM> <DATASOURCE> <FIELD> <PROPERTY> --value <V>`: set `AllowEdit`, `Enabled`, `Mandatory`, `Visible`, `Skip` or `AllowAdd` on one field of a form datasource, checked against the AOT contract. The field's entry is added when the datasource has none, after the field is checked against the table. In a form extension it works for a datasource the extension adds; a field of a base-form datasource is refused, because the platform's `DataSourceModifications` address a datasource and never a field. A batch operation too (`dataSource`, `member`, `property`, `value`); MCP: `modify_object` `action=data-source-field-property`. |
-| `modify property` | Set a property (`Label`, `ConfigurationKey`, `TableGroup`, …) on a live object. The name, and an enum-typed value, are checked against the object's AOT contract, so a misspelled property is refused rather than written. A property with child elements is set one child at a time with a dotted name (`SubscriberAccessLevel.Read --value Allow`), and the parent is created in contract order when missing. A plain value for such a property is refused with the child names. `--clear` instead of `--value` removes the property, which puts it back to its default (`ClusteredIndex`), and removes a parent it leaves empty; a property that is not set is reported unchanged. Only an object of a custom model is cleared: an extension cannot put a base property back to its default. |
+| `modify property` | Set a property (`Label`, `ConfigurationKey`, `TableGroup`, …) on a live object. The name, and an enum-typed value, are checked against the object's AOT contract, so a misspelled property is refused rather than written. A property with child elements is set one child at a time with a dotted name (`SubscriberAccessLevel.Read --value Allow`), and the parent is created in contract order when missing. A plain value for such a property is refused with the child names. `--clear` instead of `--value` removes the property, which puts it back to its default (`ClusteredIndex`), and removes a parent it leaves empty; a property that is not set is reported unchanged. Only an object of a custom model is cleared: an extension cannot put a base property back to its default. On an object of another model the value goes into its extension as an `AxPropertyModification`, checked against the base type. |
 | `modify add-field` | Add a field to a live table; the concrete `AxTableField*` subtype is resolved from the EDT's indexed base type, and a base enum becomes `AxTableFieldEnum` with `EnumType`. A type the index cannot resolve is guessed from its name and reported as `EDT_BASETYPE_UNRESOLVED`. On a data entity (`--kind entity`, implied by `--data-source` or `--virtual`) it adds an `AxDataEntityViewMappedField` mapped to `--data-source` and `--data-field` (default: the field's name), or with `--virtual` an `AxDataEntityViewUnmappedField*` typed by `--edt`. A data source the entity's query lacks fails `DATA_SOURCE_NOT_FOUND` and a field its indexed table lacks fails `FIELD_NOT_FOUND`; `--edt` on a mapped field, or entity options on a table, are refused. An entity with a DMF staging table warns `STAGING_FIELD_MISSING`. |
 | `modify add-enum-value` | Add a value to a live base enum. It is numbered one past the highest value; an enum with `UseEnumValue=No` and an enum extension get no number, because the platform assigns it. |
 | `modify add-field-group` | Add a field group to a live table, or the missing fields to a group it already has. In a table extension a group of the base table (the `Auto*` groups, `Overview`, your own) is extended through `FieldGroupExtensions`; `--label` is not written there. `remove-field-group` removes either form. With `--label` and no `--field`, it sets or replaces the label of a group the table has (`BPErrorLabelNotDefined` on `Overview` or `General`). |
@@ -572,6 +669,7 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `modify add-privilege` | `<DUTY_OR_ROLE> <PRIVILEGE>`: put a privilege in a security duty, or in a role with `--role`, as an `AxSecurityPrivilegeReference`. `modify add-duty <ROLE> <DUTY>` puts a duty in a role as an `AxSecurityDutyReference`. `remove-privilege` and `remove-duty` take one out, and drop the collection when it is left empty. A duty or role of another model gets the reference in its extension (`AxSecurityDutyExtension`, `AxSecurityRoleExtension`). An extension cannot remove what the object it extends grants, and adding what it already grants fails `ALREADY_EXISTS`. A name the index does not have is written as given, with a `PRIVILEGE_NOT_INDEXED` or `DUTY_NOT_INDEXED` warning. MCP: `modify_object` `action=add-privilege` (`kind` duty or role), `add-duty`, `remove-privilege`, `remove-duty`. |
 | `modify add-menu-element` | `<MENU> <NAME>`: add a submenu, menu item, tile or menu reference to a menu of a custom model (`--type SubMenu|MenuItem|Tile|MenuReference`, `--target`, `--menu-item-type Display|Action|Output`, `--label` for a submenu). `--parent` names a submenu anywhere in the menu, `--after` the sibling it follows; without them it is added at the end of the menu. Menus are not indexed: the model is found from `AxMenu\<MENU>.xml` under the model roots, or given with `--model`. Another model's menu is refused with the `generate extension Menu` command to use. |
 | `modify move-control` | `<FORM> <CONTROL>`: move a control (and what it holds) `--after`/`--before` a sibling, or into another container with `--parent` (`Design` for the root). Forms of a custom model only. |
+| `modify add-bp-suppression` | `<MODEL> <MONIKER> --path <dynamics://…> --justification <TEXT>`: add a `<Diagnostic>` to the custom model's `AxIgnoreDiagnosticList/<Model>_BPSuppressions.xml`, creating the file in the shipped shape (UTF-8 with BOM, CRLF, tabs) when there is none. The rest of an existing file keeps its bytes. A moniker the BP catalog does not know, a missing justification, a path that is not a `dynamics://` URI, a standard model and the same moniker, path and message twice are refused. `--message` defaults to the catalog's message, `--severity` to `Warning`. Journaled for `undo`. `remove-bp-suppression <MODEL> <MONIKER> --path <URI>` removes the matching entries. CLI only: the MCP renders the block (`get_knowledge` `kind=bp-moniker` `action=suppress`) and lists the stale ones (`action=suppressions`). |
 | `--after` / `--before` | `add-control`, `add-field` and `add-field-group` place the new element after or before a sibling instead of at the end. For an existing field group the anchor is a field of the group; for a new group it is another group. In a form extension, a control under a container of the base form gets `PositionType`/`PreviousSibling` (`--before` the first control is `Begin`). A missing anchor is refused with the sibling names. |
 | `modify batch` | Several steps in one read-edit-write: `modify batch <KIND> <OBJECT> --operations <JSON>` (or `--operations-file <PATH>`, `-` for stdin) applies them to one object, and a refused step discards the batch. When the steps name their own objects (`{"kind":"table","object":"MyTable","op":"property",…}`) the kind and object arguments become optional defaults, and one process with one bridge applies every object (#268): steps are grouped by object, each object is all-or-nothing, the others still run, and `data.results` reports each object. `BATCH_PARTIAL` when some were written and some refused; `data.undo` is the `d365fo undo --steps N` that reverts the batch. `--dry-run` applies the steps in memory and reports them without journaling or writing. A step key nothing reads is refused, not dropped; an `add-control` step takes a `properties` object. MCP: `modify_object` `operations` (+ `dryRun`). |
 
@@ -583,9 +681,9 @@ Every `modify` sub-command decides where the write lands. If the object's model 
 exist — rather than editing a Microsoft or ISV object in place, and the redirect is
 reported in `warnings`. `--extension [SUFFIX]` forces that path for any object;
 `--extension-model` picks the owning model; `--require-extension` refuses the
-in-place path entirely. The suffix defaults to whatever an existing extension of the
-same object already uses, so a model does not accumulate `CustTable.Fleet` next to
-`CustTable.Extension`.
+in-place path entirely. The suffix defaults to the one the target model's own
+extension of the same object already uses, so a model does not accumulate `CustTable.Fleet`
+next to `CustTable.Extension`; then to `D365FO_EXTENSION_SUFFIX`; then to `Extension`.
 
 Every `modify` write (including `modify method`) records its exact pre-image in the
 modification journal — revert with `d365fo undo`.
@@ -796,6 +894,103 @@ matches — and also when the corpus could not be read at all, which is a differ
 `coverage.searched: false` means the second, and the result says so rather than letting an empty
 list read as "unused".
 
+### `analyze extension-health`
+
+After a platform or application update, which of a model's extensions point at something gone or
+changed:
+
+```sh
+d365fo analyze extension-health --model ContosoExt [--limit 200] --output json
+```
+
+- Chain of command: a wrapper is a method of an `[ExtensionOf]` class that calls `next` on its own
+  name, so new methods are not checked. Findings are `target-missing`, `datasource-missing`
+  (`formDataSourceStr`), `method-missing` (neither the class nor a base class declares it, checked
+  only when the whole extends chain is indexed), `not-wrappable` (now `[Hookable(false)]`,
+  `[Wrappable(false)]`, private, or final without `[Wrappable(true)]`), `target-obsolete`
+  (`[SysObsolete]`, an error when its second argument is true) and `signature-mismatch`
+  (parameter types or `static` differ, default values ignored).
+- Event handlers: `[SubscribesTo]`, `[PreHandlerFor]`, `[PostHandlerFor]`, form and data event
+  handlers whose class, table, form, data source, delegate or method is gone, and pre- or
+  post-handlers on a method now `[Hookable(false)]`.
+- Object extensions whose target is gone, and table extension fields the base table now declares
+  itself (`field-now-in-base`).
+
+Names match without case. Kernel types (`Common`, `UserInfo`, `Form` and the others the validator
+knows, plus `D365FO_KERNEL_TYPES`) are never reported missing. When the model depends on a model
+the index does not hold (read from the package's descriptor), missing-target findings are warnings
+and a warning names the model. `unverified` lists wrappers and handlers that could not be judged,
+such as one whose method may be declared by a base class that is not indexed.
+`notChecked` lists what the index cannot answer: menu and workflow extensions, form control names,
+kernel methods of tables and forms, and attributes on table and form methods.
+
+### `analyze calls`
+
+A tree of one method's callees and callers, a few levels deep:
+
+```sh
+d365fo analyze calls SalesFormLetter::run [--direction both|callees|callers] [--depth 2] [--caller-depth 1] [--model M | --all-models] [--limit 200] --output json
+```
+
+Callees are read from the method's X++, comments and strings blanked, and each is resolved to the
+class that declares it: `Class::method(` (`static`), `new Class(` (`new`), `super(` (`super`, the
+base class's method), `this.method(` (`this`, up the extends chain) and `x.method(` when `x` is a
+local, parameter or member whose declared type the code names, or an X++ global (`instance`).
+`resolved: false` marks a call on a receiver whose type the code does not name, and
+`declared: false` a method the index does not declare on that type (a kernel method, or one of a
+base class that is not indexed). Neither is followed. A node at the last level is not expanded.
+Calls written without an owner (`info()`, `next`) are not listed. A method already on the path is marked `recursive` and not followed again. Callers come
+from the same source search as `find references Owner.member`: the custom models by default, one
+model with `--model`, every indexed model with `--all-models`. Each caller lists the matching lines.
+It is a text search, so check the line. `--limit` caps the nodes in the whole tree.
+
+### `analyze unused`
+
+Classes and methods of a model that nothing names, a report for clean-up work. It never deletes:
+
+```sh
+d365fo analyze unused --model ContosoExt [--include-low] [--limit N] --output json
+```
+
+The searched code is the model and the indexed models that depend on it (the first 25), the only
+code that can call it. Method bodies are read with comments and strings blanked, and a name counts
+as used when it appears as a word anywhere but in its own declaration. A class is also kept when
+metadata references it (a menu item, a form, a data entity), when it is a chain-of-command,
+event-handler or test class, or when an attribute class is named without its `Attribute` suffix.
+A method is kept when it is a framework entry point (`main`, `run`, `classDeclaration`, `new`,
+`construct` and the like), carries an attribute, or overrides or implements a method of an ancestor
+or interface. A dead class's methods are not listed again. Candidates are `high` confidence unless
+something may reach them by name: a class that extends a class or implements an interface of
+another model (a workflow template names its handler classes), carries an attribute or declares a
+static `main` (`SysClassRunner` runs it from the URL), or a method of a class with an ancestor or
+interface the index does not know. Those are `low` and appear only with
+`--include-low`. `summary.excluded` counts each reason a name was kept. A warning says when the
+searched code is short: a standard model, a model nothing depends on, or more than 25 dependents.
+Dynamic calls (a method name built in a string, `DictClass.callObject`) are not seen.
+
+### `analyze obsolete`
+
+Where a model's X++ still uses classes and methods marked `[SysObsolete]`, from any model:
+
+```sh
+d365fo analyze obsolete --model ContosoExt [--limit N] [--sites N] [--include-name-only] --output json
+```
+
+Each obsolete member comes with the attribute's message, `error: true` when its second argument
+makes every use a compile error, the number of uses and up to `--sites` lines (default 5). Errors
+sort first. `declared` lists what the model retires itself, with its own uses. Three shapes are
+matched in method bodies with comments and strings blanked: a reference to an obsolete class
+(in its declared case, so a variable named after its type is not counted again),
+`Class::method(`, and `x.method(` when `x` is `this`, an X++ global (`infolog`) or a variable or
+member whose declared type the code names, looked up its extends chain. A warning names the
+referenced models the index does not hold, whose obsolete members are not reported.
+`--include-name-only` also pins calls on an unknown
+receiver when every indexed method of that name is obsolete. Kernel classes are not indexed, so a
+form control's `setFocus()` would be blamed on `WinAPI`: these are off by default. Code that is
+itself obsolete is skipped. The obsolete set covers classes and class methods: the index records
+attributes for classes only, and not when `SysObsolete` shares its brackets with another attribute
+(`[DataMember, SysObsolete(...)]`).
+
 ### `analyze impact`
 
 Change-impact graph for a named object: CoC wrappers, event handlers, object extensions, form datasources, data entities, and queries that reference it.
@@ -951,7 +1146,40 @@ language's string into every file silently replaces the other translations. The 
 
 MCP parity: `labels (action=update)`.
 
-### `labels audit` — undefined, untranslated and unused labels of a model
+### `labels export` / `labels import` — translation files
+
+```sh
+d365fo labels export --model ContosoExt --out labels.csv                                   # every language, a column each
+d365fo labels export --model ContosoExt --out ContosoExt.de.xlf --target-lang de --untranslated-only
+d365fo labels import --model ContosoExt --in ContosoExt.de.xlf --dry-run
+d365fo labels import --model ContosoExt --in labels.csv --overwrite
+```
+
+Two formats, picked by `--format` or the file extension:
+
+- **CSV** (`.csv`): `File,Key,Comment` and then a column per language, one row per key. UTF-8 with a
+  byte order mark, so a spreadsheet opens it as Unicode. Fields with a comma, a quote or a line break
+  are quoted (RFC 4180). `--lang` picks the columns.
+- **XLIFF 1.2** (`.xlf`, `.xliff`): what translation tools read. One `<file>` per label file, one
+  `trans-unit` per key with the id `File:Key`, the source text, the target text (`state="needs-translation"`
+  when the target language has none) and the comment under the key as a `note`. `--source-lang`
+  defaults to en-US when the model has it, `--target-lang` is required.
+
+`--untranslated-only` exports the keys a translator still has to do: with no target text (XLIFF), or
+missing in one of the file's languages (CSV). An existing `--out` file is replaced only with `--force`.
+
+Import writes into the label files the model already has, through the same writer as `labels create`,
+and journals every entry (`d365fo undo --steps N`). It never invents a language: a text for a language
+without its `<File>.<lang>.label.txt` is skipped with a warning naming `generate label-file`, which
+also writes the language's descriptor. A key whose current text differs is a **conflict** and left
+alone unless `--overwrite`, so a stale export never undoes a newer edit. An empty cell or target is
+skipped, an unchanged text is counted, comments are not imported. `--dry-run` reports `created`,
+`updated` and `conflicts` and writes nothing. XLIFF 2.0 is refused with its version named.
+
+Both are CLI-only: they move a file on the local disk between the model and a translator. A remote
+MCP caller reads and writes single texts with `labels` (`info`, `create`, `update`).
+
+### `labels audit` — undefined, untranslated, unused and duplicate labels of a model
 
 ```sh
 d365fo labels audit --model ContosoExt --output json
@@ -959,7 +1187,7 @@ d365fo labels audit --model ContosoExt --check unused --all-models
 d365fo labels audit --model ContosoExt --check untranslated --base origin/main   # what this branch left behind
 ```
 
-Three checks, counts first, then up to `--limit` findings per check (default 50):
+Four checks, counts first, then up to `--limit` findings per check (default 50):
 
 - **Undefined** — a label token the model uses that no label file defines: in any metadata property
   (`Label`, `HelpText`, a control's `Text`, `Caption`, …) or in an X++ string literal (a token in a
@@ -970,6 +1198,10 @@ Three checks, counts first, then up to `--limit` findings per check (default 50)
 - **Unused** — a key of the model's label files that nothing in the model refers to. `--all-models`
   also counts the `Label` columns of every indexed model and the X++ of every model in the source
   index; `unusedScope` says how many models' code was not seen.
+- **Duplicates** — keys of one label file that carry the same text in the same language
+  (`duplicates`: file, language, text, labels), so a translator translates the text twice and the
+  copies drift apart. Texts that differ only in case are two labels. `duplicateKeys` lists a key
+  defined twice in one file, with both line numbers and texts: only one of the two is ever shown.
 
 Every property and every language counts. The model's `*.label.txt` files are read from disk. Its uses
 come from the index when the model is source-indexed (`index sync <Model> --index-source`, the default
@@ -1009,7 +1241,7 @@ d365fo undo --steps 3 --output json                 # revert the last 3 writes
 
 # Delete an AOT object (journaled, so it can be undone)
 d365fo delete --kind table --name OldTable --path C:\pkg\MyModel\MyModel\AxTable\OldTable.xml
-d365fo delete --kind class --name OldClass --install-to MyModel   # via the metadata bridge
+d365fo delete OldClass --kind class --install-to MyModel   # via the metadata bridge
 d365fo delete --kind data-entity --name OldEntity --install-to MyModel   # + its own staging table (--keep-staging keeps it)
 ```
 
@@ -1022,6 +1254,41 @@ d365fo delete --kind data-entity --name OldEntity --install-to MyModel   # + its
 
 MCP parity: `undo_last_modification` (`steps`, `dryRun`) and `journal_list` (`limit`).
 
+
+### `labels prune --unused` — remove the label keys nothing uses
+
+```sh
+d365fo labels prune --model ContosoExt --unused                 # dry run: what would go
+d365fo labels prune --model ContosoExt --unused --apply         # delete, journaled
+d365fo labels prune --model ContosoExt --unused --label-file ContosoExt --limit 200
+```
+
+A dry run unless `--apply` is passed. "Unused" is the `labels audit --check unused --all-models`
+answer: no use in the model's metadata or X++ string literals, and none in any other indexed
+model. The index is required, because a label file is shared by every model that references its
+package: without it, "unused" would mean "unused by this model", and deleting on that breaks
+another model's build.
+
+Safeguards:
+
+- The files of the model, and of every model on disk whose package references this one, are read
+  for the token: XML, X++ and text resources. A key mentioned anywhere (an X++ comment, inside a
+  longer property value, a `HelpText` or `Caption` of another model, which the index does not hold)
+  is kept and listed under `kept`. So is a key that an id built at run time could name
+  (`"@ContosoExt:Status" + …`, `strFmt("@ContosoExt:Status%1", …)`). An id built from a label file
+  name in a variable is not seen, so read the dry run.
+- A label file extension (`…_Extension…`) is left alone, with a warning. It extends a label file
+  another model owns.
+- A model Microsoft publishes, or one outside `D365FO_CUSTOM_MODELS` when that is set, is refused.
+- When some models' X++ is not in the source index, a warning says so: a use in their code is
+  not seen if their source is not on this disk either.
+- `--apply` refuses when it would remove more entries than the undo journal keeps
+  (`D365FO_JOURNAL_MAX_ENTRIES`, 500 by default).
+
+`--apply` removes each key, with its comment lines, from every language of its file. Every
+removed entry is one journal entry, and the answer carries `d365fo undo --steps N` to put them
+all back. Build the model afterwards so the compiled labels follow. MCP parity:
+`labels (action=prune)`, a dry run unless `dryRun=false`.
 ### Move an object to another model
 
 ```sh
@@ -1179,7 +1446,31 @@ d365fo build --model MyModel --xref              # also write DYNAMICSXREFDB (xp
 d365fo sync --table MyTable,MyView               # partial sync; --full for everything
 d365fo test run --test MyModelTest --results C:\Temp\tests.xml
 d365fo bp check --model MyModel
+d365fo bp check --model MyModel --project path/to/MyProject.rnrproj --severity Error
+d365fo bp check --model MyModel --changed main --baseline bp-baseline.json   # new findings on what the branch changed
+d365fo bp check --model MyModel --write-baseline bp-baseline.json            # accept today's findings
+d365fo bp check --model MyModel --object FmVehicle --format sarif > bp.sarif
 ```
+
+`bp check` passes `-packagesRoot` with `-metadata`, so a model that references a module shipped as
+binaries only (no source in the packages folder) is checked. It reads xppbp's XML log and returns
+counts per severity and per moniker, and the findings with their object, path, line and message.
+`--project` keeps only the findings on that project's objects; `--moniker`, `--severity` and
+`--limit` (default 100) narrow the list, not the counts. `xmlLog` is the full log.
+
+xppbp checks the whole model whatever is asked. `--object <NAME>` (repeatable) and `--changed <REF>`
+(the model's objects that differ from a git ref, untracked ones included) cut the report to those
+objects, as `--project` does. When nothing changed, xppbp is not run. `--write-baseline <PATH>`
+saves every finding in scope, and `--baseline <PATH>` then reports only the findings the file does
+not hold, matched on moniker, path and message (not on line, so an edit above a finding does not
+make it new). `baseline` in the answer says how many were `known` and how many of the file's
+`notFound` (fixed since). A bad ref or an unreadable baseline is refused before xppbp runs.
+`--format sarif` writes SARIF 2.1.0 to stdout: a rule per moniker, Error, Warning and Informational
+as `error`, `warning` and `note`, the dynamics:// path as the logical location and the object's file
+when it is in the model folder. xppbp's line counts the object's X++ source, not its XML file, so it
+is in `properties` (`sourceLine`, `sourceColumn`). MCP `sdlc` (`action: bp-check`) takes `objects`,
+`changed`, `baseline` and `writeBaseline`. The file names the tool that wrote it, so a baseline of
+another command is refused.
 
 Returns `UNSUPPORTED_PLATFORM` on non-Windows.
 
@@ -1196,8 +1487,15 @@ and fails when it has no console. Before it starts, it reads the runner's `.conf
 `System.ValueTuple` redirect with no DLL next to the runner, or the shipped placeholder SQL
 credentials (`AOSUser` / `$CREDENTIAL_PLACEHOLDER$`), fail with `TEST_RUNNER_NOT_READY` and the
 change to make; a database that differs from the AOS `web.config` is a warning. d365fo does not
-change the runner's files. A run in which no test ran gives a warning, because the runner skips a
-class it does not know without an error.
+change the runner's files.
+
+`--test` takes a class or one test as `Class.method`, and can be repeated. Classes and methods need
+separate calls of the runner, so a mix of the two starts it twice (about one minute more) and gives
+one result. The runner skips a class it does not know without an error. `test run` therefore compares
+the request with the result document: a requested test that did not run is in `results.notRun`,
+`clean` is `false` and the exit code is 2. With `--granularity` it is only a warning, because a class
+can have no test of that granularity. `--results` keeps the document; without it the verdict comes
+from a temporary one.
 
 `build` on the xppc route validates the forms it built — those the project lists, else every form
 of the model — against their patterns, because Visual Studio fails such a build and xppc never
@@ -1207,6 +1505,36 @@ skips the check. The payload's
 `checksNotRun` says what still differs from a Visual Studio build (BP, DB sync, other build
 tasks). When xppc cannot write `BuildModelResult.log` because another build holds it, the answer
 is `BUILD_LOG_LOCKED`, not `buildSucceeded:false` with 0 errors.
+
+### `axdb query` — read-only SQL on the development database
+
+```powershell
+d365fo axdb query "SELECT TOP 10 ACCOUNTNUM, DATAAREAID FROM CUSTTABLE WHERE DATAAREAID = 'usmf'"
+d365fo axdb query --file checks\open-orders.sql --limit 500
+d365fo axdb query "SELECT NAME FROM SQLDICTIONARY WHERE TABLEID = 77 AND FIELDID = 0" --server localhost --database AxDB
+```
+
+One `SELECT` (or `WITH … SELECT`) against the business database of a development machine, with the
+caller's Windows identity. Server and database come from `--server` / `--database`, else the AOS
+`web.config` next to `D365FO_PACKAGES_PATH`, else `localhost` / `AxDB` (`targetFrom` says which).
+
+Read-only three ways:
+
+- **The statement**, checked before connecting: one statement (a trailing `;` is fine), starting with
+  `SELECT` or `WITH`, and none of the words that write, change the schema or the session, run code
+  or end a transaction (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `INTO`, `CREATE`, `ALTER`, `DROP`,
+  `EXEC`, `OPENROWSET`, `SET`, `DECLARE`, `BEGIN`, `COMMIT`, `WAITFOR`, `NEXT VALUE FOR`, `xp_…`,
+  and the rest). Statements need no `;` between them, so a word that could start a second one
+  (`PRINT`, `WHILE`, `RAISERROR`, `TRIGGER`) is refused as well. String literals, comments (nested ones too) and quoted names are not checked, so
+  `'DELETE'` in a literal is fine. A column with a refused name is written in brackets: `[KEY]`.
+  A refusal is `NOT_READ_ONLY`, and no connection is opened.
+- **The connection**: `ApplicationIntent=ReadOnly`, no pooling, application name `d365fo-cli axdb`.
+- **The transaction**: the statement runs in a transaction that is always rolled back.
+
+The answer is `columns` (name, SQL type) and `rows` (arrays, binary as base64 up to 256 bytes, times
+in ISO 8601), at most `--limit` rows (default 100, cap 10 000): the reader stops there and says
+`truncated`. CLI-only: an MCP server, possibly reached over HTTP, would hand business data to whoever
+connects.
 
 ---
 
@@ -1325,7 +1653,7 @@ The same 44 topics are also emitted as `skills/copilot/*.instructions.md` (legac
 | `data-entity-scaffolding` | OData entities, staging tables, field mapping |
 | `discovery-and-failure-recovery` | Discover before use; recover from `*_NOT_FOUND` / `BAD_INPUT`; which failures block |
 | `event-handler-authoring` | Pre/post event subscribers, delegate pattern |
-| `form-pattern-scaffolding` | 9 form patterns, datasource setup, controls |
+| `form-pattern-scaffolding` | 10 form patterns, datasource setup, controls |
 | `label-translation` | Label file format, BOM, multi-language workflow |
 | `model-dependency-and-coupling` | Layering, reference scanning, circular deps |
 | `object-extension-authoring` | Table/form/EDT/enum extension conventions |

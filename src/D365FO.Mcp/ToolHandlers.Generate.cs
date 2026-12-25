@@ -359,7 +359,9 @@ public sealed partial class ToolHandlers
         string pattern, string? dpClass, string? tmpTable, string? datasetAccessor, string? report,
         string? design, string? documentType, string? baseController, string? controller, string? suffix)
     {
-        var effectiveSuffix = string.IsNullOrWhiteSpace(suffix) ? "Extension" : suffix!;
+        if (ExtensionSuffix.Problem(suffix, inClassName: true) is { } suffixProblem)
+            return ToolResult<object>.Fail("BAD_INPUT", suffixProblem);
+        var effectiveSuffix = ExtensionSuffix.Normalize(suffix) ?? ExtensionSuffix.Configured() ?? "Extension";
 
         switch ((pattern ?? "").ToLowerInvariant())
         {
@@ -420,13 +422,21 @@ public sealed partial class ToolHandlers
     {
         if (string.IsNullOrWhiteSpace(name)) return Required("name", "objectType=event-handler");
         if (string.IsNullOrWhiteSpace(sourceKind)) return Required("sourceKind", "objectType=event-handler",
-            "Form | FormDataSource | FormControl | Table | Class.");
+            $"{string.Join(" | ", XppScaffolder.EventSourceKinds)}.");
         if (string.IsNullOrWhiteSpace(sourceObject)) return Required("sourceObject", "objectType=event-handler");
         if (string.IsNullOrWhiteSpace(eventName)) return Required("event", "objectType=event-handler");
 
+        if (XppScaffolder.NormalizeEventSourceKind(sourceKind) is not { } source)
+            return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"sourceKind '{sourceKind}' is not an event source.",
+                $"Use {string.Join(", ", XppScaffolder.EventSourceKinds)}.");
+
+        var delegateParameters = source == "Class" ? XppScaffolder.DelegateParameters(_repo, sourceObject!, eventName!) : null;
         return ToolResult<object>.Success(Doc(name, XppScaffolder.EventHandler(
-            name, sourceKind!, sourceObject!, eventName!,
-            string.IsNullOrWhiteSpace(method) ? "OnEvent" : method!)));
+                name, source, sourceObject!, eventName!,
+                string.IsNullOrWhiteSpace(method) ? "OnEvent" : method!, delegateParameters)),
+            source == "Class" && delegateParameters is null
+                ? [XppScaffolder.DelegateSignatureWarning(sourceObject!, eventName!)]
+                : null);
     }
 
     // ------------------------------------------------- table augmentation
@@ -514,7 +524,7 @@ public sealed partial class ToolHandlers
 
     // ------------------------------------------------------------ form clone
 
-    public ToolResult<object> GenerateFormClone(string name, string? from, string[]? rebind, string? caption = null)
+    public ToolResult<object> GenerateFormClone(string name, string? from, string[]? rebind, string? caption = null, bool removeStaleControls = false)
     {
         if (string.IsNullOrWhiteSpace(name)) return Required("name", "objectType=form-clone");
         if (string.IsNullOrWhiteSpace(from)) return Required("from", "objectType=form-clone",
@@ -538,7 +548,7 @@ public sealed partial class ToolHandlers
         {
             var clone = FormCloner.Clone(sourceXml!, name, rebinds,
                 fieldsOf: t => D365FO.Core.Bridge.ObjectModifyEngine.FieldsThroughInheritance(t, _repo),
-                caption: caption);
+                caption: caption, removeStaleControls: removeStaleControls);
             return ToolResult<object>.Success(new
             {
                 name,
@@ -546,6 +556,8 @@ public sealed partial class ToolHandlers
                 rebound = rebinds.Count,
                 droppedFields = clone.DroppedFields,
                 staleControls = clone.StaleControls,
+                removedControls = clone.RemovedControls,
+                quickFilters = clone.QuickFilters,
                 xml = clone.Xml,
             }, clone.Warnings.Count > 0 ? clone.Warnings.ToList() : null);
         }

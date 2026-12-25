@@ -1,0 +1,36 @@
+{
+  "id": "L1-form-task-parent-child",
+  "title": "TaskParentChild form with a header grid above a lines grid",
+  "tier": 1,
+  "instruction": "Create a TaskParentChild (header grid over lines grid) form named ConFmVehicleServiceSetup with FmVehicle as the header table and FmVehicleLine as the lines table, showing VIN in the header grid and LineNum in the lines grid, captioned 'Vehicle service setup'. Use `d365fo get table FmVehicle` and `d365fo get table FmVehicleLine` first to confirm both tables and their fields. Use only the d365fo CLI (search/get/generate/validate) — do not hand-write XML.",
+  "canonical_args": [
+    "generate",
+    "form",
+    "ConFmVehicleServiceSetup",
+    "--pattern",
+    "TaskParentChild",
+    "--table",
+    "FmVehicle",
+    "--lines-table",
+    "FmVehicleLine",
+    "--field",
+    "VIN",
+    "--lines-field",
+    "LineNum",
+    "--caption",
+    "Vehicle service setup"
+  ],
+  "target_artifact_types": [
+    "AxForm"
+  ],
+  "golden_path": "L1-form-task-parent-child",
+  "tags": [
+    "form",
+    "taskparentchild",
+    "header-lines",
+    "metadata"
+  ],
+  "ignore": [],
+  "requires_fixture_index": true,
+  "golden_pending": false
+}

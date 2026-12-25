@@ -94,7 +94,7 @@ internal static class ProjectItems
 
     public static ToolResult<object> UnknownKind(string kind)
         => ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Unknown AOT kind '{kind}'.",
-            "Use a kind such as class, table, form, tableextension, formextension, edt, enum, or the Ax folder name (AxTable).");
+            "Use a kind such as class, table, form, edt, enum, data-entity, table-extension, data-entity-extension, or the Ax folder name (AxTable). Hyphens and case do not matter.");
 
     /// <summary>
     /// After a successful write, list the object it wrote in <paramref name="project"/>; the outcome

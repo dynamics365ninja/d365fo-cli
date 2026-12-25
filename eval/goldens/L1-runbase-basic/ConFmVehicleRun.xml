@@ -11,7 +11,11 @@
     <Methods>
       <Method>
         <Name>dialog</Name>
-        <Source><![CDATA[public Object dialog()
+        <Source><![CDATA[/// <summary>
+/// Builds the dialog that asks the user for the parameters.
+/// </summary>
+/// <returns>The dialog to show.</returns>
+public Object dialog()
 {
     DialogRunbase dialog = super();
     return dialog;
@@ -20,7 +24,11 @@
       </Method>
       <Method>
         <Name>getFromDialog</Name>
-        <Source><![CDATA[public boolean getFromDialog()
+        <Source><![CDATA[/// <summary>
+/// Reads the parameters back from the dialog once the user confirms it.
+/// </summary>
+/// <returns>true if the values were read; otherwise, false.</returns>
+public boolean getFromDialog()
 {
     return super();
 }
@@ -28,7 +36,11 @@
       </Method>
       <Method>
         <Name>pack</Name>
-        <Source><![CDATA[public container pack()
+        <Source><![CDATA[/// <summary>
+/// Serializes the parameters so that they can be stored between runs.
+/// </summary>
+/// <returns>A container holding the version and the parameters.</returns>
+public container pack()
 {
     return [currentVersion];
 }
@@ -36,7 +48,12 @@
       </Method>
       <Method>
         <Name>unpack</Name>
-        <Source><![CDATA[public boolean unpack(container _packedClass)
+        <Source><![CDATA[/// <summary>
+/// Restores the parameters stored by <c>pack</c>.
+/// </summary>
+/// <param name="_packedClass">The container returned by <c>pack</c>.</param>
+/// <returns>true if the stored version is known and was restored; otherwise, false.</returns>
+public boolean unpack(container _packedClass)
 {
     int version = RunBase::getVersion(_packedClass);
     if (version == currentVersion)
@@ -50,7 +67,10 @@
       </Method>
       <Method>
         <Name>run</Name>
-        <Source><![CDATA[public void run()
+        <Source><![CDATA[/// <summary>
+/// Does the work of the class with the parameters the user entered.
+/// </summary>
+public void run()
 {
     // TODO: implement
 }
@@ -58,7 +78,11 @@
       </Method>
       <Method>
         <Name>main</Name>
-        <Source><![CDATA[public static void main(Args _args)
+        <Source><![CDATA[/// <summary>
+/// Entry point: shows the dialog and runs the operation when the user confirms it.
+/// </summary>
+/// <param name="_args">The arguments the class was started with.</param>
+public static void main(Args _args)
 {
     ConFmVehicleRun runObject = new ConFmVehicleRun();
     if (runObject.prompt())

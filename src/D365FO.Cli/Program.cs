@@ -17,7 +17,7 @@ CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
 var (cliArgs, profileError) = ProfileArgs.Apply(args);
 if (profileError is not null)
 {
-    Console.Error.WriteLine(D365FO.Core.D365Json.Serialize(D365FO.Core.ToolResult<object>.Fail(
+    WriteFailure(D365FO.Core.D365Json.Serialize(D365FO.Core.ToolResult<object>.Fail(
         profileError.Code, profileError.Message, profileError.Hint)));
     return 2;
 }
@@ -55,7 +55,7 @@ catch (CommandParseException ex)
     // lands here instead of being silently swallowed. Render it as a normal
     // BAD_INPUT tool result rather than an UNHANDLED crash, so an agent reading
     // the JSON gets the same shape it gets for every other input mistake.
-    Console.Error.WriteLine(D365FO.Core.D365Json.Serialize(
+    WriteFailure(D365FO.Core.D365Json.Serialize(
         D365FO.Core.ToolResult<object>.Fail(
             "BAD_INPUT",
             ex.Message,
@@ -65,14 +65,20 @@ catch (CommandParseException ex)
 catch (D365FO.Core.ConfigUnreadableException ex)
 {
     // `init` and `config` run past the entry-point check, and refuse to save over the file here.
-    Console.Error.WriteLine(D365FO.Core.D365Json.Serialize(
+    WriteFailure(D365FO.Core.D365Json.Serialize(
         D365FO.Core.ToolResult<object>.Fail(
             D365FO.Core.D365FoErrorCodes.ConfigUnreadable, ex.Message, D365FO.Core.ConfigUnreadableException.Hint)));
     return 2;
 }
 catch (Exception ex)
 {
-    Console.Error.WriteLine(D365FO.Core.D365Json.Serialize(
+    WriteFailure(D365FO.Core.D365Json.Serialize(
         D365FO.Core.ToolResult<object>.Fail("UNHANDLED", ex.Message, ex.GetType().FullName)));
     return 2;
 }
+
+// A failure found before a command runs (a bad option, an unknown command, an unreadable config)
+// goes to stdout like every command's own { ok: false } result. On stderr it was the only output
+// a script did not get: PowerShell's `2>&1` turns a native stderr line into an error record
+// ("d365fo.exe : {...}"), so `ConvertFrom-Json` failed. The exit code (2) still marks it.
+static void WriteFailure(string json) => Console.Out.WriteLine(json);

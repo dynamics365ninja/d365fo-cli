@@ -73,6 +73,7 @@ public sealed class RepairFormPatternCommand : Command<RepairFormPatternCommand.
             {
                 try
                 {
+                    D365FO.Core.Guardrails.PathGuard.EnsureNotReadOnly(target);
                     if (settings.Out is null && System.IO.File.Exists(target))
                         System.IO.File.Copy(target, target + ".bak", overwrite: true);
                     System.IO.File.WriteAllText(target, result.Xml);

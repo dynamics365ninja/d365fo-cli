@@ -1,11 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <AxTable xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
-  <!--
-    A table that has NOT had its EDT reference migrated to a relation, and that carries its own
-    alternate key. It is the starting point the two table-augmenting generators need: one derives
-    the missing <Relations> entry, the other the standard find()/exist() keyed on the index.
-    Deliberately kept without a <Relations> block, which is the state those commands exist for.
-  -->
   <Name>FmServiceOrder</Name>
   <SourceCode>
     <Declaration><![CDATA[public class FmServiceOrder extends common
@@ -18,6 +12,9 @@
         <Source><![CDATA[/// <summary>
 /// Finds the <c>FmServiceOrder</c> record matching the supplied key.
 /// </summary>
+/// <param name="_serviceOrderId">The <c>ServiceOrderId</c> value to look for.</param>
+/// <param name="_forUpdate">true to select the record for update.</param>
+/// <returns>The <c>FmServiceOrder</c> record; an empty buffer when there is none.</returns>
 public static FmServiceOrder find(str _serviceOrderId, boolean _forUpdate = false)
 {
     FmServiceOrder fmServiceOrder;
@@ -39,6 +36,8 @@ public static FmServiceOrder find(str _serviceOrderId, boolean _forUpdate = fals
         <Source><![CDATA[/// <summary>
 /// Determines whether a <c>FmServiceOrder</c> record exists for the supplied key.
 /// </summary>
+/// <param name="_serviceOrderId">The <c>ServiceOrderId</c> value to look for.</param>
+/// <returns>true if the record exists; otherwise, false.</returns>
 public static boolean exist(str _serviceOrderId)
 {
     return _serviceOrderId
@@ -52,6 +51,9 @@ public static boolean exist(str _serviceOrderId)
         <Source><![CDATA[/// <summary>
 /// Finds the <c>FmServiceOrder</c> record with the supplied <c>RecId</c>.
 /// </summary>
+/// <param name="_recId">The <c>RecId</c> of the record to find.</param>
+/// <param name="_forUpdate">true to select the record for update.</param>
+/// <returns>The <c>FmServiceOrder</c> record; an empty buffer when there is none.</returns>
 public static FmServiceOrder findRecId(RefRecId _recId, boolean _forUpdate = false)
 {
     FmServiceOrder fmServiceOrder;
@@ -71,6 +73,12 @@ public static FmServiceOrder findRecId(RefRecId _recId, boolean _forUpdate = fal
     </Methods>
   </SourceCode>
   <Label>@Fleet:ServiceOrder</Label>
+  <!--
+    A table that has NOT had its EDT reference migrated to a relation, and that carries its own
+    alternate key. It is the starting point the two table-augmenting generators need: one derives
+    the missing <Relations> entry, the other the standard find()/exists() keyed on the index.
+    Deliberately kept without a <Relations> block, which is the state those commands exist for.
+  -->
   <TableGroup>Transaction</TableGroup>
   <FieldGroups>
     <AxTableFieldGroup>

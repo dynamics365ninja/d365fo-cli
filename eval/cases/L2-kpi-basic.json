@@ -1,0 +1,32 @@
+{
+  "id": "L2-kpi-basic",
+  "title": "KPI over an aggregate measurement with a fixed goal and a trend",
+  "tier": 2,
+  "instruction": "Create a KPI named ConFmRevenue that shows the TotalRevenue measure of the FMRentalCharges measure group in the FMAggregateMeasurements aggregate measurement, scored against a goal of 4000, with a trend by the Month attribute of the TransationDate dimension. Use only the d365fo CLI — do not hand-write XML.",
+  "canonical_args": [
+    "generate",
+    "kpi",
+    "ConFmRevenue",
+    "--measurement",
+    "FMAggregateMeasurements",
+    "--measure-group",
+    "FMRentalCharges",
+    "--measure",
+    "TotalRevenue",
+    "--goal",
+    "4000",
+    "--trend",
+    "TransationDate:Month"
+  ],
+  "target_artifact_types": [
+    "AxKPI"
+  ],
+  "golden_path": "L2-kpi-basic",
+  "tags": [
+    "kpi",
+    "analytics"
+  ],
+  "ignore": [],
+  "requires_fixture_index": false,
+  "golden_pending": false
+}

@@ -1,0 +1,24 @@
+{
+  "id": "L1-macro-dictionary-basic",
+  "title": "Macro dictionary of flight names",
+  "tier": 1,
+  "instruction": "Create a macro dictionary named ConFmFlights that defines a ConFmFleetFlight macro whose value is the string 'ConFmFleetFlight'. Use only the d365fo CLI — do not hand-write XML.",
+  "canonical_args": [
+    "generate",
+    "macro-dictionary",
+    "ConFmFlights",
+    "--define",
+    "ConFmFleetFlight='ConFmFleetFlight'"
+  ],
+  "target_artifact_types": [
+    "AxMacroDictionary"
+  ],
+  "golden_path": "L1-macro-dictionary-basic",
+  "tags": [
+    "macro-dictionary",
+    "metadata"
+  ],
+  "ignore": [],
+  "requires_fixture_index": false,
+  "golden_pending": false
+}

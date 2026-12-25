@@ -15,7 +15,10 @@ public class ConFmVehicleMigration
     <Methods>
       <Method>
         <Name>run</Name>
-        <Source><![CDATA[public void run()
+        <Source><![CDATA[/// <summary>
+/// Copies the <c>FmVehicle</c> records to <c>FmVehicle</c>, committing every <c>BatchSize</c> records.
+/// </summary>
+public void run()
 {
     FmVehicle source;
     FmVehicle target;
@@ -43,7 +46,11 @@ public class ConFmVehicleMigration
       </Method>
       <Method>
         <Name>main</Name>
-        <Source><![CDATA[public static void main(Args _args)
+        <Source><![CDATA[/// <summary>
+/// Entry point: runs the migration once.
+/// </summary>
+/// <param name="_args">The arguments the class was started with.</param>
+public static void main(Args _args)
 {
     ConFmVehicleMigration runObject = new ConFmVehicleMigration();
     runObject.run();

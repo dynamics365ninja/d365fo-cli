@@ -11,7 +11,12 @@ public final class ConFmVehicleNoteAdded extends BusinessEventsBase
     <Methods>
       <Method>
         <Name>newFromTable</Name>
-        <Source><![CDATA[public static ConFmVehicleNoteAdded newFromTable(Common _common)
+        <Source><![CDATA[/// <summary>
+/// Creates the business event for a <c>Common</c> record.
+/// </summary>
+/// <param name="_common">The record the event is raised for.</param>
+/// <returns>The business event, ready to send.</returns>
+public static ConFmVehicleNoteAdded newFromTable(Common _common)
 {
     ConFmVehicleNoteAdded businessEvent = new ConFmVehicleNoteAdded();
     businessEvent.parmCommon(_common);
@@ -22,7 +27,12 @@ public final class ConFmVehicleNoteAdded extends BusinessEventsBase
       </Method>
       <Method>
         <Name>parmCommon</Name>
-        <Source><![CDATA[private Common parmCommon(Common _common = common)
+        <Source><![CDATA[/// <summary>
+/// Gets or sets the value of <c>common</c>.
+/// </summary>
+/// <param name="_common">The new value; omit it to only read the current one.</param>
+/// <returns>The current value of <c>common</c>.</returns>
+private Common parmCommon(Common _common = common)
 {
     common = _common;
 
@@ -32,7 +42,11 @@ public final class ConFmVehicleNoteAdded extends BusinessEventsBase
       </Method>
       <Method>
         <Name>buildContract</Name>
-        <Source><![CDATA[[Wrappable(false), Replaceable(false)]
+        <Source><![CDATA[/// <summary>
+/// Creates the contract that carries the event's payload.
+/// </summary>
+/// <returns>The payload contract.</returns>
+[Wrappable(false), Replaceable(false)]
 public BusinessEventsContract buildContract()
 {
     return new ConFmVehicleNoteAddedContract();

@@ -9,7 +9,11 @@
     <Methods>
       <Method>
         <Name>lookup</Name>
-        <Source><![CDATA[public str lookup()
+        <Source><![CDATA[/// <summary>
+/// Performs the <c>lookup</c> operation of the service.
+/// </summary>
+/// <returns>The result of the operation.</returns>
+public str lookup()
 {
     // TODO: implement
     return '';

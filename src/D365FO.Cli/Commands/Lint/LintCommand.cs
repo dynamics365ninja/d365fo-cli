@@ -17,7 +17,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
     public sealed class Settings : D365OutputSettings
     {
         [CommandOption("--category <NAMES>")]
-        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, table-no-declaration, entity-no-declaration, entity-no-query-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted, jobject-add-anytype, suppress-unknown-label, and the rule ids of the team rule packs loaded (see --list-rules).")]
+        [System.ComponentModel.Description("Comma/semicolon-separated subset of: table-no-index, ext-named-not-attributed, string-without-edt, today-usage, do-insert-update, doc-comment-missing, nested-select, insert-in-loop, tts-try-catch, empty-table-method, batch-no-cango, force-literals, public-instance-field, cache-lookup-mismatch, missing-delete-action, no-alternate-key, interface-method-no-body, table-no-declaration, entity-no-declaration, entity-no-query-declaration, entity-relation-not-written, staging-index-shape, entity-action-not-granted, jobject-add-anytype, suppress-unknown-label, label-is-text, operational-domain-property, subscriber-access-level-property, and the rule ids of the team rule packs loaded (see --list-rules).")]
         public string? Category { get; init; }
 
         [CommandOption("--all-models")]
@@ -44,6 +44,14 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         [System.ComponentModel.Description("Output shape: default envelope (json|table|raw) or 'sarif' for SARIF 2.1.0 (CI-friendly).")]
         public string? Format { get; init; }
 
+        [CommandOption("--baseline <PATH>")]
+        [System.ComponentModel.Description("Report only the findings that are not in this baseline file (written by --write-baseline). A finding is matched by category, target and text, line numbers aside. SARIF output is filtered the same way.")]
+        public string? Baseline { get; init; }
+
+        [CommandOption("--write-baseline <PATH>")]
+        [System.ComponentModel.Description("Write every finding of this run to a baseline file, for a later --baseline. With --baseline as well, the file is refreshed from this run and the answer still lists only the new findings.")]
+        public string? WriteBaseline { get; init; }
+
         [CommandOption("--list-rules")]
         [System.ComponentModel.Description("List the built-in rules and the team rule pack rules (.d365fo/rules/*.json, D365FO_LINT_RULES_PATH) with their origin, and run none.")]
         public bool ListRules { get; init; }
@@ -62,6 +70,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
                 (settings.Category is not null, "--category"), (settings.AllModels, "--all-models"),
                 (settings.Model is not null, "--model"), (settings.Limit != 0, "--limit"),
                 (settings.Objects.Length > 0, "--object"), (settings.Changed, "--changed"), (settings.Format is not null, "--format"),
+                (settings.Baseline is not null, "--baseline"), (settings.WriteBaseline is not null, "--write-baseline"),
             }.Where(o => o.Item1).Select(o => o.Item2).ToList();
             if (runOnly.Count > 0)
             {
@@ -93,6 +102,20 @@ public sealed class LintCommand : Command<LintCommand.Settings>
                 "--changed needs --model: it reads the changed files of that model's folder."));
         }
 
+        // A baseline that cannot be read is refused: read as empty, it would report every finding as new.
+        FindingBaseline? baseline = null;
+        if (!string.IsNullOrWhiteSpace(settings.Baseline))
+        {
+            var (loaded, error) = FindingBaseline.Load(settings.Baseline, BaselineTool);
+            if (loaded is null)
+            {
+                return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"--baseline cannot be used: {error}.",
+                    $"Write one with `d365fo lint --write-baseline {settings.Baseline}` on the code as it is now."));
+            }
+            baseline = loaded;
+        }
+
         var objects = settings.Objects.ToList();
         if (settings.Changed)
         {
@@ -114,6 +137,36 @@ public sealed class LintCommand : Command<LintCommand.Settings>
 
         var warnings = new List<string>();
         var hitsByCat = LintRules.Filter(LintRules.Run(repo, run, onlyCustom, warnings, model, packs), null, objects);
+
+        string? written = null;
+        if (!string.IsNullOrWhiteSpace(settings.WriteBaseline))
+        {
+            var current = FindingBaseline.Of(BaselineTool, hitsByCat.SelectMany(kv => kv.Value.Select(h => Describe(kv.Key, h))));
+            try { current.Save(settings.WriteBaseline); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                    $"--write-baseline could not write {settings.WriteBaseline}: {ex.Message}"));
+            }
+            written = Path.GetFullPath(settings.WriteBaseline);
+        }
+
+        object? baselineInfo = null;
+        if (baseline is not null)
+        {
+            var all = hitsByCat.SelectMany(kv => kv.Value.Select(h => (Category: kv.Key, Hit: h))).ToList();
+            var (fresh, known) = baseline.Split(all, x => Describe(x.Category, x.Hit));
+            var gone = baseline.Unmatched(all, x => Describe(x.Category, x.Hit));
+            hitsByCat = run.ToDictionary(cat => cat,
+                cat => (IReadOnlyList<LintHit>)fresh.Where(x => x.Category == cat).Select(x => x.Hit).ToList());
+            baselineInfo = new { path = Path.GetFullPath(settings.Baseline!), known, notFound = gone, written };
+            if (baseline.Findings.Count > 0 && known == 0)
+                warnings.Add("No finding of this run is in the baseline. Check that it was written for the same models and categories.");
+        }
+        else if (written is not null)
+        {
+            baselineInfo = new { path = (string?)null, known = 0, notFound = 0, written };
+        }
 
         // SARIF 2.1.0 short-circuits the normal envelope: tooling (e.g. GitHub Code Scanning,
         // VS Code SARIF viewer) expects a raw SARIF document on stdout.
@@ -138,7 +191,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
             total += hits.Count;
             sections.Add(LintRules.Section(cat,
                 hits.Select(h => new { target = h.TargetName, model = h.Model, detail = h.Detail }).ToList(),
-                settings.Limit, packs.Find(cat)));
+                settings.Limit, packs.Find(cat), packs.OverrideOf(cat)));
         }
 
         var result = ToolResult<object>.Success(new
@@ -148,6 +201,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
             objects = objects.Count > 0 ? objects : null,
             categories = run,
             totalFindings = total,
+            baseline = baselineInfo,
             sections,
         }, warnings.Count > 0 ? warnings : null);
 
@@ -164,6 +218,11 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         });
     }
 
+    /// <summary>The <c>tool</c> a lint baseline file names.</summary>
+    public const string BaselineTool = "lint";
+
+    private static BaselineFinding Describe(string category, LintHit hit) => new(category, hit.TargetName, hit.Detail);
+
     private static object BuildSarif(Dictionary<string, IReadOnlyList<LintHit>> hitsByCat, LintRulePackSet packs)
     {
         var version = D365FO.Core.ProductVersion.Version;
@@ -177,7 +236,8 @@ public sealed class LintCommand : Command<LintCommand.Settings>
                     name = meta.Name,
                     shortDescription = new { text = meta.Name },
                     fullDescription = new { text = meta.Help },
-                    defaultConfiguration = new { level = meta.Level },
+                    defaultConfiguration = new { level = LintRules.Level(cat, packs) },
+                    properties = packs.OverrideOf(cat) is { } set ? new { severitySetIn = set.Pack } : null,
                     helpUri = "https://github.com/dsg-tech/d365fo-cli/blob/main/docs/ROADMAP.md#7-code-quality--best-practices",
                 }
                 : packs.Find(cat) is { } rule
@@ -197,7 +257,7 @@ public sealed class LintCommand : Command<LintCommand.Settings>
         var results = hitsByCat.SelectMany(kv => kv.Value.Select(h =>
         {
             var pack = packs.Find(kv.Key);
-            var level = LintRules.Meta.TryGetValue(kv.Key, out var meta) ? meta.Level : pack?.Severity ?? "warning";
+            var level = LintRules.Level(kv.Key, packs);
             return new
             {
                 ruleId = kv.Key,
