@@ -260,15 +260,13 @@ namespace D365FO.Core.ObjectTypes
                 New("menu", "AxMenu", "Menus", "menu", null, "Menu", indexed: false, ns: NsV1),
                 New("compositedataentityview", "AxCompositeDataEntityView", "CompositeDataEntityViews", "composite-entity", null, "CompositeDataEntityView", indexed: false),
                 New("aggregatedataentity", "AxAggregateDataEntity", "AggregateDataEntities", "aggregate-entity", null, "AggregateDataEntity", indexed: false),
-                New("aggregatemeasurement", "AxAggregateMeasurement", "AggregateMeasurements", "aggregate-measurement", null, "AggregateMeasurement", indexed: false, ns: NsV2),
-                New("aggregatedimension", "AxAggregateDimension", "AggregateDimensions", "aggregate-dimension", null, "AggregateDimension", indexed: false, ns: NsV2),
                 New("formpart", "AxFormPart", "FormParts", "form-part", null, "FormPart", indexed: false),
                 New("resource", "AxResource", "Resources", "resource", null, "Resource"),
 
                 // ── Read into the index (AotObjects), with no generator here yet ────
                 New("kpi", "AxKPI", null, null, null, "KPI"),
-                New("aggregatemeasurement", "AxAggregateMeasurement", null, null, null, "AggregateMeasurement", ns: NsV2),
-                New("aggregatedimension", "AxAggregateDimension", null, null, null, "AggregateDimension", ns: NsV2),
+                New("aggregatemeasurement", "AxAggregateMeasurement", "AggregateMeasurements", "aggregate-measurement", null, "AggregateMeasurement", ns: NsV2),
+                New("aggregatedimension", "AxAggregateDimension", "AggregateDimensions", "aggregate-dimension", null, "AggregateDimension", ns: NsV2),
                 New("licensecode", "AxLicenseCode", null, null, null, "LicenseCode"),
                 New("macrodictionary", "AxMacroDictionary", null, null, null, "MacroDictionary"),
 
