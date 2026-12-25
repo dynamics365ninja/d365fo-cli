@@ -14,7 +14,7 @@ Every column is derived — families from `ObjectTypeRegistry`, capabilities fro
 file cannot claim coverage that no longer exists. Regenerate with
 `d365fo eval coverage --write`; CI runs `--check`.
 
-**88 of 93 leaves complete.**
+**88 of 91 leaves complete.**
 
 ## AOT families
 
@@ -38,9 +38,7 @@ file cannot claim coverage that no longer exists. Regenerate with
 | `AxKPI` | kpi | ✅ | — | — | `analytics-and-er`, `forms-and-navigation` | — | — |
 | `AxLabelFile` | labelfile | ✅ | ✅ | ✅ | `label-translation` | `L1-label-file-basic` | generate label-file |
 | `AxLicenseCode` | licensecode | ✅ | ✅ | ✅ | `security-modeling` | `L1-license-code-basic` | generate license-code |
-| `AxLicenseCode` | licensecode | ✅ | ✅ | — | `security-modeling` | `L1-license-code-basic` | — |
 | `AxMacroDictionary` | macrodictionary | ✅ | ✅ | ✅ | `xpp-runtime-types` | `L1-macro-dictionary-basic` | generate macro-dictionary |
-| `AxMacroDictionary` | macrodictionary | ✅ | ✅ | — | `xpp-runtime-types` | `L1-macro-dictionary-basic` | — |
 | `AxMap` | map | ✅ | ✅ | ✅ | `table-scaffolding` | `L1-map-basic`, `L1-map-multi-table` | generate map |
 | `AxMapExtension` | mapextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-map-extension` | generate extension |
 | `AxMenu` | menu | ✅ | ✅ | ✅ | `forms-and-navigation` | `L1-menu-basic` | generate menu |
