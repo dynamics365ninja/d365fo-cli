@@ -309,6 +309,8 @@ public static class CliApp
                 b.AddCommand<ModifyAddFieldCommand>("add-field").WithDescription("Add a field to a live table — concrete AxTableField subtype resolved from the EDT — or a mapped or virtual field to a live data entity.");
                 b.AddCommand<ModifyAddEnumValueCommand>("add-enum-value").WithDescription("Add a value to a live base enum; numbered after the highest value unless the enum is positional (UseEnumValue=No).");
                 b.AddCommand<ModifyAddControlCommand>("add-control").WithDescription("Add a control to a live form's design, optionally bound to a datasource field or display method.");
+                b.AddCommand<ModifyDataSourcePropertyCommand>("datasource-property").WithDescription("Set a property (AllowCreate, AllowDelete, AllowEdit, InsertIfEmpty, LinkType, …) on one data source of a live form, checked against the AxFormDataSource contract.");
+                b.AddCommand<ModifyRenameControlCommand>("rename-control").WithDescription("Rename a control of a live form, with its override methods, quick filter and default action references, and formControlStr() in the form's X++; other X++ mentions are reported.");
                 b.AddCommand<ModifyControlPropertyCommand>("control-property").WithDescription("Set a property (Caption, Style, Pattern, MenuItemName, …) on one control of a live form, checked against the control type's AOT contract.");
                 b.AddCommand<ModifyAddDataSourceCommand>("add-data-source").WithDescription("Add a datasource to a live form, optionally joined to an existing one.");
                 b.AddCommand<ModifyAddIndexCommand>("add-index").WithDescription("Add an index to a live table; unique unless --allow-duplicates.");

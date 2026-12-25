@@ -127,8 +127,9 @@ public static class ToolReference
             + "IgnoreEDTRelation=Yes are skipped."),
         new(["form-clone"],
             "XML-only. `name`, `from` an indexed form name or an XML path, `rebind` \"<OldTable>=<NewTable>\" "
-            + "also drops datasource fields the new table lacks and reports controls bound to them, `caption` "
-            + "sets the design caption."),
+            + "also drops datasource fields the new table lacks and reports controls bound to them "
+            + "(`removeStaleControls: true` removes them and their override methods), `caption` sets the design "
+            + "caption. A quick filter default column the clone does not have is moved to the grid's first column."),
         new(["datasource-method", "control-method"],
             "XML-only. `form` (or `name`) plus `dataSource` (datasource-method) or `control` (control-method). "
             + "Omit `method` to list what is overridable, pass it to get the whole form back with the method "
@@ -233,7 +234,15 @@ public static class ToolReference
         new(["control-property"],
             "Set `property` of control `member` on form `name` to `value` (Caption, Text, Style, Pattern, "
             + "NeedsRecord, Skip, WidthMode, MenuItemName, …); checked against the control type's AOT contract. "
+            + "`tile` and `targetName` bind TileButtonControl and FormPartControl extension properties. "
             + "Form writes report the form-pattern rules they newly break in `warnings`."),
+        new(["datasource-property"],
+            "Set `property` of data source `member` on form `name` to `value` (AllowCreate, AllowDelete, AllowEdit, "
+            + "InsertIfEmpty, LinkType, …); checked against the AxFormDataSource contract. Fields and Table are refused."),
+        new(["rename-control"],
+            "Rename control `member` on form `name` to `newName`. Its override methods, DefaultAction / NewRecordAction / "
+            + "LabelAction, quick filter targetControlName / defaultColumnName and formControlStr(Form, Control) "
+            + "follow; other X++ mentions are listed in `xppMentions` and a warning."),
         new(["add-data-source"],
             "Datasource `member` over `table` on form `name`, joined with `joinSource` and `linkType` (InnerJoin, "
             + "OuterJoin, Delayed, …). On a data entity (`kind` entity) it joins `table` into the entity's query "

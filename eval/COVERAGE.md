@@ -82,7 +82,7 @@ whether it is taught and proven.
 | `generate class` | AxClass | ✅ | ✅ | `xpp-class-authoring` | `L1-class-basic` |
 | `generate coc` | AxClass | ✅ | ✅ | `coc-extension-authoring`, `object-extension-authoring`, `table-scaffolding`, `xpp-class-authoring` | `L2-coc-extension` |
 | `generate form` | AxForm | ✅ | ✅ | `form-pattern-scaffolding`, `forms-and-navigation` | `L1-form-basic`, `L1-form-details-master`, `L1-form-details-transaction`, `L1-form-dialog`, `L1-form-list-page`, `L1-form-lookup`, `L1-form-simplelist-details`, `L1-form-table-of-contents`, `L1-form-workspace` |
-| `generate datasource-method` | AxForm | ✅ | ✅ | `forms-and-navigation` | `L2-datasource-method-basic` |
+| `generate datasource-method` | AxForm | ✅ | ✅ | `form-pattern-scaffolding`, `forms-and-navigation` | `L2-datasource-method-basic` |
 | `generate control-method` | AxForm | ✅ | ✅ | `forms-and-navigation` | `L2-control-method-basic` |
 | `generate form-clone` | AxForm | ✅ | ✅ | `forms-and-navigation` | `L2-form-clone-basic` |
 | `generate simple-list` | deprecated alias | ✅ | ✅ | `form-pattern-scaffolding` | `L1-simple-list-alias` |

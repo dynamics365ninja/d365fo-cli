@@ -232,6 +232,28 @@ was ported from.
 - The flag is set at extract time: run `d365fo index refresh --force` (or re-extract the model)
   to replace the flags an older build stored. No schema change.
 
+### Added — form edits for cloned forms
+
+- `modify datasource-property <FORM> <DS> <PROPERTY> --value` sets `AllowCreate`, `AllowDelete`,
+  `AllowEdit`, `InsertIfEmpty`, `LinkType` and the other `AxFormDataSource` properties, checked
+  against the contract. Also a batch step and an MCP `modify_object` action.
+- `modify rename-control <FORM> <CONTROL> --new-name <NAME>` renames a control. Its override methods,
+  `DefaultAction` / `NewRecordAction` / `LabelAction`, the quick filter `targetControlName` /
+  `defaultColumnName` and `formControlStr(<Form>, <Control>)` follow. Other X++ mentions are listed
+  in `xppMentions`.
+- `generate form-clone --remove-stale-controls` removes the controls bound to a field the rebound
+  table does not have, and their override methods (MCP: `removeStaleControls`).
+- `generate form-clone` checks the quick filters: a default column the clone does not have moves to
+  the first field column of the target grid, and a missing target is reported (`quickFilters`).
+
+### Fixed — form data source and control methods are indented as Visual Studio writes them
+
+- `generate datasource-method` and `generate control-method` wrote the method in column 5 with
+  the body in column 9, which xppbp reports as BPIndentationError. They now use columns 9 and 13,
+  as shipped forms do for these nested-class methods. `--overwrite` corrects an older method.
+- `generate form-clone` no longer warns "property-honesty" for `--from` and `--rebind`: they name what
+  the clone is copied from, which is not in the clone by design.
+
 ### Fixed — `today-usage` matches calls to `today()`, not names that end in `Today()`
 
 - The rule searched for the text `today()`, so `userToday()` (for example
@@ -516,6 +538,33 @@ was ported from.
   `<Content Include="AxClass\Name">` with `SubType`, `Name` and `Link`, or the `Compile` shape
   when the project already lists objects that way), and only the item's lines change. A delete
   and its undo work the same way, and undo of a delete puts the item back in its own shape.
+
+### Added — typed tiles and tile/form-part bindings in form edits
+
+- `modify add-control --type TileButtonControl` writes a tile as the platform does: an
+  `AxFormMenuFunctionButtonControl` (`<Type>MenuFunctionButton</Type>`) carrying the
+  `TileButtonControl` extension, instead of an untyped control whose type the metadata provider
+  resets to `None`. `--type FormPartControl` is written as an `AxFormContainerControl` for the same
+  reason, the shape of every shipped form part. The pattern validator and `form-pattern repair` read
+  these two by their extension name, the name the patterns use; every other typed control keeps its
+  kernel type.
+- `modify control-property` writes `tile` (TileButtonControl) and `targetName` (FormPartControl)
+  as entries of the control's extension properties, and refuses them on a control without that
+  extension. Setting a previously unset binding preserves the existing entry's metadata.
+- CLI `generate form` and `validate form-pattern` resolve `D365FO_FORM_PATTERN_ENFORCE` from the
+  environment, profile or settings file, as the MCP form tools and `modify` do. Previously these CLI commands read only the environment.
+
+### Added — read-only metadata roots
+
+- `D365FO_ADDITIONAL_METADATA_PATHS` lists metadata roots to read and never write, for a repo that
+  builds on other teams' repos. They are indexed, read by the bridge and passed to xppc like
+  `D365FO_CUSTOM_PACKAGES_PATH`, which until now made every root writable. Writes and builds aimed
+  at them are refused, also through a junction, and `modify` uses an extension in your own model.
+- With read-only roots configured, the bridge reads through a provider in read-only mode and writes
+  through one without those roots. The provider creates empty `Ax*` and `XppMetadata` folders in
+  every package it opens for writing, so a plain `get table` left them in repos nobody changed.
+- A failed `build` names referenced packages that have source and no compiled assembly. xppc only
+  reports the types it misses.
 
 ### Added — `generate skill` writes built-in business skills (AxSkill)
 
