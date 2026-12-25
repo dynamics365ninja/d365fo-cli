@@ -1,0 +1,25 @@
+{
+  "id": "L2-menu-item-output-extension",
+  "title": "AxMenuItemOutputExtension putting a standard output menu item under a configuration key",
+  "tier": 2,
+  "instruction": "Put the standard output menu item SalesInvoiceOriginal under the configuration key ConFleetKey, without editing the menu item itself. Use only the d365fo CLI (search/get/generate/validate) \u2014 do not hand-write XML.",
+  "canonical_args": [
+    "generate",
+    "extension",
+    "MenuItemOutput",
+    "SalesInvoiceOriginal",
+    "--set-property",
+    "ConfigurationKey=ConFleetKey"
+  ],
+  "target_artifact_types": [
+    "AxMenuItemOutputExtension"
+  ],
+  "golden_path": "L2-menu-item-output-extension",
+  "tags": [
+    "extension",
+    "menu-item"
+  ],
+  "ignore": [],
+  "requires_fixture_index": false,
+  "golden_pending": false
+}
