@@ -623,4 +623,27 @@ public class FormPatternValidatorTests
                 .Where(v => v.Severity == "error")
                 .Select(v => $"{v.Rule} {v.Path}: {v.Excerpt}")));
     }
+
+    /// <summary>
+    /// A ledger account control is an <c>AxFormSegmentedEntryControl</c> that also carries the
+    /// <c>SegmentedEntryControl</c> extension (1,182 in the shipped forms). The patterns know it as
+    /// SegmentedEntry, so the extension name must not replace its type.
+    /// </summary>
+    [Fact]
+    public void A_segmented_entry_keeps_its_kernel_type_and_a_tile_takes_its_extension_name()
+    {
+        static FormControlNode Node(string axType, string type, string extension) =>
+            FormDesignWalker.Walk(System.Xml.Linq.XElement.Parse($"""
+                <Design xmlns:i="http://www.w3.org/2001/XMLSchema-instance"><Controls>
+                  <AxFormControl i:type="{axType}"><Name>C</Name><Type>{type}</Type>
+                    <FormControlExtension><Name>{extension}</Name><ExtensionComponents /><ExtensionProperties /></FormControlExtension>
+                  </AxFormControl>
+                </Controls></Design>
+                """)).Controls.Single();
+
+        Assert.Equal("SegmentedEntry", Node("AxFormSegmentedEntryControl", "SegmentedEntry", "SegmentedEntryControl").Type);
+        Assert.Equal("String", Node("AxFormStringControl", "String", "PowerFxEditorControl").Type);
+        Assert.Equal("TileButtonControl", Node("AxFormMenuFunctionButtonControl", "MenuFunctionButton", "TileButtonControl").Type);
+        Assert.Equal("FormPartControl", Node("AxFormContainerControl", "Container", "FormPartControl").Type);
+    }
 }

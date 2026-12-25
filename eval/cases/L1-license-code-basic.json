@@ -1,0 +1,26 @@
+{
+  "id": "L1-license-code-basic",
+  "title": "ISV license code tied to a certificate resource",
+  "tier": 1,
+  "instruction": "Create a license code named ConFmLicense in the Module group for an ISV solution, whose licenses are signed against the certificate held in the ConFmCert resource. Use only the d365fo CLI — do not hand-write XML.",
+  "canonical_args": [
+    "generate",
+    "license-code",
+    "ConFmLicense",
+    "--certificate",
+    "ConFmCert",
+    "--group",
+    "Module"
+  ],
+  "target_artifact_types": [
+    "AxLicenseCode"
+  ],
+  "golden_path": "L1-license-code-basic",
+  "tags": [
+    "license-code",
+    "metadata"
+  ],
+  "ignore": [],
+  "requires_fixture_index": false,
+  "golden_pending": false
+}

@@ -143,6 +143,10 @@ d365fo modify add-control ForecastParameters TransportDaysGroup --type Group --p
     --caption "@FAB:TransportDays" --pattern FieldsFieldGroups --pattern-version 1.1 --project FAB.rnrproj
 # Any property of an existing control, checked against its control type
 d365fo modify control-property ForecastParameters NewButton NeedsRecord --value No
+# A data source property (AllowCreate, AllowDelete, InsertIfEmpty, LinkType, …)
+d365fo modify datasource-property ForecastParameters ForecastParameters InsertIfEmpty --value No
+# Rename a control; its methods, quick filter targets and formControlStr follow
+d365fo modify rename-control ForecastParameters CopiedToolbar --new-name TransportBar
 # Repair only the subtree you changed, never the whole form
 d365fo form-pattern repair ForecastParameters.xml --control TabPageTransport --apply
 ```
@@ -161,6 +165,9 @@ d365fo form-pattern repair ForecastParameters.xml --control TabPageTransport --a
 - A datasource for a parameter table does not create its record: the form's `init`
   (or the table's `find()`, which `generate table --pattern parameter` writes) must
   call `<Table>::find()`, which creates the row on first use.
+- `generate datasource-method` / `control-method` write the method indented as
+  Visual Studio does for a nested class (declaration in column 9, body in 13).
+  An older method in column 5 fails BPIndentationError: `--overwrite` rewrites it.
 - `Custom` as a pattern or sub-pattern is a warning (VS: `BPWarningFormDesignOrControlsWithCustomPattern`), not an error.
 
 ## The deprecated alias

@@ -1,0 +1,25 @@
+{
+  "id": "L2-menu-item-action-extension",
+  "title": "AxMenuItemActionExtension retargeting a standard action menu item",
+  "tier": 2,
+  "instruction": "Make the standard action menu item ReqCalcExplode run the class ConPlanningRunner instead, without editing the menu item itself. Use only the d365fo CLI (search/get/generate/validate) \u2014 do not hand-write XML.",
+  "canonical_args": [
+    "generate",
+    "extension",
+    "MenuItemAction",
+    "ReqCalcExplode",
+    "--set-property",
+    "Object=ConPlanningRunner"
+  ],
+  "target_artifact_types": [
+    "AxMenuItemActionExtension"
+  ],
+  "golden_path": "L2-menu-item-action-extension",
+  "tags": [
+    "extension",
+    "menu-item"
+  ],
+  "ignore": [],
+  "requires_fixture_index": false,
+  "golden_pending": false
+}

@@ -129,6 +129,7 @@ internal static class GenerateInstaller
 
             var option = OptionNameOf(prop);
             if (option is null) continue;
+            if (prop.IsDefined(typeof(InputOnlyAttribute), inherit: true)) continue;
 
             var value = prop.GetValue(settings);
             if (defaults is not null && value is string single
@@ -149,6 +150,14 @@ internal static class GenerateInstaller
 
         return requested;
     }
+
+    /// <summary>
+    /// Marks an option that says where the generator reads from, not what it writes (the form
+    /// <c>form-clone</c> copies, the tables it rebinds away from), so the property-honesty check
+    /// does not look for its value in the result.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Property)]
+    internal sealed class InputOnlyAttribute : Attribute;
 
     /// <summary>The command-line spelling of a settings property, or null when it is not an option.</summary>
     private static string? OptionNameOf(System.Reflection.PropertyInfo prop)
@@ -172,10 +181,11 @@ internal static class GenerateInstaller
     /// gated is not something a caller can express.
     /// </summary>
     internal static ScaffoldFileWriter.WriteResult Write(
-        GroundingGate.GateResult gate, System.Xml.Linq.XDocument doc, string path, bool overwrite = false)
+        GroundingGate.GateResult gate, System.Xml.Linq.XDocument doc, string path, bool overwrite = false,
+        IReadOnlyList<ScaffoldFileWriter.CompanionFile>? companions = null)
     {
         ArgumentNullException.ThrowIfNull(gate);
-        var result = ScaffoldFileWriter.Write(doc, path, overwrite, gate.Project);
+        var result = ScaffoldFileWriter.Write(doc, path, overwrite, gate.Project, companions);
         // Write finalises the document in place, so this is the form that reached disk — not the
         // scaffolder's pre-canonicalisation draft.
         gate.Observe(doc.ToString());
