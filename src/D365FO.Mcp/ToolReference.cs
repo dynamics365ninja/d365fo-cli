@@ -226,6 +226,7 @@ public static class ToolReference
         new(["control-property"],
             "Set `property` of control `member` on form `name` to `value` (Caption, Text, Style, Pattern, "
             + "NeedsRecord, Skip, WidthMode, MenuItemName, …); checked against the control type's AOT contract. "
+            + "`tile` and `targetName` bind TileButtonControl and FormPartControl extension properties. "
             + "Form writes report the form-pattern rules they newly break in `warnings`."),
         new(["datasource-property"],
             "Set `property` of data source `member` on form `name` to `value` (AllowCreate, AllowDelete, AllowEdit, "

@@ -560,7 +560,7 @@ public sealed class ModifyControlPropertyCommand : Command<ModifyControlProperty
         public string Control { get; init; } = "";
 
         [CommandArgument(2, "<PROPERTY>")]
-        [System.ComponentModel.Description("Property of the control's type: Caption, Text, Style, Pattern, PatternVersion, Command, NormalImage, ButtonDisplay, MultiSelect, NeedsRecord, Skip, WidthMode, FrameType, AllowUserSetup, ColumnsMode, DataGroup, MenuItemName, MenuItemType, ...")]
+        [System.ComponentModel.Description("Property of the control's type: Caption, Text, Style, Pattern, PatternVersion, Command, NormalImage, ButtonDisplay, MultiSelect, NeedsRecord, Skip, WidthMode, FrameType, AllowUserSetup, ColumnsMode, DataGroup, MenuItemName, MenuItemType, ... — or `tile` on a TileButtonControl / `targetName` on a FormPartControl.")]
         public string Property { get; init; } = "";
 
         [CommandOption("--value <VALUE>")]

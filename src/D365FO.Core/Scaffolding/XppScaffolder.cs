@@ -2497,7 +2497,7 @@ public static class ScaffoldFileWriter
         var full = Path.GetFullPath(path);
 
         var cfg = D365FoSettings.FromEnvironment();
-        PathGuard.EnsureWithinBoundary(full, cfg.WriteRoots);
+        PathGuard.EnsureWritable(full, cfg);
 
         if (!File.Exists(full))
             throw new FileNotFoundException($"Target does not exist: {full}", full);
@@ -2717,7 +2717,7 @@ public static class ScaffoldFileWriter
 
         // Prevent directory traversal: output must stay within packages or workspace.
         var cfg = D365FoSettings.FromEnvironment();
-        PathGuard.EnsureWithinBoundary(full, cfg.WriteRoots);
+        PathGuard.EnsureWritable(full, cfg);
 
         var dir = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -2779,6 +2779,7 @@ public static class ScaffoldFileWriter
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
         var full = Path.GetFullPath(path);
+        PathGuard.EnsureNotReadOnly(full);
         var dir = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 

@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using D365FO.Core.Extract;
 using D365FO.Core.FormPatterns;
+using D365FO.Core.Guardrails;
 using D365FO.Core.Index;
 using D365FO.Core.Journal;
 using D365FO.Core.Metadata;
@@ -1300,6 +1301,13 @@ public static partial class ObjectModifyEngine
                     $"{kind} objects have no extension form — there is nothing to extend.",
                     "Drop --extension, or make the change on the object itself."));
             }
+            if (PathGuard.ReadOnlyRootOfModel(baseModel) is { } readOnlyRoot)
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.ModelReadOnly,
+                    $"{kind} '{request.ObjectName}' is in model '{baseModel}' under the read-only root '{readOnlyRoot}', " +
+                    "and `modify` cannot put this kind in an extension.",
+                    ReadOnlyRootException.Hint));
+            }
             warnings.Add($"{kind} '{request.ObjectName}' lives in model '{baseModel}', which is not a configured custom model, " +
                          "and this kind has no extension form — modifying it in place.");
             return (new WriteTarget(kind, request.ObjectName, baseModel, IsExtension: false, Exists: true), null);
@@ -1330,7 +1338,7 @@ public static partial class ObjectModifyEngine
 
         if (!forced)
         {
-            warnings.Add($"{kind} '{request.ObjectName}' belongs to model '{baseModel}', which is not a configured custom model — " +
+            warnings.Add($"{kind} '{request.ObjectName}' belongs to model '{baseModel}', {NotOwned(baseModel)} — " +
                          $"the change was written to extension '{extName}' in '{extModel}' instead.");
         }
 
@@ -1372,8 +1380,20 @@ public static partial class ObjectModifyEngine
         catch { return false; }
     }
 
+    /// <summary>Why <see cref="IsCustomModel"/> said no, as the end of a sentence about the model.</summary>
+    internal static string NotOwned(string? model)
+        => PathGuard.ReadOnlyRootOfModel(model) is { } root
+            ? $"which is in the read-only root '{root}'"
+            : "which is not a configured custom model";
+
+    /// <summary>
+    /// Whether objects of <paramref name="model"/> may be changed in place: it is one of
+    /// D365FO_CUSTOM_MODELS and not in a read-only root.
+    /// </summary>
     internal static bool IsCustomModel(string model, MetadataRepository? repo)
     {
+        if (PathGuard.ReadOnlyRootOfModel(model) is not null) return false;
+
         // The index's IsCustom flag is authoritative when available (it is computed from
         // D365FO_CUSTOM_MODELS at extract time); otherwise fall back to matching the
         // configured patterns directly.
@@ -1394,11 +1414,12 @@ public static partial class ObjectModifyEngine
     {
         var configured = D365FoSettings.FromEnvironment().CustomModels;
         // A literal (glob-free) entry names a model directly and is the safest default.
-        var literal = configured.FirstOrDefault(p => !p.Contains('*') && !p.Contains('?') && !p.StartsWith('!'));
+        var literal = configured.FirstOrDefault(p => !p.Contains('*') && !p.Contains('?') && !p.StartsWith('!')
+                                                     && PathGuard.ReadOnlyRootOfModel(p) is null);
         if (literal is not null) return literal;
 
         if (repo is null) return null;
-        try { return repo.ListModels().FirstOrDefault(m => m.IsCustom)?.Name; }
+        try { return repo.ListModels().FirstOrDefault(m => m.IsCustom && PathGuard.ReadOnlyRootOfModel(m.Name) is null)?.Name; }
         catch { return null; }
     }
 
@@ -3761,6 +3782,10 @@ public static partial class ObjectModifyEngine
                     ? "Only controls the extension adds can be changed here; a base control's property is changed in Visual Studio."
                     : $"`d365fo get form {request.ObjectName}` lists the form's controls."));
         }
+        var binding = ControlExtensionBindings.Keys.FirstOrDefault(k =>
+            string.Equals(k, request.Property!.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (binding is not null)
+            return SetControlExtensionProperty(control, request.Member, binding, ControlExtensionBindings[binding], request.Value!);
         return SetControlMember(control, request.Member, request.Property!, request.Value!);
     }
 
@@ -3898,6 +3923,63 @@ public static partial class ObjectModifyEngine
         var method = source.Parent is { } m ? LocalValue(m, "Name") : null;
         var owner = source.Ancestors().Skip(2).FirstOrDefault(a => a.Name.LocalName is "DataSource" or "Control");
         return owner is null ? method ?? "?" : $"{LocalValue(owner, "Name")}.{method}";
+    }
+
+    /// <summary>
+    /// Extension-control bindings: the property name, and the <c>FormControlExtension</c> that
+    /// declares it. They live in <c>ExtensionProperties</c>, not as members of the control.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> ControlExtensionBindings =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["tile"] = "TileButtonControl",
+            ["targetName"] = "FormPartControl",
+        };
+
+    /// <summary>
+    /// Write a tile (<c>tile</c>) or form-part (<c>targetName</c>) binding as an entry of the
+    /// <c>FormControlExtension</c> the control already carries; a control without that extension is refused.
+    /// </summary>
+    private static (object?, ToolResult<object>?) SetControlExtensionProperty(
+        XElement control, string controlName, string property, string extensionName, string value)
+    {
+        var extension = control.Elements().FirstOrDefault(e => e.Name.LocalName == "FormControlExtension");
+        var declared = extension is null || (string?)extension.Attribute(FormControlFactory.Xsi + "nil") == "true"
+            ? null
+            : LocalValue(extension, "Name");
+        if (!string.Equals(declared, extensionName, StringComparison.Ordinal))
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"'{property}' is a {extensionName} binding, and control '{controlName}' is " +
+                (declared is null ? "not an extension control." : $"a {declared}."),
+                $"Add the control with `d365fo modify add-control --type {extensionName}` first."));
+
+        var ns = extension!.Name.Namespace;
+        var properties = extension.Elements().FirstOrDefault(e => e.Name.LocalName == "ExtensionProperties");
+        if (properties is null)
+        {
+            properties = new XElement(ns + "ExtensionProperties");
+            extension.Add(properties);
+        }
+
+        var entry = properties.Elements().FirstOrDefault(e => LocalValue(e, "Name") == property);
+        var valueElement = entry?.Elements().FirstOrDefault(e => e.Name.LocalName == "Value");
+        var oldValue = valueElement is null ? null : AotXml.Scalar(valueElement);
+        if (entry is null)
+        {
+            properties.Add(new XElement(ns + "AxFormControlExtensionProperty",
+                new XElement(ns + "Name", property),
+                new XElement(ns + "Type", "String"),
+                new XElement(ns + "Value", value)));
+        }
+        else if (valueElement is null)
+            entry.Add(new XElement(entry.Name.Namespace + "Value", value));
+        else
+        {
+            valueElement.Attribute(FormControlFactory.Xsi + "nil")?.Remove();
+            valueElement.SetValue(value);
+        }
+
+        return (new { control = controlName, extension = extensionName, property, oldValue, newValue = value }, null);
     }
 
     /// <summary>
