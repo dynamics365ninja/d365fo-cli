@@ -135,7 +135,7 @@ Local functions inside a method **can read and assign** variables declared earli
 ## Type facts
 
 - `utcdatetime` takes **no arithmetic** (`utcdatetime + 1` is a compile error) — use `DateTimeUtil::addDays`, `addSeconds`, …. `date + int` adds days; `date + date` is a compile error.
-- The `u` literal suffix (`1234567890123u`) makes an **int64**, not an unsigned number.
+- **Do not use the `u` literal suffix for a large number.** The reference says it makes an int64. Run on xppc 7.0.8358.21 it is a 32-bit unsigned literal, and the value changes with no error: `int64 i = 3000000000u;` holds `-1294967296`, while `3000000000` without the suffix holds `3000000000`. A number too large for 32 bits (`1234567890123u`) does stay an int64. Write the number without a suffix.
 - **anytype** takes its type from its first assignment, but it CAN be assigned a value of another type later: runtime-verified, `anytype a = 1; a = 'x';` leaves `a == 'x'` with `typeOf` String (the reference says the type is fixed).
 - **Containers hold values, not objects:** `[new Query()]` is a compile error (`Instances of type 'Query' cannot be added to a container.`) — pack the object first. `conPeek(c, 0)` (or any out-of-range index) silently returns an empty value, no exception.
 - `new Map(Types::String)` is a compile error (both key and value types are required); `new Set(Types::AnyType)` compiles. .NET generics work: `System.Collections.Generic.List<real>` (runtime-verified).
