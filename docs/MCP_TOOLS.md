@@ -5,7 +5,7 @@
 
 Every tool the bundled `d365fo-cli-mcp` adapter advertises, and the `d365fo` commands that reach the same handler. Both columns are read from the running code — the command manifest (`d365fo schema --full`) and the adapter's own `tools/list` — so a tool that stops matching a command fails the generator rather than quietly outliving the mapping.
 
-**32 tools · 236 command routes · 25 commands with no MCP route.**
+**32 tools · 237 command routes · 25 commands with no MCP route.**
 
 The adapter is consolidated on purpose: one tool dispatches on a `type` / `objectType` / `mode` / `action` discriminator instead of shipping one tool per object kind. That keeps the schema payload a host injects every turn from growing with the object model — see [TOKEN_ECONOMICS.md](TOKEN_ECONOMICS.md) for what that payload actually measures.
 
@@ -83,7 +83,7 @@ Which tables declare a field named `name` (or whose field uses an EDT named `nam
 
 ### `generate_object`
 
-Scaffold an AOT object from `objectType`. WRITE to disk (needs `installTo` model or `out` path): table · class · coc · form. XML-only, no file written: edt · enum · query · sysoperation · business-event · runbase · security-policy · menu…
+Scaffold an AOT object from `objectType`. WRITE to disk (needs `installTo` model or `out` path): table · class · coc · form · skill (AxSkill with its SKILL.md). XML-only, no file written: edt · enum · query · sysoperation · business-even…
 
 | CLI command | Discriminator |
 |---|---|
@@ -121,6 +121,7 @@ Scaffold an AOT object from `objectType`. WRITE to disk (needs `installTo` model
 | `d365fo generate runbase` | `objectType=runbase` |
 | `d365fo generate security-policy` | `objectType=security-policy` |
 | `d365fo generate simple-list` | `objectType=form` |
+| `d365fo generate skill` | `objectType=skill` |
 | `d365fo generate sysoperation` | `objectType=sysoperation` |
 | `d365fo generate systest` | `objectType=systest` |
 | `d365fo generate table` | `objectType=table` |
