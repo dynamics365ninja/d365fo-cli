@@ -248,6 +248,11 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
     /// attributes — is read from the AOT file the type was extracted from.
     /// </remarks>
     public MemberResolution LookupMember(string ownerName, string memberName, DeclaringKind kind, string? ignoreExtensionClass = null)
+        => LookupMember(ownerName, memberName, kind, ignoreExtensionClass, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
+    /// <param name="seen">Types whose interfaces were already followed: source being edited can name itself, or two interfaces each other.</param>
+    private MemberResolution LookupMember(
+        string ownerName, string memberName, DeclaringKind kind, string? ignoreExtensionClass, HashSet<string> seen)
     {
         var (types, methods, key, parent) = kind == DeclaringKind.Class
             ? ("Classes", "Methods", "ClassId", "ExtendsName")
@@ -288,7 +293,7 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
 
             if (string.IsNullOrWhiteSpace(type.Parent) || type.Parent.Equals(type.Name, StringComparison.OrdinalIgnoreCase))
                 return new MemberResolution(MemberState.Missing, null, null, chain)
-                    { MayComeFromElsewhere = MemberMayComeFromElsewhere(conn, chain, memberName, kind, []) };
+                    { MayComeFromElsewhere = MemberMayComeFromElsewhere(conn, chain, memberName, kind, seen) };
             current = type.Parent;
         }
 
@@ -330,7 +335,7 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
             if (ReadSourceFile(source)?.Declaration is not { } declaration) return true;
             foreach (var contract in InterfacesOf(XppLexer.Mask(declaration)))
             {
-                var found = LookupMember(contract, member, DeclaringKind.Class);
+                var found = LookupMember(contract, member, DeclaringKind.Class, null, seen);
                 if (found.State != MemberState.Missing || found.MayComeFromElsewhere) return true;
             }
         }

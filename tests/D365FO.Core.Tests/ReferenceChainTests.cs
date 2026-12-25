@@ -156,4 +156,21 @@ public class ReferenceChainTests : IDisposable
     [Fact]
     public void A_map_call_on_a_buffer_is_not_a_missing_field()
         => Assert.Empty(Errors("ContosoGroup buffer; buffer.ContosoMap::check();"));
+
+    [Fact]
+    public void Interfaces_that_name_each_other_end_the_search()
+    {
+        // Half-edited source can hold a cycle the compiler would refuse. It overflowed the stack.
+        var model = Path.Combine(_root, "Packages", "ContosoFleet", "ContosoFleet");
+        Class(model, "public interface IContosoLoopA extends IContosoLoopB", "IContosoLoopA", "public str a() { }");
+        Class(model, "public interface IContosoLoopB extends IContosoLoopA", "IContosoLoopB", "public str b() { }");
+        Class(model, "public class ContosoLoop implements IContosoLoopA", "ContosoLoop", "public void run() { }");
+        foreach (var batch in new MetadataExtractor().ExtractAll(Path.Combine(_root, "Packages")))
+            _repo.ApplyExtract(batch, sourceFingerprint: "fp2-" + batch.Model);
+
+        var found = _repo.LookupMember("ContosoLoop", "nowhere", DeclaringKind.Class);
+
+        Assert.Equal(MemberState.Missing, found.State);
+        Assert.False(found.MayComeFromElsewhere);
+    }
 }
