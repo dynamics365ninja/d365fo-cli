@@ -27,7 +27,7 @@ public sealed class ValidateXppCommand : Command<ValidateXppCommand.Settings>
         public string? FileOption { get; init; }
 
         [CommandOption("--code-type <TYPE>")]
-        [System.ComponentModel.Description("xpp (default) for X++ source, xml-table for AxTable XML, xml-report for AxReport XML, xml-any for other XML. Auto-detected from file extension/content when omitted.")]
+        [System.ComponentModel.Description("xpp (default) for X++ source, xml-table for AxTable XML, xml-report for AxReport XML, xml-any for other XML (the X++ in its Declaration and Source blocks is checked too). Auto-detected from file extension/content when omitted.")]
         public string? CodeType { get; init; }
 
         [CommandOption("--context <NAME>")]
