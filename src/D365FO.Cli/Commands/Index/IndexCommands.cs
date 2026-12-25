@@ -88,6 +88,8 @@ public sealed class IndexStatusCommand : Command<IndexStatusCommand.Settings>
         }
 
         var warnings = new List<string>();
+        if (CustomModelFlags.Warning(CustomModelFlags.LastApplied) is { } flagsWarning)
+            warnings.Add(flagsWarning);
         if (staleness is { IsStale: true })
             warnings.Add("stale-index");
         if (departed is { Departed.Count: > 0 })

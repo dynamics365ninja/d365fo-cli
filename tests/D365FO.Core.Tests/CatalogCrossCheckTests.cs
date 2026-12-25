@@ -112,13 +112,13 @@ public sealed class CatalogCrossCheckTests : IDisposable
         // The tool covers what it was built to cover; a real installation has dozens of families
         // it does not. That is narrowness, not wrongness, and mixing the two buries the findings
         // that matter.
-        SeedAotFolder("ConFleet", "AxKPI");
-        SeedAotFolder("ConFleet2", "AxKPI");
+        SeedAotFolder("ConFleet", "AxPerspective");
+        SeedAotFolder("ConFleet2", "AxPerspective");
 
         var report = CatalogCrossCheck.Run(_repo, _packages);
 
         var uncovered = Assert.Single(report.Uncovered);
-        Assert.Equal("AxKPI", uncovered.Folder);
+        Assert.Equal("AxPerspective", uncovered.Folder);
         Assert.Equal(2, uncovered.Models);
         Assert.True(report.Clean);
     }
