@@ -38,6 +38,8 @@ d365fo get entity CustomersV3        # → CustCustomerV3Entity, data.matchedOn 
 ```sh
 d365fo find menu-items CustTable     # Display/Action/Output items whose Object is CustTable
 d365fo get menu-item CustTable       # the reverse: kind, object, objectType of one item
+d365fo find menu-placement CustTableListPage   # where it sits in the navigation, routes from MainMenu
+d365fo find menu-placement CustTable           # a form name places every menu item that opens it; a menu item of that name wins, and alsoOpenedBy lists the others
 ```
 
 ### `find` — trace cross-references
@@ -705,6 +707,17 @@ A resource whose content file is missing is a **Metadata Error** at compile time
 ("Resource content file 'ConFmLogo.png' not found"), not a deployment surprise, so
 the command warns when it writes a manifest without `--source`.
 
+### Built-in business skill (`AxSkill`)
+
+```sh
+# The element, AxSkill/ConFmRentalSkill/SKILL.md and a resource beside it, as one journaled write
+d365fo generate skill ConFmRentalSkill --instructions-file ./con-fm-rental-check.md   --resource references/rate-card.md=./rate-card.md   --feature-class ConFmRentalSkillsFlight --install-to FleetManagement
+```
+
+The SKILL.md is checked the way the platform's skill sync reads it (front matter `name` and
+`description`, `fno-is-listed`, `metadata.version`) and refused before anything is written.
+`d365fo undo` removes the element and its folder together.
+
 ### Composite and aggregate data entities
 
 ```sh
@@ -921,6 +934,48 @@ d365fo analyze api-usage DocumentManagement --limit 10 --output json
 
 Separates construction from static calls from declarations. When an API is never constructed, it
 says so — a `new` is then the wrong shape.
+
+### `analyze extension-health` — after a platform update
+
+```sh
+d365fo index refresh                                              # index the new platform first
+d365fo analyze extension-health --model ContosoExt --output json
+```
+
+Errors sort first. Each finding names the extension member (`subject`), what it points at
+(`target`) and the rule it broke.
+
+### `analyze calls` — what a method calls and who calls it
+
+```sh
+d365fo analyze calls SysOperationServiceController::startOperation --direction callees --output json
+d365fo analyze calls ContosoInvoicePost.post --direction callers --caller-depth 2 --output json
+```
+
+Read `callees` before changing what a method does, and `callers` before changing its signature.
+A node with `resolved: false` or `declared: false` was not followed: read its line.
+
+### `analyze unused` — classes and methods nothing names
+
+```sh
+d365fo analyze unused --model ContosoExt --output json
+d365fo analyze unused --model ContosoExt --include-low --limit 0 --output json   # everything
+```
+
+Start with the `high` ones. Read the warnings first: a model nothing depends on was searched alone,
+and a candidate may be called from code the index does not hold. Check each candidate before you
+delete it.
+
+### `analyze obsolete` — `[SysObsolete]` APIs a model still uses
+
+```sh
+d365fo analyze obsolete --model ContosoExt --output json
+d365fo analyze obsolete --model ContosoExt --limit 0 --sites 0 --output json   # everything
+```
+
+Read `targets[].message` for the replacement and fix the `error: true` ones first: they stop the
+build. `coverage.filesUnreadable` above zero means some source files could not be read, and an
+empty list is then not proof of a clean model.
 
 ### `analyze completeness` — cross-check project against index
 

@@ -1204,6 +1204,21 @@ public sealed partial class MetadataRepository
     }
 
     /// <summary>
+    /// The menu items named <paramref name="name"/> (case ignored). Display, Action and Output items
+    /// are separate name spaces, so one name can be up to three items.
+    /// </summary>
+    public IReadOnlyList<MenuItemInfo> FindMenuItemsByName(string name)
+    {
+        using var conn = OpenReadOnly();
+        return conn.Query<MenuItemInfo>($@"
+            SELECT {MenuItemColumns}
+            FROM MenuItems mi JOIN Models m ON m.ModelId = mi.ModelId
+            WHERE mi.Name = @name COLLATE NOCASE
+            ORDER BY m.IsCustom DESC, mi.Kind, mi.Name", new { name })
+            .Select(WithDefaultObjectType).ToList();
+    }
+
+    /// <summary>
     /// Menu items of every kind (Display, Action, Output) whose <c>Object</c> is exactly
     /// <paramref name="objectName"/> — "which menu items open form X". Case-insensitive, as X++
     /// names are. Custom models first, then by kind and name.
@@ -1729,6 +1744,21 @@ public sealed partial class MetadataRepository
             JOIN Models m ON m.ModelId = c.ModelId
             JOIN ClassAttributes a ON a.ClassId = c.ClassId AND a.AttributeName = 'ExtensionOf'
             WHERE m.Name = @model COLLATE NOCASE", new { model }).ToList();
+    }
+
+    /// <summary>
+    /// Names of the metadata extensions in <paramref name="model"/> (<c>CustTable.CNT</c>), one per
+    /// extension object: how the model names its extensions, whatever kind they extend.
+    /// </summary>
+    public IReadOnlyList<string> ObjectExtensionNamesInModel(string model)
+    {
+        using var conn = OpenReadOnly();
+        return conn.Query<string>(@"
+            SELECT e.ExtensionName
+            FROM ObjectExtensions e
+            JOIN Models m ON m.ModelId = e.ModelId
+            WHERE m.Name = @model COLLATE NOCASE
+            ORDER BY e.ExtensionName", new { model }).ToList();
     }
 
     /// <summary>

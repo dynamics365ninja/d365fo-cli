@@ -51,7 +51,7 @@ public static class ArgumentShapes
             ["find"] = ("object", new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "object", "coc", "relations", "usages", "fields", "extensions", "handlers", "refs",
-                "form-patterns", "related", "batch-jobs", "where-used", "menu-items",
+                "form-patterns", "related", "batch-jobs", "where-used", "menu-items", "menu-placement",
                 "event-handlers", "references", "tables-by-field",
             }),
             ["security"] = ("any", new HashSet<string>(StringComparer.OrdinalIgnoreCase)
