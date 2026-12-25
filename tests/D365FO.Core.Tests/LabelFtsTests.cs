@@ -84,6 +84,92 @@ public class LabelFtsTests
         }
     }
 
+    // Free label text handed to MATCH raw is FTS5 syntax: "price-list" reads as a column
+    // filter, "50%" and "No." are syntax errors. Each one fell back to LIKE and came back as
+    // a lone __warning__ row with no labels in it.
+    [Theory]
+    [InlineData("price-list")]
+    [InlineData("Price list")]
+    [InlineData("price")]
+    [InlineData("pri*")]
+    public void Free_text_with_fts5_punctuation_matches_without_fallback(string query)
+        => WithLabels(repo =>
+        {
+            var hits = repo.SearchLabelsFts(query, null, 10, out var warning);
+            Assert.Null(warning);
+            Assert.Contains(hits, h => h.Key == "ContosoPriceList");
+            Assert.DoesNotContain(hits, h => h.File == "__warning__");
+        });
+
+    [Theory]
+    [InlineData("50%")]
+    [InlineData("No.")]
+    [InlineData("discount, 50%")]
+    public void Punctuation_that_is_an_fts5_syntax_error_is_matched_as_text(string query)
+        => WithLabels(repo =>
+        {
+            var hits = repo.SearchLabelsFts(query, null, 10, out var warning);
+            Assert.Null(warning);
+            Assert.NotEmpty(hits);
+        });
+
+    [Fact]
+    public void Deliberate_fts5_syntax_is_passed_through()
+        => WithLabels(repo =>
+        {
+            var byKey = repo.SearchLabelsFts("Key:ContosoPriceList", null, 10, out var w1);
+            Assert.Null(w1);
+            Assert.Equal("ContosoPriceList", Assert.Single(byKey).Key);
+
+            var phrase = repo.SearchLabelsFts("\"price list\" OR invoice", null, 10, out var w2);
+            Assert.Null(w2);
+            Assert.Contains(phrase, h => h.Key == "ContosoPriceList");
+        });
+
+    [Fact]
+    public void Fallback_is_a_warning_not_a_result_row()
+        => WithLabels(repo =>
+        {
+            // An unbalanced quote is FTS5 syntax that cannot parse: it falls back to LIKE.
+            var hits = repo.SearchLabelsFts("\"price list", null, 10, out var warning);
+            Assert.NotNull(warning);
+            Assert.DoesNotContain(hits, h => h.File == "__warning__" || h.Key == "FTS_FALLBACK");
+
+            var legacy = repo.SearchLabelsFts("\"price list", null, 10);
+            Assert.DoesNotContain(legacy, h => h.File == "__warning__");
+        });
+
+    [Theory]
+    [InlineData("price-list", "\"price-list\"")]
+    [InlineData("50% off", "\"50%\" \"off\"")]
+    [InlineData("cust*", "\"cust\"*")]
+    [InlineData("Key:Foo", "Key:Foo")]
+    [InlineData("a NEAR b", "a NEAR b")]
+    [InlineData("\"exact phrase\"", "\"exact phrase\"")]
+    [InlineData("Note: read me", "\"Note:\" \"read\" \"me\"")]
+    public void ToFtsQuery_quotes_free_text_and_keeps_fts5_syntax(string given, string expected)
+        => Assert.Equal(expected, MetadataRepository.ToFtsQuery(given));
+
+    private static void WithLabels(Action<MetadataRepository> body)
+    {
+        var db = Path.Combine(Path.GetTempPath(), $"d365fo-fts-{Guid.NewGuid():N}.sqlite");
+        try
+        {
+            var repo = new MetadataRepository(db);
+            repo.EnsureSchema();
+            repo.UpsertModel("Fleet", "Contoso", "usr", true);
+            Insert(db, 1, "Price list", "en-us", "ContosoPriceList", "Contoso.en-us");
+            Insert(db, 2, "Customer invoice register", "en-us", "ContosoCustInv", "Contoso.en-us");
+            Insert(db, 3, "Line discount, 50% of the price", "en-us", "ContosoDisc50", "Contoso.en-us");
+            Insert(db, 4, "Voucher No.", "en-us", "ContosoVoucherNo", "Contoso.en-us");
+            body(repo);
+        }
+        finally
+        {
+            try { File.Delete(db); } catch { }
+        }
+    }
+
     private static void Insert(string db, long labelId, string value, string lang, string key, string file)
     {
         using var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db}");
