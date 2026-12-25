@@ -19,12 +19,12 @@ public sealed class EdtReferenceFieldTests : IDisposable
         try { Directory.Delete(_root, recursive: true); } catch { /* temp */ }
     }
 
-    private EdtInfo Indexed(string name, string body)
+    private EdtInfo Indexed(string name, string body, string type = "AxEdtInt64")
     {
         var folder = Path.Combine(_root, "ConFleet", "ConFleet", "AxEdt");
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, name + ".xml"),
-            $"<AxEdt xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" i:type=\"AxEdtInt64\"><Name>{name}</Name>{body}</AxEdt>");
+            $"<AxEdt xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" i:type=\"{type}\"><Name>{name}</Name>{body}</AxEdt>");
         var batch = new MetadataExtractor().ExtractModel(
             Path.Combine(_root, "ConFleet", "ConFleet"), "ConFleet", [], isCustom: true);
         var repo = new MetadataRepository(Path.Combine(_root, "index.sqlite"));
@@ -56,15 +56,19 @@ public sealed class EdtReferenceFieldTests : IDisposable
         Assert.Equal("ConCategory", relation.RelatedTable);
     }
 
-    [Fact]
-    public void An_edt_with_only_a_reference_table_joins_on_the_field_named_after_it()
+    // An Int64 EDT that names only a table is a RecId reference (HcmApprover → HcmWorkerRecId);
+    // joining on a field named after the EDT wrote HcmWorker.HcmApprover, which does not exist.
+    [Theory]
+    [InlineData("AxEdtInt64", "RecId")]
+    [InlineData("AxEdtString", "ConPlate")]
+    public void An_edt_with_only_a_reference_table_joins_on_RecId_or_the_field_named_after_it(string type, string expected)
     {
-        var edt = Indexed("ConPlate", "<ReferenceTable>ConPlateTable</ReferenceTable>");
+        var edt = Indexed("ConPlate", "<ReferenceTable>ConPlateTable</ReferenceTable>", type);
 
         Assert.Null(edt.ReferenceField);
         var table = new TableDetails(
             new TableInfo(1, "ConVehicle", "ConFleet", null, null),
             [new TableFieldInfo("Plate", "ExtendedDataType", "ConPlate", null, false)], [], [], [], []);
-        Assert.Equal("ConPlate", Assert.Single(TableAugmentScaffolder.DeriveRelations(table, _ => edt, null, out _)).RelatedField);
+        Assert.Equal(expected, Assert.Single(TableAugmentScaffolder.DeriveRelations(table, _ => edt, null, out _)).RelatedField);
     }
 }

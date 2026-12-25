@@ -189,6 +189,8 @@ public static class RepoFactory
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         var repo = new MetadataRepository(settings.DatabasePath);
         repo.EnsureSchema();
+        // A model added to (or removed from) D365FO_CUSTOM_MODELS since it was indexed.
+        CustomModelFlags.Apply(repo, settings.CustomModels);
         return repo;
     }
 }

@@ -105,6 +105,71 @@ public class LintRuleTests : IDisposable
         }
     }
 
+    // ---- table-no-index ----
+
+    [Fact]
+    public void TableNoIndex_does_not_report_an_InMemory_table()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"d365fo-lint-tables-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string Table(string name, string? tableType)
+            {
+                var path = Path.Combine(dir, name + ".xml");
+                var type = tableType is null ? "" : $"<TableType>{tableType}</TableType>";
+                File.WriteAllText(path, $"<AxTable><Name>{name}</Name><Label>@SYS1</Label>{type}<DeleteActions /><Fields /><Indexes /></AxTable>");
+                return path;
+            }
+
+            ApplyBatch(MinimalBatch("ModelA", Array.Empty<D365FO.Core.Index.ExtractedClass>(), new[]
+            {
+                new D365FO.Core.Index.ExtractedTable("ContosoTmpBuffer", null, Table("ContosoTmpBuffer", "InMemory"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()),
+                new D365FO.Core.Index.ExtractedTable("ContosoTmpDbBuffer", null, Table("ContosoTmpDbBuffer", "TempDB"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()),
+                new D365FO.Core.Index.ExtractedTable("ContosoRegular", null, Table("ContosoRegular", null), Array.Empty<D365FO.Core.Index.ExtractedTableField>()),
+                new D365FO.Core.Index.ExtractedTable("ContosoNoFile", null, Path.Combine(dir, "missing.xml"), Array.Empty<D365FO.Core.Index.ExtractedTableField>()),
+            }));
+
+            var hits = _repo.FindTablesWithoutIndex().Select(h => h.TargetName).ToList();
+
+            Assert.DoesNotContain("ContosoTmpBuffer", hits);
+            Assert.Contains("ContosoTmpDbBuffer", hits);
+            Assert.Contains("ContosoRegular", hits);
+            Assert.Contains("ContosoNoFile", hits);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    // ---- doc-comment-missing ----
+
+    [Fact]
+    public void DocCommentMissing_reports_only_public_and_protected_methods()
+    {
+        D365FO.Core.Index.ExtractedMethod M(string name, string signature) => new(name, signature, "void", false);
+        ApplyBatch(MinimalBatch("ModelDoc",
+            new[] { new D365FO.Core.Index.ExtractedClass("ContosoDocClass", null, false, false, null, new[]
+            {
+                M("run", "public void run()"),
+                M("implicitPublic", "void implicitPublic()"),
+                M("guarded", "protected void guarded()"),
+                M("create", "public static ContosoDocClass create()"),
+                M("helper", "private void helper()"),
+                M("staticHelper", "private static void staticHelper(str _internalName)"),
+                M("assemblyOnly", "internal void assemblyOnly()"),
+                M("subclassToo", "protected internal void subclassToo()"),
+                M("documented", "public void documented()") with { HasDocComment = true },
+            }) }));
+
+        var hits = _repo.FindMissingDocCommentMethods().Select(h => h.TargetName).ToList();
+
+        Assert.Equal(
+            new[] { "ContosoDocClass::create", "ContosoDocClass::guarded", "ContosoDocClass::implicitPublic", "ContosoDocClass::run", "ContosoDocClass::subclassToo" },
+            hits.OrderBy(h => h, StringComparer.Ordinal).ToArray());
+    }
+
     // ---- 4.1 insert-in-loop ----
 
     [Fact]
@@ -175,7 +240,7 @@ public class LintRuleTests : IDisposable
     // ---- 4.6 batch-no-cango ----
 
     [Fact]
-    public void BatchNoCango_fires_for_RunBaseBatch_without_canGoBatch()
+    public void BatchNoCango_fires_for_RunBaseBatch_whose_canGoBatch_returns_false()
     {
         ApplyBatch(MinimalBatch("ModelF",
             new[] { new D365FO.Core.Index.ExtractedClass("MyBatchJob", null, false, false, null,
