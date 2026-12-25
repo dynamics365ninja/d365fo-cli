@@ -1675,7 +1675,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
             Operation = ObjectModifyEngine.Operation.AddRelation,
             Kind = "table",
             ObjectName = "FmVehicle",
-            Member = "CustAccount",
+            Member = "VIN",
             RelatedTable = "CustTable",
             RelatedField = "AccountNum",
         }, _repo, harness.Client, _journalDb);
@@ -1757,13 +1757,95 @@ public sealed class ObjectModifyEngineTests : IDisposable
     [Theory]
     [InlineData("MarkupCode", "ZeroOne")]   // optional field
     [InlineData("VIN", "ExactlyOne")]       // mandatory field
-    [InlineData("NotInFile", "ExactlyOne")] // a field this file does not hold
+    [InlineData("TableId", "ExactlyOne")]   // a field this file does not hold
     public void Add_relation_defaults_the_related_cardinality_from_the_field(string field, string expected)
     {
         var (result, capture) = AddRelation(field);
 
         Assert.True(result.Ok, result.Error?.Message);
         Assert.Equal(expected, WrittenRelation(capture, field).Element("RelatedTableCardinality")!.Value);
+    }
+
+    [Theory]
+    [InlineData("NoSuchField", null, null)]
+    [InlineData("MarkupCode", "NoSuchField=Code", null)]
+    [InlineData("MarkupCode", null, "NoSuchField=2")]
+    [InlineData("NoSuchField[1]", null, null)]
+    public void Add_relation_refuses_a_field_the_table_does_not_have(string field, string? constraint, string? fixedValue)
+    {
+        var (result, capture) = AddRelation(field, r => r with
+        {
+            RelationConstraints = constraint is null ? null : [constraint],
+            FixedConstraints = fixedValue is null ? null : [fixedValue],
+        });
+
+        Assert.False(result.Ok);
+        Assert.Equal(D365FoErrorCodes.FieldNotFound, result.Error!.Code);
+        Assert.Contains("'NoSuchField", result.Error.Message);
+        Assert.DoesNotContain("'MarkupCode'", result.Error.Message);
+        Assert.Null(capture.WriteVerb);
+    }
+
+    [Fact]
+    public void Add_relation_accepts_an_element_of_an_array_field()
+    {
+        // ProjTable relates sortingId[1] .. sortingId[3], one relation per element.
+        var (result, capture) = AddRelation("MarkupCode[2]", r => r with { RelatedField = "Code" });
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("MarkupCode[2]", WrittenRelation(capture, "MarkupCode[2]").Descendants("Field").Single().Value);
+    }
+
+    [Theory]
+    [InlineData("Num", true)]            // on the base table
+    [InlineData("FleetProcessed", true)] // on the extension
+    [InlineData("NoSuchField", false)]
+    public void Add_relation_on_an_extension_checks_the_base_tables_fields(string field, bool accepted)
+    {
+        IndexTableExtensions("FleetCustom", ("VendInvoiceInfoTable.Extension", null));
+        var capture = new BridgeCapture(VendInvoiceInfoExtensionXml);
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddRelation,
+            Kind = "table",
+            ObjectName = "VendInvoiceInfoTable",
+            Member = field,
+            RelatedTable = "FmHeader",
+            RelatedField = "Code",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.Equal(accepted, result.Ok);
+        if (accepted) Assert.Equal("tableextension", (string?)capture.WriteArgs!["kind"]);
+        else
+        {
+            Assert.Equal(D365FoErrorCodes.FieldNotFound, result.Error!.Code);
+            Assert.Null(capture.WriteVerb);
+        }
+    }
+
+    [Theory]
+    [InlineData("VendInvoiceInfoTable", "Num", true)]          // inherited
+    [InlineData("VendInvoiceInfoTable", "NoSuchField", false)]
+    [InlineData("NotIndexedBase", "Anything", true)]           // the base is unknown: no check
+    public void Add_relation_on_a_derived_table_counts_the_base_tables_fields(string extends, string field, bool accepted)
+    {
+        var capture = new BridgeCapture(CustomTableXml.Replace("<Fields>", $"<Extends>{extends}</Extends><Fields>"));
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.AddRelation,
+            Kind = "table",
+            ObjectName = "FmVehicle",
+            Member = field,
+            RelatedTable = "FmHeader",
+            RelatedField = "Code",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.Equal(accepted, result.Ok);
+        Assert.Equal(accepted ? null : D365FoErrorCodes.FieldNotFound, result.Error?.Code);
     }
 
     [Fact]
@@ -1791,7 +1873,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
         var (result, capture) = AddRelation("MarkupCode", r => r with
         {
             RelatedTable = "FmHeader", RelatedField = "Code",
-            RelationConstraints = ["VIN=Vin", "Plate"], RelationName = "FmHeader", OnDelete = "cascade", ForeignKey = true,
+            RelationConstraints = ["VIN=Vin", "RecId"], RelationName = "FmHeader", OnDelete = "cascade", ForeignKey = true,
         });
 
         Assert.True(result.Ok, result.Error?.Message);
@@ -1801,7 +1883,7 @@ public sealed class ObjectModifyEngineTests : IDisposable
         Assert.Equal("Cascade", relation.Element("OnDelete")!.Value);
         Assert.Equal(new[] { "Name", "Cardinality", "OnDelete", "RelatedTable", "RelatedTableCardinality", "RelationshipType", "Constraints" },
             relation.Elements().Select(e => e.Name.LocalName));
-        Assert.Equal(new[] { ("MarkupCode", "Code"), ("VIN", "Vin"), ("Plate", "Plate") },
+        Assert.Equal(new[] { ("MarkupCode", "Code"), ("VIN", "Vin"), ("RecId", "RecId") },
             relation.Element("Constraints")!.Elements()
                 .Select(c => (c.Element("Field")!.Value, c.Element("RelatedField")!.Value)));
     }

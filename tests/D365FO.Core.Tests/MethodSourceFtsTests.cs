@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using D365FO.Core.Extract;
 using D365FO.Core.Index;
 using Xunit;
@@ -234,6 +235,23 @@ public class MethodSourceFtsTests : IDisposable
 
     private static string[] Members(IEnumerable<MethodSourceMatch> rows) =>
         rows.Select(r => r.MethodName).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+
+    [Fact]
+    public void The_sample_form_holds_data_source_field_methods_the_way_shipped_forms_do()
+    {
+        // The metadata reader knows <Field>; a field entry under any other name is dropped, with
+        // its methods, by the first write through the bridge.
+        var form = XDocument.Load(Directory
+            .GetFiles(SamplesDir, "FmVehicleList.xml", SearchOption.AllDirectories).Single());
+
+        static IEnumerable<XElement> Named(IEnumerable<XElement> parents, string name) =>
+            parents.Elements().Where(e => e.Name.LocalName == name);
+
+        var dataSources = Named(Named(Named([form.Root!], "SourceCode"), "DataSources"), "DataSource");
+        var entries = Named(dataSources, "Fields").Elements().ToList();
+        Assert.NotEmpty(entries);
+        Assert.All(entries, e => Assert.Equal("Field", e.Name.LocalName));
+    }
 
     [Fact]
     public void Form_method_bodies_are_indexed_under_the_member_that_owns_them()
