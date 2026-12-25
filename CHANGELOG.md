@@ -517,16 +517,19 @@ was ported from.
   when the project already lists objects that way), and only the item's lines change. A delete
   and its undo work the same way, and undo of a delete puts the item back in its own shape.
 
-### Fixed — a modify no longer replaces an extension the index does not know
+### Fixed — `modify` keeps what an existing extension holds
 
-- `modify … --extension` decided from the index alone whether the extension exists. The index does not
-  read data entity or query extensions, so `modify add-field --kind entity --extension` took an existing
-  one for new and wrote an object holding only the added field over it. The provider is now asked first,
-  and the change is added to what it returns.
-- `EXTENSION_UNREADABLE`: the extension's file is in a model folder but the provider does not return it.
-  Nothing is written, since the write would replace that file.
-- `ALREADY_EXISTS`: an extension of that name belongs to a model that is not yours. Its content is not
-  copied into your model.
+- `modify add-field --kind entity` into a data entity extension that already existed replaced the
+  file: its data sources, field mappings and field modifications were gone, a second call dropped the
+  field the first one added, and both answered `ok: true`. Whether an extension exists was read from
+  the index, which did not hold data entity extensions and lagged every write
+  until the next refresh. Every `modify` that writes to an extension now reads it from the metadata
+  provider first and creates one only when the provider has none.
+- A file on disk that the provider cannot read is refused (`ALREADY_EXISTS`) instead of written over.
+- An extension of that name in another model is refused, or changed where it is when that model is
+  a custom one and no `--extension-model` was given. It used to be copied into the target model.
+- The default suffix no longer comes from an extension in a Microsoft or ISV model.
+- `find extensions --kind` accepts `entity`.
 
 ### Fixed — scaffolds that compiled wrong or not at all
 

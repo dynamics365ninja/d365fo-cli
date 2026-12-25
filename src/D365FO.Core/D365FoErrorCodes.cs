@@ -17,11 +17,6 @@ public static class D365FoErrorCodes
     public const string WriteFailed = "WRITE_FAILED";
     public const string ChangeNotApplied = "CHANGE_NOT_APPLIED";
     public const string SourceUnreadable = "SOURCE_UNREADABLE";
-    /// <summary>
-    /// The extension's file is in a model folder but the metadata provider does not return it.
-    /// Writing would replace the file with an object holding only the new change.
-    /// </summary>
-    public const string ExtensionUnreadable = "EXTENSION_UNREADABLE";
 
     // Index / metadata not found
     public const string NoIndex = "NO_INDEX";

@@ -230,6 +230,11 @@ d365fo get security-policy CustCustomSecurityPolicy --output json
   the same target already exists and is the natural owner of the change.
 - Never rewrite an existing extension XML file wholesale. Preserve unrelated
   nodes and only add the requested structural element(s).
+- Before a `modify` that writes to an extension, run it as
+  `modify batch … --dry-run`. `created: true` for an extension that already
+  exists means the write would replace it: stop and tell the user. After the
+  write, read `git diff` of the extension file; only the requested change may
+  show.
 - After changing extension XML, validate XML well-formedness, run
   `d365fo validate xpp <file> --code-type xml-any --output json` (file is a
   positional argument, not `--file`), run

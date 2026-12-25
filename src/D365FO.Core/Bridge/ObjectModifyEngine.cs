@@ -571,8 +571,10 @@ public static partial class ObjectModifyEngine
         if (planFailure is not null) return planFailure;
 
         // ---- 2. Read the live object (or start a new extension) ----
-        (var doc, var preImage, target, var readFailure) = ReadOrCreate(client, target!, kind, repo);
+        var (doc, preImage, readFailure) = ReadOrCreate(client, target!, kind);
         if (readFailure is not null) return readFailure;
+        // Whether the object exists is what the read found, not what the plan expected.
+        target = target! with { Exists = preImage is not null };
 
         // What the document looks like before any edit, to tell what the edit lost from what the
         // object already carried.
@@ -1245,7 +1247,13 @@ public static partial class ObjectModifyEngine
     // ------------------------------------------------------------ target planning
 
     /// <summary>Where the write actually lands.</summary>
-    internal sealed record WriteTarget(string Kind, string Name, string Model, bool IsExtension, bool Exists);
+    /// <remarks>
+    /// <c>Exists</c> is planned from the index and the disk, then replaced by what the live read
+    /// found before anything is written: it decides between an update and a create, and a create
+    /// replaces the file. <c>ExistingFile</c> is the extension's file when one is on disk.
+    /// </remarks>
+    internal sealed record WriteTarget(
+        string Kind, string Name, string Model, bool IsExtension, bool Exists, string? ExistingFile = null);
 
     /// <summary>
     /// Decide whether to edit the base object or an extension of it. The rule is
@@ -1304,8 +1312,6 @@ public static partial class ObjectModifyEngine
 
         var extKind = extensionType.Kind;
 
-        var suffix = request.ExtensionSuffix is { Length: > 0 } s ? s : DefaultSuffix(request, repo);
-        var extName = $"{request.ObjectName}.{suffix}";
         var extModel = request.ExtensionModel ?? FirstCustomModel(repo);
         if (string.IsNullOrWhiteSpace(extModel))
         {
@@ -1315,48 +1321,93 @@ public static partial class ObjectModifyEngine
                 "Set D365FO_CUSTOM_MODELS, or pass --extension-model <MODEL>."));
         }
 
+        var suffix = request.ExtensionSuffix is { Length: > 0 } s ? s : DefaultSuffix(request, extModel, repo);
+        var extName = $"{request.ObjectName}.{suffix}";
+
+        // An extension name is unique across models and the provider reads by name alone, so one
+        // that lives in another model would be read there and written, contents and all, here.
+        var home = ExtensionHome(extensionType, extName, extModel, repo);
+        if (home is { } found && !string.Equals(found.Model, extModel, StringComparison.OrdinalIgnoreCase))
+        {
+            if (request.ExtensionModel is not null || !IsCustomModel(found.Model, repo))
+            {
+                return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                    $"Extension '{extName}' already exists in model '{found.Model}', so it cannot be written to '{extModel}'. Nothing was written.",
+                    IsCustomModel(found.Model, repo)
+                        ? $"Pass --extension-model {found.Model} to change that one, or --extension <SUFFIX> with another suffix for a new one."
+                        : "Pass --extension <SUFFIX> with a suffix of your own."));
+            }
+            extModel = found.Model;
+        }
+
         if (!forced)
         {
             warnings.Add($"{kind} '{request.ObjectName}' belongs to model '{baseModel}', which is not a configured custom model — " +
                          $"the change was written to extension '{extName}' in '{extModel}' instead.");
         }
 
-        var exists = ExtensionExists(kind, extName, repo);
-        return (new WriteTarget(extKind, extName, extModel!, IsExtension: true, Exists: exists), null);
+        return (new WriteTarget(extKind, extName, extModel!, IsExtension: true, Exists: home is not null, home?.File), null);
     }
 
     /// <summary>
-    /// Reuse the suffix an existing extension of the same object already uses, so a model
-    /// does not accumulate <c>CustTable.Fleet</c> alongside <c>CustTable.Extension</c>.
-    /// Falls back to the conventional <c>Extension</c>.
+    /// Reuse the suffix an existing extension of the same object already uses in
+    /// <paramref name="extensionModel"/>, else in another custom model, so a model does not
+    /// accumulate <c>CustTable.Fleet</c> alongside <c>CustTable.Extension</c>. The suffix of a
+    /// Microsoft or ISV extension is not ours to write to. Falls back to the conventional
+    /// <c>Extension</c>.
     /// </summary>
-    private static string DefaultSuffix(ModifyRequest request, MetadataRepository? repo)
+    private static string DefaultSuffix(ModifyRequest request, string extensionModel, MetadataRepository? repo)
     {
         if (repo is null) return "Extension";
         try
         {
-            var existing = repo.FindExtensions(request.ObjectName, null)
-                .Select(e => e.ExtensionName)
-                .FirstOrDefault(n => n.Contains('.'));
+            var candidates = repo.FindExtensions(request.ObjectName, null)
+                .Where(e => e.ExtensionName.Contains('.'))
+                .ToList();
+            var existing = (candidates.FirstOrDefault(e => string.Equals(e.Model, extensionModel, StringComparison.OrdinalIgnoreCase))
+                            // An explicit model is where the extension goes; do not borrow from others.
+                            ?? (request.ExtensionModel is null ? candidates.FirstOrDefault(e => IsCustomModel(e.Model, repo)) : null))
+                ?.ExtensionName;
             if (existing is not null) return existing[(existing.IndexOf('.') + 1)..];
         }
         catch { /* index hiccup — the conventional suffix is always safe */ }
         return "Extension";
     }
 
-    private static bool ExtensionExists(string baseKind, string extensionName, MetadataRepository? repo)
+    /// <summary>
+    /// The model that already holds the extension, and its file when one is on disk; null when
+    /// neither the disk nor the index knows it.
+    /// </summary>
+    /// <remarks>
+    /// The disk is asked first. The index alone used to decide, and it holds no extension written
+    /// since its last refresh and held no data entity extension at all, so those were taken for
+    /// new and replaced by an empty document carrying only the added member.
+    /// </remarks>
+    private static (string Model, string? File)? ExtensionHome(
+        ObjectTypeInfo extensionType, string extensionName, string extensionModel, MetadataRepository? repo)
     {
-        if (repo is null) return false;
+        var roots = D365FoSettings.FromEnvironment().ModelRoots;
+        foreach (var model in new[] { extensionModel, ModelOnDisk(extensionType.Kind, extensionName) })
+        {
+            if (model is null || IndexSync.FindModelDir(roots, model) is not { } dir) continue;
+            var file = Path.Combine(dir, extensionType.AotSubfolder, extensionName + ".xml");
+            if (File.Exists(file)) return (model, file);
+        }
+
+        if (repo is null) return null;
         try
         {
-            var baseName = extensionName[..extensionName.IndexOf('.')];
-            // Scoped to the base kind: a menu item and a table may share a name, and so may
-            // their extensions, so CustTable.Fleet the menu item extension is not the table's.
-            return repo.FindExtensions(baseName, null)
-                .Any(e => string.Equals(e.Kind, baseKind, StringComparison.OrdinalIgnoreCase)
-                       && string.Equals(e.ExtensionName, extensionName, StringComparison.OrdinalIgnoreCase));
+            var row = repo.FindExtensions(extensionName[..extensionName.IndexOf('.')], null)
+                .Where(e => string.Equals(e.Kind + "Extension", extensionType.Kind, StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(e.ExtensionName, extensionName, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(e => string.Equals(e.Model, extensionModel, StringComparison.OrdinalIgnoreCase))
+                .FirstOrDefault();
+            if (row is null) return null;
+            if (string.IsNullOrWhiteSpace(row.SourcePath)) return (row.Model, null);
+            // A row whose file is gone is an extension deleted since the last refresh.
+            return File.Exists(row.SourcePath) ? (row.Model, row.SourcePath) : null;
         }
-        catch { return false; }
+        catch { return null; }
     }
 
     internal static bool IsCustomModel(string model, MetadataRepository? repo)
@@ -1446,53 +1497,33 @@ public static partial class ObjectModifyEngine
         }
     }
 
-    /// <summary>
-    /// The live document to edit, or a fresh one for an extension that does not exist yet.
-    /// </summary>
-    /// <remarks>
-    /// The index alone must not decide that an extension is new. It does not read every extension
-    /// kind (data entity and query extensions are not in it) and lags other writers, and a wrong
-    /// "new" replaced the whole file with the one added field. So the provider is asked, and then
-    /// the model folders: a file the provider cannot return is refused, never written over.
-    /// </remarks>
-    private static (XDocument? Doc, string? PreImage, WriteTarget Target, ToolResult<object>? Failure) ReadOrCreate(
-        BridgeClient client, WriteTarget target, string kind, MetadataRepository? repo)
+    private static (XDocument? Doc, string? PreImage, ToolResult<object>? Failure) ReadOrCreate(
+        BridgeClient client, WriteTarget target, string kind)
     {
-        if (!target.Exists)
+        // An extension is always looked up live, whatever the index says: taking an existing one
+        // for new would replace everything it holds with the one member being added.
+        var (existing, existingXml, failure) = ReadObjectDocument(client, target.Kind, target.Name, target.IsExtension ? kind : null);
+        if (failure is null || !target.IsExtension || failure.Error!.Code != NotFoundCodeFor(kind))
+            return (existing, existingXml, failure);
+
+        if (target.ExistingFile is not null)
         {
-            var (live, liveXml, failure) = ReadObjectDocument(client, target.Kind, target.Name, kind);
-            if (failure is not null && failure.Error!.Code != NotFoundCodeFor(kind)) return (null, null, target, failure);
-            var holder = ModelOnDisk(target.Kind, target.Name);
-            // Someone else's extension of the same name: its content must not be copied into ours.
-            if (holder is not null && !string.Equals(holder, target.Model, StringComparison.OrdinalIgnoreCase)
-                && !IsCustomModel(holder, repo))
-            {
-                return (null, null, target, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
-                    $"{target.Kind} '{target.Name}' already exists in model '{holder}', which is not a configured custom model. Nothing was written.",
-                    "Pass --extension <SUFFIX> with a suffix of your own model."));
-            }
-            if (failure is null) return (live, liveXml, target with { Exists = true }, null);
-            if (holder is not null)
-            {
-                return (null, null, target, ToolResult<object>.Fail(D365FoErrorCodes.ExtensionUnreadable,
-                    $"{target.Kind} '{target.Name}' has a file in model '{holder}', but the metadata provider does not return it. " +
-                    "Nothing was written: the write would have replaced that file and lost what it holds.",
-                    "Check that the file is valid (`d365fo validate xpp <FILE>`) and that the bridge reads the packages folder it is in (`d365fo doctor`)."));
-            }
-
-            // A brand-new extension object: start from the minimal shape the scaffolder
-            // emits, so the document the bridge deserializes is the same one
-            // `generate extension` would have produced. The registry owns the root
-            // element — PlanTarget already refused any kind it does not know.
-            var root = ExtensionTypeFor(kind)?.RootElement
-                       ?? ObjectTypeRegistry.Find(target.Kind)?.RootElement
-                       ?? throw new InvalidOperationException($"No registered AOT type for '{target.Kind}'.");
-            var fresh = new XDocument(new XElement(root, new XElement("Name", target.Name)));
-            return (fresh, null, target, null);
+            return (null, null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                $"'{target.ExistingFile}' exists, but the metadata provider could not read {target.Kind} '{target.Name}'. " +
+                "Nothing was written, because writing it as a new extension would replace what the file holds.",
+                "Check that the file is valid XML and that D365FO_PACKAGES_PATH is the folder it is in (`d365fo doctor`)."));
         }
+        if (target.Exists) return (null, null, failure);
 
-        var (doc, preImage, readFailure) = ReadObjectDocument(client, target.Kind, target.Name, target.IsExtension ? kind : null);
-        return (doc, preImage, target, readFailure);
+        // A brand-new extension object: start from the minimal shape the scaffolder
+        // emits, so the document the bridge deserializes is the same one
+        // `generate extension` would have produced. The registry owns the root
+        // element — PlanTarget already refused any kind it does not know.
+        var root = ExtensionTypeFor(kind)?.RootElement
+                   ?? ObjectTypeRegistry.Find(target.Kind)?.RootElement
+                   ?? throw new InvalidOperationException($"No registered AOT type for '{target.Kind}'.");
+        var fresh = new XDocument(new XElement(root, new XElement("Name", target.Name)));
+        return (fresh, null, null);
     }
 
     private static (XDocument? Doc, string? PreImage, ToolResult<object>? Failure) ReadObjectDocument(

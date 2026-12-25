@@ -9,8 +9,7 @@ using Xunit;
 namespace D365FO.Core.Tests;
 
 /// <summary>
-/// What <c>modify</c> does to an extension the index does not know: the index reads no data entity
-/// or query extension, and treating "not in the index" as "does not exist" replaced the file.
+/// What <c>modify</c> does to an extension the index does not know yet: treating "not in the index" as "does not exist" replaced the file.
 /// </summary>
 [Collection(EnvironmentCollectionDefinition.Name)]
 public sealed class ModifyExtensionTargetTests : IDisposable
@@ -121,7 +120,7 @@ public sealed class ModifyExtensionTargetTests : IDisposable
         var (result, writes, _) = Modify(EntityField, liveXml: null);
 
         Assert.False(result.Ok);
-        Assert.Equal(D365FoErrorCodes.ExtensionUnreadable, result.Error!.Code);
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, result.Error!.Code);
         Assert.Empty(writes);
     }
 
