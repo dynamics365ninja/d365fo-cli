@@ -127,8 +127,9 @@ public static class ToolReference
             + "IgnoreEDTRelation=Yes are skipped."),
         new(["form-clone"],
             "XML-only. `name`, `from` an indexed form name or an XML path, `rebind` \"<OldTable>=<NewTable>\" "
-            + "also drops datasource fields the new table lacks and reports controls bound to them, `caption` "
-            + "sets the design caption."),
+            + "also drops datasource fields the new table lacks and reports controls bound to them "
+            + "(`removeStaleControls: true` removes them and their override methods), `caption` sets the design "
+            + "caption. A quick filter default column the clone does not have is moved to the grid's first column."),
         new(["datasource-method", "control-method"],
             "XML-only. `form` (or `name`) plus `dataSource` (datasource-method) or `control` (control-method). "
             + "Omit `method` to list what is overridable, pass it to get the whole form back with the method "
@@ -147,6 +148,14 @@ public static class ToolReference
             + "`configurationKey`."),
         new(["resource"],
             "XML-only. `name`, `fileName`, `model`, `resourceType`, `label`. The content file is yours to place."),
+        new(["skill"],
+            "WRITES (`installTo` or `out`). `name` is the element name. `instructions` the whole SKILL.md (front "
+            + "matter: `name` lowercase letters, digits and hyphens, `description`, optional `fno-is-listed` and "
+            + "`metadata.version` MAJOR.MINOR.PATCH) or `instructionsFile` an absolute path to it. `resources` "
+            + "[{relativePath, content}] written into the skill folder and listed on the element. `featureClass` an "
+            + "IFeature class gating the skill. `model`/`package` for the Instructions path when `out` is not inside "
+            + "<package>/<model>/AxSkill/. A SKILL.md the skill sync would refuse is refused before anything is written. "
+            + "Journaled: undo_last_modification removes the element and its SKILL.md folder."),
         new(["tile"],
             "XML-only. `name`, `tileType` Standard|Count|KPI|Link and the target it implies — `menuItem` for "
             + "Standard/Count (`menuItemType` Display|Action|Output), `kpi` for KPI, `url` for Link. Plus "
@@ -225,7 +234,15 @@ public static class ToolReference
         new(["control-property"],
             "Set `property` of control `member` on form `name` to `value` (Caption, Text, Style, Pattern, "
             + "NeedsRecord, Skip, WidthMode, MenuItemName, …); checked against the control type's AOT contract. "
+            + "`tile` and `targetName` bind TileButtonControl and FormPartControl extension properties. "
             + "Form writes report the form-pattern rules they newly break in `warnings`."),
+        new(["datasource-property"],
+            "Set `property` of data source `member` on form `name` to `value` (AllowCreate, AllowDelete, AllowEdit, "
+            + "InsertIfEmpty, LinkType, …); checked against the AxFormDataSource contract. Fields and Table are refused."),
+        new(["rename-control"],
+            "Rename control `member` on form `name` to `newName`. Its override methods, DefaultAction / NewRecordAction / "
+            + "LabelAction, quick filter targetControlName / defaultColumnName and formControlStr(Form, Control) "
+            + "follow; other X++ mentions are listed in `xppMentions` and a warning."),
         new(["add-data-source"],
             "Datasource `member` over `table` on form `name`, joined with `joinSource` and `linkType` (InnerJoin, "
             + "OuterJoin, Delayed, …). On a data entity (`kind` entity) it joins `table` into the entity's query "

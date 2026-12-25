@@ -52,6 +52,37 @@ public sealed class LabelUpdateLanguagesTests : IDisposable
     private static int Update(LabelUpdateCommand.Settings settings)
         => new LabelUpdateCommand().Execute(null!, settings);
 
+    [Theory]
+    [InlineData("Customer car", "ConVehicle=Customer car")]   // plain text, as labels create --lang takes it
+    [InlineData("en-us=Car", "ConVehicle=Car")]                // LANG= naming the one language still works
+    [InlineData("Ratio=1:2", "ConVehicle=Ratio=1:2")]          // a '=' in the text is kept
+    public void With_one_language_a_plain_text_is_the_value(string text, string expected)
+    {
+        var exit = Update(new()
+        {
+            Key = "ConVehicle", InstallTo = "ConFleet", Lang = new[] { "en-us" },
+            Text = [text], Output = "json",
+        });
+
+        Assert.Equal(0, exit);
+        Assert.Contains(expected, File.ReadAllLines(_en));
+        Assert.Contains("ConVehicle=Vozidlo", File.ReadAllText(_cs));
+    }
+
+    [Fact]
+    public void With_several_languages_a_plain_text_is_still_refused()
+    {
+        var exit = Update(new()
+        {
+            Key = "ConVehicle", InstallTo = "ConFleet", Lang = new[] { "en-us", "cs" },
+            Text = ["Car"], Output = "json",
+        });
+
+        Assert.NotEqual(0, exit);
+        Assert.Contains("ConVehicle=Vehicle", File.ReadAllText(_en));
+        Assert.Contains("ConVehicle=Vozidlo", File.ReadAllText(_cs));
+    }
+
     [Fact]
     public void A_language_without_a_text_keeps_its_translation()
     {

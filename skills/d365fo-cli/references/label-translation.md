@@ -132,6 +132,13 @@ d365fo labels audit --model FleetManagement --output json
 - `unused`: keys nothing in the model refers to. Before deleting one, run
   `labels audit --check unused --all-models`, or `find references` for that
   key, so a use in another model is not missed.
+- `duplicates`: keys of one file with the same text in one language. Point
+  the uses at one key and delete the other, so the text is translated once.
+  `duplicateKeys`: a key defined twice in one file, only one text is shown.
+- To remove the unused keys in one go: `labels prune --model <M> --unused`
+  lists them (a dry run), `--apply` deletes them from every language. It
+  counts uses in every indexed model, keeps a key the model mentions in a
+  comment, and journals each entry (`d365fo undo --steps N`).
 - `counts` are complete; the lists stop at `--limit` (`truncated: true`).
 - On a source-indexed model the uses come from the index and only files
   changed since the last extract are opened (`scanned.usesFrom`). Same

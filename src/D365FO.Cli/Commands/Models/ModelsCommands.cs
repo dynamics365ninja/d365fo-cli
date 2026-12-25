@@ -158,12 +158,16 @@ public sealed class ModelsCreateCommand : Command<ModelsCreateCommand.Settings>
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Unknown layer '{settings.Layer}'.",
                 $"Layers: {string.Join(", ", D365FO.Core.Scaffolding.ModelDescriptor.Layers)}.");
 
-        var root = settings.Root ?? cfg.CustomPackagesPaths.FirstOrDefault() ?? cfg.PackagesPath;
+        var root = settings.Root ?? cfg.WritablePackagesPaths.FirstOrDefault() ?? cfg.PackagesPath;
         if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
             return ToolResult<object>.Fail("PACKAGES_PATH_NOT_FOUND", $"The folder to create the model in does not exist: '{root}'.",
                 "Pass --root, or set D365FO_CUSTOM_PACKAGES_PATH or D365FO_PACKAGES_PATH.");
-        try { D365FO.Core.Guardrails.PathGuard.EnsureWithinBoundary(Path.Combine(root, name), cfg.WriteRoots); }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        try { D365FO.Core.Guardrails.PathGuard.EnsureWritable(Path.Combine(root, name), cfg); }
+        catch (D365FO.Core.Guardrails.ReadOnlyRootException ex)
+        {
+            return ToolResult<object>.Fail(D365FoErrorCodes.ModelReadOnly, ex.Message, "Pass --root with a folder of your own.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             return ToolResult<object>.Fail(D365FoErrorCodes.BadInput, ex.Message,
                 "The root must be D365FO_PACKAGES_PATH, the workspace or a D365FO_CUSTOM_PACKAGES_PATH entry.");
@@ -282,6 +286,10 @@ public sealed class ModelsDescriptorCommand : Command<ModelsDescriptorCommand.Se
         if (path is null)
             return ToolResult<object>.Fail("MODEL_NOT_FOUND", $"No descriptor for model '{model}' was found under the model roots.",
                 "The descriptor is <root>\\<Package>\\Descriptor\\<Model>.xml; check D365FO_CUSTOM_PACKAGES_PATH.");
+
+        if (D365FO.Core.Guardrails.PathGuard.ReadOnlyRootOf(path, cfg) is { } readOnlyRoot)
+            return ToolResult<object>.Fail(D365FoErrorCodes.ModelReadOnly,
+                new D365FO.Core.Guardrails.ReadOnlyRootException(path, readOnlyRoot).Message);
 
         try
         {

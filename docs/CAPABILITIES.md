@@ -530,6 +530,7 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `generate label-file` | `AxLabelFile` manifest for one language plus the `.label.txt` it points at (`--entry Key=Text`) |
 | `generate menu` | `AxMenu` — sub-menus, menu items (`[<submenu>/]<item>[:Action|Output]`), tiles, menu references |
 | `generate resource` | `AxResource` manifest; `--source` copies the file into `ResourceContent/<Type>/` |
+| `generate skill` | `AxSkill` built-in business skill: the element, its `SKILL.md` (checked as the platform's skill sync reads it) and resources, journaled as one write |
 | `generate tile` | `AxTile` bound to a menu item — Standard / Count (`--query`) / KPI (`--kpi`) / Link |
 | `generate workflow-category` | `AxWorkflowCategory` under a `ModuleAxapta` module (validated against the enum) |
 | `generate composite-entity` | `AxCompositeDataEntityView` — root entities with embedded entities bound by relation |
@@ -551,7 +552,9 @@ Pass `--project <path>.rnrproj` to any `generate` command to list every object i
 | `modify declaration` | Replace the declaration of a live class/table/form/entity — doc comment, attributes, header, member variables — with `--source` / `--source-file`. Same reference/BP gate and journal as `modify method`; a source that declares another class or contains methods is refused. A table or entity without a declaration gets this one, and an entity also gets the `classDeclaration` of its `ViewMetadata` query when it has none (method edits of such a table or entity add the default declarations and warn). MCP: `modify_method` `action=declaration`. |
 | `modify remove-method` | Remove one method from a class/table/form of a custom model; journaled. Callers are not checked (`find refs`). MCP: `modify_method` `action=remove`. |
 | `modify rename <class\|table\|edt\|enum> <Old> <New>` | Rename a class, table, EDT or base enum of a custom model: creates it under the new name with its own self-references rewritten (its X++ outside strings and comments, and for a table the relations and delete actions that point at itself), deletes the old one, journals both (`undo --steps 2`, `--project` entry included), and lists what still names the old object: metadata references in `references`, methods in `codeReferences`. An object of a model outside `D365FO_CUSTOM_MODELS`, a name already taken, an extension and every other kind are refused. MCP: `modify_method` `action=rename` + `newName`. |
-| `modify control-property` | Set a property of one form control (`Caption`, `Text`, `Style`, `Pattern`, `PatternVersion`, `Command`, `NormalImage`, `ButtonDisplay`, `MultiSelect`, `NeedsRecord`, `Skip`, `WidthMode`, `FrameType`, `AllowUserSetup`, `ColumnsMode`, `DataGroup`, `MenuItemName`/`MenuItemType`, …), checked against the control type's AOT contract and its enum values. A batch operation too; MCP: `modify_object` `action=control-property`. |
+| `modify datasource-property` | Set a property of one form data source (`AllowCreate`, `AllowDelete`, `AllowEdit`, `InsertIfEmpty`, `LinkType`, `JoinSource`, `DelayActive`, …), checked against the `AxFormDataSource` contract and its enum values. `Fields` and `Table` are refused. A batch operation too; MCP: `modify_object` `action=datasource-property`. |
+| `modify rename-control` | `<FORM> <CONTROL> --new-name <NAME>`: rename a control. Its override methods (`SourceCode/DataControls`), `DefaultAction` / `NewRecordAction` / `LabelAction`, the quick filter `targetControlName` / `defaultColumnName` and `formControlStr(<Form>, <Control>)` in the form's X++ follow. Other mentions in X++ (an AutoDeclaration name, `element.control()`) are listed in `xppMentions`, not rewritten. |
+| `modify control-property` | Set a property of one form control (`Caption`, `Text`, `Style`, `Pattern`, `PatternVersion`, `Command`, `NormalImage`, `ButtonDisplay`, `MultiSelect`, `NeedsRecord`, `Skip`, `WidthMode`, `FrameType`, `AllowUserSetup`, `ColumnsMode`, `DataGroup`, `MenuItemName`/`MenuItemType`, …), checked against the control type's AOT contract and its enum values. `tile` (on a TileButtonControl) and `targetName` (on a FormPartControl) are written as entries of the control's `FormControlExtension`; a control without that extension is refused. A batch operation too; MCP: `modify_object` `action=control-property`. |
 | `modify property` | Set a property (`Label`, `ConfigurationKey`, `TableGroup`, …) on a live object. The name, and an enum-typed value, are checked against the object's AOT contract, so a misspelled property is refused rather than written. A property with child elements is set one child at a time with a dotted name (`SubscriberAccessLevel.Read --value Allow`), and the parent is created in contract order when missing. A plain value for such a property is refused with the child names. `--clear` instead of `--value` removes the property, which puts it back to its default (`ClusteredIndex`), and removes a parent it leaves empty; a property that is not set is reported unchanged. Only an object of a custom model is cleared: an extension cannot put a base property back to its default. |
 | `modify add-field` | Add a field to a live table; the concrete `AxTableField*` subtype is resolved from the EDT's indexed base type, and a base enum becomes `AxTableFieldEnum` with `EnumType`. A type the index cannot resolve is guessed from its name and reported as `EDT_BASETYPE_UNRESOLVED`. On a data entity (`--kind entity`, implied by `--data-source` or `--virtual`) it adds an `AxDataEntityViewMappedField` mapped to `--data-source` and `--data-field` (default: the field's name), or with `--virtual` an `AxDataEntityViewUnmappedField*` typed by `--edt`. A data source the entity's query lacks fails `DATA_SOURCE_NOT_FOUND` and a field its indexed table lacks fails `FIELD_NOT_FOUND`; `--edt` on a mapped field, or entity options on a table, are refused. An entity with a DMF staging table warns `STAGING_FIELD_MISSING`. |
 | `modify add-enum-value` | Add a value to a live base enum. It is numbered one past the highest value; an enum with `UseEnumValue=No` and an enum extension get no number, because the platform assigns it. |
@@ -983,7 +986,7 @@ skipped, an unchanged text is counted, comments are not imported. `--dry-run` re
 Both are CLI-only: they move a file on the local disk between the model and a translator. A remote
 MCP caller reads and writes single texts with `labels` (`info`, `create`, `update`).
 
-### `labels audit` — undefined, untranslated and unused labels of a model
+### `labels audit` — undefined, untranslated, unused and duplicate labels of a model
 
 ```sh
 d365fo labels audit --model ContosoExt --output json
@@ -991,7 +994,7 @@ d365fo labels audit --model ContosoExt --check unused --all-models
 d365fo labels audit --model ContosoExt --check untranslated --base origin/main   # what this branch left behind
 ```
 
-Three checks, counts first, then up to `--limit` findings per check (default 50):
+Four checks, counts first, then up to `--limit` findings per check (default 50):
 
 - **Undefined** — a label token the model uses that no label file defines: in any metadata property
   (`Label`, `HelpText`, a control's `Text`, `Caption`, …) or in an X++ string literal (a token in a
@@ -1002,6 +1005,10 @@ Three checks, counts first, then up to `--limit` findings per check (default 50)
 - **Unused** — a key of the model's label files that nothing in the model refers to. `--all-models`
   also counts the `Label` columns of every indexed model and the X++ of every model in the source
   index; `unusedScope` says how many models' code was not seen.
+- **Duplicates** — keys of one label file that carry the same text in the same language
+  (`duplicates`: file, language, text, labels), so a translator translates the text twice and the
+  copies drift apart. Texts that differ only in case are two labels. `duplicateKeys` lists a key
+  defined twice in one file, with both line numbers and texts: only one of the two is ever shown.
 
 Every property and every language counts. The model's `*.label.txt` files are read from disk. Its uses
 come from the index when the model is source-indexed (`index sync <Model> --index-source`, the default
@@ -1054,6 +1061,41 @@ d365fo delete --kind data-entity --name OldEntity --install-to MyModel   # + its
 
 MCP parity: `undo_last_modification` (`steps`, `dryRun`) and `journal_list` (`limit`).
 
+
+### `labels prune --unused` — remove the label keys nothing uses
+
+```sh
+d365fo labels prune --model ContosoExt --unused                 # dry run: what would go
+d365fo labels prune --model ContosoExt --unused --apply         # delete, journaled
+d365fo labels prune --model ContosoExt --unused --label-file ContosoExt --limit 200
+```
+
+A dry run unless `--apply` is passed. "Unused" is the `labels audit --check unused --all-models`
+answer: no use in the model's metadata or X++ string literals, and none in any other indexed
+model. The index is required, because a label file is shared by every model that references its
+package: without it, "unused" would mean "unused by this model", and deleting on that breaks
+another model's build.
+
+Safeguards:
+
+- The files of the model, and of every model on disk whose package references this one, are read
+  for the token: XML, X++ and text resources. A key mentioned anywhere (an X++ comment, inside a
+  longer property value, a `HelpText` or `Caption` of another model, which the index does not hold)
+  is kept and listed under `kept`. So is a key that an id built at run time could name
+  (`"@ContosoExt:Status" + …`, `strFmt("@ContosoExt:Status%1", …)`). An id built from a label file
+  name in a variable is not seen, so read the dry run.
+- A label file extension (`…_Extension…`) is left alone, with a warning. It extends a label file
+  another model owns.
+- A model Microsoft publishes, or one outside `D365FO_CUSTOM_MODELS` when that is set, is refused.
+- When some models' X++ is not in the source index, a warning says so: a use in their code is
+  not seen if their source is not on this disk either.
+- `--apply` refuses when it would remove more entries than the undo journal keeps
+  (`D365FO_JOURNAL_MAX_ENTRIES`, 500 by default).
+
+`--apply` removes each key, with its comment lines, from every language of its file. Every
+removed entry is one journal entry, and the answer carries `d365fo undo --steps N` to put them
+all back. Build the model afterwards so the compiled labels follow. MCP parity:
+`labels (action=prune)`, a dry run unless `dryRun=false`.
 ### Move an object to another model
 
 ```sh
@@ -1211,7 +1253,14 @@ d365fo build --model MyModel --xref              # also write DYNAMICSXREFDB (xp
 d365fo sync --table MyTable,MyView               # partial sync; --full for everything
 d365fo test run --test MyModelTest --results C:\Temp\tests.xml
 d365fo bp check --model MyModel
+d365fo bp check --model MyModel --project path/to/MyProject.rnrproj --severity Error
 ```
+
+`bp check` passes `-packagesRoot` with `-metadata`, so a model that references a module shipped as
+binaries only (no source in the packages folder) is checked. It reads xppbp's XML log and returns
+counts per severity and per moniker, and the findings with their object, path, line and message.
+`--project` keeps only the findings on that project's objects; `--moniker`, `--severity` and
+`--limit` (default 100) narrow the list, not the counts. `xmlLog` is the full log.
 
 Returns `UNSUPPORTED_PLATFORM` on non-Windows.
 

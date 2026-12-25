@@ -42,6 +42,8 @@ public static class D365FoErrorCodes
     public const string PrivilegeNotFound = "PRIVILEGE_NOT_FOUND";
     public const string SecurityNotFound = "SECURITY_NOT_FOUND";
     public const string ModelNotFound = "MODEL_NOT_FOUND";
+    /// <summary>The model is in a root of <see cref="D365FoSettings.ReadOnlyPackagesKey"/>.</summary>
+    public const string ModelReadOnly = "MODEL_READ_ONLY";
     public const string LabelNotFound = "LABEL_NOT_FOUND";
     public const string MethodNotFound = "METHOD_NOT_FOUND";
 
