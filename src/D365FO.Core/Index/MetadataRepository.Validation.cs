@@ -250,7 +250,7 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
     public MemberResolution LookupMember(string ownerName, string memberName, DeclaringKind kind, string? ignoreExtensionClass = null)
         => LookupMember(ownerName, memberName, kind, ignoreExtensionClass, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
-    /// <param name="seen">Types whose interfaces were already followed: source being edited can name itself, or two interfaces each other.</param>
+    // seen: types whose interfaces were already followed. Source being edited can name itself, or two interfaces each other.
     private MemberResolution LookupMember(
         string ownerName, string memberName, DeclaringKind kind, string? ignoreExtensionClass, HashSet<string> seen)
     {
