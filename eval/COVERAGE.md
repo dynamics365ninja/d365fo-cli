@@ -14,7 +14,7 @@ Every column is derived — families from `ObjectTypeRegistry`, capabilities fro
 file cannot claim coverage that no longer exists. Regenerate with
 `d365fo eval coverage --write`; CI runs `--check`.
 
-**88 of 91 leaves complete.**
+**86 of 91 leaves complete.**
 
 ## AOT families
 
@@ -37,14 +37,14 @@ file cannot claim coverage that no longer exists. Regenerate with
 | `AxFormPart` | formpart | ✅ | ✅ | ✅ | `forms-and-navigation` | `L1-form-part-basic` | generate form-part |
 | `AxKPI` | kpi | ✅ | — | — | `analytics-and-er`, `forms-and-navigation` | — | — |
 | `AxLabelFile` | labelfile | ✅ | ✅ | ✅ | `label-translation` | `L1-label-file-basic` | generate label-file |
-| `AxLicenseCode` | licensecode | ✅ | ✅ | ✅ | `security-modeling` | `L1-license-code-basic` | generate license-code |
-| `AxMacroDictionary` | macrodictionary | ✅ | ✅ | ✅ | `xpp-runtime-types` | `L1-macro-dictionary-basic` | generate macro-dictionary |
+| `AxLicenseCode` | licensecode | — | — | — | — | — | — |
+| `AxMacroDictionary` | macrodictionary | ✅ | — | — | `xpp-runtime-types` | — | — |
 | `AxMap` | map | ✅ | ✅ | ✅ | `table-scaffolding` | `L1-map-basic`, `L1-map-multi-table` | generate map |
 | `AxMapExtension` | mapextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-map-extension` | generate extension |
 | `AxMenu` | menu | ✅ | ✅ | ✅ | `forms-and-navigation` | `L1-menu-basic` | generate menu |
 | `AxMenuExtension` | menuextension | ✅ | ✅ | ✅ | `forms-and-navigation`, `object-extension-authoring` | `L2-menu-extension` | generate extension |
-| `AxMenuItemAction` | menuitemaction | ✅ | ✅ | ✅ | `form-pattern-scaffolding` | `L1-menu-item-action` | generate menu-item |
-| `AxMenuItemDisplay` | menuitemdisplay | ✅ | ✅ | ✅ | `form-pattern-scaffolding` | `L1-menu-item-basic` | generate menu-item |
+| `AxMenuItemAction` | menuitemaction | ✅ | ✅ | ✅ | `form-pattern-scaffolding`, `xpp-best-practice-rules` | `L1-menu-item-action` | generate menu-item |
+| `AxMenuItemDisplay` | menuitemdisplay | ✅ | ✅ | ✅ | `form-pattern-scaffolding`, `xpp-best-practice-rules` | `L1-menu-item-basic` | generate menu-item |
 | `AxMenuItemOutput` | menuitemoutput | ✅ | ✅ | ✅ | `form-pattern-scaffolding` | `L1-menu-item-output` | generate menu-item |
 | `AxQuery` | query | ✅ | ✅ | ✅ | `forms-and-navigation`, `object-extension-authoring`, `table-scaffolding`, `workflow-authoring` | `L1-query-basic`, `L1-query-join` | generate query |
 | `AxQuerySimpleExtension` | queryextension | ✅ | ✅ | ✅ | `object-extension-authoring` | `L2-query-extension` | generate extension |
@@ -58,6 +58,7 @@ file cannot claim coverage that no longer exists. Regenerate with
 | `AxSecurityRoleExtension` | securityroleextension | ✅ | ✅ | ✅ | `object-extension-authoring`, `security-modeling` | `L2-security-role-extension` | generate extension |
 | `AxService` | service | ✅ | ✅ | ✅ | `custom-service-authoring`, `integration-patterns` | `L1-custom-service-basic` | generate custom-service |
 | `AxServiceGroup` | servicegroup | ✅ | ✅ | ✅ | `custom-service-authoring`, `integration-patterns` | `L1-custom-service-basic` | generate custom-service |
+| `AxSkill` | skill | ✅ | ✅ | ✅ | `integration-patterns` | `L1-skill-basic` | generate skill |
 | `AxTable` | table | ✅ | ✅ | ✅ | `coc-extension-authoring`, `data-entity-scaffolding`, `event-handler-authoring`, `form-pattern-scaffolding`, `integration-dmf-dualwrite`, `label-translation`, `model-dependency-and-coupling`, `object-extension-authoring`, `review-and-checkpoint-workflow`, `security-hierarchy-trace`, `ssrs-report-authoring`, `system-objects`, `table-scaffolding`, `xpp-best-practice-rules`, `xpp-class-and-method-rules`, `xpp-class-authoring`, `xpp-database-queries`, `xpp-statement-and-type-rules` | `L1-table-basic`, `L1-table-tempdb`, `L2-find-methods-basic`, `L2-table-relation-migrated` | generate table |
 | `AxTableExtension` | tableextension | ✅ | ✅ | ✅ | `object-extension-authoring`, `review-and-checkpoint-workflow` | `L2-table-extension` | generate extension |
 | `AxTile` | tile | ✅ | ✅ | ✅ | `analytics-and-er`, `forms-and-navigation` | `L1-tile-basic` | generate tile |
@@ -81,7 +82,7 @@ whether it is taught and proven.
 | `generate class` | AxClass | ✅ | ✅ | `xpp-class-authoring` | `L1-class-basic` |
 | `generate coc` | AxClass | ✅ | ✅ | `coc-extension-authoring`, `object-extension-authoring`, `table-scaffolding`, `xpp-class-authoring` | `L2-coc-extension` |
 | `generate form` | AxForm | ✅ | ✅ | `form-pattern-scaffolding`, `forms-and-navigation` | `L1-form-basic`, `L1-form-details-master`, `L1-form-details-transaction`, `L1-form-dialog`, `L1-form-list-page`, `L1-form-lookup`, `L1-form-simplelist-details`, `L1-form-table-of-contents`, `L1-form-workspace` |
-| `generate datasource-method` | AxForm | ✅ | ✅ | `forms-and-navigation` | `L2-datasource-method-basic` |
+| `generate datasource-method` | AxForm | ✅ | ✅ | `form-pattern-scaffolding`, `forms-and-navigation` | `L2-datasource-method-basic` |
 | `generate control-method` | AxForm | ✅ | ✅ | `forms-and-navigation` | `L2-control-method-basic` |
 | `generate form-clone` | AxForm | ✅ | ✅ | `forms-and-navigation` | `L2-form-clone-basic` |
 | `generate simple-list` | deprecated alias | ✅ | ✅ | `form-pattern-scaffolding` | `L1-simple-list-alias` |
@@ -112,13 +113,12 @@ whether it is taught and proven.
 | `generate form-part` | AxFormPart | ✅ | ✅ | `forms-and-navigation` | `L1-form-part-basic` |
 | `generate label-file` | AxLabelFile | ✅ | ✅ | `label-translation` | `L1-label-file-basic` |
 | `generate menu` | AxMenu | ✅ | ✅ | `form-pattern-scaffolding`, `forms-and-navigation` | `L1-menu-basic` |
-| `generate resource` | AxResource | ✅ | ✅ | `forms-and-navigation`, `security-modeling` | `L1-resource-basic` |
+| `generate resource` | AxResource | ✅ | ✅ | `forms-and-navigation` | `L1-resource-basic` |
+| `generate skill` | AxSkill | ✅ | ✅ | `integration-patterns` | `L1-skill-basic` |
 | `generate tile` | AxTile | ✅ | ✅ | `analytics-and-er`, `forms-and-navigation` | `L1-tile-basic` |
 | `generate workflow-category` | AxWorkflowCategory | ✅ | ✅ | `workflow-authoring` | `L1-workflow-category-basic` |
 | `generate composite-entity` | AxCompositeDataEntityView | ✅ | ✅ | `data-entity-scaffolding` | `L2-composite-entity-basic` |
 | `generate aggregate-entity` | AxAggregateDataEntity | ✅ | ✅ | `analytics-and-er` | `L2-aggregate-entity-basic` |
-| `generate license-code` | AxLicenseCode | ✅ | ✅ | `security-modeling` | `L1-license-code-basic` |
-| `generate macro-dictionary` | AxMacroDictionary | ✅ | ✅ | `xpp-runtime-types` | `L1-macro-dictionary-basic` |
 
 ## Open gaps
 

@@ -268,6 +268,9 @@ public class McpGenerateObjectTypeTests : IDisposable
     [InlineData("aggregate-entity", """{"objectType":"aggregate-entity","name":"ConFmRentals","measurement":"FMAggregateMeasurements","measures":["NoRentals:FMRentalCharges:NoRentals:BIRCount"]}""", "AxAggregateDataEntity")]
     [InlineData("license-code", """{"objectType":"license-code","name":"ConFmLicense","label":"@FLM1","certificate":"ConFmCert","licenseGroup":"Module"}""", "AxLicenseCode")]
     [InlineData("macro-dictionary", """{"objectType":"macro-dictionary","name":"ConFmFlights","defines":["ConFmFleetFlight='ConFmFleetFlight'"]}""", "AxMacroDictionary")]
+    [InlineData("aggregate-measurement", """{"objectType":"aggregate-measurement","name":"ConFmCharges","measureGroups":["FmCharges:FMRentalChargeExtendedView"],"measures":["FmCharges:TotalRevenue:ExtendedAmount:Sum"],"dimensions":["FmCharges:ChargeType:FMChargeType:ChargeType:ChargeType=ChargeType"]}""", "AxAggregateMeasurement")]
+    [InlineData("aggregate-dimension", """{"objectType":"aggregate-dimension","name":"ConFmChargeType","table":"FMChargeType","attributes":["ChargeType:key","ChargeDescription:Description"]}""", "AxAggregateDimension")]
+    [InlineData("kpi", """{"objectType":"kpi","name":"ConFmRevenue","measurement":"FMAggregateMeasurements","measureGroup":"FMRentalCharges","measure":"TotalRevenue","goal":"4000","trends":["TransationDate:Month"]}""", "AxKPI")]
     public void Small_object_types_return_the_document_their_cli_subcommand_writes(string objectType, string arguments, string expectedRoot)
     {
         var envelope = Generate(arguments);
@@ -295,6 +298,24 @@ public class McpGenerateObjectTypeTests : IDisposable
         // Adding nothing is refused, not written as an inert shell.
         var empty = Generate("""{"objectType":"extension","extensionKind":"menu","target":"AccountsReceivable","suffix":"ConFleet"}""");
         Assert.False(empty.GetProperty("ok").GetBoolean());
+    }
+
+    [Fact]
+    public void Menu_item_extension_over_mcp_carries_property_modifications()
+    {
+        var envelope = Generate("""{"objectType":"extension","extensionKind":"menuItemAction","target":"ReqCalcExplode","suffix":"Contoso","propertyModifications":["Object=ContosoPlanningRunner"]}""");
+        AssertOk(envelope);
+        var data = envelope.GetProperty("data");
+        Assert.Equal("AxMenuItemActionExtension", data.GetProperty("kind").GetString());
+        var xml = data.GetProperty("xml").GetString()!;
+        AssertAotDocument(xml);
+        Assert.Contains("<Name>Object</Name>", xml);
+
+        // A member the menu item type does not have is refused, and so is an extension that changes nothing.
+        Assert.False(Generate("""{"objectType":"extension","extensionKind":"menuItemAction","target":"ReqCalcExplode","propertyModifications":["Objekt=X"]}""").GetProperty("ok").GetBoolean());
+        Assert.False(Generate("""{"objectType":"extension","extensionKind":"menuItemAction","target":"ReqCalcExplode"}""").GetProperty("ok").GetBoolean());
+        // Other kinds have no PropertyModifications to put them in.
+        Assert.False(Generate("""{"objectType":"extension","extensionKind":"form","target":"CustTable","propertyModifications":["Caption=X"]}""").GetProperty("ok").GetBoolean());
     }
 
     [Fact]

@@ -26,16 +26,22 @@ public sealed class GenerateFormCloneCommand : Command<GenerateFormCloneCommand.
         public string Name { get; init; } = "";
 
         [CommandOption("--from <FORM>")]
+        [GenerateInstaller.InputOnly]
         [System.ComponentModel.Description("Reference form: a form name resolved through the index, or a path to its AxForm XML.")]
         public string? From { get; init; }
 
         [CommandOption("--rebind <SPEC>")]
+        [GenerateInstaller.InputOnly]
         [System.ComponentModel.Description("Repeatable: <OldTable>=<NewTable>. Moves the datasource, its name when it matched the table, and every control that references it.")]
         public string[] Rebind { get; init; } = Array.Empty<string>();
 
         [CommandOption("--caption <CAPTION>")]
         [System.ComponentModel.Description("Caption of the clone's design (a label token such as @MyModel:MyForm, or text). Without it the clone keeps the source form's caption.")]
         public string? Caption { get; init; }
+
+        [CommandOption("--remove-stale-controls")]
+        [System.ComponentModel.Description("With --rebind: remove the controls bound to a field the new table does not have, and their override methods, instead of only reporting them.")]
+        public bool RemoveStaleControls { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings)
@@ -72,7 +78,7 @@ public sealed class GenerateFormCloneCommand : Command<GenerateFormCloneCommand.
         {
             clone = FormCloner.Clone(sourceXml!, settings.Name, rebinds,
                 fieldsOf: t => D365FO.Core.Bridge.ObjectModifyEngine.FieldsThroughInheritance(t, repo),
-                caption: settings.Caption);
+                caption: settings.Caption, removeStaleControls: settings.RemoveStaleControls);
         }
         catch (FormCloneException ex)
         {
@@ -102,6 +108,8 @@ public sealed class GenerateFormCloneCommand : Command<GenerateFormCloneCommand.
                 renamedDataSources = clone.RenamedDataSources,
                 droppedFields = clone.DroppedFields,
                 staleControls = clone.StaleControls,
+                removedControls = clone.RemovedControls,
+                quickFilters = clone.QuickFilters,
                 path = res.Path,
                 bytes = res.Bytes,
                 backup = res.BackupPath,
