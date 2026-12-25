@@ -30,6 +30,7 @@ public static class ObjectLookup
             return ToolResult<object>.Fail("BAD_INPUT", "--merged is only supported for menus.");
         if (design) return FetchFormDesign(repo, name);
         if (normalized == "query") return FetchQuery(repo, name);
+        if (normalized == "view") return FetchView(repo, name);
         if (normalized is "entity" or "dataentity") return FetchEntity(repo, name);
         if (normalized == "privilege") return FetchPrivilege(repo, name);
         if (normalized == "map") return FetchMap(repo, name);
@@ -120,12 +121,67 @@ public static class ObjectLookup
     {
         var query = repo.GetQuery(name);
         if (query is null) return ToolResult<object>.Fail("QUERY_NOT_FOUND", $"Query '{name}' not found.");
-        return Enrich("query", query.Query.Name, query.Query.SourcePath, query, xml => new
+        return Enrich("query", query.Query.Name, query.Query.SourcePath, query, xml =>
         {
-            query = query.Query,
-            dataSources = query.DataSources,
-            sources = AotMetadataProjection.QuerySources(xml),
+            var shape = AotMetadataProjection.QueryShape(xml);
+            return new
+            {
+                query = query.Query,
+                queryType = shape.QueryType,
+                baseQuery = shape.BaseQuery,
+                addedRanges = shape.Ranges,
+                dataSources = query.DataSources,
+                sources = AotMetadataProjection.QuerySources(xml),
+            };
         });
+    }
+
+    /// <summary>
+    /// A view: its fields (a computed column with the method that returns its SQL), its methods, and
+    /// the data sources behind it. A view on a query has no data sources of its own, so they are
+    /// read from the query; <c>sourcesFrom</c> names it.
+    /// </summary>
+    public static ToolResult<object> FetchView(MetadataRepository repo, string name)
+    {
+        var view = repo.GetView(name);
+        if (view is null) return ToolResult<object>.Fail(D365FoErrorCodes.ViewNotFound, $"View '{name}' not found.");
+
+        List<string> warnings = [];
+        var result = Enrich("view", view.View.Name, view.View.SourcePath, view, xml =>
+        {
+            var metadata = AotMetadataProjection.View(xml);
+            var sources = metadata.Sources;
+            var queryType = metadata.QueryType;
+            string? from = null, baseQuery = null;
+            IReadOnlyList<QueryRangeMetadata>? addedRanges = null;
+            if (sources.Count == 0 && metadata.Query is { } queryName)
+            {
+                var (query, error, _) = AotMetadataReader.Read("query", queryName, repo.GetQuery(queryName)?.Query.SourcePath);
+                if (query is null)
+                {
+                    warnings.Add($"QUERY_SOURCE_UNAVAILABLE: the data sources of view '{view.View.Name}' are in query '{queryName}', which could not be read. {error}");
+                }
+                else
+                {
+                    var shape = AotMetadataProjection.QueryShape(query);
+                    (from, queryType, baseQuery, addedRanges) = (queryName, shape.QueryType, shape.BaseQuery, shape.Ranges);
+                    sources = AotMetadataProjection.QuerySources(query);
+                }
+            }
+
+            return new
+            {
+                view = view.View,
+                fields = metadata.Fields,
+                methods = metadata.Methods,
+                sourcesFrom = from,
+                queryType,
+                baseQuery,
+                addedRanges,
+                sources,
+            };
+        });
+        return result.Ok && warnings.Count > 0 ? ToolResult<object>.Success(result.Data!, warnings) : result;
     }
 
     public static ToolResult<object> FetchEntity(MetadataRepository repo, string name)

@@ -2,7 +2,10 @@
 <AxClass>
   <Name>FmVehicle_Workflow_Extension</Name>
   <SourceCode>
-    <Declaration><![CDATA[[ExtensionOf(tableStr(FmVehicle))]
+    <Declaration><![CDATA[/// <summary>
+/// Extends <c>FmVehicle</c> with the check that a record can be submitted to the workflow.
+/// </summary>
+[ExtensionOf(tableStr(FmVehicle))]
 final class FmVehicle_Workflow_Extension
 {
 }
@@ -10,7 +13,12 @@ final class FmVehicle_Workflow_Extension
     <Methods>
       <Method>
         <Name>canSubmitToWorkflow</Name>
-        <Source><![CDATA[public boolean canSubmitToWorkflow(str _workflowType)
+        <Source><![CDATA[/// <summary>
+/// Determines whether this record can be submitted to the workflow.
+/// </summary>
+/// <param name="_workflowType">The workflow type the record would be submitted to.</param>
+/// <returns>true if the record can be submitted; otherwise, false.</returns>
+public boolean canSubmitToWorkflow(str _workflowType)
 {
     boolean canSubmit = next canSubmitToWorkflow(_workflowType);
 

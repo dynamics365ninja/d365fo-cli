@@ -50,7 +50,12 @@ they report in the same turn, re-run, and only then write.
 - **There is no `assertExpectedException`.** An expected exception is
   *declared*, not asserted: call `this.parmExceptionExpected(true)` (optionally
   with a message pattern) **before** the call that must throw;
-  `clearExceptionExpected()` resets it.
+  `clearExceptionExpected()` resets it. `validate xpp` reports a call to
+  `assertExpectedException` as TST001.
+- `validate xpp` also reports a class with `[SysTestMethod]` methods that extends
+  nothing (TST002, error: the runner finds no test and the build is clean) and a
+  `[SysTestMethod]` method with no `assert…()`, `fail()` or
+  `parmExceptionExpected` (TST003, warning: it passes whatever the code does).
 - **Every test runs in a transaction that is always rolled back**, so database
   state needs no cleanup — and there is no rollback attribute to add.
 - `[SysTestTarget(classStr(X), UtilElementType::Class)]` records what the class
@@ -67,6 +72,8 @@ they report in the same turn, re-run, and only then write.
   are emitted as CDATA, matching every AxClass file the platform ships, so
   X++ doc comments (`<summary>`, `<param>`) can be written inside them with
   literal angle brackets.
+- Add the test methods of a class with one `d365fo modify batch` (`add-method`
+  steps with `sourceFile`), not with one command for each method.
 - Edit an already-generated method body with `d365fo modify method` rather than
   a plain text editor: it writes through the Bridge and preserves the CDATA
   wrapper. Never hand-edit the raw XML, including its CDATA. Write X++ in a
@@ -79,7 +86,9 @@ they report in the same turn, re-run, and only then write.
 - Naming: `<TestedClass>Test` (for example `FmVehicleServiceTest`). Pick one
   convention per model and keep it — a mixed `<Class>_Test` / `<Class>Test` model
   is the sort of inconsistency that makes a suite hard to run selectively.
-- Run from Visual Studio's Test Explorer, or `d365fo test run` on the VM.
+- Run from Visual Studio's Test Explorer, or `d365fo test run` on the VM:
+  `--test <Class>` or `--test <Class.method>`, repeatable. Read `results.notRun`:
+  a requested test in that list did not run, so it did not pass.
 
 ```xpp
 /// <summary>

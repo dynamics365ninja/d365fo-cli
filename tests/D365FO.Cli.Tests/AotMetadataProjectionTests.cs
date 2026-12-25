@@ -80,6 +80,83 @@ public class AotMetadataProjectionTests
     }
 
     [Fact]
+    public void Query_projection_gives_the_join_of_every_data_source()
+    {
+        const string xml = """
+            <AxQuery>
+              <QueryType>Union</QueryType>
+              <DataSources><AxQuerySimpleRootDataSource>
+                <Name>Header</Name><Table>ContosoHeader</Table><UnionType>UnionAll</UnionType>
+                <DataSources>
+                  <AxQuerySimpleEmbeddedDataSource><Name>Line</Name><Table>ContosoLine</Table>
+                    <DataSources><AxQuerySimpleEmbeddedDataSource><Name>Item</Name><Table>ContosoItem</Table><JoinMode>NoExistsJoin</JoinMode><Enabled>No</Enabled>
+                      <UseRelations>Yes</UseRelations>
+                      <Relations><AxQuerySimpleDataSourceRelation><Name>R</Name><JoinDataSource>Line</JoinDataSource><JoinRelationName>ContosoItem</JoinRelationName></AxQuerySimpleDataSourceRelation></Relations>
+                    </AxQuerySimpleEmbeddedDataSource></DataSources>
+                    <Relations><AxQuerySimpleDataSourceRelation><Name>R</Name><Field>HeaderId</Field><JoinDataSource>Header</JoinDataSource><RelatedField>HeaderRef</RelatedField></AxQuerySimpleDataSourceRelation></Relations>
+                  </AxQuerySimpleEmbeddedDataSource>
+                </DataSources>
+                <DerivedDataSources><AxQuerySimpleDerivedDataSource><Name>HeaderSub</Name><Table>ContosoHeaderSub</Table></AxQuerySimpleDerivedDataSource></DerivedDataSources>
+                <GroupBy><AxQuerySimpleGroupByField><Name>G</Name><DataSource>Line</DataSource><Field>ItemId</Field></AxQuerySimpleGroupByField></GroupBy>
+                <Having><AxQuerySimpleHavingPredicate><Name>H</Name><DataSource>Line</DataSource><Field>Qty</Field><Type>Sum</Type><Value>&gt;0</Value></AxQuerySimpleHavingPredicate></Having>
+              </AxQuerySimpleRootDataSource></DataSources>
+            </AxQuery>
+            """;
+
+        var sources = AotMetadataProjection.QuerySources(xml);
+
+        Assert.Equal(["Header", "Line", "Item", "HeaderSub"], sources.Select(s => s.Name));
+        Assert.Equal([null, "InnerJoin", "NoExistsJoin", null], sources.Select(s => s.JoinMode));
+        Assert.Equal([null, "Header", "Line", "Header"], sources.Select(s => s.Parent));
+        Assert.Equal(("ContosoHeader", "UnionAll", (bool?)null), (sources[0].Table, sources[0].UnionType, sources[0].Enabled));
+        Assert.Equal(new QueryFieldMetadata("Line", "ItemId"), Assert.Single(sources[0].GroupBy!));
+        Assert.Equal(new QueryHavingMetadata("Line", "Qty", "Sum", ">0"), Assert.Single(sources[0].Having!));
+        // Header.HeaderId == Line.HeaderRef
+        Assert.Equal(new QueryRelationMetadata("Header", "HeaderId", "HeaderRef", null), Assert.Single(sources[1].Relations!));
+        Assert.Equal(new QueryRelationMetadata("Line", null, null, "ContosoItem"), Assert.Single(sources[2].Relations!));
+        Assert.Equal((false, true), (sources[2].Enabled, sources[2].UseRelations));
+        Assert.True(sources[3].Derived);
+        Assert.Null(sources[3].Relations);
+        Assert.Equal(new QueryShapeMetadata("Union", null, null), AotMetadataProjection.QueryShape(xml));
+    }
+
+    [Fact]
+    public void Query_projection_gives_the_base_query_and_ranges_of_a_composite_query()
+    {
+        var shape = AotMetadataProjection.QueryShape("""
+            <AxQuery><Name>Open</Name><Query>AllOrders</Query>
+              <Ranges><AxQueryCompositeRange><Name>R</Name><DataSource>Header</DataSource><Field>Status</Field><Value>Open</Value></AxQueryCompositeRange></Ranges>
+            </AxQuery>
+            """);
+        Assert.Equal("AllOrders", shape.BaseQuery);
+        Assert.Equal(new QueryRangeMetadata("Header", "Status", "Open", null), Assert.Single(shape.Ranges!));
+    }
+
+    [Fact]
+    public void View_projection_marks_computed_columns_with_their_method()
+    {
+        var view = AotMetadataProjection.View("""
+            <AxView xmlns:i="http://www.w3.org/2001/XMLSchema-instance"><Name>ContosoView</Name>
+              <SourceCode><Methods><Method><Name>totalColumn</Name><Source>x</Source></Method></Methods></SourceCode>
+              <Fields>
+                <AxViewField xmlns="" i:type="AxViewFieldBound"><Name>Id</Name><DataField>HeaderId</DataField><DataSource>Header</DataSource></AxViewField>
+                <AxViewField xmlns="" i:type="AxViewFieldBound"><Name>MaxDate</Name><Aggregation>Max</Aggregation><DataField>TransDate</DataField><DataSource>Header</DataSource></AxViewField>
+                <AxViewField xmlns="" i:type="AxViewFieldComputedReal"><Name>Total</Name><ViewMethod>totalColumn</ViewMethod></AxViewField>
+                <AxViewField xmlns="" i:type="AxViewFieldComputedEnum"><Name>Open</Name><EnumType>NoYes</EnumType><Method>openColumn</Method></AxViewField>
+              </Fields>
+              <ViewMetadata><Name>Metadata</Name><DataSources><AxQuerySimpleRootDataSource><Name>Header</Name><Table>ContosoHeader</Table></AxQuerySimpleRootDataSource></DataSources></ViewMetadata>
+            </AxView>
+            """);
+
+        Assert.Equal(new ViewFieldMetadata("Id", "Header", "HeaderId", null, null, null, null), view.Fields[0]);
+        Assert.Equal("Max", view.Fields[1].Aggregation);
+        Assert.Equal(new ViewFieldMetadata("Total", null, null, null, true, "totalColumn", "Real"), view.Fields[2]);
+        Assert.Equal(new ViewFieldMetadata("Open", null, null, null, true, "openColumn", "NoYes"), view.Fields[3]);
+        Assert.Equal("totalColumn", Assert.Single(view.Methods!));
+        Assert.Equal("ContosoHeader", Assert.Single(view.Sources).Table);
+    }
+
+    [Fact]
     public void Entity_projection_includes_keys_properties_methods_and_field_allow_edit()
     {
         const string xml = """

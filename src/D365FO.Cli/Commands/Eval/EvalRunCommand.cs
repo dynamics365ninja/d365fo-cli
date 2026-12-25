@@ -329,6 +329,9 @@ public sealed class EvalRunCommand : Command<EvalRunCommand.Settings>
             psi.ArgumentList.Add(dllPath);
             foreach (var a in args) psi.ArgumentList.Add(a);
             psi.Environment["D365FO_INDEX_DB"] = dbPath;
+            // The goldens are captured without a default suffix. A lone dot normalizes to "none", so it
+            // also hides a suffix set in this machine's settings file or profile, which an empty value would not.
+            psi.Environment[D365FO.Core.ExtensionSuffix.SettingKey] = ".";
 
             using var process = Process.Start(psi);
             if (process is null)

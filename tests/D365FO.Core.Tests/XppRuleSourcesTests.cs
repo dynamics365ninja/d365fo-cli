@@ -12,7 +12,7 @@ namespace D365FO.Core.Tests;
 /// </summary>
 public class XppRuleSourcesTests
 {
-    private static readonly Regex RuleId = new("\"((?:SEL|SET|COC|BP|FN|TTS|CS|MAC|ATTR|EXT|KW|RPT|XML|ENT|TBL|INT|DOC|OP|EXC|TYP|COL|EVT|VAR)\\d{3})\"");
+    private static readonly Regex RuleId = new("\"((?:SEL|SET|COC|BP|FN|TTS|CS|MAC|ATTR|EXT|KW|RPT|XML|ENT|TBL|INT|DOC|OP|EXC|TYP|COL|EVT|VAR|TST|STM)\\d{3})\"");
 
     private static HashSet<string> RulesInSource()
     {

@@ -82,6 +82,17 @@ new ones before the edit starts:
 d365fo modify add-method class FmVehicleLogHelper construct --source "public static FmVehicleLogHelper construct() { return new FmVehicleLogHelper(); }"
 ```
 
+For several methods use one `d365fo modify batch` with the steps `add-method`,
+`method` and `remove-method`: one write, one `undo`, and the methods can call each
+other in any order, also across the objects of the batch.
+
+```sh
+d365fo modify batch class FmVehicleLogHelper --operations-file steps.json
+# steps.json: [{"operation":"add-method","sourceFile":"construct.xpp"},
+#              {"operation":"method","member":"run","bodyFile":"run-body.xpp"},
+#              {"operation":"remove-method","member":"oldRun"}]
+```
+
 ## Hard rules
 
 - **Never** emit X++ that references a field you have not verified with

@@ -43,7 +43,10 @@ d365fo generate event-handler MyClass_CustTableHandler \
     --install-to MyModel
 ```
 
-Generated attribute: `[DataEventHandler(tableStr(CustTable), DataEventType::Inserted)]`.
+Generated attribute: `[DataEventHandler(tableStr(CustTable), DataEventType::Inserted)]`,
+on a method that takes `(Common _sender, DataEventArgs _e)`. Every `DataEventType`
+passes those two, the validating ones included; `XppPrePostArgs` is for pre and
+post method handlers only.
 
 Most commonly used `DataEventType` values: `ValidatingFieldValue`, `ValidatedField`,
 `ValidatingDelete`, `ValidatedDelete`, `ValidatingWrite`, `ValidatedWrite`,
@@ -110,6 +113,9 @@ d365fo generate event-handler MyClass_DelegateHandler \
 ```
 
 Attribute: `[SubscribesTo(classStr(SalesFormLetter), delegateStr(SalesFormLetter, onPosted))]`.
+The handler's parameters are copied from the delegate's declaration. A
+`DELEGATE_SIGNATURE_UNKNOWN` warning means it could not be read: the parameter
+list is then a placeholder to replace.
 
 ## Declaring and raising your own delegate
 

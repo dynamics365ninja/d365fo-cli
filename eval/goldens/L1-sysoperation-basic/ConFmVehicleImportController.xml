@@ -2,14 +2,20 @@
 <AxClass>
   <Name>ConFmVehicleImportController</Name>
   <SourceCode>
-    <Declaration><![CDATA[class ConFmVehicleImportController extends SysOperationServiceController
+    <Declaration><![CDATA[/// <summary>
+/// Starts the <c>ConFmVehicleImportService.process</c> operation.
+/// </summary>
+class ConFmVehicleImportController extends SysOperationServiceController
 {
 }
 ]]></Declaration>
     <Methods>
       <Method>
         <Name>new</Name>
-        <Source><![CDATA[public void new()
+        <Source><![CDATA[/// <summary>
+/// Binds the controller to <c>ConFmVehicleImportService.process</c>.
+/// </summary>
+public void new()
 {
     super(classStr(ConFmVehicleImportService), methodStr(ConFmVehicleImportService, process), SysOperationExecutionMode::Synchronous);
 }
@@ -17,7 +23,11 @@
       </Method>
       <Method>
         <Name>main</Name>
-        <Source><![CDATA[public static void main(Args _args)
+        <Source><![CDATA[/// <summary>
+/// Entry point: starts the operation.
+/// </summary>
+/// <param name="_args">The arguments the class was started with.</param>
+public static void main(Args _args)
 {
     ConFmVehicleImportController controller = new ConFmVehicleImportController();
     controller.startOperation();

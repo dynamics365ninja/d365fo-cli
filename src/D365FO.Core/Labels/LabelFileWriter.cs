@@ -331,7 +331,7 @@ public static class LabelFileWriter
 
         // Prevent directory traversal: output must stay within packages or workspace.
         var cfg = D365FoSettings.FromEnvironment();
-        PathGuard.EnsureWithinBoundary(fullPath, cfg.WriteRoots);
+        PathGuard.EnsureWritable(fullPath, cfg);
 
         var dir = Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);

@@ -105,7 +105,7 @@ public void doStuff()
 - [ ] Default parameter values **omitted** from the wrapper signature.
 - [ ] `next <method>(...)` at first-level statement scope on every reachable path.
 - [ ] Return type preserved exactly.
-- [ ] `/// <summary>` doc comment (BP `BPXmlDocNoDocumentationComments`).
+- [ ] Doc comment on the class and on every method: `/// <summary>`, a `/// <param>` per parameter, `/// <returns>` when not `void` (BP `BPXmlDocNoDocumentationComments`, `BPXmlDocParameterNotDescribed`, `BPXmlDocNoReturns`).
 
 ## Scaffold
 
@@ -127,6 +127,19 @@ d365fo generate coc <TargetClass> --method <m1> --method <m2> --out src/MyExt/My
 d365fo build --output json       # only on user request
 d365fo bp check --output json    # only on user request
 ```
+
+## After a platform or application update
+
+```sh
+d365fo analyze extension-health --model ContosoExt --output json
+```
+
+Run it once the index holds the new platform. It checks every wrapper (a method that calls
+`next` on its own name) against the method it wraps: gone, now `[Hookable(false)]`,
+`[Wrappable(false)]`, final or private, marked obsolete with the `SysObsolete` attribute, or a changed signature. It also
+checks event handlers and object extensions against their targets, and table extension fields
+against fields the base table now declares. Fix the `error` findings first: they stop the build or
+the wrapper never runs.
 
 ## Hard rules
 

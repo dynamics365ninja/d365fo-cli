@@ -341,6 +341,22 @@ public static class TableAugmentScaffolder
     }
 
     /// <summary>
+    /// The warning for a regular table scaffolded with fields but no alternate key, or null. That is
+    /// a table without a pattern whose key the caller did not name: one derived from the first
+    /// mandatory field was wrong for every line table, and only failed on the second insert.
+    /// </summary>
+    public static string? MissingKeyWarning(XDocument tableDoc, string tableName, TableStorage storage)
+    {
+        if (storage != TableStorage.RegularTable) return null;
+        var root = tableDoc.Root;
+        if (root?.Element("Fields")?.HasElements != true) return null;
+        if (root.Element("Indexes")?.Elements().Any(i => (string?)i.Element("AlternateKey") == "Yes") == true) return null;
+        return "NO_ALTERNATE_KEY: no field list names the table's key and no pattern implies one, so no unique index was written " +
+               "(BPCheckAlternateKeyAbsent reports that). Name the key with `--primary-key <FIELD>` (repeatable), or add it later: " +
+               $"`d365fo modify add-index {tableName} <INDEX> --field <FIELD> --alternate-key`.";
+    }
+
+    /// <summary>
     /// The key of a table document that has just been scaffolded: the fields of its alternate-key
     /// index (else its first unique index), typed by each field's EDT, else its enum, else its base
     /// type. Empty when the document has no such index.
@@ -446,6 +462,7 @@ public static class TableAugmentScaffolder
         var buf = string.IsNullOrWhiteSpace(bufferName) ? BufferName(tableName) : bufferName!.Trim();
         var exist = string.IsNullOrWhiteSpace(existName) ? DefaultExistName : existName!.Trim();
         var methods = new List<(string, string)>();
+        var forUpdateDoc = ("_forUpdate", "true to select the record for update.");
 
         if (keys.Count > 0)
         {
@@ -454,10 +471,11 @@ public static class TableAugmentScaffolder
             var whereClause = string.Join("", keys.Select((k, i) =>
                 $"{(i == 0 ? "" : "\n           && ")}{buf}.{k.Field} == {ParamName(k.Field)}"));
 
+            var keyDocs = keys.Select(k => (ParamName(k.Field), $"The <c>{k.Field}</c> value to look for.")).ToList();
+
             methods.Add(("find",
-                "/// <summary>\n" +
-                $"/// Finds the <c>{tableName}</c> record matching the supplied key.\n" +
-                "/// </summary>\n" +
+                XppDocComment.Method($"Finds the <c>{tableName}</c> record matching the supplied key.",
+                    [.. keyDocs, forUpdateDoc], $"The <c>{tableName}</c> record; an empty buffer when there is none.") +
                 $"public static {tableName} find({params_}, boolean _forUpdate = false)\n" +
                 "{\n" +
                 $"    {tableName} {buf};\n" +
@@ -478,9 +496,8 @@ public static class TableAugmentScaffolder
                 var existsWhere = string.Join("", keys.Select((k, i) =>
                     $"{(i == 0 ? "" : "\n               && ")}{buf}.{k.Field} == {ParamName(k.Field)}"));
                 methods.Add((exist,
-                    "/// <summary>\n" +
-                    $"/// Determines whether a <c>{tableName}</c> record exists for the supplied key.\n" +
-                    "/// </summary>\n" +
+                    XppDocComment.Method($"Determines whether a <c>{tableName}</c> record exists for the supplied key.",
+                        keyDocs, "true if the record exists; otherwise, false.") +
                     $"public static boolean {exist}({params_})\n" +
                     "{\n" +
                     $"    return {guard}\n" +
@@ -493,9 +510,9 @@ public static class TableAugmentScaffolder
         if (includeFindRecId)
         {
             methods.Add(("findRecId",
-                "/// <summary>\n" +
-                $"/// Finds the <c>{tableName}</c> record with the supplied <c>RecId</c>.\n" +
-                "/// </summary>\n" +
+                XppDocComment.Method($"Finds the <c>{tableName}</c> record with the supplied <c>RecId</c>.",
+                    [("_recId", "The <c>RecId</c> of the record to find."), forUpdateDoc],
+                    $"The <c>{tableName}</c> record; an empty buffer when there is none.") +
                 $"public static {tableName} findRecId(RefRecId _recId, boolean _forUpdate = false)\n" +
                 "{\n" +
                 $"    {tableName} {buf};\n" +

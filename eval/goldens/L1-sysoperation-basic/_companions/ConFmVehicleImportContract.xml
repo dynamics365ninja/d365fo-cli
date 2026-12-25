@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleImportContract</Name>
   <SourceCode>
-    <Declaration><![CDATA[[DataContractAttribute]
+    <Declaration><![CDATA[/// <summary>
+/// The parameters of the operation, shown to the user as dialog fields.
+/// </summary>
+[DataContractAttribute]
 class ConFmVehicleImportContract
 {
     Name vehicleNote;
@@ -11,7 +14,12 @@ class ConFmVehicleImportContract
     <Methods>
       <Method>
         <Name>parmVehicleNote</Name>
-        <Source><![CDATA[[DataMemberAttribute('VehicleNote')]
+        <Source><![CDATA[/// <summary>
+/// Gets or sets the value of <c>vehicleNote</c>.
+/// </summary>
+/// <param name="_vehicleNote">The new value; omit it to only read the current one.</param>
+/// <returns>The current value of <c>vehicleNote</c>.</returns>
+[DataMemberAttribute('VehicleNote')]
 public Name parmVehicleNote(Name _vehicleNote = vehicleNote)
 {
     vehicleNote = _vehicleNote;

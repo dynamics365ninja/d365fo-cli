@@ -1,6 +1,8 @@
 ﻿using D365FO.Core.Bridge;
 using D365FO.Core.Validation;
 using Dapper;
+using Microsoft.Data.Sqlite;
+using System.Xml.Linq;
 
 namespace D365FO.Core.Index;
 
@@ -219,12 +221,15 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
             // CoC wrappers / extension-added methods targeting this object. Not a form's: a
             // formDataSourceStr(VendTrans, VendTrans) wrapper names the form VendTrans, and its
             // methods are not on a VendTrans table buffer.
-            var coc = conn.ExecuteScalar<long>(@"
-                SELECT COUNT(1) FROM CocExtensions
-                WHERE TargetClass = @owner COLLATE NOCASE AND TargetMethod = @method COLLATE NOCASE
+            var contributed = conn.Query<string?>(@"
+                SELECT DISTINCT (SELECT m.Signature FROM Classes c JOIN Methods m ON m.ClassId = c.ClassId
+                                 WHERE c.Name = x.ExtensionClass COLLATE NOCASE AND m.Name = x.TargetMethod COLLATE NOCASE LIMIT 1)
+                FROM CocExtensions x
+                WHERE x.TargetClass = @owner COLLATE NOCASE AND x.TargetMethod = @method COLLATE NOCASE
                   AND " + NotFormCoc,
-                new { owner, method = methodName });
-            if (coc > 0) return new MethodLookup(null);
+                new { owner, method = methodName }).ToList();
+            // Two extensions can each add a method of this name; then the signature is not known.
+            if (contributed.Count > 0) return new MethodLookup(contributed.Count == 1 ? contributed[0] : null);
 
             // Walk the inheritance chain (classes extend classes, tables extend tables)
             var parent = conn.QueryFirstOrDefault<string?>(@"
@@ -243,6 +248,11 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
     /// attributes — is read from the AOT file the type was extracted from.
     /// </remarks>
     public MemberResolution LookupMember(string ownerName, string memberName, DeclaringKind kind, string? ignoreExtensionClass = null)
+        => LookupMember(ownerName, memberName, kind, ignoreExtensionClass, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
+    // seen: types whose interfaces were already followed. Source being edited can name itself, or two interfaces each other.
+    private MemberResolution LookupMember(
+        string ownerName, string memberName, DeclaringKind kind, string? ignoreExtensionClass, HashSet<string> seen)
     {
         var (types, methods, key, parent) = kind == DeclaringKind.Class
             ? ("Classes", "Methods", "ClassId", "ExtendsName")
@@ -282,13 +292,85 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
             if (contributed > 0) return new MemberResolution(MemberState.Contributed, type.Name, null, chain);
 
             if (string.IsNullOrWhiteSpace(type.Parent) || type.Parent.Equals(type.Name, StringComparison.OrdinalIgnoreCase))
-                return new MemberResolution(MemberState.Missing, null, null, chain);
+                return new MemberResolution(MemberState.Missing, null, null, chain)
+                    { MayComeFromElsewhere = MemberMayComeFromElsewhere(conn, chain, memberName, kind, seen) };
             current = type.Parent;
         }
 
         // The named type, or a base of it, is not in the index. What was walked still says
         // whether the named type itself has the member.
         return chain.Count == 0 ? MemberResolution.Unknown : new MemberResolution(MemberState.Unknown, null, null, chain);
+    }
+
+    /// <summary>
+    /// Whether something the member walk does not read can give a type of <paramref name="chain"/>
+    /// the method: an extension method (a static method of an <c>_Extension</c> class, called on its
+    /// first argument), the navigation method of a table relation, or an interface the type
+    /// extends or implements. True also when that cannot be read.
+    /// </summary>
+    private bool MemberMayComeFromElsewhere(
+        SqliteConnection conn, IReadOnlyList<string> chain, string member, DeclaringKind kind, HashSet<string> seen)
+    {
+        // Not matched on the first argument's type: a base type or an interface of the type serves too.
+        // CROSS JOIN keeps the classes first, so the (ClassId, Name) index answers; the other order scans.
+        if (conn.ExecuteScalar<long>(@"
+            SELECT EXISTS (SELECT 1 FROM Classes c CROSS JOIN Methods m ON m.ClassId = c.ClassId
+            WHERE c.Name LIKE '%\_Extension' ESCAPE '\'
+              AND m.Name = @member COLLATE NOCASE AND m.IsStatic = 1)", new { member }) > 0) return true;
+
+        foreach (var type in chain)
+        {
+            if (kind == DeclaringKind.Table)
+            {
+                if (conn.ExecuteScalar<long>(@"
+                    SELECT COUNT(1) FROM ExtensionRelations WHERE TargetTable = @type COLLATE NOCASE
+                      AND (RelationName = @member COLLATE NOCASE OR ToTable = @member COLLATE NOCASE)", new { type, member }) > 0) return true;
+                var path = conn.QueryFirstOrDefault<string?>("SELECT SourcePath FROM Tables WHERE Name = @type COLLATE NOCASE LIMIT 1", new { type });
+                if (HasNavigationMethod(path, member)) return true;
+                continue;
+            }
+
+            if (!seen.Add(type)) continue;
+            var source = conn.QueryFirstOrDefault<string?>("SELECT SourcePath FROM Classes WHERE Name = @type COLLATE NOCASE LIMIT 1", new { type });
+            if (ReadSourceFile(source)?.Declaration is not { } declaration) return true;
+            foreach (var contract in InterfacesOf(XppLexer.Mask(declaration)))
+            {
+                var found = LookupMember(contract, member, DeclaringKind.Class, null, seen);
+                if (found.State != MemberState.Missing || found.MayComeFromElsewhere) return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The interfaces a masked class or interface declaration names.</summary>
+    private static IEnumerable<string> InterfacesOf(string declaration)
+    {
+        var header = System.Text.RegularExpressions.Regex.Match(declaration,
+            @"\binterface\s+\w+\s+extends\s+(?<list>[^{]+)|\bimplements\s+(?<list>[^{]+)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return header.Success
+            ? header.Groups["list"].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            : [];
+    }
+
+    /// <summary>
+    /// Whether a relation of the table can give it a method <paramref name="member"/>: the name comes
+    /// from the relation's override, its role or its related table.
+    /// </summary>
+    private static bool HasNavigationMethod(string? path, string member)
+    {
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return true;
+        try
+        {
+            return System.Xml.Linq.XDocument.Load(path).Root!.Elements().Where(e => e.Name.LocalName == "Relations")
+                .Elements()
+                .Any(r => r.Elements().Any(e => !e.HasElements && e.Value.Equals(member, StringComparison.OrdinalIgnoreCase)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            return true;
+        }
     }
 
     /// <inheritdoc />
@@ -379,6 +461,18 @@ public sealed partial class MetadataRepository : IReferenceIndex, IPropertyStats
         {
             return null;
         }
+    }
+
+    /// <inheritdoc />
+    public string? EdtOfFieldNamed(string fieldName)
+    {
+        using var conn = OpenReadOnly();
+        return conn.ExecuteScalar<string?>(@"
+            SELECT EdtName FROM TableFields
+            WHERE Name = @field COLLATE NOCASE AND EdtName IS NOT NULL AND EdtName <> ''
+            GROUP BY EdtName COLLATE NOCASE
+            ORDER BY COUNT(*) DESC, EdtName
+            LIMIT 1", new { field = fieldName });
     }
 
     /// <inheritdoc />

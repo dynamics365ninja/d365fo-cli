@@ -141,8 +141,14 @@ d365fo modify add-data-source FmVehicleList FmVehicleLine --table FmVehicleLine 
 # A grid column that shows a display method of that datasource
 d365fo modify add-control FmVehicleList Grid_LineTitle --type String --parent Grid \
   --datasource FmVehicleLine --data-method lineTitle
+
+# A property of one datasource field: AllowEdit, Enabled, Mandatory, Visible, Skip, AllowAdd
+d365fo modify data-source-field-property FmVehicleList FmVehicleLine Quantity AllowEdit --value No
 ```
 
+- In a form extension, `data-source-field-property` works for a datasource the
+  extension adds. The platform cannot change a field of a base-form datasource
+  from an extension, so that is refused: set the property on the control.
 - `--data-method` takes a `display`/`edit` method of the datasource or its table;
   one an extension class adds is written `<Class>.<method>`. It excludes `--datafield`.
 - A duplicate datasource name, an unknown table, parent datasource or method, and a
@@ -169,6 +175,15 @@ d365fo generate form-clone FmServiceOrderInquiry   --from FmVehicleServiceOrder 
 XML file. `--rebind <OldTable>=<NewTable>` is repeatable and moves the data
 sources; everything the clone keeps is what the original had, so start from a
 form whose pattern is the one you want rather than from the nearest one.
+
+A rebind drops the data source fields the new table does not have and lists the
+controls still bound to them in `staleControls`; `--remove-stale-controls`
+removes those controls (and their override methods) instead. A quick filter whose
+default column is gone is moved to the grid's first column (`quickFilters`).
+`--caption` sets the design caption. Then finish the clone with
+`d365fo modify datasource-property <Form> <DS> AllowCreate --value No` and
+`d365fo modify rename-control <Form> <Old> --new-name <New>` (which also updates
+the control's override methods, quick filter targets and `formControlStr`).
 
 ## 3. Menus and menu items
 
@@ -245,6 +260,12 @@ d365fo get menu-item CustTable --output json
 ```
 
 Over MCP the same lookup is `search` with `type=menu-items` and `query=<Object>`.
+
+To see where a menu item already sits, or to choose the sub-menu for a new one, ask
+`d365fo find menu-placement <MenuItem> --output json` (MCP `search type=menu-placement`).
+It reads every menu with its extensions merged and answers each placement's sub-menu path
+and the labelled routes from MainMenu. `reachableFromMainMenu: false` means no menu
+reference leads to that menu. Pass an object name to place every menu item that opens it.
 A menu item's XML omits `<ObjectType>` when it is `Form`, the default; the answer
 reports `Form` with `objectTypeIsDefault: true` rather than leaving it empty.
 
@@ -320,6 +341,10 @@ Neither is deprecated — they remain the supported way to show a computed value
   Never copy a table rule into `validateWrite` / `validateDelete` of a data source.
 - Never read `_args.record()` without checking `_args.dataset()` first.
 - `research(true)` to refresh, `executeQuery()` to re-shape.
+- A request for a property (read-only, mandatory, hidden) is metadata, not code.
+  Set it with `modify data-source-field-property`, `control-property`,
+  `field-property` or `property`. If none can set it, say so and ask the user;
+  never replace it with X++ in `init()` on your own.
 - Never guess a control or data source name — `d365fo get form <Name>` first.
 - Never hand-author menu XML without running `d365fo validate metadata` over it;
   the compiler will not tell you the element type is fictional.

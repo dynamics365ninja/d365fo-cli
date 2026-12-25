@@ -165,7 +165,7 @@ public static class LabelDeletion
             : null;
     }
 
-    private static bool IsForeignModel(string modelDir, MetadataRepository? repo)
+    internal static bool IsForeignModel(string modelDir, MetadataRepository? repo)
     {
         var model = Path.GetFileName(modelDir);
         var package = Path.GetDirectoryName(modelDir);

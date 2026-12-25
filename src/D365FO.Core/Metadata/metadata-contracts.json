@@ -16070,6 +16070,59 @@
                                                             "SubscriberAccessLevel":  "AccessGrant"
                                                         }
                                          },
+                  "AxSkill":  {
+                                  "ns":  "Microsoft.Dynamics.AX.Metadata.V1",
+                                  "abstract":  false,
+                                  "base":  null,
+                                  "members":  [
+                                                  "Name",
+                                                  "Instructions",
+                                                  "IsObsolete",
+                                                  "Tags",
+                                                  "Visibility",
+                                                  "Resources",
+                                                  "FeatureClass"
+                                              ],
+                                  "enumOf":  {
+                                                 "IsObsolete":  "NoYes",
+                                                 "Visibility":  "CompilerVisibility"
+                                             },
+                                  "typeOf":  {
+                                                 "Resources":  "AxSkillResource"
+                                             }
+                              },
+                  "AxSkillExtension":  {
+                                           "ns":  "Microsoft.Dynamics.AX.Metadata.V1",
+                                           "abstract":  false,
+                                           "base":  null,
+                                           "members":  [
+                                                           "Name",
+                                                           "BaseSkill",
+                                                           "IsObsolete",
+                                                           "Tags",
+                                                           "Visibility",
+                                                           "Instructions",
+                                                           "PropertyModifications",
+                                                           "Resources"
+                                                       ],
+                                           "enumOf":  {
+                                                          "IsObsolete":  "NoYes",
+                                                          "Visibility":  "CompilerVisibility"
+                                                      },
+                                           "typeOf":  {
+                                                          "Resources":  "AxSkillResource",
+                                                          "PropertyModifications":  "AxPropertyModification"
+                                                      }
+                                       },
+                  "AxSkillResource":  {
+                                          "ns":  "Microsoft.Dynamics.AX.Metadata.V1",
+                                          "abstract":  false,
+                                          "base":  null,
+                                          "members":  [
+                                                          "RelativePath",
+                                                          "Tags"
+                                                      ]
+                                      },
                   "AxSourcePropertyChange":  {
                                                  "ns":  "",
                                                  "abstract":  false,

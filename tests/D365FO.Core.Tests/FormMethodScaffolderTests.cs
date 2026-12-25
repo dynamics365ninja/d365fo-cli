@@ -130,6 +130,37 @@ public class FormMethodScaffolderTests
     }
 
     [Fact]
+    public void Control_and_data_source_methods_are_indented_as_nested_class_members()
+    {
+        var doc = BareForm();
+        var lookup = FormMethodCatalog.TryGet(FormMethodCatalog.Target.Control, "modified")!;
+        FormMethodScaffolder.InjectControlMethod(doc, "Vehicle_VIN", lookup, "boolean ret = super();\nreturn ret;", false);
+        var active = FormMethodCatalog.TryGet(FormMethodCatalog.Target.DataSource, "active")!;
+        FormMethodScaffolder.InjectDataSourceMethod(doc, "FmVehicle", active, null, false);
+
+        foreach (var source in doc.Descendants().Where(e => e.Name.LocalName == "Source").Select(e => e.Value))
+        {
+            var all = source.Split('\n').Where(l => l.Trim().Length > 0).ToList();
+            Assert.StartsWith("        /// <summary>", all[0]);
+            var lines = all.SkipWhile(l => l.StartsWith("        /// ", StringComparison.Ordinal)).ToList();
+            Assert.StartsWith("        public ", lines[0]);
+            Assert.Equal("        {", lines[1]);
+            Assert.StartsWith("            ", lines[2]);
+            Assert.False(lines[2][12] == ' ');
+            Assert.Equal("        }", lines[^1]);
+        }
+    }
+
+    [Fact]
+    public void A_form_level_method_keeps_four_columns()
+    {
+        var sig = FormMethodCatalog.TryGet(FormMethodCatalog.Target.DataSource, "active")!;
+        var source = FormMethodScaffolder.BuildMethodSource(sig);
+        Assert.Contains("\n    public ", source);
+        Assert.Contains("\n        ", source);
+    }
+
+    [Fact]
     public void Overwrite_replaces_body_without_duplicating()
     {
         var doc = BareForm();

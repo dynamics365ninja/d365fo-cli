@@ -2,7 +2,10 @@
 <AxClass>
   <Name>ConFmVehicleServiceTest</Name>
   <SourceCode>
-    <Declaration><![CDATA[[SysTestTarget(classStr(FmVehicleService), UtilElementType::Class)]
+    <Declaration><![CDATA[/// <summary>
+/// Unit tests of <c>FmVehicleService</c>.
+/// </summary>
+[SysTestTarget(classStr(FmVehicleService), UtilElementType::Class)]
 public class ConFmVehicleServiceTest extends SysTestCase
 {
 }
@@ -10,7 +13,10 @@ public class ConFmVehicleServiceTest extends SysTestCase
     <Methods>
       <Method>
         <Name>run_scenario_expectedResult</Name>
-        <Source><![CDATA[[SysTestMethod]
+        <Source><![CDATA[/// <summary>
+/// Verifies the outcome of <c>run</c> in the scenario the method name describes.
+/// </summary>
+[SysTestMethod]
 public void run_scenario_expectedResult()
 {
     // Arrange

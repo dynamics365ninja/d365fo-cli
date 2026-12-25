@@ -47,6 +47,8 @@ public static class ReportExtensionScaffolder
                 "/// For a lookup that could be done ONCE for the whole set, pass --dataset-accessor\n" +
                 "/// and get the bulk post-handler instead.\n" +
                 "/// </remarks>\n" +
+                "/// <param name = \"_sender\">The row being inserted.</param>\n" +
+                "/// <param name = \"_e\">The event arguments.</param>\n" +
                 $"[DataEventHandler(tableStr({tmpTable}), DataEventType::Inserting)]\n" +
                 $"public static void {tmpTable}_onInserting(Common _sender, DataEventArgs _e)\n" +
                 "{\n" +
@@ -79,6 +81,7 @@ public static class ReportExtensionScaffolder
             "/// a buffer merely declared here would be a different, empty table, and this\n" +
             "/// handler would appear to work while updating nothing.\n" +
             "/// </remarks>\n" +
+            "/// <param name = \"_args\">The <c>processReport</c> call this handler runs after.</param>\n" +
             $"[PostHandlerFor(classStr({dpClass}), methodStr({dpClass}, processReport))]\n" +
             $"public static void {dpClass}_Post_processReport(XppPrePostArgs _args)\n" +
             "{\n" +

@@ -23,6 +23,7 @@ public static class CustomServiceScaffolder
             ops.Add(new OperationSpec("process", "void"));
 
         var declaration =
+            XppDocComment.Class("Implements the operations that the service exposes to external callers.") +
             $"public class {className}\n" +
             "{\n" +
             "}\n";
@@ -45,6 +46,9 @@ public static class CustomServiceScaffolder
             };
 
             var src =
+                XppDocComment.Method($"Performs the <c>{op.Name}</c> operation of the service.",
+                    contractParam.Length == 0 ? null : [("_contract", "The input of the operation.")],
+                    op.ReturnType == "void" ? null : "The result of the operation.") +
                 $"public {op.ReturnType} {op.Name}({contractParam})\n" +
                 "{\n" +
                 "    // TODO: implement" +
