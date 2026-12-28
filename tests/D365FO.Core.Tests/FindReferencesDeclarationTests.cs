@@ -94,4 +94,21 @@ public sealed class FindReferencesDeclarationTests : IDisposable
 
         Assert.Contains("--structural", result.Hint);
     }
+
+    [Fact]
+    public void A_field_a_table_extension_adds_is_a_known_name()
+    {
+        Assert.True(IndexSync.Sync("DeclModel", null, _packages, _db, indexSource: false).Ok);
+        _repo.ApplyExtract(ExtractBatch.Empty("ExtModel") with
+        {
+            Extensions = [new ExtractedObjectExtension("Table", "DeclTable", "DeclTable.Ext", null)
+            {
+                AddedFields = [new ExtractedTableField("ExtOnlyField", "String", null, null, false)],
+            }],
+        });
+
+        Assert.Null(MethodSourceSearch.Find(_repo, "ExtOnlyField", kind: null, model: "DeclModel", limit: 50).Hint);
+        Assert.Contains("find refs <Table>.NoSuchName",
+            MethodSourceSearch.Find(_repo, "NoSuchName", kind: null, model: "DeclModel", limit: 50).Hint);
+    }
 }

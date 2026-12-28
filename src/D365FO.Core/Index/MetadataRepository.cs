@@ -1086,6 +1086,8 @@ public sealed partial class MetadataRepository
                 SELECT 1 FROM TableMethods WHERE Name = @name COLLATE NOCASE
                 UNION ALL
                 SELECT 1 FROM TableFields  WHERE Name = @name COLLATE NOCASE
+                UNION ALL
+                SELECT 1 FROM ExtensionFields WHERE Name = @name COLLATE NOCASE
                 LIMIT 1
             )", new { name }) > 0;
     }
