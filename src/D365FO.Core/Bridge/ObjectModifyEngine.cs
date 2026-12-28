@@ -1458,7 +1458,7 @@ public static partial class ObjectModifyEngine
 
         // An explicit target is trusted only while no custom model is known at all; otherwise it
         // must be one of them, or the extension would land in a Microsoft or ISV model.
-        if (request.ExtensionModel is { Length: > 0 } && !IsCustomModel(extModel, repo) && FirstCustomModel(repo) is not null)
+        if (request.ExtensionModel is { Length: > 0 } && !IsCustomModel(extModel, repo) && AnyCustomModelKnown(repo))
         {
             return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 $"Cannot write extension '{extName}' to model '{extModel}': it is not a configured custom model. Nothing was written.",
@@ -1585,6 +1585,18 @@ public static partial class ObjectModifyEngine
             catch { /* fall through to the pattern check */ }
         }
         return new ModelMatcher(D365FoSettings.FromEnvironment().CustomModels).IsMatch(model);
+    }
+
+    /// <summary>
+    /// True when D365FO_CUSTOM_MODELS includes any model (a wildcard counts even when nothing it
+    /// matches is indexed yet) or the index holds a custom model.
+    /// </summary>
+    private static bool AnyCustomModelKnown(MetadataRepository? repo)
+    {
+        if (D365FoSettings.FromEnvironment().CustomModels.Any(p => !p.StartsWith('!'))) return true;
+        if (repo is null) return false;
+        try { return repo.ListModels().Any(m => m.IsCustom); }
+        catch { return false; }
     }
 
     private static string? FirstCustomModel(MetadataRepository? repo)

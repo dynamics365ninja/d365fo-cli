@@ -4071,10 +4071,18 @@ public sealed class ObjectModifyEngineTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void An_extension_is_not_written_into_a_model_that_is_not_custom(bool dryRun)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void An_extension_is_not_written_into_a_model_that_is_not_custom(bool dryRun, bool wildcardOnly)
     {
+        if (wildcardOnly)
+        {
+            // Only a pattern is configured, and nothing it matches is indexed as custom yet.
+            Environment.SetEnvironmentVariable("D365FO_CUSTOM_MODELS", "Fleet*");
+            _repo.SetCustomFlags([new CustomModelFlags.Change("FleetCustom", false)]);
+        }
         var capture = new BridgeCapture(readXml: null) { BaseFormXml = FormXml };
         using var harness = FakeBridge.Create(capture.Respond);
 
