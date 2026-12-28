@@ -707,7 +707,9 @@ public static partial class MethodModifyEngine
     /// A method as Visual Studio stores it: declaration in column 5, body in column 9. A source
     /// written flush left (every line starting in column 1 at its outermost level) is shifted by
     /// four spaces; one that is already indented, or holds a verbatim string that a shift would
-    /// change, is kept as given. Otherwise the written method fails BPIndentationError.
+    /// change, is kept as given. A source whose signature alone is flush left, the shape read
+    /// commands return, gets only its signature indented to match the lines below it.
+    /// Otherwise the written method fails BPIndentationError.
     /// </summary>
     /// <param name="source">The method source as the caller gave it.</param>
     internal static string IndentForStorage(string source)
@@ -717,6 +719,14 @@ public static partial class MethodModifyEngine
         var lines = System.Text.RegularExpressions.Regex.Split(source, "(?<=\n)");
         var code = lines.Where(l => l.Trim().Length > 0).ToList();
         if (code.Count == 0 || code.All(l => l[0] is ' ' or '\t')) return source;
+        if (code.Count > 1 && code.Skip(1).All(l => l[0] is ' ' or '\t'))
+        {
+            var indent = code.Skip(1).Select(l => l[..(l.Length - l.TrimStart(' ', '\t').Length)])
+                .MinBy(i => i.Length)!;
+            var first = Array.IndexOf(lines, code[0]);
+            lines[first] = indent + lines[first];
+            return string.Concat(lines);
+        }
         return string.Concat(lines.Select(l => l.Trim().Length == 0 ? l : "    " + l));
     }
 
