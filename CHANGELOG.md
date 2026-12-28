@@ -18,6 +18,10 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — extensions written into a model that is not custom
+
+- A structural write with `--extension-model` naming a model that is not a configured custom model is refused (dry run included) instead of creating the extension in a Microsoft or ISV model. An explicit model is still accepted when no custom model is configured or indexed.
+
 ## [0.7.0] - 2026-12-25
 
 About fifty new commands: `analyze unused`, `obsolete`, `calls` and `extension-health`, `review branch`,
