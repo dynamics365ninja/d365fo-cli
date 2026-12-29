@@ -19,6 +19,10 @@ public sealed class ModifyAddServiceOperationCommand : Command<ModifyAddServiceO
         [CommandOption("--method <METHOD>")]
         [System.ComponentModel.Description("Method of the service class the operation calls. Defaults to the operation name.")]
         public string? Method { get; init; }
+
+        [CommandOption("--subscriber-access <LEVEL>")]
+        [System.ComponentModel.Description("SubscriberAccessLevel of the operation: Unset (default) | NoAccess | Invoke.")]
+        public string? SubscriberAccess { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings) =>
@@ -29,6 +33,7 @@ public sealed class ModifyAddServiceOperationCommand : Command<ModifyAddServiceO
             ObjectName = settings.Service,
             Member = settings.Operation,
             ServiceMethod = settings.Method,
+            SubscriberAccess = settings.SubscriberAccess,
             Model = settings.Model,
             ExtensionSuffix = settings.ResolvedExtensionSuffix,
             ExtensionModel = settings.ExtensionModel,

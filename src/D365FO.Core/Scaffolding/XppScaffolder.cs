@@ -1320,12 +1320,17 @@ public static class XppScaffolder
     /// <c>Methods</c>. The entity grant does not cover them: without one, a call to the action
     /// fails at run time with a permission error. See <see cref="EntityMethodGrants"/>.
     /// </para>
+    /// <para>
+    /// A <c>ServiceOperation</c> entry point names its operation in
+    /// <paramref name="entryPointMethod"/>; see <see cref="ServiceOperationSecurity"/>. Callers
+    /// check the request with <see cref="ServiceOperationSecurity.Validate"/> first.
+    /// </para>
     /// </summary>
     public static XDocument Privilege(
         string name, string? entryPointName, string? entryPointKind,
         string? entryPointObject = null, string? access = "Read", string? label = null,
         string? dataEntity = null, string? dataEntityAccess = "view",
-        IEnumerable<string>? dataEntityMethods = null)
+        IEnumerable<string>? dataEntityMethods = null, string? entryPointMethod = null)
     {
         XElement? dataEntityPermissions = null;
         if (!string.IsNullOrEmpty(dataEntity))
@@ -1354,7 +1359,13 @@ public static class XppScaffolder
                 dataEntityPermissions,
                 new XElement("EntryPoints",
                     string.IsNullOrEmpty(entryPointName) ? null :
-                    new XElement("AxSecurityEntryPointReference",
+                    ServiceOperationSecurity.IsServiceOperation(entryPointKind) && !string.IsNullOrWhiteSpace(entryPointMethod)
+                        // Without an object of its own, the entry point name is the service, and the
+                        // reference takes the operation's name as shipped privileges do.
+                        ? ServiceOperationSecurity.EntryPoint(
+                            entryPointObject is null ? entryPointMethod!.Trim() : entryPointName!,
+                            entryPointObject ?? entryPointName!, entryPointMethod!, access)
+                        : new XElement("AxSecurityEntryPointReference",
                         new XElement("Name", entryPointName),
                         SecurityGrant(access),
                         new XElement("ObjectName", entryPointObject ?? entryPointName),

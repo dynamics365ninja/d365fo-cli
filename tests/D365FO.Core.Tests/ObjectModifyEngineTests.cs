@@ -884,13 +884,13 @@ public sealed class ObjectModifyEngineTests : IDisposable
         });
 
     private ToolResult<object> ModifyService(BridgeCapture capture, ObjectModifyEngine.Operation operation,
-        string kind, string name, string member, string? method = null)
+        string kind, string name, string member, string? method = null, string? subscriberAccess = null)
     {
         using var harness = FakeBridge.Create(capture.Respond);
         return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
         {
             Operation = operation, Kind = kind, ObjectName = name, Member = member,
-            ServiceMethod = method, Model = "FleetCustom",
+            ServiceMethod = method, SubscriberAccess = subscriberAccess, Model = "FleetCustom",
         }, _repo, harness.Client, _journalDb);
     }
 
@@ -925,6 +925,231 @@ public sealed class ObjectModifyEngineTests : IDisposable
             .Element("ServiceOperations")!.Elements().Last();
         Assert.Equal("extendRental", added.Element("Method")!.Value);
         Assert.Contains(result.Warnings ?? [], w => w.StartsWith("SERVICE_METHOD_NOT_FOUND", StringComparison.Ordinal));
+    }
+
+    private static readonly string[] SixPermissions = ["Correct", "Create", "Delete", "Invoke", "Read", "Update"];
+
+    private static void AssertGrant(XElement? grant, string expected)
+    {
+        Assert.NotNull(grant);
+        Assert.Equal(SixPermissions, grant!.Elements().Select(e => e.Name.LocalName));
+        Assert.All(grant.Elements(), e => Assert.Equal(expected, e.Value));
+    }
+
+    [Theory]
+    [InlineData("Invoke", "Allow")]
+    [InlineData("No Access", "Deny")]
+    public void Subscriber_access_is_written_as_the_six_permissions_visual_studio_writes(string level, string expected)
+    {
+        var capture = new BridgeCapture(ServiceXml);
+
+        var result = ModifyService(capture, ObjectModifyEngine.Operation.AddServiceOperation,
+            "service", "FmRentalService", "closeRental", subscriberAccess: level);
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var added = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Root!.Element("ServiceOperations")!.Elements().Last();
+        AssertGrant(added.Element("SubscriberAccessLevel"), expected);
+    }
+
+    [Fact]
+    public void A_subscriber_access_level_an_operation_does_not_take_is_refused()
+    {
+        var capture = new BridgeCapture(ServiceXml);
+
+        var added = ModifyService(capture, ObjectModifyEngine.Operation.AddServiceOperation,
+            "service", "FmRentalService", "closeRental", subscriberAccess: "Read");
+        var changed = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetServiceOperationProperty,
+            "service", "FmRentalService", "getRental", "SubscriberAccessLevel", "Read");
+
+        Assert.All(new[] { added, changed }, r =>
+        {
+            Assert.Equal(D365FoErrorCodes.BadInput, r.Error!.Code);
+            Assert.Contains("Unset, NoAccess, Invoke", r.Error.Hint);
+        });
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void Service_operation_property_replaces_the_subscriber_access_of_an_existing_operation()
+    {
+        var capture = new BridgeCapture(ServiceXml.Replace("<Method>getRental</Method>",
+            "<Method>getRental</Method><SubscriberAccessLevel><Read>Allow</Read></SubscriberAccessLevel>"));
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetServiceOperationProperty,
+            "service", "FmRentalService", "getRental", "subscriberaccesslevel", "Invoke");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var operation = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants("AxServiceOperation").Single();
+        AssertGrant(Assert.Single(operation.Elements("SubscriberAccessLevel")), "Allow");
+        Assert.Contains("oldValue = Read=Allow", result.Data!.ToString());
+    }
+
+    [Fact]
+    public void Unset_subscriber_access_removes_the_element()
+    {
+        var capture = new BridgeCapture(ServiceXml.Replace("<Method>getRental</Method>",
+            "<Method>getRental</Method><SubscriberAccessLevel><Invoke>Allow</Invoke></SubscriberAccessLevel>"));
+
+        var result = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetServiceOperationProperty,
+            "service", "FmRentalService", "getRental", "SubscriberAccessLevel", "Unset");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Empty(XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants("SubscriberAccessLevel"));
+    }
+
+    [Fact]
+    public void An_operation_cannot_lose_its_method_and_a_method_the_class_lacks_is_reported()
+    {
+        SeedRentalService();
+        var capture = new BridgeCapture(ServiceXml);
+
+        var cleared = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetServiceOperationProperty,
+            "service", "FmRentalService", "getRental", "Method", clear: true);
+        Assert.Equal(D365FoErrorCodes.BadInput, cleared.Error!.Code);
+        Assert.Null(capture.WriteArgs);
+
+        var changed = ModifyMemberProperty(capture, ObjectModifyEngine.Operation.SetServiceOperationProperty,
+            "service", "FmRentalService", "getRental", "Method", "noSuchMethod");
+        Assert.True(changed.Ok, changed.Error?.Message);
+        Assert.Contains(changed.Warnings ?? [], w => w.StartsWith("SERVICE_METHOD_NOT_FOUND", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Setting_an_operation_property_on_the_service_names_the_command_that_does_it()
+    {
+        var capture = new BridgeCapture(ServiceXml);
+        using var harness = FakeBridge.Create(capture.Respond);
+
+        var result = ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = ObjectModifyEngine.Operation.SetProperty, Kind = "service", ObjectName = "FmRentalService",
+            Member = "SubscriberAccessLevel", Value = "Invoke", Model = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+
+        Assert.False(result.Ok);
+        Assert.Contains("modify service-operation-property FmRentalService", result.Error!.Hint);
+    }
+
+    // ---- service operation entry points ----------------------------------------
+
+    private const string RentalPrivilegeXml = "<AxSecurityPrivilege><Name>FmRentalProcess</Name></AxSecurityPrivilege>";
+
+    private ToolResult<object> ModifyEntryPoint(BridgeCapture capture, ObjectModifyEngine.Operation operation,
+        string member, string? entryMethod, string? access = null, string? type = "ServiceOperation")
+    {
+        using var harness = FakeBridge.Create(capture.Respond);
+        return ObjectModifyEngine.ModifyCore(new ObjectModifyEngine.ModifyRequest
+        {
+            Operation = operation, Kind = "securityprivilege", ObjectName = "FmRentalProcess", Member = member,
+            EntryPointType = type, EntryMethod = entryMethod, Access = access, Model = "FleetCustom",
+        }, _repo, harness.Client, _journalDb);
+    }
+
+    [Fact]
+    public void A_service_operation_entry_point_names_its_operation_and_grants_invoke()
+    {
+        SeedRentalService();
+        var capture = new BridgeCapture(RentalPrivilegeXml);
+
+        var result = ModifyEntryPoint(capture, ObjectModifyEngine.Operation.AddEntryPoint, "FmRentalService", "getRental");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        var entry = XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants("AxSecurityEntryPointReference").Single();
+        Assert.Equal(new[] { "Name", "Grant", "ObjectChildName", "ObjectName", "ObjectType" }, entry.Elements().Select(e => e.Name.LocalName));
+        Assert.Equal("getRental", entry.Element("ObjectChildName")!.Value);
+        Assert.Equal("FmRentalService", entry.Element("ObjectName")!.Value);
+        AssertGrant(entry.Element("Grant"), "Allow");
+        Assert.DoesNotContain(result.Warnings ?? [], w => w.StartsWith("SERVICE_", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_service_operation_entry_point_without_its_operation_is_refused_with_the_operations()
+    {
+        SeedRentalService();
+        var capture = new BridgeCapture(RentalPrivilegeXml);
+
+        var result = ModifyEntryPoint(capture, ObjectModifyEngine.Operation.AddEntryPoint, "FmRentalService", null);
+
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Contains("getRental", result.Error.Hint);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void An_entry_method_on_a_menu_item_is_refused_instead_of_dropped()
+    {
+        var capture = new BridgeCapture(RentalPrivilegeXml);
+
+        var result = ModifyEntryPoint(capture, ObjectModifyEngine.Operation.AddEntryPoint, "FmRental", "getRental", type: "MenuItemDisplay");
+
+        Assert.Equal(D365FoErrorCodes.BadInput, result.Error!.Code);
+        Assert.Null(capture.WriteArgs);
+    }
+
+    [Fact]
+    public void A_service_grant_without_invoke_or_with_an_unknown_operation_is_written_with_a_warning()
+    {
+        SeedRentalService();
+        var capture = new BridgeCapture(RentalPrivilegeXml);
+
+        var result = ModifyEntryPoint(capture, ObjectModifyEngine.Operation.AddEntryPoint, "FmRentalService", "extendRental", "Delete");
+
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Contains(result.Warnings ?? [], w => w.StartsWith("SERVICE_INVOKE_NOT_GRANTED", StringComparison.Ordinal));
+        Assert.Contains(result.Warnings ?? [], w => w.StartsWith("SERVICE_OPERATION_NOT_FOUND", StringComparison.Ordinal));
+        Assert.Empty(XDocument.Parse((string)capture.WriteArgs!["xml"]!).Descendants("Invoke"));
+    }
+
+    private const string TwoOperationsPrivilegeXml =
+        "<AxSecurityPrivilege><Name>FmRentalProcess</Name><EntryPoints>"
+        + "<AxSecurityEntryPointReference><Name>getRental</Name><ObjectChildName>getRental</ObjectChildName>"
+        + "<ObjectName>FmRentalService</ObjectName><ObjectType>ServiceOperation</ObjectType></AxSecurityEntryPointReference>"
+        + "<AxSecurityEntryPointReference><Name>closeRental</Name><ObjectChildName>closeRental</ObjectChildName>"
+        + "<ObjectName>FmRentalService</ObjectName><ObjectType>ServiceOperation</ObjectType></AxSecurityEntryPointReference>"
+        + "</EntryPoints></AxSecurityPrivilege>";
+
+    [Fact]
+    public void The_same_operation_twice_is_refused_and_the_same_name_on_another_service_is_not()
+    {
+        var twice = new BridgeCapture(TwoOperationsPrivilegeXml);
+        var again = ModifyEntryPoint(twice, ObjectModifyEngine.Operation.AddEntryPoint, "FmRentalService", "GETRENTAL");
+        Assert.Equal(D365FoErrorCodes.AlreadyExists, again.Error!.Code);
+        Assert.Null(twice.WriteArgs);
+
+        var other = new BridgeCapture(TwoOperationsPrivilegeXml);
+        var result = ModifyEntryPoint(other, ObjectModifyEngine.Operation.AddEntryPoint, "FmOtherService", "getRental");
+        Assert.True(result.Ok, result.Error?.Message);
+        Assert.Equal("FmOtherServicegetRental", XDocument.Parse((string)other.WriteArgs!["xml"]!)
+            .Descendants("AxSecurityEntryPointReference").Last().Element("Name")!.Value);
+    }
+
+    [Fact]
+    public void Revoking_a_service_with_several_operations_does_not_guess_which_one()
+    {
+        var capture = new BridgeCapture(TwoOperationsPrivilegeXml);
+        var guess = ModifyEntryPoint(capture, ObjectModifyEngine.Operation.RemoveEntryPoint, "FmRentalService", null, type: null);
+        Assert.Equal(D365FoErrorCodes.BadInput, guess.Error!.Code);
+        Assert.Contains("closeRental", guess.Error.Hint);
+        Assert.Null(capture.WriteArgs);
+
+        var named = ModifyEntryPoint(capture, ObjectModifyEngine.Operation.RemoveEntryPoint, "FmRentalService", "closeRental", type: null);
+        Assert.True(named.Ok, named.Error?.Message);
+        Assert.Equal("getRental", XDocument.Parse((string)capture.WriteArgs!["xml"]!)
+            .Descendants("AxSecurityEntryPointReference").Single().Element("Name")!.Value);
+    }
+
+    [Fact]
+    public void A_batch_step_carries_the_entry_method_and_the_subscriber_access()
+    {
+        var steps = BatchStepParser.Parse(
+            """
+            [{"op":"add-entry-point","member":"FmRentalService","type":"ServiceOperation","entryMethod":"getRental"},
+             {"op":"add-service-operation","member":"closeRental","subscriberAccess":"Invoke"}]
+            """,
+            "securityprivilege", "FmRentalProcess", null);
+
+        Assert.Equal("getRental", steps[0].EntryMethod);
+        Assert.Equal("Invoke", steps[1].SubscriberAccess);
     }
 
     [Fact]

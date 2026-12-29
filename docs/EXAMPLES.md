@@ -511,6 +511,13 @@ d365fo generate privilege FmVehicleReadPriv \
   --access Read --label "@Fleet:ReadVehicles" \
   --out src/MyModel/AxSecurityPrivilege/FmVehicleReadPriv.xml
 
+# One operation of a custom service. Access defaults to Invoke.
+d365fo generate privilege FmRentalServiceProcess \
+  --entry-point FmRentalService --entry-kind ServiceOperation --entry-method closeRental \
+  --out src/MyModel/AxSecurityPrivilege/FmRentalServiceProcess.xml
+
+d365fo modify service-operation-property FmRentalService closeRental SubscriberAccessLevel --value Invoke
+
 d365fo generate duty FmVehicleMaintainDuty \
   --privilege FmVehicleReadPriv --privilege FmVehicleUpdatePriv \
   --out src/MyModel/AxSecurityDuty/FmVehicleMaintainDuty.xml

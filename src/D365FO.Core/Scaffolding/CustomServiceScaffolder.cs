@@ -85,11 +85,16 @@ public static class CustomServiceScaffolder
     /// service's own name matches the shipped services, which publish under a name
     /// of their choosing but never under none.
     /// </remarks>
+    /// <param name="subscriberAccess">
+    /// <c>SubscriberAccessLevel</c> of every operation, one of
+    /// <see cref="ServiceOperationSecurity.SubscriberAccessLevels"/>. Null leaves it unset.
+    /// </param>
     public static XDocument ServiceXml(
         string serviceName,
         string serviceClass,
         IReadOnlyList<OperationSpec> operations,
-        string? externalName = null)
+        string? externalName = null,
+        string? subscriberAccess = null)
     {
         var ops = (operations ?? Array.Empty<OperationSpec>()).ToList();
         if (ops.Count == 0)
@@ -98,7 +103,8 @@ public static class CustomServiceScaffolder
         var operationEls = ops.Select(op =>
             new XElement("AxServiceOperation",
                 new XElement("Name", op.Name),
-                new XElement("Method", op.Name)));
+                new XElement("Method", op.Name),
+                ServiceOperationSecurity.SubscriberAccess(subscriberAccess)));
 
         return new XDocument(
             new XElement("AxService",

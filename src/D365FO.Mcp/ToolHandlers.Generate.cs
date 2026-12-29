@@ -179,9 +179,16 @@ public sealed partial class ToolHandlers
 
     public ToolResult<object> GenerateCustomService(
         string name, string? className, string? externalName, string? groupName,
-        string[]? operations, string? contractParam)
+        string[]? operations, string? contractParam, string? subscriberAccess = null)
     {
         if (string.IsNullOrWhiteSpace(name)) return Required("name", "objectType=custom-service");
+
+        string? access = null;
+        if (!string.IsNullOrWhiteSpace(subscriberAccess))
+        {
+            access = ServiceOperationSecurity.ParseSubscriberAccess(subscriberAccess);
+            if (access is null) return ServiceOperationSecurity.SubscriberAccessError(subscriberAccess);
+        }
 
         var serviceClass = string.IsNullOrWhiteSpace(className) ? name + "Service" : className!;
         var group = string.IsNullOrWhiteSpace(groupName) ? name + "ServiceGroup" : groupName!;
@@ -204,7 +211,7 @@ public sealed partial class ToolHandlers
         {
             name,
             serviceClass = Doc(serviceClass, CustomServiceScaffolder.ServiceClass(serviceClass, ops)),
-            service = Doc(name, CustomServiceScaffolder.ServiceXml(name, serviceClass, ops, externalName)),
+            service = Doc(name, CustomServiceScaffolder.ServiceXml(name, serviceClass, ops, externalName, access)),
             serviceGroup = Doc(group, CustomServiceScaffolder.ServiceGroupXml(group, name)),
         });
     }

@@ -18,6 +18,30 @@ was ported from.
 
 ## [Unreleased]
 
+### Added — a privilege names the service operation it grants
+
+- `generate privilege` and `modify add-entry-point` take `--entry-method <OPERATION>` for a
+  `ServiceOperation` entry point and write it as `ObjectChildName` (Method Name in Visual Studio).
+  **It is now required for that type**: without it the privilege named the service but no operation,
+  and had to be completed by hand. The refusal lists the operations of an indexed service, and an
+  operation the service does not have warns `SERVICE_OPERATION_NOT_FOUND`.
+- Access on a service operation defaults to `Invoke`, written as all six permissions as Visual Studio
+  does. `Read` to `Delete` do not include Invoke, and now warn `SERVICE_INVOKE_NOT_GRANTED`.
+- One privilege can grant several operations of a service. `modify remove-entry-point` takes
+  `--entry-method`, and refuses an object name that matches several entry points instead of removing
+  the first. Batch steps and MCP take `entryMethod`.
+- `get privilege` reports a service operation grant with Invoke as `Invoke`, not `Delete`. An indexed
+  model shows it after it is extracted again.
+
+### Added — `SubscriberAccessLevel` of a service operation
+
+- `generate custom-service` and `modify add-service-operation` take
+  `--subscriber-access Unset|NoAccess|Invoke`, and the new `modify service-operation-property` changes
+  it, `Method`, `EnableIdempotence` or `OperationalDomain` on an existing operation. No command could
+  reach a property of an operation before. `modify property service` on one of them names the new command.
+- The `security-modeling` skill showed an option `generate privilege` does not have
+  (`--entry-point-type`); it is `--entry-kind`.
+
 ## [0.7.0] - 2026-12-25
 
 About fifty new commands: `analyze unused`, `obsolete`, `calls` and `extension-health`, `review branch`,

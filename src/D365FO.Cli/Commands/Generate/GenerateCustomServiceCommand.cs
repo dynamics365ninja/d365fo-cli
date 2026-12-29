@@ -38,6 +38,10 @@ public sealed class GenerateCustomServiceCommand : Command<GenerateCustomService
         [System.ComponentModel.Description("Contract parameter for all operations. Format: <ContractClass>. Applied as the sole parameter type on all generated methods.")]
         public string? ContractParam { get; init; }
 
+        [CommandOption("--subscriber-access <LEVEL>")]
+        [System.ComponentModel.Description("SubscriberAccessLevel of every generated operation: Unset (default) | NoAccess | Invoke. Change one operation later with `modify service-operation-property`.")]
+        public string? SubscriberAccess { get; init; }
+
         [CommandOption("--out-class <PATH>")]
         [System.ComponentModel.Description("Output path for the service class XML. Defaults to sibling of --out.")]
         public string? OutClass { get; init; }
@@ -57,6 +61,14 @@ public sealed class GenerateCustomServiceCommand : Command<GenerateCustomService
 
         if (string.IsNullOrWhiteSpace(settings.Name))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "Service name required."));
+
+        string? subscriberAccess = null;
+        if (!string.IsNullOrWhiteSpace(settings.SubscriberAccess))
+        {
+            subscriberAccess = ServiceOperationSecurity.ParseSubscriberAccess(settings.SubscriberAccess);
+            if (subscriberAccess is null)
+                return RenderHelpers.Render(kind, ServiceOperationSecurity.SubscriberAccessError(settings.SubscriberAccess));
+        }
 
         // The suffix is appended unconditionally, so "ConFmVehicleQueryService" yields
         // class "ConFmVehicleQueryServiceService". Ugly, and the shipped services do
@@ -94,7 +106,7 @@ public sealed class GenerateCustomServiceCommand : Command<GenerateCustomService
         var ops = ParseOperations(settings.Operations, settings.ContractParam);
 
         var classDoc   = CustomServiceScaffolder.ServiceClass(className, ops);
-        var serviceDoc = CustomServiceScaffolder.ServiceXml(settings.Name, className, ops, settings.ExternalName);
+        var serviceDoc = CustomServiceScaffolder.ServiceXml(settings.Name, className, ops, settings.ExternalName, subscriberAccess);
         var groupDoc   = CustomServiceScaffolder.ServiceGroupXml(groupName, settings.Name);
 
         // Grounding gate (issue #161) — the service class carries the X++ the gate resolves.
@@ -115,6 +127,7 @@ public sealed class GenerateCustomServiceCommand : Command<GenerateCustomService
                 groupName,
                 operationCount = ops.Count,
                 operations     = ops.Select(o => new { o.Name, o.ReturnType, o.ContractParam }).ToList(),
+                subscriberAccess = subscriberAccess ?? "Unset",
                 serviceClass   = new { path = classResult.Path,   bytes = classResult.Bytes,   backup = classResult.BackupPath },
                 service        = new { path = serviceResult.Path, bytes = serviceResult.Bytes, backup = serviceResult.BackupPath },
                 serviceGroup   = new { path = groupResult.Path,   bytes = groupResult.Bytes,   backup = groupResult.BackupPath },

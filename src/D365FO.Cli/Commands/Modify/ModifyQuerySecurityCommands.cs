@@ -87,15 +87,19 @@ public sealed class ModifyAddEntryPointCommand : Command<ModifyAddEntryPointComm
         public string Privilege { get; init; } = "";
 
         [CommandArgument(1, "<OBJECT>")]
-        [System.ComponentModel.Description("Object granted, e.g. the menu item name.")]
+        [System.ComponentModel.Description("Object granted: the menu item, or the service of a ServiceOperation.")]
         public string ObjectName { get; init; } = "";
 
         [CommandOption("--type <TYPE>")]
-        [System.ComponentModel.Description("AOT type of the entry point: MenuItemDisplay, MenuItemAction, MenuItemOutput, Form, … Required.")]
+        [System.ComponentModel.Description("AOT type of the entry point: MenuItemDisplay, MenuItemAction, MenuItemOutput, ServiceOperation, Form, … Required.")]
         public string? Type { get; init; }
 
+        [CommandOption("--entry-method <NAME>")]
+        [System.ComponentModel.Description("Operation of the service that a ServiceOperation entry point grants (Method Name in Visual Studio). Required for ServiceOperation, refused for other types.")]
+        public string? EntryMethod { get; init; }
+
         [CommandOption("--access <LEVEL>")]
-        [System.ComponentModel.Description("Read (default) | Update | Create | Correct | Delete | Invoke. Levels are cumulative, and are written as the six independent permissions the security model actually has.")]
+        [System.ComponentModel.Description("Read (default) | Update | Create | Correct | Delete | Invoke. Levels are cumulative, and are written as the six independent permissions the security model actually has. A ServiceOperation defaults to Invoke, which grants all six, and also takes NoAccess.")]
         public string? Access { get; init; }
     }
 
@@ -107,6 +111,7 @@ public sealed class ModifyAddEntryPointCommand : Command<ModifyAddEntryPointComm
             ObjectName = settings.Privilege,
             Member = settings.ObjectName,
             EntryPointType = settings.Type,
+            EntryMethod = settings.EntryMethod,
             Access = settings.Access,
             Model = settings.Model,
             ExtensionSuffix = settings.ResolvedExtensionSuffix,
@@ -127,6 +132,10 @@ public sealed class ModifyRemoveEntryPointCommand : Command<ModifyRemoveEntryPoi
         [CommandArgument(1, "<OBJECT>")]
         [System.ComponentModel.Description("Entry point to revoke, by name or object name.")]
         public string ObjectName { get; init; } = "";
+
+        [CommandOption("--entry-method <NAME>")]
+        [System.ComponentModel.Description("Operation to revoke, when the privilege grants several operations of the same service.")]
+        public string? EntryMethod { get; init; }
     }
 
     public override int Execute(CommandContext ctx, Settings settings) =>
@@ -136,6 +145,7 @@ public sealed class ModifyRemoveEntryPointCommand : Command<ModifyRemoveEntryPoi
             Kind = "securityprivilege",
             ObjectName = settings.Privilege,
             Member = settings.ObjectName,
+            EntryMethod = settings.EntryMethod,
             Model = settings.Model,
             ExtensionSuffix = settings.ResolvedExtensionSuffix,
             ExtensionModel = settings.ExtensionModel,

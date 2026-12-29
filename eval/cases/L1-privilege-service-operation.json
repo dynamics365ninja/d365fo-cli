@@ -1,0 +1,13 @@
+{
+  "id": "L1-privilege-service-operation",
+  "title": "AxSecurityPrivilege granting Invoke on one operation of a custom service",
+  "tier": 1,
+  "instruction": "Create a security privilege named ConFmVehicleQueryProcess that lets a caller invoke the operation 'lookup' of the custom service ConFmVehicleQueryService. Use only the d365fo CLI (search/get/generate/validate) — do not hand-write XML.",
+  "canonical_args": ["generate", "privilege", "ConFmVehicleQueryProcess", "--entry-point", "ConFmVehicleQueryService", "--entry-kind", "ServiceOperation", "--entry-method", "lookup"],
+  "target_artifact_types": ["AxSecurityPrivilege"],
+  "golden_path": "L1-privilege-service-operation",
+  "tags": ["security", "privilege", "custom-service", "metadata"],
+  "ignore": [],
+  "requires_fixture_index": false,
+  "golden_pending": false
+}

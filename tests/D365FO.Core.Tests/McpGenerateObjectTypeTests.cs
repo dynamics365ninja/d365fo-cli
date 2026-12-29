@@ -130,6 +130,31 @@ public class McpGenerateObjectTypeTests : IDisposable
     }
 
     [Fact]
+    public void Custom_service_and_privilege_carry_the_operation_security()
+    {
+        var service = Generate("""
+            {"objectType":"custom-service","name":"ConFleetService","operationSpecs":["reserve"],"subscriberAccess":"Invoke"}
+            """);
+        AssertOk(service);
+        Assert.Contains("<SubscriberAccessLevel>", service.GetProperty("data").GetProperty("service").GetProperty("xml").GetString()!);
+
+        var privilege = Generate("""
+            {"objectType":"privilege","name":"ConFleetProcess","entryPoint":"ConFleetService",
+             "entryKind":"ServiceOperation","entryMethod":"reserve"}
+            """);
+        AssertOk(privilege);
+        var xml = privilege.GetProperty("data").GetProperty("xml").GetString()!;
+        AssertAotDocument(xml);
+        Assert.Contains("<ObjectChildName>reserve</ObjectChildName>", xml);
+        Assert.Contains("<Invoke>Allow</Invoke>", xml);
+
+        var incomplete = Generate("""
+            {"objectType":"privilege","name":"ConFleetProcess","entryPoint":"ConFleetService","entryKind":"ServiceOperation"}
+            """);
+        Assert.False(incomplete.GetProperty("ok").GetBoolean());
+    }
+
+    [Fact]
     public void Number_sequence_returns_the_module_extension_and_the_edt()
     {
         var envelope = Generate("""

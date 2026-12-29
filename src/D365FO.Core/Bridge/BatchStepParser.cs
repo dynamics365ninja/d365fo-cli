@@ -132,6 +132,7 @@ public static class BatchStepParser
                 DataSourceName = Str(element, "dataSourceName") ?? Str(element, "dataSource"),
                 RangeValue = Str(element, "rangeValue") ?? Str(element, "value"),
                 EntryPointType = Str(element, "entryPointType") ?? Str(element, "type"),
+                EntryMethod = Str(element, "entryMethod"),
                 MenuElementType = Str(element, "menuElementType") ?? Str(element, "type"),
                 MenuTarget = Str(element, "target"),
                 MenuItemType = Str(element, "menuItemType"),
@@ -140,6 +141,7 @@ public static class BatchStepParser
                 Access = Str(element, "access") ?? Str(element, "entityAccess"),
                 DataEntity = Str(element, "dataEntity") ?? Str(element, "entity"),
                 ServiceMethod = Str(element, "method"),
+                SubscriberAccess = Str(element, "subscriberAccess"),
                 Properties = Properties(element, index),
             });
         }
@@ -168,7 +170,7 @@ public static class BatchStepParser
         "fixed", "relatedFixed", "cardinality", "relatedCardinality", "relationshipType", "noValidate",
         "constraints", "relationName", "onDelete", "foreignKey",
         "action", "deleteAction", "allowDuplicates", "alternateKey", "newName", "dataSourceName", "rangeValue",
-        "entryPointType", "menuElementType", "target", "menuItemType", "after", "before", "access", "entityAccess", "dataEntity", "entity", "method", "properties",
+        "entryPointType", "entryMethod", "subscriberAccess", "menuElementType", "target", "menuItemType", "after", "before", "access", "entityAccess", "dataEntity", "entity", "method", "properties",
         "source", "sourceFile", "body", "bodyFile", "groundingToken",
     };
 
