@@ -143,6 +143,7 @@ public sealed class JournalListCommand : Command<JournalListCommand.Settings>
                 {
                     e.RnrProjDelta.RnrProjPath,
                     e.RnrProjDelta.Include,
+                    e.RnrProjDelta.DependentInclude,
                     e.RnrProjDelta.WasAdded,
                 },
             }),

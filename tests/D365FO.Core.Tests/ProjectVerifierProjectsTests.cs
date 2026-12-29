@@ -62,6 +62,9 @@ public sealed class ProjectVerifierProjectsTests : IDisposable
             sb.Append($"    <Content Include=\"{include}\">\r\n      <SubType>Content</SubType>\r\n");
             sb.Append($"      <Name>{name}</Name>\r\n      <Link>{folder}\\{name}</Link>\r\n    </Content>\r\n");
         }
+        // A label file's text file has an entry of its own, sorted after the objects.
+        foreach (var label in includes.Where(i => i.StartsWith("AxLabelFile\\", StringComparison.Ordinal)))
+            sb.Append(TextItem(label.Split('\\')[1]));
         sb.Append("  </ItemGroup>\r\n");
         if (references is { Length: > 0 })
         {
@@ -123,6 +126,43 @@ public sealed class ProjectVerifierProjectsTests : IDisposable
         Assert.Equal(1, Prop<int>(result.Data!, "otherModelProjects"));
         Assert.Equal("ConFleet", Prop<string>(result.Data!, "model"));
         Assert.DoesNotContain(result.Warnings ?? [], w => w.Contains("No .sln", StringComparison.Ordinal));
+    }
+
+    private static string TextItem(string label)
+    {
+        var file = label.Replace('_', '.') + ".label.txt";
+        return $"    <Content Include=\"{file}\">\r\n      <SubType>Content</SubType>\r\n"
+            + $"      <Name>{file}</Name>\r\n      <DependentUpon>AxLabelFile\\{label}</DependentUpon>\r\n    </Content>\r\n";
+    }
+
+    [Fact]
+    public void A_label_file_without_its_text_file_is_judged_per_project_and_fixed_in_the_named_one()
+    {
+        Objects(@"AxLabelFile\ConFleet_nl");
+        var complete = VsProject("ConFleet", [@"AxLabelFile\ConFleet_nl"]);
+        var half = complete.Replace(TextItem("ConFleet_nl"), "");
+        Project("Complete", complete); // says nothing about the other two
+        var a = Project("HalfA", half);
+        var b = Project("HalfB", half);
+        var bBefore = File.ReadAllBytes(b);
+
+        var issues = Issues(ProjectVerifier.Verify(_model, projects: _projects));
+        Assert.Equal(["INCOMPLETE_ENTRY", "INCOMPLETE_ENTRY"], issues.Select(i => i.Finding));
+        Assert.Equal([a, b], issues.Select(i => i.Projects!.Single()).Order(StringComparer.Ordinal));
+
+        var left = Issues(ProjectVerifier.Verify(_model, projects: _projects, fixProject: a));
+        Assert.Equal(b, Assert.Single(left).Projects!.Single());
+        Assert.Contains(TextItem("ConFleet_nl"), File.ReadAllText(a));
+        Assert.Equal(bBefore, File.ReadAllBytes(b));
+    }
+
+    [Fact]
+    public void Fixing_an_unregistered_label_file_leaves_no_incomplete_entry()
+    {
+        Objects(@"AxLabelFile\ConFleet_nl", @"AxClass\ConFleetPosting");
+        var project = Project("Core", VsProject("ConFleet", [@"AxClass\ConFleetPosting"]));
+
+        Assert.Empty(Issues(ProjectVerifier.Verify(_model, projects: _projects, fixProject: project)));
     }
 
     [Fact]

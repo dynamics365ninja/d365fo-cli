@@ -41,6 +41,18 @@ public sealed class ProjectCommandsTests : IDisposable
     }
 
     [Fact]
+    public void Project_add_and_remove_handle_both_entries_of_a_label_file()
+    {
+        Assert.Equal(0, new ProjectAddCommand().Execute(null!, new ProjectAddCommand.Settings { Project = _project, Kind = "labelfile", Name = "FAB_nl", Output = "json" }));
+        var text = File.ReadAllText(_project);
+        Assert.Contains(@"<Content Include=""AxLabelFile\FAB_nl"">", text);
+        Assert.Contains(@"<DependentUpon>AxLabelFile\FAB_nl</DependentUpon>", text);
+
+        Assert.Equal(0, new ProjectRemoveCommand().Execute(null!, new ProjectRemoveCommand.Settings { Project = _project, Kind = "labelfile", Name = "FAB_nl", Output = "json" }));
+        Assert.DoesNotContain("<Content", File.ReadAllText(_project));
+    }
+
+    [Fact]
     public void Project_add_refuses_an_object_of_another_model()
     {
         var settings = new ProjectAddCommand.Settings { Project = _project, Kind = "class", Name = "X", Model = "Other", Output = "json" };

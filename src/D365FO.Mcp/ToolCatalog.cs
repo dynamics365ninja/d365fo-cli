@@ -1100,8 +1100,9 @@ public static class ToolCatalog
             + "Every project whose <Model> is this model is read, and objects in several projects and projects missing "
             + "from the solution are reported too. `changed=true` judges only the model's objects changed in git (diff vs HEAD + "
             + "untracked): with one project per ticket, point `projects` at the ticket's folder. A label file listed by several "
-            + "projects is not reported (VS adds it to every project that edits labels). Read-only: adding the unregistered "
-            + "objects is the CLI's `verify --fix --project`.",
+            + "projects is not reported (VS adds it to every project that edits labels), but one listed without its .label.txt "
+            + "entry is (INCOMPLETE_ENTRY). Read-only: adding what is missing "
+            + "is the CLI's `verify --fix --project`.",
             Schema(("model", "string", false), ("path", "string", false), ("expect", "array", false), ("projects", "string", false),
                    ("changed", "boolean", false)),
             (h, p) => h.VerifyProject(StrOrNull(p, "model"), StrOrNull(p, "path"), StrArray(p, "expect"), StrOrNull(p, "projects"),

@@ -46,7 +46,16 @@ public enum JournalTargetType
 /// <c>true</c> = the write ADDED this item (a create) → undo must REMOVE it;
 /// <c>false</c> = the write REMOVED this item (a delete) → undo must RE-ADD it.
 /// </summary>
-public sealed record RnrProjDelta(string RnrProjPath, string ItemElementName, string Include, bool WasAdded);
+/// <param name="RnrProjPath">The project file that changed.</param>
+/// <param name="ItemElementName">Element of the item (<c>Content</c> or <c>Compile</c>).</param>
+/// <param name="Include">The item's <c>Include</c>.</param>
+/// <param name="WasAdded">True when the write added the item, false when it removed it.</param>
+/// <param name="DependentInclude">
+/// The label text file item (<c>MyModel.nl.label.txt</c>) added or removed together with a label
+/// file's own item; null for every other object, and in entries written before it was recorded.
+/// </param>
+public sealed record RnrProjDelta(string RnrProjPath, string ItemElementName, string Include, bool WasAdded,
+    string? DependentInclude = null);
 
 /// <summary>
 /// Files that belong to an on-disk AOT object without being its XML: an <c>AxSkill</c>'s

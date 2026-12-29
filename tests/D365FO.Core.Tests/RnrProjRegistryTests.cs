@@ -368,4 +368,134 @@ public sealed class RnrProjRegistryTests : IDisposable
         Assert.True(RnrProjRegistry.Invert(reg.Delta!));
         Assert.Equal(VisualStudioProject, File.ReadAllText(rnrproj));
     }
+
+    // ---- a label file takes two entries -------------------------------------
+
+    private const string LabelItem =
+        "    <Content Include=\"AxLabelFile\\MyModel_nl\">\r\n      <SubType>Content</SubType>\r\n" +
+        "      <Name>MyModel_nl</Name>\r\n      <Link>Label Files\\MyModel_nl</Link>\r\n    </Content>\r\n";
+
+    private const string LabelTextItem =
+        "    <Content Include=\"MyModel.nl.label.txt\">\r\n      <SubType>Content</SubType>\r\n" +
+        "      <Name>MyModel.nl.label.txt</Name>\r\n      <DependentUpon>AxLabelFile\\MyModel_nl</DependentUpon>\r\n    </Content>\r\n";
+
+    private string LabelProject(string items)
+    {
+        var rnrproj = Path.Combine(_dir, "Labels.rnrproj");
+        File.WriteAllText(rnrproj,
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n" +
+            "<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">\r\n" +
+            "  <PropertyGroup>\r\n    <Model>MyModel</Model>\r\n  </PropertyGroup>\r\n" +
+            "  <ItemGroup>\r\n    <Folder Include=\"Label Files\\\" />\r\n  </ItemGroup>\r\n" +
+            "  <ItemGroup>\r\n" + items + "  </ItemGroup>\r\n" +
+            "</Project>\r\n");
+        return rnrproj;
+    }
+
+    [Fact]
+    public void A_label_file_is_listed_with_its_text_file_and_undo_takes_out_both()
+    {
+        var rnrproj = LabelProject("");
+        var before = File.ReadAllText(rnrproj);
+
+        var reg = RnrProjRegistry.RegisterInProject(rnrproj, "AxLabelFile", "MyModel_nl", "MyModel");
+
+        var both = before.Replace("  <ItemGroup>\r\n  </ItemGroup>", "  <ItemGroup>\r\n" + LabelItem + LabelTextItem + "  </ItemGroup>");
+        Assert.Equal(both, File.ReadAllText(rnrproj));
+        Assert.Equal("MyModel.nl.label.txt", reg.TextInclude);
+        Assert.False(RnrProjRegistry.RegisterInProject(rnrproj, "AxLabelFile", "MyModel_nl", "MyModel").Added);
+        Assert.Equal(both, File.ReadAllText(rnrproj));
+
+        Assert.True(RnrProjRegistry.Invert(reg.Delta!));
+        Assert.Equal(before, File.ReadAllText(rnrproj));
+    }
+
+    [Fact]
+    public void Languages_land_in_the_sorted_order_visual_studio_keeps()
+    {
+        var rnrproj = LabelProject("");
+        foreach (var name in new[] { "MyModel_nl", "MyModel_en-US", "MyModel_fr-BE" })
+            RnrProjRegistry.RegisterInProject(rnrproj, "AxLabelFile", name, "MyModel");
+
+        var includes = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(rnrproj), "<Content Include=\"([^\"]*)\"")
+            .Select(m => m.Groups[1].Value).ToArray();
+        Assert.Equal(
+            [@"AxLabelFile\MyModel_en-US", @"AxLabelFile\MyModel_fr-BE", @"AxLabelFile\MyModel_nl",
+             "MyModel.en-US.label.txt", "MyModel.fr-BE.label.txt", "MyModel.nl.label.txt"], includes);
+    }
+
+    [Fact]
+    public void A_label_file_listed_without_its_text_file_gets_only_the_missing_entry()
+    {
+        var rnrproj = LabelProject(LabelItem);
+        var half = File.ReadAllText(rnrproj);
+
+        var reg = RnrProjRegistry.RegisterInProject(rnrproj, "AxLabelFile", "MyModel_nl", "MyModel");
+
+        Assert.True(reg.Added);
+        Assert.Equal("MyModel.nl.label.txt", reg.Delta!.Include);
+        Assert.Equal(half.Replace(LabelItem, LabelItem + LabelTextItem), File.ReadAllText(rnrproj));
+        // What this call added goes, the entry that was there stays.
+        Assert.True(RnrProjRegistry.Invert(reg.Delta));
+        Assert.Equal(half, File.ReadAllText(rnrproj));
+    }
+
+    [Fact]
+    public void Removing_a_label_file_finds_its_text_entry_whatever_it_is_named_and_undo_restores_it()
+    {
+        var rnrproj = LabelProject((LabelItem + LabelTextItem).Replace("MyModel.nl.label.txt", "Odd.txt"));
+        var before = File.ReadAllText(rnrproj);
+
+        var delta = RnrProjRegistry.RemoveFromProject(rnrproj, "AxLabelFile", "MyModel_nl");
+
+        Assert.Equal("Odd.txt", delta!.DependentInclude);
+        Assert.DoesNotContain("<Content", File.ReadAllText(rnrproj));
+        Assert.True(RnrProjRegistry.Invert(delta));
+        Assert.Equal(before, File.ReadAllText(rnrproj));
+    }
+
+    [Fact]
+    public void A_text_entry_an_earlier_removal_left_behind_can_be_removed()
+    {
+        var rnrproj = LabelProject(LabelTextItem);
+
+        Assert.Equal("MyModel.nl.label.txt", RnrProjRegistry.RemoveFromProject(rnrproj, "AxLabelFile", "MyModel_nl")!.Include);
+
+        Assert.DoesNotContain("<Content", File.ReadAllText(rnrproj));
+    }
+
+    [Fact]
+    public void A_label_file_whose_name_has_no_language_is_listed_with_a_warning_not_a_guess()
+    {
+        var rnrproj = LabelProject("");
+
+        var reg = RnrProjRegistry.RegisterInProject(rnrproj, "AxLabelFile", "MyModel_Labels", "MyModel");
+
+        Assert.True(reg.Added);
+        Assert.Null(reg.TextInclude);
+        Assert.Contains("MyModel_Labels", reg.Warning);
+        Assert.DoesNotContain(".label.txt", File.ReadAllText(rnrproj));
+    }
+
+    [Theory]
+    [InlineData("MyModel_nl", "MyModel.nl.label.txt")]
+    [InlineData("My_Model_en-US", "My_Model.en-US.label.txt")]
+    [InlineData("MyModel_zh-Hans", "MyModel.zh-Hans.label.txt")]
+    [InlineData("MyModel.ar-AE.label", "MyModel.ar-AE.label.txt")]
+    [InlineData("MyModel", null)]
+    public void The_text_file_is_named_from_the_label_file(string name, string? expected)
+        => Assert.Equal(expected, RnrProjRegistry.LabelTextFileName(name));
+
+    [Fact]
+    public void A_project_of_compile_items_gets_no_text_entry()
+    {
+        var rnrproj = Path.Combine(_dir, "Compile.rnrproj");
+        File.WriteAllText(rnrproj, ProjectXml);
+
+        var reg = RnrProjRegistry.RegisterInProject(rnrproj, "AxLabelFile", "MyModel_nl");
+
+        Assert.True(reg.Added);
+        Assert.Null(reg.TextInclude);
+        Assert.DoesNotContain("label.txt", File.ReadAllText(rnrproj));
+    }
 }
