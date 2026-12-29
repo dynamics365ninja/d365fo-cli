@@ -18,6 +18,12 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — `bp check` runs of one model no longer share a log file
+
+- The XML log was named after the model and the second, so two runs of one model started in the same
+  second wrote and read the same file. One could report the other's findings, or pass on them when its
+  own xppbp left no log. Every run now has its own file; `xmlLog` still says where it is.
+
 ## [0.7.0] - 2026-12-25
 
 About fifty new commands: `analyze unused`, `obsolete`, `calls` and `extension-health`, `review branch`,
