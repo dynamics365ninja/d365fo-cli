@@ -59,13 +59,21 @@ public static class PropertyHonesty
 
     /// <summary>
     /// Values the scaffolders write under another spelling: <c>--base-type Integer</c> becomes
-    /// <c>i:type="AxEdtInt"</c>, and a Boolean EDT is an <c>AxEdtEnum</c> over NoYes.
+    /// <c>i:type="AxEdtInt"</c>, and a Boolean EDT is an <c>AxEdtEnum</c> over NoYes. The access
+    /// levels of a privilege that are not permission names are here too: <c>--access NoAccess</c>
+    /// is six <c>Deny</c>.
     /// </summary>
     private static readonly Dictionary<string, string> Spellings = new(StringComparer.OrdinalIgnoreCase)
     {
         ["integer"] = "Int",
         ["boolean"] = "Enum",
         ["bool"] = "Enum",
+        ["noaccess"] = "Deny",
+        ["no access"] = "Deny",
+        ["view"] = "<Read>",
+        ["edit"] = "<Update>",
+        ["full"] = "<Delete>",
+        ["maintain"] = "<Delete>",
     };
 
     private static readonly char[] CompositeSeparators = [':', ',', ';', '|', '=', '/'];

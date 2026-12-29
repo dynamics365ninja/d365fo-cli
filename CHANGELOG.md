@@ -18,6 +18,18 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — an unknown entry point access level no longer grants Read
+
+- `generate privilege --access NoAccess`, a value the help offers, wrote a grant of Read, and so did
+  any typo. `NoAccess` now writes all six permissions as `Deny`, as Visual Studio does. Privileges
+  generated with `NoAccess` before this still grant Read: generate them again.
+- A level that is not one fails `BAD_INPUT` with the list of levels, before anything is written. The
+  same holds for `modify add-entry-point`, batch steps and MCP (`generate_object`, `modify_object`).
+  The aliases `view`, `edit`, `full` and `maintain` still work. A list such as `Read,Update`, which
+  was also written as Read, is refused: one level is cumulative, so use `Update`.
+- `generate privilege` no longer warns that `NoAccess`, `maintain` or another alias "is not in the
+  generated object" when the permissions it stands for are.
+
 ## [0.7.0] - 2026-12-25
 
 About fifty new commands: `analyze unused`, `obsolete`, `calls` and `extension-health`, `review branch`,

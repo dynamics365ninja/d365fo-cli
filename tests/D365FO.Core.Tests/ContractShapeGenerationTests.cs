@@ -178,7 +178,13 @@ public class ContractShapeGenerationTests
     [InlineData("Read", new[] { "Read" })]
     [InlineData("Update", new[] { "Read", "Update" })]
     [InlineData("Create", new[] { "Create", "Read", "Update" })]
+    [InlineData("Correct", new[] { "Correct", "Read", "Update" })]
     [InlineData("Delete", new[] { "Correct", "Create", "Delete", "Read", "Update" })]
+    [InlineData("Invoke", new[] { "Invoke" })]
+    [InlineData("view", new[] { "Read" })]
+    [InlineData("edit", new[] { "Read", "Update" })]
+    [InlineData("full", new[] { "Correct", "Create", "Delete", "Read", "Update" })]
+    [InlineData("maintain", new[] { "Correct", "Create", "Delete", "Read", "Update" })]
     public void Access_levels_expand_cumulatively(string access, string[] expected)
     {
         var grant = XppScaffolder.SecurityGrant(access);

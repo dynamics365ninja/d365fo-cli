@@ -433,7 +433,7 @@ public static partial class ObjectModifyEngine
         /// <summary>The element the new (or moved) one goes in front of. See <see cref="After"/>.</summary>
         public string? Before { get; init; }
 
-        /// <summary>Access level granted to an entry point: Read | Update | Create | Correct | Delete | Invoke.</summary>
+        /// <summary>Access level granted to an entry point; see <see cref="EntryPointAccess.Levels"/>.</summary>
         public string? Access { get; init; }
 
         /// <summary>
@@ -1203,6 +1203,7 @@ public static partial class ObjectModifyEngine
             Operation.AddEntryPoint when string.IsNullOrWhiteSpace(request.EntryPointType) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     "--type is required for `modify add-entry-point` (MenuItemDisplay, MenuItemAction, MenuItemOutput, Form, …)."),
+            Operation.AddEntryPoint when EntryPointAccess.Validate(request.Access, "--access") is { } accessFailure => accessFailure,
             Operation.AddEntityMethodGrant or Operation.RemoveEntityMethodGrant when string.IsNullOrWhiteSpace(request.DataEntity) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     $"The data entity is required for `modify {CommandNameFor(request.Operation)}`: a method grant sits under the grant of its entity."),

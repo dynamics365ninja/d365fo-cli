@@ -19,7 +19,8 @@ and a *Maintain* variant with create/update/delete.
 
 - Entry point = the menu item name, plus its type
   (`MenuItemDisplay` / `MenuItemAction` / `MenuItemOutput`) and an access level:
-  `Read | Create | Update | Delete | Correct | View | NoAccess`.
+  `Read | Create | Update | Delete | Correct | View | NoAccess`. `NoAccess` denies
+  all six permissions. Any other word is refused, so a typo does not grant Read.
 - Table permissions on the privilege give column-level access; field permissions
   handle column masking.
 
