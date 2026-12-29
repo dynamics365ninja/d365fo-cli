@@ -209,16 +209,16 @@ public sealed class BpCheckScopeTests : IDisposable
         Assert.Equal(file, found);
     }
 
-    [Fact]
-    public void A_baseline_that_cannot_be_written_is_a_refusal_and_not_an_exception()
+    // An xppbp that finds nothing and writes the log it is asked for.
+    private string CleanXppbp()
     {
-        GitModel(out var store);
         string tool;
         if (OperatingSystem.IsWindows())
         {
             tool = Path.Combine(_dir, "xppbp.cmd");
             File.WriteAllText(tool, """
                 @echo off
+                if exist "%~dp0args.txt" del "%~dp0args.txt"
                 for %%a in (%*) do echo %%a>>"%~dp0args.txt"
                 for /f "usebackq tokens=1* delims=:" %%a in ("%~dp0args.txt") do if "%%a"=="-xmlLog" echo ^<Diagnostics^>^<Items /^>^</Diagnostics^>>"%%b"
                 exit /b 0
@@ -230,6 +230,31 @@ public sealed class BpCheckScopeTests : IDisposable
             File.WriteAllText(tool, "#!/bin/sh\necho Checked\nfor a in \"$@\"; do case \"$a\" in -xmlLog:*) echo '<Diagnostics><Items /></Diagnostics>' > \"${a#-xmlLog:}\";; esac; done\n");
             File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
+        return tool;
+    }
+
+    [Fact]
+    public void Runs_of_one_model_in_the_same_second_do_not_share_a_log()
+    {
+        GitModel(out var store);
+        var tool = CleanXppbp();
+
+        var logs = Enumerable.Range(0, 3).Select(_ =>
+        {
+            var result = SdlcRunner.BpCheck("FleetModel", tool, store, store);
+            Assert.True(result.Ok, result.Error?.Message);
+            return JsonSerializer.SerializeToElement(result.Data).GetProperty("xmlLog").GetString()!;
+        }).ToList();
+
+        try { Assert.Equal(3, logs.Distinct(StringComparer.OrdinalIgnoreCase).Count()); }
+        finally { logs.ForEach(File.Delete); }
+    }
+
+    [Fact]
+    public void A_baseline_that_cannot_be_written_is_a_refusal_and_not_an_exception()
+    {
+        GitModel(out var store);
+        var tool = CleanXppbp();
 
         // A folder stands where the file should go.
         var result = SdlcRunner.BpCheck("FleetModel", tool, store, store, scope: new BpCheckScope(WriteBaseline: _dir));

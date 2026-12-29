@@ -682,9 +682,11 @@ public static class SdlcRunner
         }
 
         // The XML log holds every finding; the console prints only progress and a count per moniker.
+        // The folder is shared, so the time alone does not name a run: two of one model in the same
+        // second would read each other's findings.
         var logDir = Path.Combine(Path.GetTempPath(), "d365fo-bp");
         Directory.CreateDirectory(logDir);
-        var xmlLog = Path.Combine(logDir, $"{model}-{DateTime.UtcNow:yyyyMMddHHmmss}.xml");
+        var xmlLog = Path.Combine(logDir, $"{model}-{DateTime.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}.xml");
 
         if (!File.Exists(bp))
             return ToolResult<object>.Fail("XPPBP_NOT_FOUND", $"xppbp.exe not found at: {bp}",
