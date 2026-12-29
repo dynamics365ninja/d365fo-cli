@@ -41,6 +41,10 @@ d365fo generate label-file Fleet --language en-US \
   starting with a letter. An id a token cannot spell is refused.
 - `--entry Key=Text` seeds the content file; the manifest never carries label
   text, so the honesty check does not look for it there.
+- `--project <rnrproj>` lists it in a Visual Studio project too. For a label
+  file that already exists, run `d365fo project add <rnrproj> labelfile
+  Fleet_en-US` once per language. Do not edit the project by hand: the command
+  also writes the entry for the text file, and adds it where it is missing.
 
 ## 3. Create a new label entry
 

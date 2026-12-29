@@ -215,7 +215,10 @@ internal static class GenerateInstaller
     {
         if (gate.Project is null) return;
         if (result.Project is { } reg)
-            gate.ProjectItems.Add(new { include = reg.Include, added = reg.Added });
+        {
+            gate.ProjectItems.Add(new { include = reg.Include, textInclude = reg.TextInclude, added = reg.Added });
+            if (reg.Warning is { } warning) gate.Warnings.Add("--project: " + warning);
+        }
         if (result.ProjectError is { } err)
             gate.Warnings.Add("--project: " + err);
     }
@@ -232,7 +235,8 @@ internal static class GenerateInstaller
         {
             var reg = D365FO.Core.Journal.RnrProjRegistry.RegisterInProject(
                 gate.Project, D365FO.Core.ObjectTypes.ObjectTypeRegistry.Subfolder(axKind), name, model);
-            gate.ProjectItems.Add(new { include = reg.Include, added = reg.Added });
+            gate.ProjectItems.Add(new { include = reg.Include, textInclude = reg.TextInclude, added = reg.Added });
+            if (reg.Warning is { } warning) gate.Warnings.Add("--project: " + warning);
             return reg.Delta;
         }
         catch (Exception ex)

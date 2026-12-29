@@ -1076,6 +1076,7 @@ d365fo verify ConFleet --projects Projects/TICKET-123 --changed   # one project 
 |---|---|
 | `UNREGISTERED` | The XML is in the model folder and no project lists it, so it is **not compiled** — the AOT never sees the object and nothing anywhere reports that. |
 | `MISSING_FILE` | A project references a file that is gone. The build fails on a path rather than a reason. |
+| `INCOMPLETE_ENTRY` | A project lists a label file without the entry for its `.label.txt`, which Visual Studio writes beside it. Judged per project, also with `--changed`. |
 | `IN_SEVERAL_PROJECTS` | With `--projects`: more than one project lists the object. Each issue names them. Not reported for a label file (`AxLabelFile`): Visual Studio adds it to every project that edits labels. |
 | `NOT_IN_SOLUTION` | With `--projects <sln>`: a project builds the model, and the solution does not list it. |
 
@@ -1096,8 +1097,8 @@ Visual Studio lists objects as `<Content Include="AxClass\Name">` and older tool
 `<Compile Include="AxClass\Name.xml" />`. Both match. A `<Reference>` counts as listing the model's
 `AxReference` object.
 
-`--fix --project <rnrproj>` adds every `UNREGISTERED` object to that project and checks again. It
-changes nothing else. The project must be one of those `--projects` found (or, without
+`--fix --project <rnrproj>` adds every `UNREGISTERED` object to that project, and the text file
+entry of every label file that project lists without it, and checks again. It changes nothing else. The project must be one of those `--projects` found (or, without
 `--projects`, the one beside the model). The new lines copy the file's indentation, tag style and
 line endings, and go in sorted position when the group is sorted, so the diff is only the added
 lines. `undo` does not revert this. Use source control.
@@ -1119,6 +1120,9 @@ d365fo project remove C:\repo\Projects\FAB\FAB.rnrproj class FABOldHelper
 
 `add` lists an existing object as Visual Studio does (`Content` + `Link` + the display `Folder`
 entries), once; `remove` takes it out and leaves the rest of the file byte-for-byte as it was.
+A label file (`labelfile MyModel_nl`, one per language) takes a second entry for its text file
+(`MyModel.nl.label.txt`, `DependentUpon` the first): `add` writes both, adds the second to a project
+that lists only the first, and `remove` takes out both. `textInclude` in the answer names it.
 Every `modify` command takes `--project <rnrproj>` to list the object it wrote (the extension it
 created, for a redirected edit), and `delete --project` takes a deleted object out. CLI-only: no
 MCP write takes a project.
