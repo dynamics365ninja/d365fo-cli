@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using D365FO.Core.Scaffolding;
 using D365FO.Core.Index;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -1673,6 +1674,11 @@ public sealed class MetadataExtractor
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         if (allowed.Count == 0) return null;
+
+        // On a service operation Visual Studio's Invoke level is all six permissions, so Invoke is
+        // the strongest one there. Reporting Delete made a complete grant look like it lacked Invoke.
+        if (allowed.Contains("Invoke") && ServiceOperationSecurity.IsServiceOperation(Local(entryPoint, "ObjectType")))
+            return "Invoke";
 
         // Strongest first: a grant that allows Delete also allows everything below it.
         if (allowed.Contains("Delete")) return "Delete";

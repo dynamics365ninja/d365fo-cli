@@ -4,6 +4,8 @@
 
 using System.Xml.Linq;
 using D365FO.Core.Index;
+using D365FO.Core.Metadata;
+using D365FO.Core.Scaffolding;
 
 namespace D365FO.Core.Bridge;
 
@@ -77,14 +79,108 @@ public static partial class ObjectModifyEngine
                 "Nothing was changed."));
         }
 
+        string? subscriberAccess = null;
+        if (!string.IsNullOrWhiteSpace(request.SubscriberAccess))
+        {
+            subscriberAccess = ServiceOperationSecurity.ParseSubscriberAccess(request.SubscriberAccess!);
+            if (subscriberAccess is null) return (null, ServiceOperationSecurity.SubscriberAccessError(request.SubscriberAccess!));
+        }
+
         var serviceClass = LocalValue(root, "Class");
         CheckServiceMethod(serviceClass, method, repo, warnings);
 
         operations.Add(new XElement(ns + "AxServiceOperation",
             new XElement(ns + "Name", operation),
-            new XElement(ns + "Method", method)));
+            new XElement(ns + "Method", method),
+            ServiceOperationSecurity.SubscriberAccess(subscriberAccess, ns)));
 
-        return (new { operation, method, serviceClass }, null);
+        return (new { operation, method, serviceClass, subscriberAccess = subscriberAccess ?? "Unset" }, null);
+    }
+
+    /// <summary>
+    /// <c>modify service-operation-property</c>. An operation always calls a method, so
+    /// <c>Method</c> can be changed but not emptied, and a method the class lacks is reported.
+    /// </summary>
+    private static (object?, ToolResult<object>?) SetServiceOperationProperty(
+        XDocument doc, ModifyRequest request, WriteTarget target, MetadataRepository? repo, List<string> warnings)
+    {
+        var isMethod = string.Equals(request.Property!.Trim(), "Method", StringComparison.OrdinalIgnoreCase);
+        if (isMethod && string.IsNullOrWhiteSpace(request.Value))
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "An operation must name the method it calls, so Method cannot be cleared.",
+                "Give the method with --value, or take the operation out with `modify remove-service-operation`."));
+        }
+
+        var result = SetMemberProperty(doc, request, target);
+        if (isMethod && result.Item2 is null)
+            CheckServiceMethod(LocalValue(doc.Root!, "Class"), request.Value!.Trim(), repo, warnings);
+        return result;
+    }
+
+    /// <summary>
+    /// Set the <c>SubscriberAccessLevel</c> of an operation as one level, the way Visual Studio
+    /// offers it, replacing whatever permissions it had. Unset removes the element.
+    /// </summary>
+    private static (object?, ToolResult<object>?) SetSubscriberAccess(XElement operation, XElement? existing, ModifyRequest request)
+    {
+        var level = request.Clear ? "Unset" : ServiceOperationSecurity.ParseSubscriberAccess(request.Value!);
+        if (level is null) return (null, ServiceOperationSecurity.SubscriberAccessError(request.Value!));
+
+        var oldValue = ServiceOperationSecurity.DescribeSubscriberAccess(existing);
+        existing?.Remove();
+        if (ServiceOperationSecurity.SubscriberAccess(level, operation.Name.Namespace) is { } element) operation.Add(element);
+        return (new { member = LocalValue(operation, "Name"), of = "operation", property = "SubscriberAccessLevel", oldValue, newValue = level }, null);
+    }
+
+    /// <summary>The refusal for <c>modify property service</c> on a property its operations have, or null.</summary>
+    private static ToolResult<object>? ServiceOperationPropertyHint(XElement root, ModifyRequest request, string segment)
+    {
+        if (root.Name.LocalName != "AxService") return null;
+        var property = MetadataContracts.Find("AxServiceOperation")?.Members
+            .FirstOrDefault(m => string.Equals(m, segment, StringComparison.OrdinalIgnoreCase));
+        return property is null ? null : ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+            $"AxService has no property '{property}': each operation of the service has its own.",
+            $"Set it per operation: `d365fo modify service-operation-property {request.ObjectName} <OPERATION> {property} --value <VALUE>`.");
+    }
+
+    /// <summary>
+    /// Grant one operation of a service. The entry point is named after the operation, as most
+    /// shipped privileges name it, or after the service and the operation when that name is taken.
+    /// </summary>
+    private static (object?, ToolResult<object>?) AddServiceEntryPoint(
+        XElement entryPoints, ModifyRequest request, MetadataRepository? repo, List<string> warnings)
+    {
+        var service = request.Member.Trim();
+        var operation = request.EntryMethod!.Trim();
+        bool Is(XElement e, string key, string value) => string.Equals(LocalValue(e, key), value, StringComparison.OrdinalIgnoreCase);
+
+        if (entryPoints.Elements().Any(e => ServiceOperationSecurity.IsServiceOperation(LocalValue(e, "ObjectType"))
+                                            && Is(e, "ObjectName", service) && Is(e, "ObjectChildName", operation)))
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                $"Privilege '{request.ObjectName}' already grants '{service}.{operation}'.",
+                "Remove it and add it back to change the access level."));
+        }
+
+        var name = HasNamed(entryPoints, "Name", operation) ? service + operation : operation;
+        if (HasNamed(entryPoints, "Name", name))
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.AlreadyExists,
+                $"Privilege '{request.ObjectName}' already has entry points named '{operation}' and '{name}'.",
+                "Nothing was changed."));
+        }
+
+        entryPoints.Add(ServiceOperationSecurity.EntryPoint(name, service, operation, request.Access, entryPoints.Name.Namespace));
+        warnings.AddRange(ServiceOperationSecurity.Warnings(service, operation, request.Access, repo));
+        return (new
+        {
+            entryPoint = name,
+            service,
+            entryMethod = operation,
+            objectType = ServiceOperationSecurity.EntryPointType,
+            access = ServiceOperationSecurity.EffectiveAccess(request.Access),
+        }, null);
     }
 
     private static (object?, ToolResult<object>?) RemoveServiceOperation(XDocument doc, ModifyRequest request)

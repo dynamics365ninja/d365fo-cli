@@ -178,6 +178,9 @@ public static partial class ObjectModifyEngine
         /// <summary>Remove an operation from a custom service.</summary>
         RemoveServiceOperation,
 
+        /// <summary>Set or clear a property (SubscriberAccessLevel, Method, EnableIdempotence, …) on one operation of a custom service.</summary>
+        SetServiceOperationProperty,
+
         /// <summary>Add a service to a service group.</summary>
         AddGroupService,
 
@@ -408,6 +411,13 @@ public static partial class ObjectModifyEngine
         public string? EntryPointType { get; init; }
 
         /// <summary>
+        /// The operation a <c>ServiceOperation</c> entry point grants (<c>ObjectChildName</c>).
+        /// Required to add one. On <see cref="Operation.RemoveEntryPoint"/> it picks one of
+        /// several entry points on the same service.
+        /// </summary>
+        public string? EntryMethod { get; init; }
+
+        /// <summary>
         /// <see cref="Operation.AddMenuElement"/>: SubMenu, MenuItem (default), Tile or MenuReference.
         /// </summary>
         public string? MenuElementType { get; init; }
@@ -447,6 +457,9 @@ public static partial class ObjectModifyEngine
         /// operation calls. Defaults to the operation name, as the shipped services have it.
         /// </summary>
         public string? ServiceMethod { get; init; }
+
+        /// <summary><see cref="Operation.AddServiceOperation"/>: Unset (default), NoAccess or Invoke.</summary>
+        public string? SubscriberAccess { get; init; }
 
         /// <summary><see cref="Operation.AddMethod"/> and <see cref="Operation.SetMethod"/>: the whole method.</summary>
         public string? Source { get; init; }
@@ -1202,7 +1215,7 @@ public static partial class ObjectModifyEngine
                     $"`modify {CommandNameFor(request.Operation)}` applies to security privileges, not {kind}."),
             Operation.AddEntryPoint when string.IsNullOrWhiteSpace(request.EntryPointType) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
-                    "--type is required for `modify add-entry-point` (MenuItemDisplay, MenuItemAction, MenuItemOutput, Form, …)."),
+                    "--type is required for `modify add-entry-point` (MenuItemDisplay, MenuItemAction, MenuItemOutput, ServiceOperation, Form, …)."),
             Operation.AddEntityMethodGrant or Operation.RemoveEntityMethodGrant when string.IsNullOrWhiteSpace(request.DataEntity) =>
                 ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                     $"The data entity is required for `modify {CommandNameFor(request.Operation)}`: a method grant sits under the grant of its entity."),
@@ -1349,6 +1362,7 @@ public static partial class ObjectModifyEngine
         Operation.RemoveQueryField => "remove-query-field",
         Operation.AddServiceOperation => "add-service-operation",
         Operation.RemoveServiceOperation => "remove-service-operation",
+        Operation.SetServiceOperationProperty => "service-operation-property",
         Operation.AddGroupService => "add-group-service",
         Operation.RemoveGroupService => "remove-group-service",
         Operation.AddEntityPermission => "add-entity-permission",
@@ -1750,7 +1764,7 @@ public static partial class ObjectModifyEngine
             Operation.RemoveControl => RemoveControl(doc, request),
             Operation.AddQueryRange => AddQueryRange(doc, request),
             Operation.RemoveQueryRange => RemoveQueryRange(doc, request),
-            Operation.AddEntryPoint => AddEntryPoint(doc, request),
+            Operation.AddEntryPoint => AddEntryPoint(doc, request, repo, warnings),
             Operation.RemoveEntryPoint => RemoveEntryPoint(doc, request),
             Operation.AddEntityMethodGrant => AddEntityMethodGrant(doc, request, repo, warnings),
             Operation.AddMenuElement => AddMenuElement(doc, request, target),
@@ -1759,6 +1773,7 @@ public static partial class ObjectModifyEngine
             Operation.AddEntityPermission => AddEntityPermission(doc, request),
             Operation.RemoveFieldGroup => RemoveFieldGroup(doc, request),
             Operation.SetIndexProperty or Operation.SetEnumValueProperty => SetMemberProperty(doc, request, target),
+            Operation.SetServiceOperationProperty => SetServiceOperationProperty(doc, request, target, repo, warnings),
             Operation.AddFullTextIndex => AddFullTextIndex(doc, request, target, repo, client),
             Operation.RemoveFullTextIndex => RemoveTableMember(doc, request, target, "FullTextIndexes", "Name", "full-text index"),
             Operation.AddMapping => AddMapping(doc, request, target, repo, warnings),
@@ -2746,11 +2761,17 @@ public static partial class ObjectModifyEngine
         return (new { removedRange = request.Member, dataSource = LocalValue(dataSource, "Name"), wasValue }, null);
     }
 
-    private static (object?, ToolResult<object>?) AddEntryPoint(XDocument doc, ModifyRequest request)
+    private static (object?, ToolResult<object>?) AddEntryPoint(
+        XDocument doc, ModifyRequest request, MetadataRepository? repo, List<string> warnings)
     {
         var root = doc.Root!;
         var ns = root.Name.Namespace;
+        if (ServiceOperationSecurity.Validate(request.EntryPointType, request.Member, request.EntryMethod, request.Access, repo) is { } refusal)
+            return (null, refusal);
+
         var entryPoints = EnsureCollection(root, "EntryPoints");
+        if (ServiceOperationSecurity.IsServiceOperation(request.EntryPointType))
+            return AddServiceEntryPoint(entryPoints, request, repo, warnings);
 
         if (HasNamed(entryPoints, "Name", request.Member))
         {
@@ -2779,20 +2800,38 @@ public static partial class ObjectModifyEngine
     private static (object?, ToolResult<object>?) RemoveEntryPoint(XDocument doc, ModifyRequest request)
     {
         var entryPoints = doc.Root!.Elements().FirstOrDefault(e => e.Name.LocalName == "EntryPoints");
-        var entryPoint = entryPoints?.Elements().FirstOrDefault(e =>
-            string.Equals(LocalValue(e, "Name"), request.Member, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(LocalValue(e, "ObjectName"), request.Member, StringComparison.OrdinalIgnoreCase));
+        bool Is(XElement e, string key, string? value) =>
+            string.Equals(LocalValue(e, key), value?.Trim(), StringComparison.OrdinalIgnoreCase);
 
-        if (entryPoint is null)
+        // The entry point's own name is unique and wins. The object name is not: a privilege can
+        // grant several operations of one service, and taking the first would revoke a guess.
+        var candidates = (entryPoints?.Elements() ?? [])
+            .Where(e => string.IsNullOrWhiteSpace(request.EntryMethod) || Is(e, "ObjectChildName", request.EntryMethod))
+            .ToList();
+        var matches = candidates.Where(e => Is(e, "Name", request.Member)).ToList();
+        if (matches.Count == 0) matches = candidates.Where(e => Is(e, "ObjectName", request.Member)).ToList();
+
+        if (matches.Count == 0)
         {
+            var what = string.IsNullOrWhiteSpace(request.EntryMethod) ? request.Member : $"{request.Member}.{request.EntryMethod!.Trim()}";
             return (null, ToolResult<object>.Fail(D365FoErrorCodes.MemberNotFound,
-                $"Privilege '{request.ObjectName}' does not grant '{request.Member}'.",
+                $"Privilege '{request.ObjectName}' does not grant '{what}'.",
                 $"See what it grants with `d365fo get privilege {request.ObjectName}`."));
         }
+        if (matches.Count > 1)
+        {
+            return (null, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                $"Privilege '{request.ObjectName}' has {matches.Count} entry points on '{request.Member}'.",
+                "Name one of them: " + string.Join(", ", matches.Select(e =>
+                    LocalValue(e, "ObjectChildName") is { Length: > 0 } child
+                        ? $"{LocalValue(e, "Name")} (--entry-method {child})" : LocalValue(e, "Name"))) + "."));
+        }
 
+        var entryPoint = matches[0];
         var objectType = LocalValue(entryPoint, "ObjectType");
+        var entryMethod = LocalValue(entryPoint, "ObjectChildName");
         entryPoint.Remove();
-        return (new { removedEntryPoint = request.Member, objectType }, null);
+        return (new { removedEntryPoint = request.Member, objectType, entryMethod }, null);
     }
 
     /// <summary>
@@ -3120,7 +3159,11 @@ public static partial class ObjectModifyEngine
             {
                 declaring = contracts.FirstOrDefault(c => c.Members.Any(m => string.Equals(m, segment, StringComparison.OrdinalIgnoreCase)));
                 if (declaring is null)
+                {
+                    if (walked.Count == 0 && ServiceOperationPropertyHint(root, request, segment) is { } onOperation)
+                        return (null, onOperation);
                     return (null, UnknownProperty(contracts, walked, segment));
+                }
                 segment = declaring.Members.First(m => string.Equals(m, segment, StringComparison.OrdinalIgnoreCase));
             }
 

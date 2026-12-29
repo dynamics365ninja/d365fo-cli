@@ -68,7 +68,8 @@ public static class ToolReference
             + "`objectTypeTarget` Form|Class|Report|Query (default Form), `label`, `neededPermission`."),
         new(["privilege"],
             "XML-only. `name`, then `entryPoint` + `entryKind`, or `dataEntity`. `access` "
-            + "Read|Update|Create|Correct|Delete. `dataEntityAccess` view | maintain | a level | a list such as Read,Update. `dataEntityMethods` = entity "
+            + "Read|Update|Create|Correct|Delete. `entryKind` ServiceOperation takes the service in `entryPoint`, needs "
+            + "`entryMethod` (the operation) and defaults to `access` Invoke. `dataEntityAccess` view | maintain | a level | a list such as Read,Update. `dataEntityMethods` = entity "
             + "methods (OData actions) to grant Invoke on, by X++ method name, \"*\" = every action the entity has. "
             + "`label`."),
         new(["duty"], "XML-only. `name`, `privileges`, `label`."),
@@ -100,7 +101,8 @@ public static class ToolReference
             "XML-only. `name`, `sourceTable`, `targetTable`, `mode` insert|update|upsert, `batchSize`."),
         new(["custom-service"],
             "XML-only. `name`, `className`, `externalName`, `groupName`, `operationSpecs` "
-            + "\"<name>[:<returnType>]\", `contractParam`. Returns class + AxService + AxServiceGroup."),
+            + "\"<name>[:<returnType>]\", `contractParam`, `subscriberAccess` Unset|NoAccess|Invoke for every "
+            + "operation. Returns class + AxService + AxServiceGroup."),
         new(["number-sequence"],
             "XML-only. `name` is the module, `edt`, `edtLabel` (the EDT's label), `scope` company|shared "
             + "(default company), `table` to also get the form handler."),
@@ -317,10 +319,16 @@ public static class ToolReference
             + "its listed fields. Removing the last one turns it back on."),
         new(["add-entry-point", "remove-entry-point"],
             "Grant/revoke `member` on security privilege `name`, with `entryPointType` (MenuItemDisplay, Form, …) "
-            + "and `access` (Read | Update | Create | Correct | Delete | Invoke)."),
+            + "and `access` (Read | Update | Create | Correct | Delete | Invoke). For type ServiceOperation, `member` is the "
+            + "service, `entryMethod` (required) its operation, and `access` defaults to Invoke, which grants all six "
+            + "permissions. To revoke one of several operations of a service, pass `entryMethod`."),
+        new(["service-operation-property"],
+            "Set `property` of operation `member` on service `name` (`kind` service) to `value`, checked against the "
+            + "AxServiceOperation contract: SubscriberAccessLevel (Unset | NoAccess | Invoke), Method, "
+            + "EnableIdempotence, OperationalDomain. `clear: true` removes it instead. Name is refused."),
         new(["add-service-operation", "remove-service-operation", "add-group-service", "remove-group-service"],
             "Operation `member` on service `name` (`kind` service), calling `method` of the service class "
-            + "(defaults to `member`), or service `member` in service group `name` (`kind` servicegroup). A method "
+            + "(defaults to `member`) with `subscriberAccess` Unset | NoAccess | Invoke, or service `member` in service group `name` (`kind` servicegroup). A method "
             + "the indexed class lacks warns SERVICE_METHOD_NOT_FOUND, a service the index lacks SERVICE_NOT_INDEXED. "
             + "Services have no extension, so a service of another model is changed in place, with a warning."),
         new(["add-privilege", "remove-privilege", "add-duty", "remove-duty"],

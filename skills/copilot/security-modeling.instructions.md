@@ -30,13 +30,39 @@ and a *Maintain* variant with create/update/delete.
 ```sh
 # View + Maintain pair over a form menu item
 d365fo generate privilege FmVehicleView \
-  --entry-point FmVehicleListPage --entry-point-type MenuItemDisplay \
+  --entry-point FmVehicleListPage --entry-kind MenuItemDisplay \
   --access Read --label "@Fleet:ViewVehicle" --install-to FleetManagement
 
 d365fo generate privilege FmVehicleMaintain \
-  --entry-point FmVehicleListPage --entry-point-type MenuItemDisplay \
+  --entry-point FmVehicleListPage --entry-kind MenuItemDisplay \
   --access Delete --label "@Fleet:MaintainVehicle" --install-to FleetManagement
 ```
+
+### Service operations
+
+A custom service operation is an entry point of its own: one per operation, not
+one per service. Name the service in `--entry-point` and the operation in
+`--entry-method` (Method Name in Visual Studio, `ObjectChildName` in the XML):
+
+```sh
+d365fo generate privilege FmRentalServiceProcess \
+  --entry-point FmRentalService --entry-kind ServiceOperation \
+  --entry-method closeRental \
+  --label "@Fleet:RentalServiceProcess" --install-to FleetManagement
+
+# a second operation on the same privilege
+d365fo modify add-entry-point FmRentalServiceProcess FmRentalService \
+  --type ServiceOperation --entry-method getRental
+```
+
+- `--entry-method` is required for `ServiceOperation`. Without it the privilege
+  does not say what it grants. The value is the **operation** name on the
+  `AxService`, not the X++ method behind it when the two differ.
+- `--access` defaults to `Invoke` here, which grants all six permissions,
+  `<Invoke>Allow</Invoke>` included. `Read` to `Delete` leave Invoke unset, and
+  the command warns `SERVICE_INVOKE_NOT_GRANTED`.
+- One privilege per operation, or one for the whole service, both work. There is
+  no View/Maintain pair, because an operation is either invoked or not.
 
 ## 2. Duties and roles
 

@@ -63,6 +63,40 @@ This produces:
 - `AxClass/VendorLookupService.xml` — the service class (`--class-name` defaulted)
 - `AxServiceGroup/VendorLookupServiceGroup.xml` — service group
 
+The service is not usable by anyone but a system administrator until a privilege
+grants its operations: continue with the two steps below.
+
+### Subscriber access level
+
+Each operation has a `SubscriberAccessLevel`: `Unset` (the default), `NoAccess`
+or `Invoke`. Set it for all generated operations with
+`--subscriber-access Invoke`, or on one operation afterwards:
+
+```sh
+d365fo modify service-operation-property VendorLookup lookupVendor SubscriberAccessLevel --value Invoke
+```
+
+It is a property of the operation, not of the service, so
+`modify property service …` refuses it. Most shipped operations leave it unset;
+set it when the team's guidelines or a design ask for it.
+
+### Privilege per operation
+
+```sh
+d365fo generate privilege VendorLookupProcess \
+  --entry-point VendorLookup --entry-kind ServiceOperation \
+  --entry-method lookupVendor \
+  --label "@MyModel:VendorLookupProcess" --install-to MyModel
+
+d365fo modify add-entry-point VendorLookupProcess VendorLookup \
+  --type ServiceOperation --entry-method createVendor
+```
+
+`--entry-method` is the operation name and is required. Access defaults to
+`Invoke`. Then put the privilege in a duty and the duty in a role (see
+security-modeling), and check that every operation is reachable with
+`d365fo security coverage --model MyModel`.
+
 ---
 
 ## Service class skeleton
@@ -158,11 +192,15 @@ Add an operation to a service that already exists, or a service to a group,
 with `modify` instead of editing the XML:
 
 ```sh
-d365fo modify add-service-operation VendorLookup closeLookup --method closeLookup
+d365fo modify add-service-operation VendorLookup closeLookup --method closeLookup --subscriber-access Invoke
+d365fo modify service-operation-property VendorLookup closeLookup EnableIdempotence --value Yes
 d365fo modify remove-service-operation VendorLookup closeLookup
 d365fo modify add-group-service VendorLookupServiceGroup VendorLookup
 d365fo modify remove-group-service VendorLookupServiceGroup VendorLookup
 ```
+
+A new operation is not covered by the privileges of the others: grant it with
+`modify add-entry-point … --type ServiceOperation --entry-method closeLookup`.
 
 `--method` defaults to the operation name. When the service class is indexed
 and has no such method, the operation is written with a

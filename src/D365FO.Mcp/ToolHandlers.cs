@@ -1392,7 +1392,7 @@ public sealed partial class ToolHandlers
 
     public ToolResult<object> GeneratePrivilege(
         string name, string? entryPoint, string? entryKind, string? access, string? label, string? dataEntity,
-        string? dataEntityAccess = null, string[]? dataEntityMethods = null)
+        string? dataEntityAccess = null, string[]? dataEntityMethods = null, string? entryMethod = null)
     {
         if (string.IsNullOrWhiteSpace(name))
             return ToolResult<object>.Fail("BAD_INPUT", "name is required.");
@@ -1400,6 +1400,11 @@ public sealed partial class ToolHandlers
             return ToolResult<object>.Fail("BAD_INPUT",
                 "A privilege needs something to grant access to: pass entryPoint or dataEntity.");
 
+        if (string.IsNullOrWhiteSpace(entryPoint) && !string.IsNullOrWhiteSpace(entryMethod))
+            return ToolResult<object>.Fail("BAD_INPUT", "entryMethod needs entryPoint: it names an operation of that service.");
+        if (!string.IsNullOrWhiteSpace(entryPoint)
+            && D365FO.Core.Scaffolding.ServiceOperationSecurity.Validate(entryKind ?? "MenuItemDisplay", entryPoint, entryMethod, access, _repo) is { } refusal)
+            return refusal;
         if (dataEntityMethods is { Length: > 0 } && string.IsNullOrWhiteSpace(dataEntity))
             return ToolResult<object>.Fail("BAD_INPUT",
                 "dataEntityMethods needs dataEntity: a method grant sits under the grant of its entity.");
@@ -1417,10 +1422,14 @@ public sealed partial class ToolHandlers
             (methods, warnings) = D365FO.Core.Scaffolding.EntityMethodGrants.Plan(dataEntity, dataEntityMethods ?? [], actions);
         }
 
+        var isServiceEntry = !string.IsNullOrWhiteSpace(entryPoint) && D365FO.Core.Scaffolding.ServiceOperationSecurity.IsServiceOperation(entryKind);
+        if (isServiceEntry)
+            warnings.AddRange(D365FO.Core.Scaffolding.ServiceOperationSecurity.Warnings(entryPoint!, entryMethod!, access, _repo));
+
         var doc = D365FO.Core.Scaffolding.XppScaffolder.Privilege(
-            name, entryPoint, entryKind, entryPointObject: null, access: access ?? "Read",
+            name, entryPoint, entryKind, entryPointObject: null, access: isServiceEntry ? access : access ?? "Read",
             label: label, dataEntity: dataEntity, dataEntityAccess: dataEntityAccess ?? "view",
-            dataEntityMethods: methods);
+            dataEntityMethods: methods, entryPointMethod: entryMethod);
         return ToolResult<object>.Success(new { name, dataEntityMethods = methods, xml = Aot(doc) },
             warnings.Count > 0 ? warnings : null);
     }

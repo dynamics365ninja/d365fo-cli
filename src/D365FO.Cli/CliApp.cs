@@ -363,6 +363,7 @@ public static class CliApp
                 b.AddCommand<ModifyAddMappingCommand>("add-mapping").WithDescription("Map a live table to a map, field by field, or add connections to its mapping.");
                 b.AddCommand<ModifyRemoveMappingCommand>("remove-mapping").WithDescription("Remove the mapping of a live table to a map.");
                 b.AddCommand<ModifyAddServiceOperationCommand>("add-service-operation").WithDescription("Add an operation to a custom service, calling a method of its service class.");
+                b.AddCommand<ModifyServiceOperationPropertyCommand>("service-operation-property").WithDescription("Set or clear a property (SubscriberAccessLevel, Method, EnableIdempotence, …) on one operation of a live custom service.");
                 b.AddCommand<ModifyRemoveServiceOperationCommand>("remove-service-operation").WithDescription("Remove an operation from a custom service.");
                 b.AddCommand<ModifyAddGroupServiceCommand>("add-group-service").WithDescription("Add a service to a service group.");
                 b.AddCommand<ModifyRemoveGroupServiceCommand>("remove-group-service").WithDescription("Remove a service from a service group.");

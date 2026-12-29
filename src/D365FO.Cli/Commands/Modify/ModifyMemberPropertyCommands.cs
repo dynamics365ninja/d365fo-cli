@@ -76,3 +76,26 @@ public sealed class ModifyEnumValuePropertyCommand : Command<ModifyEnumValueProp
         ModifyRunner.Run(settings, settings.Request(
             ObjectModifyEngine.Operation.SetEnumValueProperty, "enum", settings.Enum, settings.EnumValue, settings.Property));
 }
+
+/// <summary><c>d365fo modify service-operation-property</c> — set or clear one property of a service operation.</summary>
+public sealed class ModifyServiceOperationPropertyCommand : Command<ModifyServiceOperationPropertyCommand.Settings>
+{
+    public sealed class Settings : ModifyMemberPropertySettings
+    {
+        [CommandArgument(0, "<SERVICE>")]
+        [System.ComponentModel.Description("Custom service (AxService) holding the operation.")]
+        public string Service { get; init; } = "";
+
+        [CommandArgument(1, "<OPERATION>")]
+        [System.ComponentModel.Description("Operation name.")]
+        public string Operation { get; init; } = "";
+
+        [CommandArgument(2, "<PROPERTY>")]
+        [System.ComponentModel.Description("Operation property: SubscriberAccessLevel (Unset | NoAccess | Invoke), Method, EnableIdempotence, OperationalDomain. Checked against the AxServiceOperation contract.")]
+        public string Property { get; init; } = "";
+    }
+
+    public override int Execute(CommandContext ctx, Settings settings) =>
+        ModifyRunner.Run(settings, settings.Request(
+            ObjectModifyEngine.Operation.SetServiceOperationProperty, "service", settings.Service, settings.Operation, settings.Property));
+}

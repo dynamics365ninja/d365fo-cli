@@ -8,9 +8,10 @@ using D365FO.Core.Metadata;
 namespace D365FO.Core.Bridge;
 
 /// <summary>
-/// One property of a table index or of an enum value (<c>modify index-property</c>,
-/// <c>modify enum-value-property</c>), checked against the <c>AxTableIndex</c> and
-/// <c>AxEnumValue</c> contracts like <c>relation-property</c> checks a relation.
+/// One property of a table index, of an enum value (<c>modify index-property</c>,
+/// <c>modify enum-value-property</c>), or of a service operation
+/// (<c>modify service-operation-property</c>), checked against the <c>AxTableIndex</c>,
+/// <c>AxEnumValue</c> and <c>AxServiceOperation</c> contracts like <c>relation-property</c> checks a relation.
 /// </summary>
 /// <remarks>
 /// In an extension only the indexes and values the extension adds are there to change. An
@@ -32,10 +33,16 @@ public static partial class ObjectModifyEngine
         "Stored rows keep the number they were saved with, so renumbering or renaming a value changes what they mean. " +
         "Add a new value with `modify add-enum-value` instead.");
 
+    private static readonly MemberPropertyShape ServiceOperationProperty = new(
+        "ServiceOperations", "AxServiceOperation", "operation", "service", ["Name"],
+        "The name is what callers and privileges use. Add the operation under the new name with `modify add-service-operation` " +
+        "and take the old one out with `modify remove-service-operation`.");
+
     private static MemberPropertyShape? MemberPropertyShapeFor(Operation operation) => operation switch
     {
         Operation.SetIndexProperty => IndexProperty,
         Operation.SetEnumValueProperty => EnumValueProperty,
+        Operation.SetServiceOperationProperty => ServiceOperationProperty,
         _ => null,
     };
 
@@ -96,6 +103,8 @@ public static partial class ObjectModifyEngine
         }
 
         var existing = member.Elements().FirstOrDefault(e => e.Name.LocalName == property);
+        if (request.Operation == Operation.SetServiceOperationProperty && property == "SubscriberAccessLevel")
+            return SetSubscriberAccess(member, existing, request);
         var oldValue = existing?.Value;
         if (request.Clear)
         {

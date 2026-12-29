@@ -698,6 +698,33 @@ public void run()
         Assert.Equal("FleetForm", ep.ObjectName);
     }
 
+    [Theory]
+    [InlineData("ServiceOperation", "Invoke")]
+    [InlineData("MenuItemDisplay", "Delete")]
+    public void A_service_operation_grant_with_invoke_is_not_reported_as_delete(string objectType, string expected)
+    {
+        var model = Path.Combine(_workRoot, "PkgInvoke", "PkgInvoke");
+        Directory.CreateDirectory(Path.Combine(model, "AxSecurityPrivilege"));
+        File.WriteAllText(Path.Combine(model, "AxSecurityPrivilege", "FleetPriv.xml"), $"""
+            <AxSecurityPrivilege>
+              <Name>FleetPriv</Name>
+              <EntryPoints>
+                <AxSecurityEntryPointReference>
+                  <Name>reserve</Name>
+                  <Grant><Correct>Allow</Correct><Create>Allow</Create><Delete>Allow</Delete><Invoke>Allow</Invoke><Read>Allow</Read><Update>Allow</Update></Grant>
+                  <ObjectChildName>reserve</ObjectChildName>
+                  <ObjectName>FleetService</ObjectName>
+                  <ObjectType>{objectType}</ObjectType>
+                </AxSecurityEntryPointReference>
+              </EntryPoints>
+            </AxSecurityPrivilege>
+            """);
+
+        var batch = new MetadataExtractor().ExtractAll(_workRoot).Single(b => b.Model == "PkgInvoke");
+
+        Assert.Equal(expected, Assert.Single(Assert.Single(batch.Privileges).EntryPoints).AccessLevel);
+    }
+
     [Fact]
     public void MetadataExtractor_parses_AxMap()
     {

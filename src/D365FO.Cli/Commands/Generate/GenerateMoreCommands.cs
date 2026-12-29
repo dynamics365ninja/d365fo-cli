@@ -838,16 +838,20 @@ public sealed class GeneratePrivilegeCommand : Command<GeneratePrivilegeCommand.
         public string? EntryPoint { get; init; }
 
         [CommandOption("--entry-kind <KIND>")]
-        [System.ComponentModel.Description("MenuItemDisplay | MenuItemAction | MenuItemOutput | WebMenuItem.")]
+        [System.ComponentModel.Description("MenuItemDisplay | MenuItemAction | MenuItemOutput | ServiceOperation. ServiceOperation takes the service in --entry-point and needs --entry-method.")]
         public string EntryKind { get; init; } = "MenuItemDisplay";
 
         [CommandOption("--entry-object <NAME>")]
         [System.ComponentModel.Description("Target object name when different from --entry-point.")]
         public string? EntryObject { get; init; }
 
+        [CommandOption("--entry-method <NAME>")]
+        [System.ComponentModel.Description("Operation of the service that a ServiceOperation entry point grants (Method Name in Visual Studio). Required for ServiceOperation, refused for other kinds.")]
+        public string? EntryMethod { get; init; }
+
         [CommandOption("--access <LEVEL>")]
-        [System.ComponentModel.Description("NoAccess | Read | Update | Create | Correct | Delete.")]
-        public string Access { get; init; } = "Read";
+        [System.ComponentModel.Description("NoAccess | Read | Update | Create | Correct | Delete. Defaults to Read. A ServiceOperation also takes Invoke, its default, which grants all six permissions.")]
+        public string? Access { get; init; }
 
         [CommandOption("--label <TEXT>")]
         public string? Label { get; init; }
@@ -900,6 +904,22 @@ public sealed class GeneratePrivilegeCommand : Command<GeneratePrivilegeCommand.
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
                 "--data-entity-method needs --data-entity: a method grant sits under the grant of its entity.",
                 "Add --data-entity <ENTITY>, or add the grant to an existing privilege with `d365fo modify add-entity-method-grant`."));
+        if (string.IsNullOrWhiteSpace(settings.EntryPoint) && !string.IsNullOrWhiteSpace(settings.EntryMethod))
+            return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput,
+                "--entry-method needs --entry-point: it names an operation of that service.",
+                "Add --entry-point <SERVICE> --entry-kind ServiceOperation."));
+        var isServiceEntry = !string.IsNullOrWhiteSpace(settings.EntryPoint) && ServiceOperationSecurity.IsServiceOperation(settings.EntryKind);
+        var entryObject = settings.EntryObject ?? settings.EntryPoint;
+        D365FO.Core.Index.MetadataRepository? repo = null;
+        if (isServiceEntry)
+        {
+            try { repo = RepoFactory.Create(); }
+            catch (Exception) { /* no index: the operations of the service are unknown */ }
+        }
+        if (!string.IsNullOrWhiteSpace(settings.EntryPoint)
+            && ServiceOperationSecurity.Validate(settings.EntryKind, entryObject!, settings.EntryMethod, settings.Access, repo) is { } refusal)
+            return RenderHelpers.Render(kind, refusal);
+
         var hasInstall = !string.IsNullOrWhiteSpace(settings.InstallTo);
         var hasOut = !string.IsNullOrWhiteSpace(settings.Out);
         if (!hasInstall && !hasOut)
@@ -915,9 +935,12 @@ public sealed class GeneratePrivilegeCommand : Command<GeneratePrivilegeCommand.
         var methodWarnings = new List<string>();
         if (!string.IsNullOrWhiteSpace(settings.DataEntity))
             (methods, methodWarnings) = EntityMethodGrants.Plan(settings.DataEntity!, settings.DataEntityMethods, EntityActions(settings.DataEntity!));
+        if (isServiceEntry)
+            methodWarnings = [.. methodWarnings, .. ServiceOperationSecurity.Warnings(entryObject!, settings.EntryMethod!, settings.Access, repo)];
+        var access = isServiceEntry ? ServiceOperationSecurity.EffectiveAccess(settings.Access) : settings.Access ?? "Read";
 
-        var doc = XppScaffolder.Privilege(settings.Name, settings.EntryPoint, settings.EntryKind, settings.EntryObject, settings.Access, settings.Label,
-            settings.DataEntity, settings.DataEntityAccess, methods);
+        var doc = XppScaffolder.Privilege(settings.Name, settings.EntryPoint, settings.EntryKind, settings.EntryObject, access, settings.Label,
+            settings.DataEntity, settings.DataEntityAccess, methods, settings.EntryMethod);
         try
         {
             // Grounding gate (issue #161): uniform across every generate subcommand.
@@ -942,8 +965,9 @@ public sealed class GeneratePrivilegeCommand : Command<GeneratePrivilegeCommand.
                 kind = "AxSecurityPrivilege",
                 name = settings.Name,
                 entryPoint = settings.EntryPoint,
-                entryKind = settings.EntryKind,
-                access = settings.Access,
+                entryKind = isServiceEntry ? ServiceOperationSecurity.EntryPointType : settings.EntryKind,
+                entryMethod = settings.EntryMethod,
+                access,
                 dataEntity = settings.DataEntity,
                 dataEntityAccess = settings.DataEntity is null ? null : settings.DataEntityAccess,
                 dataEntityPermissions = settings.DataEntity is null ? null : entityPermissions,

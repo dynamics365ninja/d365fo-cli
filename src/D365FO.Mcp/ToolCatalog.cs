@@ -686,7 +686,7 @@ public static class ToolCatalog
                    ("contractName", "string", false), ("category", "string", false), ("batch", "boolean", false),
                    ("constrainedTable", "string", false), ("policyQuery", "string", false),
                    ("objectName", "string", false), ("menuKind", "string", false), ("objectTypeTarget", "string", false),
-                   ("neededPermission", "string", false), ("entryPoint", "string", false), ("entryKind", "string", false),
+                   ("neededPermission", "string", false), ("entryPoint", "string", false), ("entryKind", "string", false), ("entryMethod", "string", false),
                    ("access", "string", false), ("dataEntity", "string", false),
                    ("dataEntityAccess", "string", false), ("dataEntityMethods", "array", false), ("privileges", "array", false),
                    ("duties", "array", false), ("entityCategory", "string", false),
@@ -697,7 +697,7 @@ public static class ToolCatalog
                    ("targetClass", "string", false), ("targetTable", "string", false), ("methods", "array", false),
                    ("sourceTable", "string", false), ("mode", "string", false), ("batchSize", "integer", false),
                    ("className", "string", false), ("externalName", "string", false), ("groupName", "string", false),
-                   ("operationSpecs", "array", false), ("contractParam", "string", false),
+                   ("operationSpecs", "array", false), ("contractParam", "string", false), ("subscriberAccess", "string", false),
                    ("edt", "string", false), ("edtLabel", "string", false), ("scope", "string", false),
                    ("approvalName", "string", false), ("taskName", "string", false),
                    ("documentMenuItem", "string", false), ("submitMenuItem", "string", false),
@@ -769,7 +769,7 @@ public static class ToolCatalog
                                         StrOr(p, "objectTypeTarget", "Form"), StrOrNull(p, "label"), StrOrNull(p, "neededPermission")),
                 "privilege"       => h.GeneratePrivilege(Str(p, "name"), StrOrNull(p, "entryPoint"), StrOrNull(p, "entryKind"),
                                         StrOrNull(p, "access"), StrOrNull(p, "label"), StrOrNull(p, "dataEntity"),
-                                        StrOrNull(p, "dataEntityAccess"), StrArray(p, "dataEntityMethods")),
+                                        StrOrNull(p, "dataEntityAccess"), StrArray(p, "dataEntityMethods"), StrOrNull(p, "entryMethod")),
                 "duty"            => h.GenerateDuty(Str(p, "name"), StrArray(p, "privileges"), StrOrNull(p, "label")),
                 "role"            => h.GenerateRole(Str(p, "name"), StrArray(p, "duties"), StrArray(p, "privileges"), StrOrNull(p, "label")),
                 "entity"          => h.GenerateEntity(Str(p, "name"), Str(p, "table"), StrArray(p, "fields"), StrOrNull(p, "entityCategory")),
@@ -788,7 +788,7 @@ public static class ToolCatalog
                                         StrOrNull(p, "targetTable"), StrOrNull(p, "mode"), Int(p, "batchSize", 0)),
                 "custom-service"  => h.GenerateCustomService(Str(p, "name"), StrOrNull(p, "className"),
                                         StrOrNull(p, "externalName"), StrOrNull(p, "groupName"),
-                                        StrArray(p, "operationSpecs"), StrOrNull(p, "contractParam")),
+                                        StrArray(p, "operationSpecs"), StrOrNull(p, "contractParam"), StrOrNull(p, "subscriberAccess")),
                 "number-sequence" => h.GenerateNumberSequence(Str(p, "name"), StrOrNull(p, "edt"), StrOrNull(p, "edtLabel"),
                                         StrOrNull(p, "scope"), StrOrNull(p, "table")),
                 "workflow"        => h.GenerateWorkflow(Str(p, "name"), StrOrNull(p, "table"), StrOrNull(p, "approvalName"),
@@ -913,15 +913,15 @@ public static class ToolCatalog
             + "control-property · datasource-property · rename-control · add-data-source · data-source-field-property · add-query-range / remove-query-range · add-entry-point / "
             + "remove-entry-point · add-entity-method-grant / remove-entity-method-grant · add-entity-permission · "
             + "add-privilege / remove-privilege · add-duty / remove-duty · "
-            + "add-service-operation / remove-service-operation · add-group-service / remove-group-service · "
+            + "add-service-operation / remove-service-operation · service-operation-property · add-group-service / remove-group-service · "
             + "add-query-data-source / remove-query-data-source · add-query-field / remove-query-field · "
             + "add-full-text-index / remove-full-text-index · add-mapping / remove-mapping · index-property · "
             + "enum-value-property · add-menu-element · move-control · add-method / method / remove-method. `operations: [{operation, member, …}]` batches edits, all-or-nothing per object, "
             + "`dryRun: true` reports without writing. An object outside D365FO_CUSTOM_MODELS is changed in its "
-            + "extension in a custom model. Every write is journaled — undo_last_modification "
+            + "extension. Every write is journaled — undo_last_modification "
             + "reverts it. Each action reads different parameters with its own rules: fetch them before the call "
-            + "with get_knowledge(kind=tool, topic=modify_object, section=<action>) (section=batching and "
-            + "section=extension-fallback for the two rules above).",
+            + "with get_knowledge(kind=tool, topic=modify_object, section=<action>) (section=batching, "
+            + "section=extension-fallback for the rules above).",
             Schema(("action", "string", false), ("kind", "string", false), ("name", "string", false),
                    ("member", "string", false), ("value", "string", false), ("clear", "boolean", false), ("type", "string", false),
                    ("label", "string", false), ("mandatory", "boolean", false), ("noEdit", "boolean", false),
@@ -938,10 +938,10 @@ public static class ToolCatalog
                    ("deleteAction", "string", false), ("allowDuplicates", "boolean", false),
                    ("alternateKey", "boolean", false), ("newName", "string", false),
                    ("dataSourceName", "string", false), ("rangeValue", "string", false),
-                   ("entryPointType", "string", false), ("access", "string", false),
+                   ("entryPointType", "string", false), ("entryMethod", "string", false), ("access", "string", false),
                    ("target", "string", false), ("menuItemType", "string", false), ("after", "string", false), ("before", "string", false),
                    ("dataEntity", "string", false), ("entityAccess", "string", false),
-                   ("method", "string", false), ("source", "string", false), ("body", "string", false),
+                   ("method", "string", false), ("subscriberAccess", "string", false), ("source", "string", false), ("body", "string", false),
                    ("groundingToken", "string", false),
                    ("properties", "object", false),
                    ("operations", "object-array", false),
@@ -1402,6 +1402,7 @@ public static class ToolCatalog
             DataSourceName = StrOrNull(p, "dataSourceName") ?? StrOrNull(p, "dataSource"),
             RangeValue = StrOrNull(p, "rangeValue"),
             EntryPointType = StrOrNull(p, "entryPointType") ?? StrOrNull(p, "type"),
+            EntryMethod = StrOrNull(p, "entryMethod"),
             MenuElementType = StrOrNull(p, "menuElementType") ?? StrOrNull(p, "type"),
             MenuTarget = StrOrNull(p, "target"),
             MenuItemType = StrOrNull(p, "menuItemType"),
@@ -1410,6 +1411,7 @@ public static class ToolCatalog
             Access = StrOrNull(p, "access") ?? StrOrNull(p, "entityAccess"),
             DataEntity = StrOrNull(p, "dataEntity"),
             ServiceMethod = StrOrNull(p, "method"),
+            SubscriberAccess = StrOrNull(p, "subscriberAccess"),
             Source = StrOrNull(p, "source"),
             Body = StrOrNull(p, "body"),
             GroundingToken = StrOrNull(p, "groundingToken"),
