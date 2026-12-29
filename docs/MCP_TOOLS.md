@@ -522,8 +522,8 @@ Not an oversight, and not a gap in the adapter: these are operator and introspec
 | `d365fo move` | Move an object's file to another custom model, keeping its version-control history; --rename gives a class a new name. |
 | `d365fo platform bind` | UDE: write D365FO_PACKAGES_PATH, D365FO_BIN_PATH, the model store (custom packages / workspace) and D365FO_XREF_CONNECTIONSTRING of an XPP config into the active profile, plus a version stamp. Keeps every other key. Then run `index refresh --force --prune`. |
 | `d365fo platform status` | UDE: the newest XPP config (<environment>___<version>.json) against the platform the active profile points at, and the XRef database name. Reads only. |
-| `d365fo project add` | List an existing object in a Visual Studio project (Content + Link + Folder entries), once. |
-| `d365fo project remove` | Take an object out of a Visual Studio project; its file is not touched. |
+| `d365fo project add` | List an existing object in a Visual Studio project (Content + Link + Folder entries, and the content file entry of a label file or resource), once. |
+| `d365fo project remove` | Take an object out of a Visual Studio project (a label file or resource with its content file entry); its file is not touched. |
 | `d365fo schema` | Emit this JSON command manifest. |
 | `d365fo skills install` | Write this build's agent skills into an X++ repository, or with --personal into your user profile. |
 | `d365fo ude deploy` | UDE: deploy X++ packages with `pac package deploy --package-type erp` (a package .zip or a solution root). Runs only with --confirm naming the target environment; --dry-run shows the target, the database sync (None by default) and the pac command line. |

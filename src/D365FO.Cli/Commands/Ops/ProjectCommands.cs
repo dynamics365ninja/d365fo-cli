@@ -23,7 +23,7 @@ public class ProjectItemSettings : D365OutputSettings
 
 /// <summary>
 /// <c>d365fo project add</c> — list an existing object in a project, the way Visual Studio does
-/// (Content + Link, and the display Folder entries), once.
+/// (Content + Link, the display Folder entries, and the content file entry of a label file or resource), once.
 /// </summary>
 public sealed class ProjectAddCommand : Command<ProjectAddCommand.Settings>
 {
@@ -47,8 +47,9 @@ public sealed class ProjectAddCommand : Command<ProjectAddCommand.Settings>
             {
                 project = registration.ProjectPath,
                 include = registration.Include,
+                textInclude = registration.TextInclude,
                 added = registration.Added,
-            }, registration.Added ? null : new[] { $"{registration.Include} was already in the project; nothing changed." }));
+            }, ProjectItems.AddWarnings(registration)));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or System.Xml.XmlException)
         {
@@ -77,6 +78,7 @@ public sealed class ProjectRemoveCommand : Command<ProjectRemoveCommand.Settings
             {
                 project = settings.Project,
                 include = delta?.Include ?? $"{folder}\\{settings.Name}",
+                textInclude = delta?.DependentInclude,
                 removed = delta is not null,
             }, delta is not null ? null : new[] { "The project does not list it; nothing changed." }));
         }
@@ -96,6 +98,18 @@ internal static class ProjectItems
         => ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Unknown AOT kind '{kind}'.",
             "Use a kind such as class, table, form, edt, enum, data-entity, table-extension, data-entity-extension, or the Ax folder name (AxTable). Hyphens and case do not matter.");
 
+    /// <summary>What <c>project add</c> says beyond "added": nothing changed, only the content file's entry was missing, or it is unknown.</summary>
+    public static IReadOnlyList<string>? AddWarnings(RnrProjRegistry.ProjectRegistration registration)
+    {
+        var warnings = new List<string>();
+        if (registration.Delta is not { } delta)
+            warnings.Add($"{registration.Include} was already in the project; nothing changed.");
+        else if (!string.Equals(delta.Include, registration.Include, StringComparison.Ordinal))
+            warnings.Add($"{registration.Include} was already in the project without the entry for its file; added {delta.Include}.");
+        if (registration.Warning is { } w) warnings.Add(w);
+        return warnings.Count > 0 ? warnings : null;
+    }
+
     /// <summary>
     /// After a successful write, list the object it wrote in <paramref name="project"/>; the outcome
     /// is added to the result's warnings, so a failed registration never hides a done write.
@@ -114,8 +128,9 @@ internal static class ProjectItems
             {
                 var registration = RnrProjRegistry.RegisterInProject(project!, folder, name, model);
                 warnings.Add(registration.Added
-                    ? $"project: added {registration.Include} to {project}."
+                    ? $"project: added {registration.Delta!.Include} to {project}."
                     : $"project: {registration.Include} was already in {project}.");
+                if (registration.Warning is { } w) warnings.Add($"project: {w}");
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or System.Xml.XmlException)
             {

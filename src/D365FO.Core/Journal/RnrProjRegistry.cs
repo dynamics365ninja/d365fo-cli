@@ -67,7 +67,8 @@ public static class RnrProjRegistry
             // list or the references) and re-save the whole document, so a Visual Studio
             // project gained an item in a shape it does not write, with no Link to place it,
             // and every self-closing tag in the file was rewritten in the same diff.
-            return RegisterInProject(rnrproj, axSubfolder, objectName).Delta; // null when already registered
+            return RegisterInProject(rnrproj, axSubfolder, objectName, contentFile:
+                ResourceFileName(axSubfolder, Path.Combine(modelFolder, axSubfolder, objectName + ".xml"))).Delta; // null when already registered
         }
         catch
         {
@@ -110,34 +111,30 @@ public static class RnrProjRegistry
             // let undo edit some other file.
             if (!IsProjectFile(delta.RnrProjPath)) return false;
             Guardrails.PathGuard.EnsureNotReadOnly(delta.RnrProjPath);
-            if (delta.WasAdded && TryRemoveItemText(delta)) return true;
+            if (delta.WasAdded)
+            {
+                // Original write ADDED the entry -> undo REMOVES it, with the entry of its content
+                // file that was added beside it.
+                var removed = RemoveItem(delta.RnrProjPath, delta.ItemElementName, delta.Include);
+                if (removed && delta.DependentInclude is { } text)
+                    RemoveItem(delta.RnrProjPath, ContentElementName, text, dependsOn: delta.Include);
+                return removed;
+            }
 
             var doc = XDocument.Load(delta.RnrProjPath, LoadOptions.PreserveWhitespace);
             var ns = doc.Root?.Name.Namespace ?? XNamespace.None;
             var itemGroups = doc.Root?.Elements(ns + "ItemGroup").ToList();
             if (itemGroups is null || itemGroups.Count == 0) return false;
 
-            if (delta.WasAdded)
-            {
-                // Original write ADDED the entry -> undo REMOVES it.
-                var match = FindInclude(itemGroups, delta.Include);
-                if (match is null) return false;
-                match.Remove();
-            }
-            else
-            {
-                // Original write REMOVED the entry -> undo RE-ADDS it, in the shape the project
-                // uses and as text, like any other registration.
-                if (HasInclude(itemGroups, delta.Include)) return true; // already present
-                var include = Normalize(delta.Include)!;
-                var slash = include.IndexOf('\\');
-                if (slash <= 0 || slash == include.Length - 1) return false;
-                Register(delta.RnrProjPath, include[..slash], include[(slash + 1)..], model: null,
-                    compileShape: string.Equals(delta.ItemElementName, ItemElementName, StringComparison.Ordinal));
-                return true;
-            }
-
-            doc.Save(delta.RnrProjPath);
+            // Original write REMOVED the entry -> undo RE-ADDS it, in the shape the project
+            // uses and as text, like any other registration.
+            if (HasInclude(itemGroups, delta.Include)) return true; // already present
+            var include = Normalize(delta.Include)!;
+            var slash = include.IndexOf('\\');
+            if (slash <= 0 || slash == include.Length - 1) return false;
+            Register(delta.RnrProjPath, include[..slash], include[(slash + 1)..], model: null,
+                compileShape: string.Equals(delta.ItemElementName, ItemElementName, StringComparison.Ordinal),
+                textFile: delta.DependentInclude);
             return true;
         }
         catch
@@ -149,9 +146,18 @@ public static class RnrProjRegistry
     /// <summary>Outcome of <see cref="RegisterInProject"/>.</summary>
     /// <param name="ProjectPath">The project file that was checked.</param>
     /// <param name="Include">The item the object is listed under (<c>AxClass\Name</c>).</param>
-    /// <param name="Added">True when this call added the entry, false when it was already there.</param>
-    /// <param name="Delta">What changed, for the journal; null when nothing did.</param>
-    public sealed record ProjectRegistration(string ProjectPath, string Include, bool Added, RnrProjDelta? Delta);
+    /// <param name="Added">True when this call added an entry, false when everything was already there.</param>
+    /// <param name="Delta">
+    /// What changed, for the journal; null when nothing did. Its <c>Include</c> is the text file
+    /// entry when the object was listed and only that one was missing.
+    /// </param>
+    /// <param name="TextInclude">
+    /// The entry of the object's content file: a label file's text file (<c>MyModel.nl.label.txt</c>) or
+    /// a resource's file (<c>MyTemplate.xlsx</c>); null for other objects.
+    /// </param>
+    /// <param name="Warning">Why that entry is missing or does not match the object; null otherwise.</param>
+    public sealed record ProjectRegistration(string ProjectPath, string Include, bool Added, RnrProjDelta? Delta,
+        string? TextInclude = null, string? Warning = null);
 
     /// <summary>
     /// Register an object in a project the caller named (<c>generate --project</c>), in the
@@ -173,17 +179,32 @@ public static class RnrProjRegistry
     /// best-effort helpers above, this throws: the caller asked for the registration by name,
     /// so a failure is reported rather than swallowed.
     /// </para>
+    /// <para>
+    /// A label file takes two entries: its own, and one for the text file that holds the labels,
+    /// tied to the first by <c>DependentUpon</c>. A project that lists only the first gets the
+    /// second added, so registering again repairs it. A resource takes two in the same way, and only
+    /// its XML knows what the second is called: <c>AxResource\MyTemplate</c> may ship
+    /// <c>Template_V1.xlsx</c>. A caller that has the XML passes the name as
+    /// <paramref name="contentFile"/>; otherwise the XML is looked for beside the project and under
+    /// the configured packages paths, and when it is not found the resource is listed alone, with a
+    /// warning.
+    /// </para>
     /// </remarks>
     /// <param name="rnrprojPath">The <c>.rnrproj</c> to register the object in.</param>
     /// <param name="axSubfolder">The object's AOT folder (<c>AxClass</c>).</param>
     /// <param name="objectName">The object's name.</param>
     /// <param name="model">The model the object was written to, when known. Refused when the project builds a different one.</param>
-    public static ProjectRegistration RegisterInProject(string rnrprojPath, string axSubfolder, string objectName, string? model = null)
-        => Register(rnrprojPath, axSubfolder, objectName, model, compileShape: null);
+    /// <param name="contentFile">A resource's file name when the caller has its XML (<see cref="ResourceFileName(string, string)"/>).</param>
+    public static ProjectRegistration RegisterInProject(string rnrprojPath, string axSubfolder, string objectName, string? model = null,
+        string? contentFile = null)
+        => Register(rnrprojPath, axSubfolder, objectName, model, compileShape: null, contentFile, locateResource: true);
 
     // compileShape: the item shape to write. Null reads it from the project: the Compile
     // shape when the project already lists an object that way.
-    private static ProjectRegistration Register(string rnrprojPath, string axSubfolder, string objectName, string? model, bool? compileShape)
+    // locateResource: look for a resource's XML when its file name was not given. Undo does not:
+    // it puts back what was recorded.
+    private static ProjectRegistration Register(string rnrprojPath, string axSubfolder, string objectName, string? model, bool? compileShape,
+        string? textFile = null, bool locateResource = false)
     {
         if (!IsProjectFile(rnrprojPath))
             throw new ArgumentException($"'{rnrprojPath}' is not an existing .rnrproj file.", nameof(rnrprojPath));
@@ -207,8 +228,35 @@ public static class RnrProjRegistry
         var elementName = useCompile ? ItemElementName : ContentElementName;
         var include = axSubfolder + "\\" + objectName + (useCompile ? ".xml" : string.Empty);
 
-        if (HasInclude(itemGroups, include))
-            return new ProjectRegistration(rnrprojPath, include, Added: false, Delta: null);
+        var listed = FindInclude(itemGroups, include);
+
+        // The content file's entry. Only beside a Content item: DependentUpon names that one.
+        string? textInclude = null, warning = null;
+        var addText = false;
+        if (HasContentFile(axSubfolder) && (listed is null ? !useCompile : TakesContentEntry(listed)))
+        {
+            var isLabel = IsFolder(axSubfolder, LabelFolder);
+            var contentFile = textFile ?? (isLabel ? LabelTextFileName(objectName)
+                : locateResource ? LocateResourceFileName(rnrprojPath, objectName, string.IsNullOrEmpty(model) ? projectModel : model)
+                : null);
+            var present = (string?)FindContentEntry(itemGroups, include)?.Attribute("Include");
+            textInclude = present ?? contentFile;
+            addText = present is null && textInclude is not null;
+            if (textInclude is null && !isLabel)
+                warning = $"The file '{objectName}' ships is not known: its XML was not found, or names none. "
+                    + $"{Path.GetFileName(rnrprojPath)} lists the resource without the entry for that file. "
+                    + "Set D365FO_PACKAGES_PATH or D365FO_CUSTOM_PACKAGES_PATH to where the model is and run `d365fo project add` again, or add it in Visual Studio.";
+            else if (present is not null && !isLabel && contentFile is not null
+                     && !string.Equals(present, contentFile, StringComparison.OrdinalIgnoreCase))
+                warning = $"{Path.GetFileName(rnrprojPath)} lists '{present}' as the file of '{objectName}', but its XML names '{contentFile}'. "
+                    + "`d365fo project remove` and then `project add` lists the right one.";
+            else if (textInclude is null)
+                warning = $"'{objectName}' does not end in _<language>, so the name of its .label.txt is not known and "
+                    + $"{Path.GetFileName(rnrprojPath)} lists the label file without its text file entry. Add it in Visual Studio.";
+        }
+
+        if (listed is not null && !addText)
+            return new ProjectRegistration(rnrprojPath, include, Added: false, Delta: null, textInclude, warning);
 
         // The group that already lists objects, so the new entry lands beside its siblings rather
         // than among the <Folder> entries; a project with none gets a group of its own.
@@ -228,22 +276,26 @@ public static class RnrProjRegistry
 
         // Escaped: the item is written as text, so a name with a markup character must not be
         // able to break (or inject into) the project XML.
-        var xInclude = System.Security.SecurityElement.Escape(include);
-        var xName = System.Security.SecurityElement.Escape(objectName);
-        var item = new System.Text.StringBuilder();
-        if (useCompile)
+        static string X(string value) => System.Security.SecurityElement.Escape(value);
+        string ContentItem(string itemInclude, string name, string? lastChild)
+            => $"{style.ItemIndent}<{ContentElementName} Include=\"{X(itemInclude)}\">{newline}"
+                + $"{style.ChildIndent}<SubType>Content</SubType>{newline}"
+                + $"{style.ChildIndent}<Name>{X(name)}</Name>{newline}"
+                + (lastChild is null ? string.Empty : $"{style.ChildIndent}{lastChild}{newline}")
+                + $"{style.ItemIndent}</{ContentElementName}>{newline}";
+
+        var items = new List<(string XInclude, string Text)>();
+        if (listed is null)
         {
-            item.Append($"{style.ItemIndent}<{elementName} Include=\"{xInclude}\"{style.SelfClose}{newline}");
+            items.Add((X(include), useCompile
+                ? $"{style.ItemIndent}<{elementName} Include=\"{X(include)}\"{style.SelfClose}{newline}"
+                : ContentItem(include, objectName, DisplayFolders.TryGetValue(axSubfolder, out var display)
+                    ? $"<Link>{display}\\{X(objectName)}</Link>"
+                    : null)));
         }
-        else
-        {
-            item.Append($"{style.ItemIndent}<{elementName} Include=\"{xInclude}\">{newline}");
-            item.Append($"{style.ChildIndent}<SubType>Content</SubType>{newline}");
-            item.Append($"{style.ChildIndent}<Name>{xName}</Name>{newline}");
-            if (DisplayFolders.TryGetValue(axSubfolder, out var display))
-                item.Append($"{style.ChildIndent}<Link>{display}\\{xName}</Link>{newline}");
-            item.Append($"{style.ItemIndent}</{elementName}>{newline}");
-        }
+        if (addText)
+            items.Add((X(textInclude!), ContentItem(textInclude!, textInclude!, $"<DependentUpon>{X(include)}</DependentUpon>")));
+        items = items.OrderBy(i => i.XInclude, StringComparer.OrdinalIgnoreCase).ToList();
 
         // Inserted as text, not by re-serialising the document: XDocument rewrites every
         // self-closing tag ("<Folder Include=\"Classes\\\"/>" gains a space), so a one-item
@@ -275,8 +327,10 @@ public static class RnrProjRegistry
         int at;
         if (BeforeClose(group) is { } inGroup)
         {
-            at = SortedLineStart(SpanOf(group)!, elementName, xInclude) ?? inGroup.At;
-            inserts.Add((at, int.MaxValue, (at == inGroup.At ? inGroup.Prefix : string.Empty) + item));
+            at = inGroup.At;
+            foreach (var place in items.GroupBy(i => SortedLineStart(SpanOf(group)!, elementName, i.XInclude) ?? inGroup.At))
+                inserts.Add((place.Key, int.MaxValue,
+                    (place.Key == inGroup.At ? inGroup.Prefix : string.Empty) + string.Concat(place.Select(i => i.Text))));
         }
         else
         {
@@ -286,7 +340,7 @@ public static class RnrProjRegistry
             if (!anchor.Success)
                 throw new InvalidDataException($"{Path.GetFileName(rnrprojPath)} has no </Project> line to add an item group before.");
             at = anchor.Index;
-            inserts.Add((at, int.MaxValue, $"{style.GroupIndent}<ItemGroup>{newline}{item}{style.GroupIndent}</ItemGroup>{newline}"));
+            inserts.Add((at, int.MaxValue, $"{style.GroupIndent}<ItemGroup>{newline}{string.Concat(items.Select(i => i.Text))}{style.GroupIndent}</ItemGroup>{newline}"));
         }
 
         // Visual Studio will not load a project whose <Link> points into a folder that has no
@@ -327,15 +381,19 @@ public static class RnrProjRegistry
         File.WriteAllBytes(rnrprojPath, (hasBom ? new byte[] { 0xEF, 0xBB, 0xBF } : [])
             .Concat(new System.Text.UTF8Encoding(false).GetBytes(text)).ToArray());
 
-        return new ProjectRegistration(rnrprojPath, include, Added: true,
-            Delta: new RnrProjDelta(rnrprojPath, elementName, include, WasAdded: true));
+        var delta = listed is null
+            ? new RnrProjDelta(rnrprojPath, elementName, include, WasAdded: true, addText ? textInclude : null)
+            : new RnrProjDelta(rnrprojPath, ContentElementName, textInclude!, WasAdded: true);
+        return new ProjectRegistration(rnrprojPath, include, Added: true, delta, textInclude, warning);
     }
 
     /// <summary>
     /// Take <paramref name="axSubfolder"/>\<paramref name="objectName"/> out of a project the caller
     /// named, whichever item shape lists it (<c>Content Include="AxTable\X"</c> with its Link, or
     /// <c>Compile Include="AxTable\X.xml"</c>). Null when the project does not list it. The rest of
-    /// the file stays byte-for-byte as it was; the returned delta says what was removed.
+    /// the file stays byte-for-byte as it was; the returned delta says what was removed. A label file
+    /// or a resource goes with the entry of its content file, found by <c>DependentUpon</c> so it does not matter how the
+    /// file is named; one left behind by an earlier removal is taken out as well.
     /// </summary>
     public static RnrProjDelta? RemoveFromProject(string rnrprojPath, string axSubfolder, string objectName)
     {
@@ -345,17 +403,119 @@ public static class RnrProjRegistry
         Guardrails.PathGuard.EnsureNotReadOnly(rnrprojPath);
         var doc = XDocument.Load(rnrprojPath, LoadOptions.PreserveWhitespace);
         var itemGroups = doc.Root?.Elements(doc.Root.Name.Namespace + "ItemGroup").ToList() ?? new List<XElement>();
-        var match = FindInclude(itemGroups, axSubfolder + "\\" + objectName);
-        if (match is null) return null;
+        var include = axSubfolder + "\\" + objectName;
+        var match = FindInclude(itemGroups, include);
+        var text = HasContentFile(axSubfolder) ? FindContentEntry(itemGroups, include) : null;
+        if ((match ?? text) is not { } first) return null;
 
-        var delta = new RnrProjDelta(rnrprojPath, match.Name.LocalName, (string)match.Attribute("Include")!, WasAdded: false);
-        if (!TryRemoveItemText(delta with { WasAdded = true }))
-        {
-            match.Remove();
-            doc.Save(rnrprojPath);
-        }
+        var delta = new RnrProjDelta(rnrprojPath, first.Name.LocalName, (string)first.Attribute("Include")!, WasAdded: false,
+            match is null ? null : (string?)text?.Attribute("Include"));
+        RemoveItem(rnrprojPath, delta.ItemElementName, delta.Include, dependsOn: match is null ? include : null);
+        if (delta.DependentInclude is { } dependent)
+            RemoveItem(rnrprojPath, text!.Name.LocalName, dependent, dependsOn: include);
         return delta;
     }
+
+    /// <summary>
+    /// Take one item out of the project. False when the project does not list it.
+    /// <paramref name="dependsOn"/> is the object a content file's entry belongs to: two resources
+    /// may name the same file, and only that object's entry goes.
+    /// </summary>
+    private static bool RemoveItem(string rnrprojPath, string element, string include, string? dependsOn = null)
+    {
+        if (TryRemoveItemText(rnrprojPath, element, include, dependsOn)) return true;
+
+        // Not in the shape written here (another attribute order, a one-line group): edit the document.
+        var doc = XDocument.Load(rnrprojPath, LoadOptions.PreserveWhitespace);
+        var groups = doc.Root?.Elements(doc.Root.Name.Namespace + "ItemGroup") ?? [];
+        var match = dependsOn is null ? FindInclude(groups, include) : FindContentEntry(groups, dependsOn);
+        if (match is null) return false;
+        match.Remove();
+        doc.Save(rnrprojPath);
+        return true;
+    }
+
+    private static bool IsFolder(string axSubfolder, string folder)
+        => string.Equals(axSubfolder, folder, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True for the kinds Visual Studio lists together with the file their XML points at.</summary>
+    private static bool HasContentFile(string axSubfolder)
+        => IsFolder(axSubfolder, LabelFolder) || IsFolder(axSubfolder, ResourceFolder);
+
+    /// <summary>
+    /// The file a resource ships, from the <c>&lt;FileName&gt;</c> of the XML at
+    /// <paramref name="objectPath"/>. It often has another name than the resource, so it is never
+    /// derived from that. Null for any other kind, and when the XML is not there, cannot be read or
+    /// names no bare file.
+    /// </summary>
+    public static string? ResourceFileName(string axSubfolder, string objectPath)
+    {
+        if (!IsFolder(axSubfolder, ResourceFolder) || !File.Exists(objectPath)) return null;
+        try { return ResourceFileName(XDocument.Load(objectPath).Root); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException) { return null; }
+    }
+
+    /// <summary>The <c>&lt;FileName&gt;</c> of an <c>AxResource</c> document; null for any other.</summary>
+    public static string? ResourceFileName(XElement? root)
+    {
+        if (root?.Name.LocalName != ResourceFolder) return null;
+        var name = root.Elements().FirstOrDefault(e => e.Name.LocalName == "FileName")?.Value.Trim();
+        return string.IsNullOrEmpty(name) || name.IndexOfAny(['\\', '/']) >= 0 ? null : name;
+    }
+
+    /// <summary>
+    /// Look for a resource's XML from its project: beside it, as <see cref="FindRnrProj"/> looks the
+    /// other way round, then in the model's folder under each configured root.
+    /// </summary>
+    private static string? LocateResourceFileName(string rnrprojPath, string objectName, string? model)
+    {
+        try
+        {
+            var folder = Path.GetDirectoryName(Path.GetFullPath(rnrprojPath))!;
+            IEnumerable<string?> modelFolders = [folder];
+            if (!string.IsNullOrEmpty(model))
+                modelFolders = modelFolders.Append(Path.Combine(folder, model))
+                    .Concat(D365FoSettings.FromEnvironment().ModelRoots.Select(r => Index.IndexSync.FindModelDir([r], model)));
+            return modelFolders.OfType<string>()
+                .Select(f => ResourceFileName(ResourceFolder, Path.Combine(f, ResourceFolder, objectName + ".xml")))
+                .FirstOrDefault(n => n is not null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// The text file a label file's manifest points at, from the manifest's name:
+    /// <c>MyModel_nl</c> → <c>MyModel.nl.label.txt</c>, and the older <c>MyModel.nl.label</c> →
+    /// <c>MyModel.nl.label.txt</c>. Null when the name follows neither. Read from the name because
+    /// a project is often kept apart from its metadata, so the manifest is not there to be read.
+    /// </summary>
+    internal static string? LabelTextFileName(string objectName)
+    {
+        if (objectName.EndsWith(".label", StringComparison.OrdinalIgnoreCase)) return objectName + ".txt";
+        var m = System.Text.RegularExpressions.Regex.Match(objectName, @"^(.+)_([A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*)$");
+        return m.Success
+            ? Scaffolding.ConfigurationScaffolder.LabelContentFileName(m.Groups[1].Value, m.Groups[2].Value)
+            : null;
+    }
+
+    /// <summary>True for a label file or resource listed the way Visual Studio does, which has its content file's entry beside it.</summary>
+    private static bool TakesContentEntry(XElement item)
+    {
+        var include = ((string?)item.Attribute("Include"))?.Trim().Replace('/', '\\');
+        return item.Name.LocalName == ContentElementName && include is not null
+            && include.IndexOf('\\') is > 0 and var slash && HasContentFile(include[..slash])
+            && !include.EndsWith(".xml", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The entry that depends on the object listed as <paramref name="include"/>.</summary>
+    private static XElement? FindContentEntry(IEnumerable<XElement> itemGroups, string include)
+        => itemGroups.SelectMany(g => g.Elements()).FirstOrDefault(e => string.Equals(
+            Normalize(e.Elements().FirstOrDefault(c => c.Name.LocalName == "DependentUpon")?.Value.Trim()),
+            Normalize(include), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>True when <paramref name="item"/> lists a label file or resource whose content file's entry the project lacks.</summary>
+    internal static bool LacksContentEntry(XElement item, IEnumerable<XElement> itemGroups)
+        => TakesContentEntry(item) && FindContentEntry(itemGroups, ((string)item.Attribute("Include")!).Trim()) is null;
 
     /// <summary>
     /// Where a new <paramref name="element"/> line goes so that a group already in sorted order
@@ -420,25 +580,29 @@ public static class RnrProjRegistry
     /// Remove an item <see cref="RegisterInProject"/> added, as text, so undo leaves the rest of
     /// the file byte-for-byte as it was. False when the item is not found in the shape written.
     /// </summary>
-    private static bool TryRemoveItemText(RnrProjDelta delta)
+    private static bool TryRemoveItemText(string rnrprojPath, string element, string itemInclude, string? dependsOn)
     {
-        var bytes = File.ReadAllBytes(delta.RnrProjPath);
+        var bytes = File.ReadAllBytes(rnrprojPath);
         var hasBom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
         var text = new System.Text.UTF8Encoding(false).GetString(bytes, hasBom ? 3 : 0, bytes.Length - (hasBom ? 3 : 0));
-        var el = System.Text.RegularExpressions.Regex.Escape(delta.ItemElementName);
-        var include = System.Text.RegularExpressions.Regex.Escape(System.Security.SecurityElement.Escape(delta.Include));
-        var match = System.Text.RegularExpressions.Regex.Match(text,
+        var el = System.Text.RegularExpressions.Regex.Escape(element);
+        var include = System.Text.RegularExpressions.Regex.Escape(System.Security.SecurityElement.Escape(itemInclude));
+        var match = System.Text.RegularExpressions.Regex.Matches(text,
             $@"^[ \t]*<{el} Include=""{include}""(\s*/>|>.*?</{el}>)[ \t]*\r?\n",
-            System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.Singleline);
-        if (!match.Success) return false;
+            System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.Singleline)
+            .FirstOrDefault(m => dependsOn is null || m.Value.Contains(
+                $"<DependentUpon>{System.Security.SecurityElement.Escape(dependsOn)}</DependentUpon>", StringComparison.OrdinalIgnoreCase));
+        if (match is null) return false;
 
         text = text.Remove(match.Index, match.Length);
-        File.WriteAllBytes(delta.RnrProjPath, (hasBom ? new byte[] { 0xEF, 0xBB, 0xBF } : [])
+        File.WriteAllBytes(rnrprojPath, (hasBom ? new byte[] { 0xEF, 0xBB, 0xBF } : [])
             .Concat(new System.Text.UTF8Encoding(false).GetBytes(text)).ToArray());
         return true;
     }
 
     private const string ContentElementName = "Content";
+    private const string LabelFolder = "AxLabelFile";
+    private const string ResourceFolder = "AxResource";
 
     /// <summary>
     /// True when <paramref name="path"/> is an existing file with the <c>.rnrproj</c> extension

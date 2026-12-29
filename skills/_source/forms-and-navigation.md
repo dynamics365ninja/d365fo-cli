@@ -297,7 +297,9 @@ reports `Form` with `objectTypeIsDefault: true` rather than leaving it empty.
   manifest names exists ("Resource content file 'X.png' not found" is a Metadata
   Error). `generate resource <Name> --source ./X.png` writes both; `--type`
   selects the `ResourceContent` folder for non-image resources (`XmlDoc`, `Data`,
-  `PowerBIReport` …).
+  `PowerBIReport` …). `--project <rnrproj>`, or `d365fo project add <rnrproj>
+  resource <Name>` for an existing one, lists it in a project together with the
+  entry for its file. Do not edit the project by hand.
 
 ## 4. Args — the record, caller and parameters an object is opened with
 

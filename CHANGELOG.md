@@ -18,6 +18,28 @@ was ported from.
 
 ## [Unreleased]
 
+### Fixed — a label file is listed in a project with its text file
+
+- `project add <rnrproj> labelfile MyModel_nl` wrote only the label file's own entry. Visual Studio
+  writes a second one for the text file that holds the labels (`MyModel.nl.label.txt`,
+  `DependentUpon` the first), so the project was left with half of it. Both are now written, by every
+  command that lists a label file: `project add`, `generate label-file --project` and `verify --fix`.
+  Running `project add` again on a project that lists only the first adds the second.
+- `project remove`, `delete --project` and `undo` take out, or put back, both entries.
+- `verify` reports a label file listed without its text file entry as `INCOMPLETE_ENTRY`, per project,
+  and `--fix` adds it. **A project an earlier version wrote now makes `verify` exit 2 until it is fixed.**
+
+### Fixed — a resource is listed in a project with the file it ships
+
+- `project add <rnrproj> resource MyTemplate` wrote only the resource's own entry, where Visual Studio
+  writes a second one for the file (`MyTemplate.xlsx`, `DependentUpon` the first). Every command that
+  lists a resource now writes both, and adds the second where only the first is listed. `project remove`,
+  `delete --project`, `undo` and `verify` (`INCOMPLETE_ENTRY`, `--fix`) treat it as they do a label file.
+- The name comes from `<FileName>` in the resource's XML, because most resources ship a file with another
+  name than their own. `project add` looks for that XML beside the project and then, by the project's
+  `<Model>`, under the configured packages paths. When it is not found the resource is listed alone and
+  the answer says so. An extension is never guessed.
+
 ## [0.7.0] - 2026-12-25
 
 About fifty new commands: `analyze unused`, `obsolete`, `calls` and `extension-health`, `review branch`,

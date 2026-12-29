@@ -215,7 +215,10 @@ internal static class GenerateInstaller
     {
         if (gate.Project is null) return;
         if (result.Project is { } reg)
-            gate.ProjectItems.Add(new { include = reg.Include, added = reg.Added });
+        {
+            gate.ProjectItems.Add(new { include = reg.Include, textInclude = reg.TextInclude, added = reg.Added });
+            if (reg.Warning is { } warning) gate.Warnings.Add("--project: " + warning);
+        }
         if (result.ProjectError is { } err)
             gate.Warnings.Add("--project: " + err);
     }
@@ -225,14 +228,16 @@ internal static class GenerateInstaller
     /// file writer, so register it here from its kind and name.
     /// </summary>
     /// <returns>What changed in the project, for the journal entry, or null when nothing did.</returns>
-    private static D365FO.Core.Journal.RnrProjDelta? RegisterBridgeCreate(GroundingGate.GateResult gate, string axKind, string name, string model)
+    private static D365FO.Core.Journal.RnrProjDelta? RegisterBridgeCreate(GroundingGate.GateResult gate, string axKind, string name, string model, string xml)
     {
         if (gate.Project is null) return null;
         try
         {
             var reg = D365FO.Core.Journal.RnrProjRegistry.RegisterInProject(
-                gate.Project, D365FO.Core.ObjectTypes.ObjectTypeRegistry.Subfolder(axKind), name, model);
-            gate.ProjectItems.Add(new { include = reg.Include, added = reg.Added });
+                gate.Project, D365FO.Core.ObjectTypes.ObjectTypeRegistry.Subfolder(axKind), name, model,
+                axKind == "AxResource" ? D365FO.Core.Journal.RnrProjRegistry.ResourceFileName(System.Xml.Linq.XElement.Parse(xml)) : null);
+            gate.ProjectItems.Add(new { include = reg.Include, textInclude = reg.TextInclude, added = reg.Added });
+            if (reg.Warning is { } warning) gate.Warnings.Add("--project: " + warning);
             return reg.Delta;
         }
         catch (Exception ex)
@@ -731,7 +736,7 @@ internal static class GenerateInstaller
                 gate.Observe(xml);
                 var written = BridgeWrittenPath(installTo!, axSubfolder, name);
                 gate.RecordArtefact(axKind, name, written);
-                RecordBridgeCreate(axKind, name, installTo!, written, RegisterBridgeCreate(gate, axKind, name, installTo!));
+                RecordBridgeCreate(axKind, name, installTo!, written, RegisterBridgeCreate(gate, axKind, name, installTo!, xml));
                 return Finish(kind, gate, verify, installTo,
                     buildPayload(new EmitResult("bridge", written, null, null)), all);
             }
