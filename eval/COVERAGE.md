@@ -56,7 +56,7 @@ file cannot claim coverage that no longer exists. Regenerate with
 | `AxSecurityDuty` | securityduty | ✅ | ✅ | ✅ | `security-modeling` | `L1-duty-basic` | generate duty |
 | `AxSecurityDutyExtension` | securitydutyextension | ✅ | ✅ | ✅ | `object-extension-authoring`, `security-modeling` | `L2-security-duty-extension` | generate extension |
 | `AxSecurityPolicy` | securitypolicy | ✅ | ✅ | ✅ | `object-extension-authoring`, `security-modeling` | `L2-security-policy-basic` | generate security-policy |
-| `AxSecurityPrivilege` | securityprivilege | ✅ | ✅ | ✅ | `security-hierarchy-trace`, `security-modeling` | `L1-privilege-basic`, `L1-privilege-data-entity`, `L1-privilege-data-entity-method` | generate privilege |
+| `AxSecurityPrivilege` | securityprivilege | ✅ | ✅ | ✅ | `security-hierarchy-trace`, `security-modeling` | `L1-privilege-basic`, `L1-privilege-data-entity`, `L1-privilege-data-entity-method`, `L1-privilege-service-operation` | generate privilege |
 | `AxSecurityRole` | securityrole | ✅ | ✅ | ✅ | `security-hierarchy-trace`, `security-modeling` | `L1-role-basic` | generate role |
 | `AxSecurityRoleExtension` | securityroleextension | ✅ | ✅ | ✅ | `object-extension-authoring`, `security-modeling` | `L2-security-role-extension` | generate extension |
 | `AxService` | service | ✅ | ✅ | ✅ | `custom-service-authoring`, `integration-patterns`, `security-modeling` | `L1-custom-service-basic` | generate custom-service |
@@ -92,7 +92,7 @@ whether it is taught and proven.
 | `generate entity` | AxDataEntityView | ✅ | ✅ | `data-entity-scaffolding`, `integration-dmf-dualwrite`, `integration-patterns` | `L2-virtual-entity-basic` |
 | `generate extension` | AxTableExtension, AxFormExtension, AxEdtExtension, AxEnumExtension, AxViewExtension, AxQuerySimpleExtension, AxDataEntityViewExtension, AxMapExtension, AxMenuExtension, AxSecurityDutyExtension, AxSecurityRoleExtension, AxMenuItemDisplayExtension, AxMenuItemActionExtension, AxMenuItemOutputExtension | ✅ | ✅ | `forms-and-navigation`, `object-extension-authoring`, `security-modeling` | `L2-data-entity-extension`, `L2-edt-extension`, `L2-enum-extension`, `L2-form-extension-basic`, `L2-map-extension`, `L2-menu-extension`, `L2-menu-item-action-extension`, `L2-menu-item-display-extension`, `L2-menu-item-output-extension`, `L2-query-extension`, `L2-security-duty-extension`, `L2-security-role-extension`, `L2-table-extension`, `L2-view-extension` |
 | `generate event-handler` | AxClass | ✅ | ✅ | `event-handler-authoring`, `forms-and-navigation`, `xpp-class-authoring` | `L2-event-handler-basic` |
-| `generate privilege` | AxSecurityPrivilege | ✅ | ✅ | `custom-service-authoring`, `data-entity-scaffolding`, `security-hierarchy-trace`, `security-modeling` | `L1-privilege-basic`, `L1-privilege-data-entity`, `L1-privilege-data-entity-method` |
+| `generate privilege` | AxSecurityPrivilege | ✅ | ✅ | `custom-service-authoring`, `data-entity-scaffolding`, `security-hierarchy-trace`, `security-modeling` | `L1-privilege-basic`, `L1-privilege-data-entity`, `L1-privilege-data-entity-method`, `L1-privilege-service-operation` |
 | `generate duty` | AxSecurityDuty | ✅ | ✅ | `security-hierarchy-trace`, `security-modeling` | `L1-duty-basic` |
 | `generate role` | AxSecurityRole | ✅ | ✅ | `security-hierarchy-trace`, `security-modeling` | `L1-role-basic` |
 | `generate report` | AxReport, AxTable, AxClass, AxMenuItemOutput | ✅ | ✅ | `ssrs-report-authoring` | `L1-report-basic`, `L1-report-parameters` |

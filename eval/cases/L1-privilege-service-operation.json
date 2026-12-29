@@ -9,5 +9,5 @@
   "tags": ["security", "privilege", "custom-service", "metadata"],
   "ignore": [],
   "requires_fixture_index": false,
-  "golden_pending": true
+  "golden_pending": false
 }
