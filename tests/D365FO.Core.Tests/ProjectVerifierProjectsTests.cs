@@ -165,6 +165,57 @@ public sealed class ProjectVerifierProjectsTests : IDisposable
         Assert.Empty(Issues(ProjectVerifier.Verify(_model, projects: _projects, fixProject: project)));
     }
 
+    private const string TemplateFileItem =
+        "    <Content Include=\"Template_V1.xlsx\">\r\n      <SubType>Content</SubType>\r\n"
+        + "      <Name>Template_V1.xlsx</Name>\r\n      <DependentUpon>AxResource\\ConFleetTemplate</DependentUpon>\r\n    </Content>\r\n";
+
+    private void Template(string? fileName)
+    {
+        Objects(@"AxResource\ConFleetTemplate");
+        File.WriteAllText(Path.Combine(_model, "AxResource", "ConFleetTemplate.xml"),
+            $"<AxResource><Name>ConFleetTemplate</Name>{(fileName is null ? "" : $"<FileName>{fileName}</FileName>")}</AxResource>");
+    }
+
+    [Fact]
+    public void A_resource_without_its_file_is_reported_by_the_name_its_xml_gives_and_fixed()
+    {
+        Template("Template_V1.xlsx");
+        var project = Project("Core", VsProject("ConFleet", [@"AxResource\ConFleetTemplate"]));
+
+        var issue = Assert.Single(Issues(ProjectVerifier.Verify(_model, projects: _projects)));
+        Assert.Equal("INCOMPLETE_ENTRY", issue.Finding);
+        Assert.Contains("Template_V1.xlsx", issue.Detail);
+        Assert.Contains("resource ConFleetTemplate", issue.Detail);
+
+        Assert.Empty(Issues(ProjectVerifier.Verify(_model, projects: _projects, fixProject: project)));
+        Assert.Contains(TemplateFileItem, File.ReadAllText(project));
+    }
+
+    [Fact]
+    public void Fixing_an_unregistered_resource_lists_both_entries()
+    {
+        Template("Template_V1.xlsx");
+        Objects(@"AxClass\ConFleetPosting");
+        var project = Project("Core", VsProject("ConFleet", [@"AxClass\ConFleetPosting"]));
+
+        Assert.Empty(Issues(ProjectVerifier.Verify(_model, projects: _projects, fixProject: project)));
+        Assert.Contains(TemplateFileItem, File.ReadAllText(project));
+    }
+
+    [Fact]
+    public void A_fix_that_cannot_name_a_resources_file_says_so()
+    {
+        Template(null);
+        Objects(@"AxClass\ConFleetPosting");
+        var project = Project("Core", VsProject("ConFleet", [@"AxClass\ConFleetPosting"]));
+
+        var result = ProjectVerifier.Verify(_model, projects: _projects, fixProject: project);
+
+        Assert.Equal("INCOMPLETE_ENTRY", Assert.Single(Issues(result)).Finding);
+        Assert.Contains(result.Warnings!, w => w.Contains("'ConFleetTemplate' ships is not known", StringComparison.Ordinal));
+        Assert.DoesNotContain("DependentUpon", File.ReadAllText(project));
+    }
+
     [Fact]
     public void A_folder_is_searched_recursively_and_says_the_solution_was_not_checked()
     {

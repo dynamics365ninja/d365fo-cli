@@ -39,10 +39,10 @@ public static class ProjectVerifier
         IReadOnlyList<string>? Projects = null);
 
     /// <summary>
-    /// An object entry in a project: as written, and as compared. <paramref name="LacksText"/> marks
-    /// a label file whose <c>.label.txt</c> entry the project does not have.
+    /// An object entry in a project: as written, and as compared. <paramref name="LacksContent"/> marks
+    /// a label file or resource whose content file (<c>.label.txt</c>, <c>.xlsx</c>) has no entry in the project.
     /// </summary>
-    private sealed record Entry(string Include, string Key, bool LacksText);
+    private sealed record Entry(string Include, string Key, bool LacksContent);
 
     /// <summary>
     /// One project file that was read. <paramref name="References"/> are the assemblies it
@@ -76,8 +76,8 @@ public static class ProjectVerifier
     /// for one project beside the model folder.
     /// </param>
     /// <param name="fixProject">
-    /// When set, every UNREGISTERED object, and every text file entry its label files lack, is added to this <c>.rnrproj</c> and the check runs
-    /// again. Nothing else is changed: entries pointing at missing files and objects listed twice
+    /// When set, every UNREGISTERED object, and every content file entry its label files and
+    /// resources lack, is added to this <c>.rnrproj</c> and the check runs again. Nothing else is changed: entries pointing at missing files and objects listed twice
     /// are left for a person to decide.
     /// </param>
     /// <param name="changedOnly">
@@ -138,14 +138,17 @@ public static class ProjectVerifier
             return first.Result;
 
         // Every project that builds this model was read, so the unregistered ones are in none of
-        // them; the rest are label files this project lists without their text file entry.
+        // them; the rest are label files and resources this project lists without their content file.
         var added = new List<string>();
+        var fixWarnings = new List<string>();
         try
         {
             foreach (var issue in first.ToFix)
             {
-                var reg = RnrProjRegistry.RegisterInProject(fixProject, issue.AxFolder, issue.Object, model);
+                var reg = RnrProjRegistry.RegisterInProject(fixProject, issue.AxFolder, issue.Object, model,
+                    RnrProjRegistry.ResourceFileName(issue.AxFolder, Path.Combine(modelFolder, issue.AxFolder, issue.Object + ".xml")));
                 if (reg.Delta is { } delta) added.Add(delta.Include);
+                if (reg.Warning is { } warning) fixWarnings.Add(warning);
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException
@@ -156,13 +159,14 @@ public static class ProjectVerifier
                 added.Count > 0 ? $"{added.Count} entries were added before the failure: {string.Join(", ", added)}." : null);
         }
 
-        return Check(modelFolder, model, expected, projects, fixProject, added, changed).Result;
+        return Check(modelFolder, model, expected, projects, fixProject, added, changed, fixWarnings).Result;
     }
 
     private sealed record Outcome(bool Ok, ToolResult<object> Result, IReadOnlyList<Issue> ToFix);
 
     private static Outcome Check(string modelFolder, string model, IReadOnlyList<string>? expected,
-        string? projectsPath, string? fixProject, IReadOnlyList<string>? added = null, HashSet<string>? changed = null)
+        string? projectsPath, string? fixProject, IReadOnlyList<string>? added = null, HashSet<string>? changed = null,
+        IReadOnlyList<string>? fixWarnings = null)
     {
         // Key: AxFolder\Name (no .xml). Value: the file as the model holds it.
         var onDisk = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -173,7 +177,7 @@ public static class ProjectVerifier
                 onDisk[axName + "\\" + Path.GetFileNameWithoutExtension(file)] = axName + "\\" + Path.GetFileName(file);
         }
 
-        var warnings = new List<string>();
+        var warnings = new List<string>(fixWarnings ?? []);
         var issues = new List<Issue>();
         var projectList = new List<Project>();
         string? solution = null;
@@ -271,18 +275,24 @@ public static class ProjectVerifier
                 several ? [p.Path] : null));
         }
 
-        // A label file listed without its text file. Judged per project: a label file may be in
-        // several, and one that lists both entries says nothing about the others.
+        // A label file or resource listed without its content file. Judged per project: a label file
+        // may be in several, and one that lists both entries says nothing about the others.
         var toFix = new List<Issue>();
         foreach (var p in projectList)
-        foreach (var e in p.Entries.Where(e => e.LacksText && onDisk.ContainsKey(e.Key)).DistinctBy(e => e.Key, StringComparer.OrdinalIgnoreCase))
+        foreach (var e in p.Entries.Where(e => e.LacksContent && onDisk.ContainsKey(e.Key)).DistinctBy(e => e.Key, StringComparer.OrdinalIgnoreCase))
         {
             var parts = e.Key.Split('\\');
+            var resource = string.Equals(parts[0], "AxResource", StringComparison.OrdinalIgnoreCase);
+            var file = resource
+                ? RnrProjRegistry.ResourceFileName(parts[0], Path.Combine(modelFolder, onDisk[e.Key].Replace('\\', Path.DirectorySeparatorChar)))
+                : RnrProjRegistry.LabelTextFileName(parts[1]);
             var issue = new Issue(parts[1], parts[0], "INCOMPLETE_ENTRY",
-                $"{(several ? Path.GetFileName(p.Path) : "The project")} lists {e.Include} without the entry for its text file"
-                + (RnrProjRegistry.LabelTextFileName(parts[1]) is { } text ? $" ({text})" : "")
+                $"{(several ? Path.GetFileName(p.Path) : "The project")} lists {e.Include} without the entry for its {(resource ? "content" : "text")} file"
+                + (file is null ? "" : $" ({file})")
                 + ", which Visual Studio writes beside it. "
-                + "`d365fo project add <rnrproj> labelfile " + parts[1] + "` or `verify --fix` adds it.",
+                + (resource && file is null
+                    ? "Its XML names no file, so nothing can add it: correct <FileName> first."
+                    : $"`d365fo project add <rnrproj> {(resource ? "resource" : "labelfile")} {parts[1]}` or `verify --fix` adds it."),
                 several ? [p.Path] : null);
             issues.Add(issue);
             if (fixProject is not null && SamePath(p.Path, fixProject)) toFix.Add(issue);
@@ -459,7 +469,7 @@ public static class ProjectVerifier
                 var name = m.Groups[2].Value;
                 if (name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
                 entries.Add(new Entry(include, m.Groups[1].Value + "\\" + name,
-                    RnrProjRegistry.LacksTextEntry(item, itemGroups)));
+                    RnrProjRegistry.LacksContentEntry(item, itemGroups)));
             }
             return new ReadResult(string.IsNullOrEmpty(model) ? null : model, entries, references, null);
         }

@@ -38,7 +38,7 @@ public sealed class VerifyCommand : Command<VerifyCommand.Settings>
         public bool Changed { get; init; }
 
         [CommandOption("--fix")]
-        [System.ComponentModel.Description("Add every UNREGISTERED object, and the text file entry of every label file listed without it (INCOMPLETE_ENTRY), to the project named by --project, keeping the file's own layout, then check again. Nothing else is changed.")]
+        [System.ComponentModel.Description("Add every UNREGISTERED object, and the content file entry of every label file or resource listed without it (INCOMPLETE_ENTRY), to the project named by --project, keeping the file's own layout, then check again. Nothing else is changed.")]
         public bool Fix { get; init; }
 
         [CommandOption("--project <RNRPROJ>")]

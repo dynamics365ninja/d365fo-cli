@@ -3287,7 +3287,8 @@ public static class ScaffoldFileWriter
         try
         {
             var axFolder = Path.GetFileName(Path.GetDirectoryName(fullPath)) ?? string.Empty;
-            var rootName = XElement.Load(fullPath).Name.LocalName;
+            var root = XElement.Load(fullPath);
+            var rootName = root.Name.LocalName;
             var expected = D365FO.Core.ObjectTypes.ObjectTypeRegistry.Find(rootName)?.AotSubfolder;
             if (expected is null || !string.Equals(axFolder, expected, StringComparison.OrdinalIgnoreCase))
             {
@@ -3298,7 +3299,8 @@ public static class ScaffoldFileWriter
             }
 
             var (_, objectName) = InferKindAndName(fullPath);
-            return (RnrProjRegistry.RegisterInProject(project, axFolder, objectName, InferModel(fullPath)), null);
+            return (RnrProjRegistry.RegisterInProject(project, axFolder, objectName, InferModel(fullPath),
+                RnrProjRegistry.ResourceFileName(root)), null);
         }
         catch (Exception ex)
         {

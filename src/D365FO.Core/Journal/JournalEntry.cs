@@ -51,8 +51,8 @@ public enum JournalTargetType
 /// <param name="Include">The item's <c>Include</c>.</param>
 /// <param name="WasAdded">True when the write added the item, false when it removed it.</param>
 /// <param name="DependentInclude">
-/// The label text file item (<c>MyModel.nl.label.txt</c>) added or removed together with a label
-/// file's own item; null for every other object, and in entries written before it was recorded.
+/// The content file item added or removed together with the object's own: a label file's
+/// <c>MyModel.nl.label.txt</c>, a resource's <c>MyTemplate.xlsx</c>; null for every other object, and in entries written before it was recorded.
 /// </param>
 public sealed record RnrProjDelta(string RnrProjPath, string ItemElementName, string Include, bool WasAdded,
     string? DependentInclude = null);

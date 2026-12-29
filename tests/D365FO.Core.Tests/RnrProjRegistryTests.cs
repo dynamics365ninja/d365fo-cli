@@ -1,4 +1,4 @@
-﻿using D365FO.Core.Journal;
+using D365FO.Core.Journal;
 using Xunit;
 
 namespace D365FO.Core.Tests;
@@ -497,5 +497,147 @@ public sealed class RnrProjRegistryTests : IDisposable
         Assert.True(reg.Added);
         Assert.Null(reg.TextInclude);
         Assert.DoesNotContain("label.txt", File.ReadAllText(rnrproj));
+    }
+
+    private const string ResourceItem =
+        "    <Content Include=\"AxResource\\MyTemplate\">\r\n      <SubType>Content</SubType>\r\n" +
+        "      <Name>MyTemplate</Name>\r\n      <Link>Resources\\MyTemplate</Link>\r\n    </Content>\r\n";
+
+    // Not named after the resource, as most shipped ones are not.
+    private const string ResourceFileItem =
+        "    <Content Include=\"Template_V1.xlsx\">\r\n      <SubType>Content</SubType>\r\n" +
+        "      <Name>Template_V1.xlsx</Name>\r\n      <DependentUpon>AxResource\\MyTemplate</DependentUpon>\r\n    </Content>\r\n";
+
+    private string ResourceProject(string items)
+    {
+        var rnrproj = LabelProject(items);
+        File.WriteAllText(rnrproj, File.ReadAllText(rnrproj).Replace("Label Files", "Resources"));
+        return rnrproj;
+    }
+
+    private static string ResourceXml(string modelFolder, string name, string? fileName)
+    {
+        var dir = Path.Combine(modelFolder, "AxResource");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, name + ".xml");
+        File.WriteAllText(path, $"<AxResource><Name>{name}</Name>{(fileName is null ? "" : $"<FileName>{fileName}</FileName>")}</AxResource>");
+        return path;
+    }
+
+    [Fact]
+    public void A_resource_is_listed_with_the_file_its_xml_names_and_undo_takes_out_both()
+    {
+        var rnrproj = ResourceProject("");
+        var before = File.ReadAllText(rnrproj);
+        // Beside the project, as in the classic layout: no caller passed the name.
+        ResourceXml(Path.Combine(_dir, "MyModel"), "MyTemplate", "Template_V1.xlsx");
+
+        var reg = RnrProjRegistry.RegisterInProject(rnrproj, "AxResource", "MyTemplate", "MyModel");
+
+        var both = before.Replace("  <ItemGroup>\r\n  </ItemGroup>", "  <ItemGroup>\r\n" + ResourceItem + ResourceFileItem + "  </ItemGroup>");
+        Assert.Equal(both, File.ReadAllText(rnrproj));
+        Assert.Equal("Template_V1.xlsx", reg.TextInclude);
+        Assert.Null(reg.Warning);
+        Assert.False(RnrProjRegistry.RegisterInProject(rnrproj, "AxResource", "MyTemplate", "MyModel").Added);
+        Assert.Equal(both, File.ReadAllText(rnrproj));
+
+        Assert.True(RnrProjRegistry.Invert(reg.Delta!));
+        Assert.Equal(before, File.ReadAllText(rnrproj));
+    }
+
+    [Fact]
+    public void A_resource_listed_without_its_file_gets_only_the_missing_entry()
+    {
+        var rnrproj = ResourceProject(ResourceItem);
+        var half = File.ReadAllText(rnrproj);
+
+        var reg = RnrProjRegistry.RegisterInProject(rnrproj, "AxResource", "MyTemplate", "MyModel", "Template_V1.xlsx");
+
+        Assert.Equal("Template_V1.xlsx", reg.Delta!.Include);
+        Assert.Equal(half.Replace(ResourceItem, ResourceItem + ResourceFileItem), File.ReadAllText(rnrproj));
+        Assert.True(RnrProjRegistry.Invert(reg.Delta));
+        Assert.Equal(half, File.ReadAllText(rnrproj));
+    }
+
+    [Theory]
+    [InlineData(false, null)] // no XML anywhere
+    [InlineData(true, null)]  // XML without a <FileName>
+    [InlineData(true, @"Images\MyTemplate.png")] // not a bare file name
+    public void A_resource_whose_file_is_not_known_is_listed_with_a_warning_not_a_guess(bool hasXml, string? fileName)
+    {
+        var rnrproj = ResourceProject("");
+        if (hasXml) ResourceXml(Path.Combine(_dir, "MyModel"), "MyTemplate", fileName);
+
+        var reg = RnrProjRegistry.RegisterInProject(rnrproj, "AxResource", "MyTemplate", "MyModel");
+
+        Assert.True(reg.Added);
+        Assert.Null(reg.TextInclude);
+        Assert.Contains("MyTemplate", reg.Warning);
+        Assert.Contains(ResourceItem, File.ReadAllText(rnrproj));
+        Assert.DoesNotContain("DependentUpon", File.ReadAllText(rnrproj));
+    }
+
+    [Fact]
+    public void Removing_a_resource_needs_no_xml_and_undo_restores_both_entries()
+    {
+        var rnrproj = ResourceProject(ResourceItem + ResourceFileItem);
+        var before = File.ReadAllText(rnrproj);
+
+        var delta = RnrProjRegistry.RemoveFromProject(rnrproj, "AxResource", "MyTemplate");
+
+        Assert.Equal("Template_V1.xlsx", delta!.DependentInclude);
+        Assert.DoesNotContain("<Content", File.ReadAllText(rnrproj));
+        Assert.True(RnrProjRegistry.Invert(delta));
+        Assert.Equal(before, File.ReadAllText(rnrproj));
+    }
+
+    [Fact]
+    public void Undo_of_removing_a_half_listed_resource_restores_only_what_was_there()
+    {
+        var rnrproj = ResourceProject(ResourceItem);
+        var before = File.ReadAllText(rnrproj);
+        ResourceXml(Path.Combine(_dir, "MyModel"), "MyTemplate", "Template_V1.xlsx");
+
+        var delta = RnrProjRegistry.RemoveFromProject(rnrproj, "AxResource", "MyTemplate");
+
+        Assert.True(RnrProjRegistry.Invert(delta!));
+        Assert.Equal(before, File.ReadAllText(rnrproj));
+    }
+
+    [Fact]
+    public void Removing_a_resource_leaves_the_entry_of_another_one_that_ships_the_same_file()
+    {
+        var other = (ResourceItem + ResourceFileItem).Replace("MyTemplate", "Another");
+        var rnrproj = ResourceProject(other + ResourceItem + ResourceFileItem);
+
+        RnrProjRegistry.RemoveFromProject(rnrproj, "AxResource", "MyTemplate");
+
+        Assert.Contains(other, File.ReadAllText(rnrproj));
+        Assert.DoesNotContain("MyTemplate", File.ReadAllText(rnrproj));
+    }
+
+    [Fact]
+    public void A_resource_whose_xml_names_another_file_than_the_project_is_reported_not_changed()
+    {
+        var rnrproj = ResourceProject(ResourceItem + ResourceFileItem);
+        var before = File.ReadAllText(rnrproj);
+
+        var reg = RnrProjRegistry.RegisterInProject(rnrproj, "AxResource", "MyTemplate", "MyModel", "Template_V2.xlsx");
+
+        Assert.False(reg.Added);
+        Assert.Contains("Template_V2.xlsx", reg.Warning);
+        Assert.Equal(before, File.ReadAllText(rnrproj));
+    }
+
+    [Fact]
+    public void A_resource_written_into_a_model_is_registered_beside_it_with_its_file()
+    {
+        var model = Path.Combine(_dir, "MyModel");
+        var rnrproj = ResourceProject("");
+        ResourceXml(model, "MyTemplate", "Template_V1.xlsx");
+
+        Assert.Equal("Template_V1.xlsx", RnrProjRegistry.TryRegisterCreate(model, "AxResource", "MyTemplate")!.DependentInclude);
+        Assert.Equal("Template_V1.xlsx", RnrProjRegistry.TryRegisterDelete(model, "AxResource", "MyTemplate")!.DependentInclude);
+        Assert.DoesNotContain("<Content", File.ReadAllText(rnrproj));
     }
 }

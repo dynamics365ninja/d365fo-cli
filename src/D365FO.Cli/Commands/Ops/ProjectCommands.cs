@@ -23,7 +23,7 @@ public class ProjectItemSettings : D365OutputSettings
 
 /// <summary>
 /// <c>d365fo project add</c> — list an existing object in a project, the way Visual Studio does
-/// (Content + Link, the display Folder entries, and a label file's text file entry), once.
+/// (Content + Link, the display Folder entries, and the content file entry of a label file or resource), once.
 /// </summary>
 public sealed class ProjectAddCommand : Command<ProjectAddCommand.Settings>
 {
@@ -98,14 +98,14 @@ internal static class ProjectItems
         => ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"Unknown AOT kind '{kind}'.",
             "Use a kind such as class, table, form, edt, enum, data-entity, table-extension, data-entity-extension, or the Ax folder name (AxTable). Hyphens and case do not matter.");
 
-    /// <summary>What <c>project add</c> says beyond "added": nothing changed, only the text entry was missing, or it is unknown.</summary>
+    /// <summary>What <c>project add</c> says beyond "added": nothing changed, only the content file's entry was missing, or it is unknown.</summary>
     public static IReadOnlyList<string>? AddWarnings(RnrProjRegistry.ProjectRegistration registration)
     {
         var warnings = new List<string>();
         if (registration.Delta is not { } delta)
             warnings.Add($"{registration.Include} was already in the project; nothing changed.");
         else if (!string.Equals(delta.Include, registration.Include, StringComparison.Ordinal))
-            warnings.Add($"{registration.Include} was already in the project without its text file entry; added {delta.Include}.");
+            warnings.Add($"{registration.Include} was already in the project without the entry for its file; added {delta.Include}.");
         if (registration.Warning is { } w) warnings.Add(w);
         return warnings.Count > 0 ? warnings : null;
     }
