@@ -846,7 +846,7 @@ public sealed class GeneratePrivilegeCommand : Command<GeneratePrivilegeCommand.
         public string? EntryObject { get; init; }
 
         [CommandOption("--access <LEVEL>")]
-        [System.ComponentModel.Description("NoAccess | Read | Update | Create | Correct | Delete.")]
+        [System.ComponentModel.Description("NoAccess | Read (default) | Update | Create | Correct | Delete | Invoke. Update to Delete are cumulative; NoAccess denies all six permissions.")]
         public string Access { get; init; } = "Read";
 
         [CommandOption("--label <TEXT>")]
@@ -894,6 +894,8 @@ public sealed class GeneratePrivilegeCommand : Command<GeneratePrivilegeCommand.
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "Privilege name required."));
         if (string.IsNullOrWhiteSpace(settings.EntryPoint) && string.IsNullOrWhiteSpace(settings.DataEntity))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, "--entry-point or --data-entity required."));
+        if (EntryPointAccess.Validate(settings.Access, "--access") is { } badAccess)
+            return RenderHelpers.Render(kind, badAccess);
         if (!EntityAccess.TryParse(settings.DataEntityAccess, out var entityPermissions, out var accessError))
             return RenderHelpers.Render(kind, ToolResult<object>.Fail(D365FoErrorCodes.BadInput, $"--data-entity-access: {accessError}"));
         if (settings.DataEntityMethods.Length > 0 && string.IsNullOrWhiteSpace(settings.DataEntity))

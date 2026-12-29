@@ -1399,6 +1399,8 @@ public sealed partial class ToolHandlers
         if (string.IsNullOrWhiteSpace(entryPoint) && string.IsNullOrWhiteSpace(dataEntity))
             return ToolResult<object>.Fail("BAD_INPUT",
                 "A privilege needs something to grant access to: pass entryPoint or dataEntity.");
+        if (D365FO.Core.Scaffolding.EntryPointAccess.Validate(access, "access") is { } badAccess)
+            return badAccess;
 
         if (dataEntityMethods is { Length: > 0 } && string.IsNullOrWhiteSpace(dataEntity))
             return ToolResult<object>.Fail("BAD_INPUT",

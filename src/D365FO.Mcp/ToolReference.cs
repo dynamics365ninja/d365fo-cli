@@ -68,7 +68,7 @@ public static class ToolReference
             + "`objectTypeTarget` Form|Class|Report|Query (default Form), `label`, `neededPermission`."),
         new(["privilege"],
             "XML-only. `name`, then `entryPoint` + `entryKind`, or `dataEntity`. `access` "
-            + "Read|Update|Create|Correct|Delete. `dataEntityAccess` view | maintain | a level | a list such as Read,Update. `dataEntityMethods` = entity "
+            + "NoAccess|Read|Update|Create|Correct|Delete|Invoke (default Read). `dataEntityAccess` view | maintain | a level | a list such as Read,Update. `dataEntityMethods` = entity "
             + "methods (OData actions) to grant Invoke on, by X++ method name, \"*\" = every action the entity has. "
             + "`label`."),
         new(["duty"], "XML-only. `name`, `privileges`, `label`."),
@@ -317,7 +317,7 @@ public static class ToolReference
             + "its listed fields. Removing the last one turns it back on."),
         new(["add-entry-point", "remove-entry-point"],
             "Grant/revoke `member` on security privilege `name`, with `entryPointType` (MenuItemDisplay, Form, …) "
-            + "and `access` (Read | Update | Create | Correct | Delete | Invoke)."),
+            + "and `access` (NoAccess | Read | Update | Create | Correct | Delete | Invoke; default Read)."),
         new(["add-service-operation", "remove-service-operation", "add-group-service", "remove-group-service"],
             "Operation `member` on service `name` (`kind` service), calling `method` of the service class "
             + "(defaults to `member`), or service `member` in service group `name` (`kind` servicegroup). A method "

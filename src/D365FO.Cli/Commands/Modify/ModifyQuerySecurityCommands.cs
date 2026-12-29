@@ -95,7 +95,7 @@ public sealed class ModifyAddEntryPointCommand : Command<ModifyAddEntryPointComm
         public string? Type { get; init; }
 
         [CommandOption("--access <LEVEL>")]
-        [System.ComponentModel.Description("Read (default) | Update | Create | Correct | Delete | Invoke. Levels are cumulative, and are written as the six independent permissions the security model actually has.")]
+        [System.ComponentModel.Description("NoAccess | Read (default) | Update | Create | Correct | Delete | Invoke. Update to Delete are cumulative, NoAccess denies all six permissions. Levels are written as the six independent permissions the security model actually has.")]
         public string? Access { get; init; }
     }
 

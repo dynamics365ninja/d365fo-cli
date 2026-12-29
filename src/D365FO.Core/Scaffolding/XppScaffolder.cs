@@ -1375,25 +1375,16 @@ public static class XppScaffolder
     /// </para>
     /// <para>
     /// The levels are cumulative, which is how shipped privileges use them — of ~760 sampled
-    /// entry points, every grant is one of these five shapes.
+    /// entry points, every grant is one of these five shapes. <c>NoAccess</c> is all six Deny.
     /// </para>
     /// </remarks>
-    internal static XElement SecurityGrant(string? access)
-    {
-        var allow = (access ?? "Read").Trim().ToLowerInvariant() switch
-        {
-            "delete" or "full" or "maintain" => new[] { "Correct", "Create", "Delete", "Read", "Update" },
-            "invoke"                         => new[] { "Invoke" },
-            "create"                         => new[] { "Create", "Read", "Update" },
-            "correct"                        => new[] { "Correct", "Read", "Update" },
-            "update" or "edit"               => new[] { "Read", "Update" },
-            _                                => new[] { "Read" },
-        };
-
-        // Contract order — Correct, Create, Delete, Invoke, Read, Update — which is what the
-        // array literals above already follow.
-        return new XElement("Grant", allow.Select(p => new XElement(p, "Allow")));
-    }
+    /// <exception cref="ArgumentException">
+    /// The level is not one. Callers refuse it first with <see cref="EntryPointAccess.Validate"/>;
+    /// writing a grant for it anyway would give access nobody asked for.
+    /// </exception>
+    internal static XElement SecurityGrant(string? access) =>
+        EntryPointAccess.TryGrant(access)
+        ?? throw new ArgumentException($"'{access}' is not an access level of an entry point. {EntryPointAccess.Hint}", nameof(access));
 
     /// <summary>
     /// A reference from a duty/role to another security object.
